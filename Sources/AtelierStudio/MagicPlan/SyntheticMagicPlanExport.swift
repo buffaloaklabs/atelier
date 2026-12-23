@@ -268,6 +268,91 @@ public struct SyntheticMagicPlanExport: Sendable {
         return export
     }
 
+    public enum CabinetsError: Error, Equatable, CustomStringConvertible {
+        /// The first room, by its label or type, has no place for the run and the island.
+        case noFreeWall(room: String)
+
+        public var description: String {
+            switch self {
+            case .noFreeWall(let room):
+                "The \(room) has no wall without an opening that is long enough for the made-up cabinets, with room for "
+                    + "an island in front of it."
+            }
+        }
+    }
+
+    /// Adds made-up kitchen cabinets to the first room, along its longest wall without an opening (decision 1373), each
+    /// placed and turned as `FeatureReading` reads it. Centered on the wall, end to end and 24″ deep: a 15″, an 18″, a
+    /// drawer, an adjustable and a filler base cabinet, the 18″ one drawn 0.02 m through the wall and the adjustable
+    /// one with no height. Over the first three, a wall cabinet each; 1 m in front of the run, an island; and an object
+    /// named only by a made-up UUID, as MagicPlan's library names one. Their uids are `mu-cab-1` to `mu-cab-10`, in
+    /// that order. A room without such a wall is refused and nothing is added.
+    public mutating func addCabinets() throws(CabinetsError) {
+        guard let floor = floors.firstIndex(where: { !$0.rooms.isEmpty }) else { throw .noFreeWall(room: "plan") }
+        let room = floors[floor].rooms[0]
+        let bases: [(symbol: String, width: Double, through: Double, height: Double?)] = [
+            ("basecabinet15.us", 0.381, 0, 0.914), ("basecabinet18.us", 0.4572, 0.02, 0.914),
+            ("basecabinetdrawers.us", 0.4572, 0, 0.914), ("basecabinetadjustable.us", 0.9144, 0, nil),
+            ("basecabinetfiller.us", 0.0762, 0, 0.914),
+        ]
+        let depth = 0.6096
+        let island = (width: 1.5, depth: 0.9)
+        let run = bases.map(\.width).reduce(0, +)
+        // Clear of the walls at each end, so no cabinet is nearer to one of them than to its own.
+        let endClearance = 0.3
+        let count = room.points.count
+        let walls = (0..<count).filter { index in !room.items.contains { $0.wallIndex == index } }
+            .map { Segment(a: room.points[$0], b: room.points[($0 + 1) % count]) }
+        guard let wall = walls.max(by: { $0.length < $1.length }), wall.length >= run + 2 * endClearance else {
+            throw .noFreeWall(room: room.label ?? room.type)
+        }
+        // The points run clockwise on the page, so the room is on this side of the wall.
+        let inward = Vec2(x: -wall.direction.z, z: wall.direction.x)
+        let yaw = Angle.normalized(atan2(inward.x, inward.z) * 180 / .pi)
+        func box(along: Double, off: Double, width: Double, depth: Double) -> OrientedBox {
+            OrientedBox(
+                center: wall.a + wall.direction * along + inward * (off + depth / 2), width: width, depth: depth,
+                yawDegrees: yaw)
+        }
+        let outline = Polygon(vertices: room.points)
+        let whole = box(along: wall.length / 2, off: 0, width: run, depth: depth)
+        let islandBox = box(along: wall.length / 2, off: depth + 1, width: island.width, depth: island.depth)
+        guard outline.contains(whole.shape, tolerance: 0.001), outline.contains(islandBox.shape, tolerance: 0.001)
+        else {
+            throw .noFreeWall(room: room.label ?? room.type)
+        }
+
+        // The inverse of `FurnitureFrame`'s reading.
+        var furniture: [FurnitureSpec] = []
+        func add(_ symbol: String, _ box: OrientedBox, height: Double?) {
+            let position = FurnitureFrame.position(box.center, rotation: room.rotation, sign: -FurnitureFrame.sign)
+            let angle = -FurnitureFrame.sign * box.yawDegrees * .pi / 180 - room.rotation
+            furniture.append(
+                .plain(
+                    symbol, width: box.width, depth: box.depth, height: height, at: position, angle: angle,
+                    uid: "mu-cab-\(furniture.count + 1)"))
+        }
+        var start = (wall.length - run) / 2
+        var centers: [Double] = []
+        for base in bases {
+            centers.append(start + base.width / 2)
+            start += base.width
+        }
+        for (base, center) in zip(bases, centers) {
+            add(
+                base.symbol, box(along: center, off: -base.through, width: base.width, depth: depth),
+                height: base.height)
+        }
+        for (base, center) in zip(bases, centers).prefix(3) {
+            add("wallcabinet", box(along: center, off: 0, width: base.width, depth: 0.3048), height: 0.762)
+        }
+        add("islandkitchen", islandBox, height: 0.914)
+        add(
+            "furniture-00000000-0000-4000-8000-00000000000c",
+            box(along: endClearance, off: depth + 1, width: 0.4, depth: 0.4), height: 0.5)
+        floors[floor].rooms[0].furniture += furniture
+    }
+
     /// `row(of:)` with the real file's traps added, for the importer's tests and the screenshots. The first floor,
     /// "Made-up Floor" (ceiling 2.5 m), holds the row, then a hall (`rotation` 2.8492, no ceiling of its own, labeled)
     /// with an outlet, a switch and a painting among its doors, a glass door with `type` 0, a double door, a pocket

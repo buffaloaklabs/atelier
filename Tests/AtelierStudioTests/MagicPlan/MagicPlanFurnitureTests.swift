@@ -234,7 +234,7 @@ final class MagicPlanFurnitureTests {
         ),
         ("furniture-213f35be-c876-4a87-8d78-ad64b7b31c57", .kind(.dresser, words: "Chest of drawers")),
         ("furniture-4358c9fa-f49e-4346-aa0c-c378c9178879", .kind(.bed, words: "Full bed")),
-        ("furniture-5bbc6918-1cd7-43b3-9bce-7023fa57b60d", .notAPiece(words: "Wall shelf")),
+        ("furniture-5bbc6918-1cd7-43b3-9bce-7023fa57b60d", .feature(.shelving, words: "Wall shelf")),
         ("furniture-661c2ba9-1b87-4e86-883f-484a7cb531fb", .kind(.diningTable, words: "Dining table")),
         ("furniture-b2e77462-8a9b-4712-8879-e6b3e4709372", .kind(.bed, words: "King bed")),
         ("furniture-bfeb694b-ad83-4c4a-adf9-8765fd065047", .kind(.bench, words: "Bench")),
@@ -325,6 +325,25 @@ final class MagicPlanFurnitureTests {
         #expect(second.alreadyInCatalog == 9)
         #expect(try catalog.addFurniture(second).added.isEmpty)
         #expect(try catalog.pieces().count == 10)
+    }
+
+    /// A cabinet recognized by its symbol, or only by MagicPlan's catalog name for it, is built in and becomes no piece.
+    @Test func addingFurnitureMakesNoPieceOfACabinet() throws {
+        let catalog = catalog()
+        let library = "furniture-0b5e7c1a-2f4d-4c8e-9a61-3d2f7e8b9c10"
+        let types = ["basecabinet15.us", "wallcabinet", "islandkitchen", library, "sofa"]
+        let items = types.enumerated().map { index, type in
+            "<furniture uid=\"mu-\(index)\" symbolId=\"\(type)\" width=\"0.9\" depth=\"0.6\" height=\"0.9\"/>"
+        }
+        let furniture = try MagicPlanFurniture.read(planXML: plan(room: items.joined()))
+        #expect(furniture.items.count == 5)
+        let named = FurnitureImportPlan(
+            furniture: furniture, catalog: [], names: SymbolNames([library: "Base Cabinet 15\""]))
+        #expect(named.unmapped.isEmpty && named.notFurniture.map(\.count).reduce(0, +) == 4)
+        #expect(named.furnitureCount == 5)
+        #expect(FurnitureImportPlan(furniture: furniture, catalog: []).unmapped.map(\.type) == [library])
+        #expect(try catalog.addFurniture(named).added.map(\.kind) == [.sofa])
+        #expect(try catalog.pieces().map(\.kind) == [.sofa])
     }
 
     @Test func aPlanMadeBeforeAnotherAddAddsNothingTwice() throws {

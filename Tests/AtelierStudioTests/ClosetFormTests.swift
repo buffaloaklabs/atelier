@@ -93,6 +93,59 @@ struct ClosetFormTests {
         #expect(form.problem(in: living) == nil)
     }
 
+    /// The dining room's cabinet run stands where a door centered on wall-1 would go.
+    @Test func aNewDoorStartsOnAWallWithNoBuiltInsInFrontOfIt() throws {
+        let kitchen = try fixtureCatalog.room("dining-cabinets").validated()
+        let behind = ClosetForm.adding(to: kitchen, behind: nil, onWall: "wall-1")
+        #expect(behind.problem(in: kitchen) == nil && behind.answer(in: kitchen) != nil)
+        #expect(
+            behind.blockedDoorNote(in: kitchen)
+                == "baseCabinet-3, baseCabinet-4, wallCabinet-3 and tallCabinet-1 would stand in front of the new door."
+        )
+        let form = ClosetForm.adding(to: kitchen, behind: nil, onWall: nil)
+        let wallID = try #require(form.newDoor(in: kitchen)?.wallID)
+        #expect(wallID != "wall-1" && form.problem(in: kitchen) == nil && form.blockedDoorNote(in: kitchen) == nil)
+        #expect(kitchen.walls.first { $0.id != "wall-1" && isFree($0, in: kitchen) }?.id == wallID)
+
+        // A free wall behind built-ins is still better than one where the closet cannot be saved.
+        var full = kitchen
+        full.openings = kitchen.walls.dropFirst().map { wall in
+            Opening(
+                id: "window-\(wall.id)", kind: .window, wallID: wall.id, offset: 0.2, width: wall.length - 0.4,
+                sillHeight: 0.8, height: 1)
+        }
+        #expect(ClosetForm.adding(to: full, behind: nil, onWall: nil) == behind)
+    }
+
+    private func isFree(_ wall: Wall, in room: Room) -> Bool {
+        ClosetForm.adding(to: room, behind: nil, onWall: wall.id).problem(in: room) == nil
+    }
+
+    /// What hangs above the door is not in its way, and an existing door gets no note.
+    @Test func onlyWhatStandsBeforeTheNewDoorIsNamed() throws {
+        var room = living
+        func cabinet(_ id: String, at z: Double, elevation: Double?) -> FixedFeature {
+            FixedFeature(
+                id: id, kind: elevation == nil ? .baseCabinet : .wallCabinet,
+                footprint: OrientedBox(
+                    center: room.wall("wall-1")!.start + Vec2(x: 0.165, z: z), width: 0.6, depth: 0.33, yawDegrees: 90),
+                height: 0.3, blocksFloor: elevation == nil, elevation: elevation)
+        }
+        room.fixedFeatures = [
+            cabinet("wallCabinet-1", at: 0.5, elevation: 2.05), cabinet("baseCabinet-1", at: 0.5, elevation: nil),
+            cabinet("baseCabinet-2", at: 1.1, elevation: nil),
+        ]
+        room.schemaVersion = room.lowestSchemaVersion
+        room = try room.validated()
+        var form = ClosetForm.adding(to: room, behind: nil, onWall: "wall-1")
+        form.door = .new(wallID: "wall-1", offset: LengthEntry(0.05), width: LengthEntry(0.7))
+        #expect(form.blockedDoorNote(in: room) == "baseCabinet-1 would stand in front of the new door.")
+        // Past the end of one and up to the start of the next: touching is not in front.
+        form.door = .new(wallID: "wall-1", offset: LengthEntry(1.4), width: LengthEntry(0.05))
+        #expect(form.blockedDoorNote(in: room) == nil)
+        #expect(ClosetForm.changing(bedroom.closets![0], in: bedroom).blockedDoorNote(in: bedroom) == nil)
+    }
+
     @Test func aNewDoorStartsOnTheFirstWallWhenNoWallIsFree() throws {
         var full = living
         full.openings = living.walls.enumerated().map { index, wall in

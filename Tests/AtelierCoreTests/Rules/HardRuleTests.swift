@@ -198,6 +198,23 @@ struct HardRuleTests {
         #expect(try #require(failure.measurements.first).value > 0.1)
     }
 
+    /// The failure names a cabinet's kind in words, and an earlier kind as it always has.
+    @Test(arguments: [
+        (FixedFeature.Kind.baseCabinet, "base cabinet"), (.wallCabinet, "wall cabinet"),
+        (.tallCabinet, "tall cabinet"), (.island, "island"), (.shelving, "built-in shelves"), (.builtIn, "builtIn"),
+        (.closet, "closet"),
+    ])
+    func fixedFeatureClearSaysTheKindInWords(kind: FixedFeature.Kind, words: String) throws {
+        var room = try closetRoom(asOpening: false)
+        room.fixedFeatures[0].id = "feature-1"
+        room.fixedFeatures[0].kind = kind
+        room.schemaVersion = room.lowestSchemaVersion
+        room = try room.validated()
+        let report = RuleCatalog.standard.evaluate(room: room, layout: dresserLayout(gap: 0.5, in: room))
+        let failure = try onlyFailure(report, "fixedFeatureClear")
+        #expect(failure.message.hasSuffix(" stands on feature-1 (\(words))."), "\(failure.message)")
+    }
+
     // MARK: doorSwingClear
 
     @Test func doorSwingClearPassesOnGoodLayout() throws {

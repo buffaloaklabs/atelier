@@ -13,7 +13,9 @@ import USDKit
 /// - `Walls/<wall>`: one mesh per wall, boxes `wallThickness` deep on the outside of the wall line and as high as the
 ///   wall, with a gap for each opening (`ShellGeometry.wallPieces`). So the room's inside measures what the room does.
 ///   In front of a closet a wall is as deep as the gap between the two (`ClosetGeometry.thickenings`, decision 1437).
-/// - `Features/<feature>`: each fixed feature as a box from the floor to its height.
+/// - `Features/<feature>`: each fixed feature as a box from its elevation, else the floor, to its top, in its
+///   `bodyFinish`'s color (`FeatureFinish`, `FeatureFinish_2`, …, one per look), else the neutral `Feature`. A
+///   finish's image and a `counterFinish` are not drawn (decision 1369).
 /// - `Items/<item>`: one transform per item, at its position and elevation and turned by its yaw about +Y (USD's
 ///   `rotateY`, which turns +z toward +x as `yawDegrees` does), holding a `Body` box at the item's size and, for a
 ///   kind with a front (`FurnitureKind.hasFront`), a darker `Front` strip across the top of its front face. A rug is `rugHeight` high.
@@ -115,28 +117,29 @@ public enum USDExporter {
         // is the one `Floor` and the one `Wall` every export had before finishes.
         let surfaces = RoomSurfaces.effective(room: room, layout: layout)
         let floorLook = Palette.Look(surfaces.floor, fallback: Palette.floor)
-        var wallLooks: [Palette.Look] = []
+        var wallLooks = LookMaterials(base: "Wall")
         let wallMaterials = room.walls.map { wall in
-            let look = Palette.Look(surfaces.finish(ofWall: wall.id), fallback: Palette.wall)
-            if !wallLooks.contains(look) { wallLooks.append(look) }
-            let index = wallLooks.firstIndex(of: look) ?? 0
-            return index == 0 ? "Wall" : "Wall_\(index + 1)"
+            wallLooks.name(of: Palette.Look(surfaces.finish(ofWall: wall.id), fallback: Palette.wall))
         }
         // A closet's walls take the look of the walls as a whole, counted after the room's own (decision 1437).
         let closets = room.closets ?? []
-        let closetLook = Palette.Look(surfaces.walls, fallback: Palette.wall)
-        if !closets.isEmpty, !wallLooks.contains(closetLook) { wallLooks.append(closetLook) }
-        let closetLookIndex = wallLooks.firstIndex(of: closetLook) ?? 0
-        let closetMaterial = closetLookIndex == 0 ? "Wall" : "Wall_\(closetLookIndex + 1)"
-        if wallLooks.isEmpty { wallLooks = [Palette.Look(nil, fallback: Palette.wall)] }
+        let closetMaterial =
+            closets.isEmpty ? "Wall" : wallLooks.name(of: Palette.Look(surfaces.walls, fallback: Palette.wall))
+        if wallLooks.looks.isEmpty { _ = wallLooks.name(of: Palette.Look(nil, fallback: Palette.wall)) }
         writer.define("/Room/Looks", type: "Scope")
         writer.material("Floor", color: floorLook.color, roughness: floorLook.roughness)
-        for (index, look) in wallLooks.enumerated() {
-            writer.material(
-                index == 0 ? "Wall" : "Wall_\(index + 1)", color: look.color, roughness: look.roughness,
-                opacity: options.wallOpacity)
+        writer.materials(wallLooks, opacity: options.wallOpacity)
+        // The features' (decision 1369): `Feature` when one has no finish, then one per distinct look, in feature order.
+        if room.fixedFeatures.contains(where: { $0.bodyFinish == nil }) {
+            writer.material("Feature", color: Palette.feature)
         }
-        if !room.fixedFeatures.isEmpty { writer.material("Feature", color: Palette.feature) }
+        var featureLooks = LookMaterials(base: "FeatureFinish")
+        let featureMaterials = room.fixedFeatures.map { feature in
+            guard let finish = feature.bodyFinish else { return "Feature" }
+            if finish.image != nil { notes.append("\(feature.id): its image is not drawn on a built-in yet.") }
+            return featureLooks.name(of: Palette.Look(finish, fallback: Palette.feature))
+        }
+        writer.materials(featureLooks)
         if options.includeCeiling { writer.material("Ceiling", color: Palette.ceiling) }
         let items = layout?.items ?? []
         for group in Palette.Group.allCases {
@@ -151,25 +154,14 @@ public enum USDExporter {
         // Coverings next (decision 884): one material per distinct look, `Covering`, `Covering_2`, …, in opening order.
         // A room without coverings writes none, so its file is the same as before.
         let coverings = OpeningCovering.effective(room: room, layout: layout).filter { $0.covering.type != .none }
-        var coveringLooks: [Palette.Look] = []
-        let coveringMaterials = coverings.map { covering in
-            let look = Palette.Look(covering.covering)
-            if !coveringLooks.contains(look) { coveringLooks.append(look) }
-            let index = coveringLooks.firstIndex(of: look) ?? 0
-            return index == 0 ? "Covering" : "Covering_\(index + 1)"
-        }
+        var coveringLooks = LookMaterials(base: "Covering")
+        let coveringMaterials = coverings.map { coveringLooks.name(of: Palette.Look($0.covering)) }
         // A drapery over a covering (decision 902) is its own mesh, in its own look.
         let overMaterials = coverings.map { entry -> String? in
             guard let over = entry.over, over.type == .drapery else { return nil }
-            let look = Palette.Look(over)
-            if !coveringLooks.contains(look) { coveringLooks.append(look) }
-            let index = coveringLooks.firstIndex(of: look) ?? 0
-            return index == 0 ? "Covering" : "Covering_\(index + 1)"
+            return coveringLooks.name(of: Palette.Look(over))
         }
-        for (index, look) in coveringLooks.enumerated() {
-            writer.material(
-                index == 0 ? "Covering" : "Covering_\(index + 1)", color: look.color, roughness: look.roughness)
-        }
+        writer.materials(coveringLooks)
 
         // Images last (decision 824): one material per distinct file, roughness, opacity and wrap, in the floor's,
         // then wall order, then the rugs' and then wall art's, each in item order (decision 1194). A stretched image's
@@ -280,10 +272,12 @@ public enum USDExporter {
 
         if !room.fixedFeatures.isEmpty {
             writer.define("/Room/Features", type: "Xform")
-            for (feature, name) in zip(room.fixedFeatures, USDNames.primNames(for: room.fixedFeatures.map(\.id))) {
+            for (index, name) in USDNames.primNames(for: room.fixedFeatures.map(\.id)).enumerated() {
+                let feature = room.fixedFeatures[index]
                 var mesh = MeshData()
-                mesh.addPrism(Prism(feature.footprint, bottom: 0, top: feature.height))
-                try writer.mesh("/Room/Features/\(name)", mesh, material: "Feature", displayName: feature.id)
+                mesh.addPrism(Prism(feature.footprint, bottom: feature.bottom, top: feature.top))
+                try writer.mesh(
+                    "/Room/Features/\(name)", mesh, material: featureMaterials[index], displayName: feature.id)
             }
         }
 
@@ -490,6 +484,22 @@ private struct SurfaceImageUse {
     var quarterTurns: Int { wall.quarterTurns }
 }
 
+/// The flat materials of one sort of surface, one per distinct look in order of first use: `Wall`, `Wall_2`, ….
+private struct LookMaterials {
+    let base: String
+    private(set) var looks: [Palette.Look] = []
+
+    init(base: String) { self.base = base }
+
+    /// The name of the look's material, added when it is new.
+    mutating func name(of look: Palette.Look) -> String {
+        if !looks.contains(look) { looks.append(look) }
+        return name(at: looks.firstIndex(of: look) ?? 0)
+    }
+
+    func name(at index: Int) -> String { index == 0 ? base : "\(base)_\(index + 1)" }
+}
+
 /// What makes two image materials the same: the file, the surface's roughness and opacity, and whether the image is
 /// stretched (clamped) or tiled (repeated; decision 1185).
 private struct ImageMaterialKey: Equatable {
@@ -511,8 +521,8 @@ private struct ImageMaterialKey: Equatable {
     }
 }
 
-/// What an export noted: a model drawn as a box and why, a model referenced through its first root prim with a mesh for want of a
-/// `defaultPrim`.
+/// What an export noted: a model drawn as a box and why, a feature's image not drawn, a model referenced through its
+/// first root prim with a mesh for want of a `defaultPrim`.
 public struct USDExportResult: Sendable, Equatable {
     public var notes: [String]
 
@@ -571,6 +581,13 @@ private struct StageWriter {
         material.makeAttribute(named: USDToken("outputs:surface"), as: .token, custom: false).connections = [
             USDLayer.Path("\(path)/Surface.outputs:surface")
         ]
+    }
+
+    /// A matte material for each of `materials`' looks.
+    func materials(_ materials: LookMaterials, opacity: Double = 1) {
+        for (index, look) in materials.looks.enumerated() {
+            material(materials.name(at: index), color: look.color, roughness: look.roughness, opacity: opacity)
+        }
     }
 
     /// A material at `/Room/Looks/<name>` whose diffuse color is the image at `file`, placed by the mesh's `st`

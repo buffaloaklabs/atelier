@@ -326,7 +326,8 @@ public struct ProjectStore: Sendable {
     /// Refuses, writing nothing: `roomChanged` when `room.json` no longer holds `update.expected` (both compared
     /// validated; the file is read once, so the before file holds exactly the room compared); `variantsChanged` when the
     /// manifest's variants or active variant are no longer `update.expectedVariants` and `expectedActiveVariant`, or a
-    /// copied variant's layout is no longer the one its copy was made from; `invalid` when the new room does not
+    /// copied variant's layout is no longer the one its copy was made from, or a layout has come to face one of
+    /// `update.goneFeatures`, or can no longer be read while there are any; `invalid` when the new room does not
     /// validate, or a new variant's layout does not validate in it; `roomIDChanged` for another `id`; `wrongRoom` for a
     /// layout of another room; `variantExists` for a name the project or another new variant already has. Unlike
     /// `replaceRoom`, an existing variant whose layout no longer validates is allowed: it stays as it is, beside its
@@ -367,10 +368,20 @@ public struct ProjectStore: Sendable {
             if let active = update.expectedActiveVariant, original.activeVariant != active { throw .variantsChanged }
             for (name, source) in update.copiedFrom {
                 guard let info = original.variants.first(where: { $0.name == name }),
-                    let file = try? checkedFile(info),
-                    let stored = try? self.read(Layout.self, from: file, supported: Layout.currentSchemaVersion),
+                    let stored = rawLayout(info),
                     (try? stored.validated(in: current)) == (try? source.validated(in: current))
                 else { throw .variantsChanged }
+            }
+            if !update.goneFeatures.isEmpty {
+                for info in original.variants {
+                    guard let layout = rawLayout(info) else {
+                        guard update.unreadVariants.contains(info.name) else { throw .variantsChanged }
+                        continue
+                    }
+                    for case .feature(let id)? in layout.zones.map(\.focalPoint) {
+                        guard update.goneFeatures[id]?.contains(info.name) ?? true else { throw .variantsChanged }
+                    }
+                }
             }
             var names = Set(original.variants.map(\.name))
             var valid: [(name: String, layout: Layout)] = []
@@ -506,21 +517,31 @@ public struct ProjectStore: Sendable {
     /// Every variant's layout as its file holds it, read without validation, so a layout an earlier update left invalid
     /// is read too; a file that does not decode is left out. For the IDs an update must not reuse (decision 1054).
     public func rawLayouts() -> [Layout] {
+        rawLayoutsByVariant().map(\.layout)
+    }
+
+    /// `rawLayouts()`, each with its variant's name, in manifest order.
+    public func rawLayoutsByVariant() -> [(variant: String, layout: Layout)] {
         guard let manifest = try? manifest() else { return [] }
-        return manifest.variants.compactMap(rawLayout)
+        return rawLayouts(in: manifest)
+    }
+
+    /// The closet IDs the ignored findings of this room's layouts name, over every variant that can be read. A new closet
+    /// takes none of them, or an ignore of a closet since removed would cover it (decision 1432).
+    public func closetIDsNamedByIgnores() throws(ProjectStoreError) -> Set<String> {
+        let layouts = rawLayouts(in: try manifest()).map(\.layout)
+        return Set(layouts.flatMap { $0.ignoredFindings ?? [] }.compactMap(\.identity.closetID))
+    }
+
+    /// `manifest`'s variants whose layouts can be read, each with its name, in order.
+    private func rawLayouts(in manifest: ProjectManifest) -> [(variant: String, layout: Layout)] {
+        manifest.variants.compactMap { info in rawLayout(info).map { (info.name, $0) } }
     }
 
     /// The variant's layout read without validation; `nil` when its file does not decode.
     private func rawLayout(_ info: VariantInfo) -> Layout? {
         guard let file = try? checkedFile(info) else { return nil }
         return try? read(Layout.self, from: file, supported: Layout.currentSchemaVersion)
-    }
-
-    /// The closet IDs the ignored findings of this room's layouts name, over every variant that can be read. A new closet
-    /// takes none of them, or an ignore of a closet since removed would cover it (decision 1432).
-    public func closetIDsNamedByIgnores() throws(ProjectStoreError) -> Set<String> {
-        let layouts = try manifest().variants.compactMap(rawLayout)
-        return Set(layouts.flatMap { $0.ignoredFindings ?? [] }.compactMap(\.identity.closetID))
     }
 
     /// Every earlier room an update kept, `room-before-*.json`, read without validation; for the IDs an update must not
@@ -1026,6 +1047,11 @@ public struct RoomUpdateWrite: Sendable {
     public var expectedActiveVariant: String?
     /// Each copied variant's layout as it was read for the copy, by name; each must still be what its file holds.
     public var copiedFrom: [String: Layout]
+    /// Each fixed feature of `expected` that `room` lacks, by its ID, to the variants whose layouts faced it when the
+    /// update was planned; no other may face it now (decision 1375).
+    public var goneFeatures: [String: [String]] = [:]
+    /// The variants whose layouts could not be read when the update was planned.
+    public var unreadVariants: [String] = []
 
     public init(
         room: Room, expected: Room, variants: [NewVariant], activeVariant: String?, record: RoomUpdateRecord,

@@ -125,8 +125,8 @@ extension Room {
         // Each covering stays on the opening it names, in the openings' order (decision 881).
         room.coverings = coverings?.sorted(by: movedOpenings)
         room.fixedFeatures = features
-        // Written at the lowest version that holds it (decisions 364, 761, 860, 881 and 1311), once a too-new version
-        // has been reported.
+        // Written at the lowest version that holds it (decisions 364, 761, 860, 881, 1311 and 1361), once a
+        // too-new version has been reported.
         if schemaVersion >= 1 && schemaVersion <= Room.currentSchemaVersion {
             room.schemaVersion = room.lowestSchemaVersion
         }
@@ -337,6 +337,7 @@ extension Room {
 
     private func validatedFeatures(inside polygon: Polygon?, into issues: inout IssueList) -> [FixedFeature] {
         var seen = Set<String>()
+        var featureOfUID: [String: String] = [:]
         var result: [FixedFeature] = []
         for (index, feature) in fixedFeatures.enumerated() {
             let path = "/fixedFeatures/\(index)"
@@ -359,9 +360,43 @@ extension Room {
                         "faces a wall; a fireplace's front (local +z) must face into the room")
                 }
             }
+            checkCabinetry(of: feature, at: path, into: &issues)
+            if let sourceUID = feature.sourceUID?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                if sourceUID.isEmpty {
+                    issues.add("\(path)/sourceUID", "is empty")
+                } else if let earlier = featureOfUID[sourceUID] {
+                    issues.add("\(path)/sourceUID", "duplicates fixed feature '\(earlier)'")
+                } else {
+                    featureOfUID[sourceUID] = feature.id
+                }
+            }
             result.append(feature)
         }
         return result
+    }
+
+    /// A feature's elevation and finishes (decision 1362). Its top is checked against the ceiling only when it has an
+    /// elevation, so a room from before cabinetry gains no issue, and only when its height is valid, so a bad height is
+    /// reported once.
+    private func checkCabinetry(of feature: FixedFeature, at path: String, into issues: inout IssueList) {
+        if let elevation = feature.elevation, issues.checkFinite(elevation, at: "\(path)/elevation") {
+            if elevation < 0 {
+                issues.add("\(path)/elevation", "is negative")
+            } else if feature.height.isFinite, feature.height > 0, feature.top > openingLimit + geometryTolerance {
+                issues.add("\(path)/elevation", "puts the feature's top above the ceiling")
+            }
+        }
+        if feature.counterFinish != nil, !feature.kind.takesCounter {
+            let kind = feature.kind.rawValue
+            issues.add("\(path)/counterFinish", "\(article(kind)) \(kind) takes no counter finish")
+        }
+        for (name, finish) in [("bodyFinish", feature.bodyFinish), ("counterFinish", feature.counterFinish)] {
+            guard let finish else { continue }
+            finish.check(at: "\(path)/\(name)", into: &issues)
+            if let image = finish.image, image.tile == nil {
+                issues.add("\(path)/\(name)/image", "a feature's image must be tiled")
+            }
+        }
     }
 }
 

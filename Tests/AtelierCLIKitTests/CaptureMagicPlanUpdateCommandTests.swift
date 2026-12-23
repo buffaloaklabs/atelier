@@ -2,6 +2,7 @@ import ArgumentParser
 import AtelierCore
 import AtelierStudio
 import Foundation
+import Synchronization
 import Testing
 
 @testable import AtelierCLIKit
@@ -94,6 +95,57 @@ struct CaptureMagicPlanUpdateCommandTests {
         #expect(try house.store(forRoom: slug).room().fixedFeatures.map(\.kind) == [.fireplace, .radiator])
     }
 
+    /// The lines a run prints of its reviews.
+    private final class Lines: Sendable {
+        private let lines = Mutex<[String]>([])
+        var all: [String] { lines.withLock { $0 } }
+        func add(_ line: String) { lines.withLock { $0.append(line) } }
+    }
+
+    private func printed(_ directory: URL, _ extra: [String]) throws -> [String] {
+        let lines = Lines()
+        var run = try command(directory, extra)
+        try CaptureCommand.Magicplan.$output.withValue(lines.add) { try run.run() }
+        return lines.all
+    }
+
+    @Test func whatIsGoneFromThePlanIsRemovedOnlyWithAcceptFeatures() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let pair = try SyntheticMagicPlanUpdate.pair(
+            of: try FixtureCatalog(root: fixtures).room("living-rect").validated(), cabinets: true)
+        try pair.before.write(to: directory.appending(path: "before"))
+        try pair.after.write(to: directory.appending(path: "after"))
+        let house = try House.openOrCreate(at: directory.appending(path: "house"), name: "Made-up House")
+        let library = ImportLibrary(house: house)
+        let record = try library.create(
+            from: directory.appending(path: "before"), at: Date(timeIntervalSince1970: 1_790_000_000))
+        let gone = SyntheticMagicPlanUpdate.CabinetUID.gone
+        let slug = try library.add(
+            0, of: record.id, name: "Made-up Living", ceilingHeight: record.rooms[0].room.ceilingHeight,
+            roomType: .livingRoom, features: [gone]
+        ).slug
+        let store = try house.store(forRoom: slug)
+        let left = "baseCabinet-1: no longer in the plan, left in the room"
+        let hint = "  Run again with --accept-features to remove baseCabinet-1."
+
+        let earlier = try snapshot(house.url)
+        var lines = try printed(directory, ["--dry-run"])
+        #expect(lines.contains { $0.hasSuffix(left) } && lines.last == hint, "\(lines)")
+        lines = try printed(directory, ["--dry-run", "--accept-features"])
+        #expect(lines.contains { $0.hasSuffix("baseCabinet-1: no longer in the plan, removed") }, "\(lines)")
+        #expect(lines.last == "  Would remove baseCabinet-1." && !lines.contains(hint))
+        #expect(try snapshot(house.url) == earlier)
+
+        lines = try printed(directory, [])
+        #expect(lines.contains { $0.hasSuffix(left) } && lines.last == hint, "\(lines)")
+        // It keeps its uid, so a later run can still take it out.
+        #expect(try store.room().fixedFeatures.map(\.sourceUID) == [gone])
+        lines = try printed(directory, ["--accept-features"])
+        #expect(!lines.contains(hint) && !lines.contains { $0.contains("Would remove") })
+        #expect(try store.room().fixedFeature("baseCabinet-1") == nil)
+    }
+
     @Test func nothingToUpdateExitsZero() throws {
         let (directory, house, slug) = try setUp()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -159,7 +211,7 @@ struct CaptureMagicPlanUpdateCommandTests {
 
     @Test(arguments: [
         ["--update"], ["--house", "/nonexistent"], ["--update", "--house", "/x", "--output", "/y"],
-        ["--output", "/y", "--accept-features"], ["--output", "/y", "--dry-run"],
+        ["--accept-features"], ["--output", "/y", "--dry-run"],
         ["--update", "--house", "/x", "--found", "Made-up Living"], [], ["--output", "/y", "--take-magicplan"],
         ["--output", "/y", "--accept-name-matches"],
     ])

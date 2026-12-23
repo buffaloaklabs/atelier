@@ -59,7 +59,8 @@ public struct MagicPlanImporter: Sendable {
         }
     }
 
-    static func planData(at url: URL) throws(MagicPlanImportError) -> Data {
+    /// The bytes of the `plan.xml` at `url`, or in the folder at `url`.
+    public static func planData(at url: URL) throws(MagicPlanImportError) -> Data {
         try planFile(at: url).data
     }
 

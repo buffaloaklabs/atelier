@@ -64,9 +64,9 @@ public struct VariantInfo: Codable, Sendable, Equatable {
 /// (decision 1047), a finishes line holding a floor image or a tiled image version 13 (decision 1184), a
 /// `setZonePurpose` line or a line carrying the owner's `request` version 14 (decisions 1201 and 1202), a closet's
 /// answer (`addCloset`, `setCloset` or `removeCloset`) version 16 (decision 1312; 15 is held by another branch), an
-/// `ignoreFinding` or `restoreFinding` line version 17 (decision 1404) and a `setSurfaces` line holding a designer's
-/// finish version 19 (decision 1263; 18 is held by another branch), so an older build refuses any of them as written by
-/// a newer version rather than as malformed. A line that is two of these takes the higher version.
+/// `ignoreFinding` or `restoreFinding` line version 17 (decision 1404), a `featureFinishes` answer version 18 (decision
+/// 1364) and a `setSurfaces` line holding a designer's finish version 19 (decision 1263), so an older build refuses any
+/// of them as written by a newer version rather than as malformed. A line that is two of these takes the higher version.
 public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The newest line this build reads.
     public static let currentSchemaVersion = designerFinishSchemaVersion
@@ -104,6 +104,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     public static let closetSchemaVersion = 16
     /// The version an `ignoreFinding` or `restoreFinding` line is written at (decision 1404).
     public static let ignoredFindingsSchemaVersion = 17
+    /// The version a `featureFinishes` answer is written at (decision 1364).
+    public static let featureFinishesSchemaVersion = 18
     /// The version a `setSurfaces` line holding a designer's finish is written at (decision 1263).
     public static let designerFinishSchemaVersion = 19
 
@@ -219,11 +221,13 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     /// tiled image, `surfaceImageSchemaVersion` for other `surfaces` holding an image,
     /// `roomSurfacesSchemaVersion` for other `surfaces`, `doorLeavesSchemaVersion` for a `door` whose swing says its
     /// `leaves`, `passageAnswerSchemaVersion` for a `door` with no swing (a passage), `closetSchemaVersion` for a closet's
-    /// answer, else `roomAnswerSchemaVersion`.
+    /// answer, `featureFinishesSchemaVersion` for `featureFinishes`, else `roomAnswerSchemaVersion`.
     public static func schemaVersion(for answer: RoomAnswer) -> Int {
         switch answer {
         case .addCloset, .setCloset, .removeCloset:
             closetSchemaVersion
+        case .featureFinishes:
+            featureFinishesSchemaVersion
         case .surfaces(let surfaces) where surfaces?.hasFloorImageOrTile == true:
             tiledSurfacesSchemaVersion
         case .surfaces(let surfaces):

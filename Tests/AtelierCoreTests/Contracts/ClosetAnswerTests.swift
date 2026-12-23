@@ -182,8 +182,9 @@ struct ClosetAnswerTests {
 
     @Test func closetAnswersRoundTripAndTakeTheClosetHistoryVersion() throws {
         #expect(HistoryEntry.closetSchemaVersion == 16)
+        #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.designerFinishSchemaVersion)
         #expect(HistoryEntry.closetSchemaVersion < HistoryEntry.currentSchemaVersion)
-        #expect(HistoryEntry.currentSchemaVersion == 19)
+        #expect(HistoryEntry.ignoredFindingsSchemaVersion == 17)
         let door = NewClosetDoor(wallID: "wall-2", offset: 1.0, width: 0.8, height: RoomAnswer.standardDoorHeight)
         let answers: [(RoomAnswer, Set<String>)] = [
             (.addCloset(ClosetSamples.hallCloset(), door: door), ["type", "closet", "door"]),
@@ -219,7 +220,7 @@ struct ClosetAnswerTests {
         #expect(removeJSON.contains("\"type\" : \"removeCloset\""))
         #expect(removeJSON.contains("\"closetID\" : \"closet-1\""))
 
-        // A line one version newer is refused.
+        // A line one version newer than this build reads is refused.
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

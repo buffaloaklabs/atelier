@@ -33,7 +33,8 @@ struct FeatureProposalsTests {
 
     @Test(arguments: [
         ("fireplace", FixedFeature.Kind.fireplace), ("radiator", .radiator), ("column", .column), ("pillar", .column),
-        ("furnace", .other), ("basecabinet", .builtIn), ("kitchenisland", .builtIn), ("counterkitchen", .builtIn),
+        ("furnace", .other), ("basecabinet", .baseCabinet), ("kitchenisland", .island),
+        ("counterkitchen", .baseCabinet),
     ])
     func floorFixturesAreFeatures(symbol: String, kind: FixedFeature.Kind) {
         guard case .feature(let found, _) = MagicPlanFurnitureKinds.entry(for: symbol) else {
@@ -45,7 +46,7 @@ struct FeatureProposalsTests {
     }
 
     @Test func wallMountedFixturesStayNotPieces() {
-        for symbol in ["wallcabinet", "ceilinglight", "toilet", "stove"] {
+        for symbol in ["ceilinglight", "toilet", "stove"] {
             guard case .notAPiece = MagicPlanFurnitureKinds.entry(for: symbol) else {
                 Issue.record("\(symbol) is not a fixture")
                 continue
@@ -124,13 +125,13 @@ struct FeatureProposalsTests {
 
     @Test func aStemMatchIsListedUncheckedAndAnUnmappedSymbolIsOnlyCounted() throws {
         let (reading, _) = try reading([
-            .plain("basecabinet15.us", width: 0.6, depth: 0.6, at: Vec2(x: 1, z: 2)),
+            .plain("radiator2.us", width: 0.6, depth: 0.6, at: Vec2(x: 1, z: 2)),
             .plain("madeupplinth", width: 0.5, depth: 0.5, at: Vec2(x: 3, z: 2)),
             .plain("sofa", width: 2, depth: 0.9, at: Vec2(x: 2.5, z: 2)),
             .plain("toilet", width: 0.4, depth: 0.7, at: Vec2(x: 4, z: 2)),
         ])
-        #expect(reading.proposals.map(\.symbol) == ["basecabinet15.us"])
-        #expect(reading.proposals.map(\.feature.kind) == [.builtIn])
+        #expect(reading.proposals.map(\.symbol) == ["radiator2.us"])
+        #expect(reading.proposals.map(\.feature.kind) == [.radiator])
         #expect(reading.proposals.allSatisfy { $0.placement == .placed && !$0.isRecommended && !$0.isExact })
         #expect(reading.others == 1)
     }

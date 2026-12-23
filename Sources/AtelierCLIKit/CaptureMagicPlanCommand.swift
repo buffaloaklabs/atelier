@@ -18,7 +18,9 @@ extension CaptureCommand {
                 never had (its defaults, to measure) and, for a room that does not validate, its problems; then \
                 MagicPlan's proposals for each door and the room's type, which a person confirms in the studio, and the \
                 plan-wide log. Under a room it lists the closets its doors open into, each also written as a room of its \
-                own; with --attach-closets each is written inside its room's file instead (decision 1325). Exit 0; 1 \
+                own; with --attach-closets each is written inside its room's file instead (decision 1325). It lists the \
+                fixed objects MagicPlan places in the room, such as cabinets, by run, and where each lands; the files \
+                hold none of them unless --accept-features brings in the recommended ones (decision 1374). Exit 0; 1 \
                 when the import fails; 2 on a usage error.
 
                 With --update and --house, updates instead the rooms the house already holds from an earlier MagicPlan \
@@ -27,7 +29,9 @@ extension CaptureCommand {
                 objects, pieces, answers carried and dropped, finishes and what happens to each layout) and, without \
                 --dry-run, applies it: the room replaced in place, a layout that no longer passes repaired into a new \
                 variant beside the old, the room's furniture added to the catalog. Fixed objects are brought in only \
-                with --accept-features. Where a value you set and MagicPlan's number conflict, the command keeps \
+                with --accept-features, and so are those that came from MagicPlan and are gone from the plan taken out \
+                of the room, unless a layout faces one or cannot be read; without it the command says which it would \
+                take out, and leaves them. Where a value you set and MagicPlan's number conflict, the command keeps \
                 yours unless --take-magicplan is given, and prints each; the app's review instead selects \
                 MagicPlan's when MagicPlan changed its number, so a --dry-run may differ from what the review proposes. \
                 A room matched only by name is updated only with --room naming it or --accept-name-matches. Exit 0 when updated or nothing to update; 1 when an update is refused or fails; \
@@ -65,7 +69,11 @@ extension CaptureCommand {
         @Flag(help: "With --update, print the review and write nothing.")
         var dryRun = false
 
-        @Flag(help: "With --update, bring in the fixed objects MagicPlan names exactly.")
+        @Flag(
+            help: """
+                Bring in the recommended fixed objects: cabinets, and those MagicPlan names exactly. With --update, also \
+                take out those gone from the plan.
+                """)
         var acceptFeatures = false
 
         @Flag(help: "With --update, take MagicPlan's number where it conflicts with yours; without it, yours are kept.")
@@ -88,8 +96,8 @@ extension CaptureCommand {
             } else {
                 for (isSet, name) in [
                     (house != nil, "--house"), (room != nil, "--room"), (found != nil, "--found"),
-                    (dryRun, "--dry-run"), (acceptFeatures, "--accept-features"),
-                    (takeMagicplan, "--take-magicplan"), (acceptNameMatches, "--accept-name-matches"),
+                    (dryRun, "--dry-run"), (takeMagicplan, "--take-magicplan"),
+                    (acceptNameMatches, "--accept-name-matches"),
                 ] where isSet {
                     throw ValidationError("\(name) needs --update.")
                 }
@@ -106,8 +114,10 @@ extension CaptureCommand {
             guard let output else { throw ExitCode(2) }
             var standardError = StandardError()
             let result: MagicPlanImport
+            let planXML: Data
             do {
-                result = try MagicPlanImporter(capturedAt: Date()).importPlan(at: URL(fileURLWithPath: input))
+                planXML = try MagicPlanImporter.planData(at: URL(fileURLWithPath: input))
+                result = try MagicPlanImporter(capturedAt: Date()).importPlan(planXML: planXML)
             } catch {
                 print(error.description, to: &standardError)
                 throw ExitCode.failure
@@ -125,10 +135,14 @@ extension CaptureCommand {
             }
             let folder = URL(fileURLWithPath: output)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let closets = attachClosets ? ClosetsInRooms(result.rooms) : nil
+            let features = FeaturesInRooms(
+                result.rooms, readings: FeatureReading.read(planXML: planXML, rooms: result.rooms),
+                accepting: acceptFeatures)
+            let closets = attachClosets ? ClosetsInRooms(features.rooms) : nil
             var taken = Set<String>()
+            var written: [Int] = []
             for index in indices {
-                var found = result.rooms[index]
+                var found = features.rooms[index]
                 // A closet written inside its rooms keeps its name taken, so the other files are named alike either way.
                 var stem = found.extracted.room.id
                 var number = 1
@@ -139,9 +153,13 @@ extension CaptureCommand {
                 taken.insert(stem)
                 if let room = closets?.rooms[index] { found.extracted.room = room }
                 let parents = closets?.parents[index]
-                for line in Self.lines(found, stem: stem, insideRooms: parents) { print(line) }
-                for reason in closets?.refusals[index] ?? [] { print("  \(reason)") }
-                guard found.issues.isEmpty, parents == nil else { continue }
+                for line in Self.lines(found, stem: stem, insideRooms: parents) { Self.output(line) }
+                for reason in closets?.refusals[index] ?? [] { Self.output("  \(reason)") }
+                let isWritten = found.issues.isEmpty && parents == nil
+                for line in features.lines(for: index, isWritten: isWritten) { Self.output(line) }
+                if parents != nil, let left = features.leftBehind(by: index) { Self.output("  \(left)") }
+                guard isWritten else { continue }
+                written.append(index)
                 try ContractCoding.encoder.encode(found.extracted.room).write(
                     to: folder.appending(path: "\(stem).room.json"), options: .atomic)
                 if log {
@@ -149,8 +167,9 @@ extension CaptureCommand {
                         to: folder.appending(path: "\(stem).log.json"), options: .atomic)
                 }
             }
-            print("Plan:")
-            for entry in result.log.entries { print("  \(entry)") }
+            Self.output("Plan:")
+            for entry in result.log.entries { Self.output("  \(entry)") }
+            if let hint = features.hint(for: written) { Self.output(hint) }
         }
 
         /// `--update`: matches, reviews and (without `--dry-run`) applies each room's update.
@@ -247,13 +266,14 @@ extension CaptureCommand {
                             + "--room \(match.slug), or pass --accept-name-matches.")
                     continue
                 }
-                var choices = RoomUpdateChoices.defaults
+                var choices = RoomUpdateChoices(gone: acceptFeatures ? .remove : .leave)
                 let review: RoomUpdateReview
                 do {
                     // Fixed objects only with --accept-features, then the recommended ones (decision 1056); every
                     // conflicting value is the owner's unless --take-magicplan (decision 1052).
                     let first = try RoomUpdater.review(
-                        record: record, match: match, house: target, checkingLayouts: false, planXML: planXML)
+                        record: record, match: match, house: target, choices: choices, checkingLayouts: false,
+                        planXML: planXML)
                     choices.features = Dictionary(
                         first.plan.proposals.map { ($0.id, acceptFeatures && $0.isRecommended) },
                         uniquingKeysWith: { first, _ in first })
@@ -268,13 +288,14 @@ extension CaptureCommand {
                     failed = true
                     continue
                 }
-                for line in Self.reviewLines(review) { print(line) }
+                for line in Self.reviewLines(review) { Self.output(line) }
                 for conflict in review.plan.conflicts {
                     print(
                         "  Kept \(conflict.keepsOld ? "yours" : "MagicPlan's") for \(RoomUpdateText.value(conflict.value)): "
                             + "yours \(Length.feetAndInches(conflict.old)), MagicPlan's \(Length.feetAndInches(conflict.new))"
                             + (conflict.keepsOld ? " (--take-magicplan takes MagicPlan's)" : ""))
                 }
+                for line in Self.removalLines(review.plan, dryRun: dryRun) { Self.output(line) }
                 guard !dryRun else { continue }
                 guard review.canApply else {
                     print("  Not updated: the updated room would not validate.", to: &standardError)
@@ -298,6 +319,19 @@ extension CaptureCommand {
             if failed { throw ExitCode.failure }
         }
 
+        /// Prints a line of a plan's rooms or of an update's review; a test binds its own.
+        @TaskLocal static var output: @Sendable (String) -> Void = { print($0) }
+
+        /// What an update takes out, for a dry run, and what it leaves that --accept-features would take out.
+        static func removalLines(_ plan: RoomUpdatePlan, dryRun: Bool) -> [String] {
+            var lines: [String] = []
+            if dryRun, let removals = RoomUpdateText.wouldRemove(plan) { lines.append("  \(removals).") }
+            if let left = RoomUpdateText.leftThoughGone(plan) {
+                lines.append("  Run again with --accept-features to remove \(left).")
+            }
+            return lines
+        }
+
         /// The review of one room's update, as the command prints it.
         static func reviewLines(_ review: RoomUpdateReview) -> [String] {
             var lines = ["", RoomUpdateText.title(review), RoomUpdateText.match(review)]
@@ -308,6 +342,80 @@ extension CaptureCommand {
                 }
             }
             return lines
+        }
+
+        /// The fixed objects of a plan's rooms, brought in for `--accept-features` (decision 1374).
+        struct FeaturesInRooms {
+            /// The rooms found, each with its recommended fixed objects when they are accepted.
+            var rooms: [MagicPlanImport.Found]
+            var readings: [FeatureReading]
+            /// The proposals brought in, by the room's index; `nil` when they are not accepted.
+            var accepted: [Int: Set<String>]?
+            /// Why a room took none, in words, by its index.
+            var refusals: [Int: String] = [:]
+
+            /// A room that does not validate is not written, so it takes none; one that would not validate with them
+            /// stays as it was.
+            init(_ found: [MagicPlanImport.Found], readings: [FeatureReading], accepting: Bool) {
+                rooms = found
+                self.readings = readings
+                guard accepting else { return }
+                var accepted: [Int: Set<String>] = [:]
+                for (index, reading) in readings.enumerated() where found[index].issues.isEmpty {
+                    let chosen = Set(reading.proposals.filter(\.isRecommended).map(\.id))
+                    guard !chosen.isEmpty else { continue }
+                    let (room, issues) = reading.adding(chosen, to: found[index].extracted.room).normalized()
+                    if let first = issues.first {
+                        refusals[index] = first.description
+                    } else {
+                        rooms[index].extracted.room = room
+                        accepted[index] = chosen
+                    }
+                }
+                self.accepted = accepted
+            }
+
+            /// "Fixed objects:", then each group and its proposals; nothing for a room without any. A room that gets no
+            /// file of its own (`isWritten` false) brings none in.
+            func lines(for index: Int, isWritten: Bool = true) -> [String] {
+                let reading = readings[index]
+                guard !reading.proposals.isEmpty else { return [] }
+                let room = rooms[index].extracted.room
+                let brought = accepted.map { isWritten ? $0[index] ?? [] : [] }
+                let byID = Dictionary(reading.proposals.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                var lines = [
+                    "  Fixed objects"
+                        + (brought.map { ", \($0.count) of \(reading.proposals.count) brought in" } ?? "") + ":"
+                ]
+                for group in FeatureProposalGroups.groups(of: reading, in: room) {
+                    let isRun = group.proposalIDs.count > 1
+                    if isRun { lines.append("    \(group.title)") }
+                    for proposal in group.proposalIDs.compactMap({ byID[$0] }) {
+                        var line = FeatureProposalGroups.line(for: proposal, in: room)
+                        if let brought, proposal.placement == .placed, !brought.contains(proposal.id) {
+                            line += ": \(RoomUpdateText.whyNotBroughtIn(proposal.placement))"
+                        }
+                        lines.append((isRun ? "      " : "    ") + line)
+                    }
+                }
+                lines += RoomUpdateText.notBroughtOver(wallMounted: reading.wallMounted, others: reading.others)
+                    .map { "    " + $0 }
+                if let reason = refusals[index] { lines.append("    Not brought in: \(reason)") }
+                return lines
+            }
+
+            /// What the closet at `index` leaves behind when it is written inside another room (decision 1380).
+            func leftBehind(by index: Int) -> String? {
+                ClosetText.builtInsLeft(rooms[index].extracted.room.name, readings[index])
+            }
+
+            /// What `--accept-features` would bring into the rooms at `indices`; `nil` when it was given or would bring
+            /// in nothing.
+            func hint(for indices: [Int]) -> String? {
+                let count = indices.map { readings[$0].proposals.filter(\.isRecommended).count }.reduce(0, +)
+                guard accepted == nil, count > 0 else { return nil }
+                return "Run again with --accept-features to bring in \(count) fixed object\(count == 1 ? "" : "s")."
+            }
         }
 
         /// The closets of a plan's rooms put inside them, for `--attach-closets` (decision 1325).
@@ -395,7 +503,10 @@ extension CaptureCommand {
                 lines.append("  \(warnings.count) warning(s):")
                 lines += warnings.map { "    \($0)" }
             }
-            lines += CaptureCommand.Extract.gapSummary(room).map { "  " + $0 }
+            // Only a room with a file of its own has gaps to fill in it.
+            if found.issues.isEmpty && insideRooms == nil {
+                lines += CaptureCommand.Extract.gapSummary(room).map { "  " + $0 }
+            }
             if !found.unconfirmed.isEmpty {
                 lines.append("  Unconfirmed (MagicPlan never had a value; measure it):")
                 lines += found.unconfirmed.map { "    - " + unconfirmedText($0, in: room) }
@@ -435,7 +546,8 @@ extension CaptureCommand {
                 room as it is to --output, and to --after the plan after the owner corrected it in MagicPlan, with a \
                 wall moved, a wall split, the ceiling raised, a window moved, a window removed, a door added, a \
                 fireplace and a radiator placed and two pieces of furniture, the uids kept, for trying an update \
-                (capture magicplan --update).
+                (capture magicplan --update). With --cabinets too, the pair has a cabinet that stays, one moved, \
+                one gone and one new, in place of the cabinets --cabinets adds to one plan.
                 """
         )
 
@@ -450,6 +562,13 @@ extension CaptureCommand {
 
         @Flag(help: "Add a reach-in closet behind the first bedroom's first closet door, as MagicPlan draws one.")
         var closets = false
+
+        @Flag(
+            help: """
+                Add made-up kitchen cabinets to the first room, along its longest wall without an opening: five base \
+                cabinets, three wall cabinets, an island and an object named only by an ID.
+                """)
+        var cabinets = false
 
         @Option(help: "Also write the room's made-up after plan into this folder; needs exactly one --room.")
         var after: String?
@@ -476,7 +595,7 @@ extension CaptureCommand {
             if let after {
                 let pair: (before: SyntheticMagicPlanExport, after: SyntheticMagicPlanExport)
                 do {
-                    pair = try SyntheticMagicPlanUpdate.pair(of: fixtureRooms[0])
+                    pair = try SyntheticMagicPlanUpdate.pair(of: fixtureRooms[0], cabinets: cabinets)
                 } catch {
                     var standardError = StandardError()
                     print(error.description, to: &standardError)
@@ -487,7 +606,7 @@ extension CaptureCommand {
                 print("Wrote a made-up MagicPlan plan.xml of \(rooms[0]) to \(output) and its after plan to \(after)")
                 return
             }
-            let export =
+            var export =
                 if traps {
                     SyntheticMagicPlanExport.withTraps(fixtureRooms)
                 } else if closets {
@@ -495,6 +614,13 @@ extension CaptureCommand {
                 } else {
                     SyntheticMagicPlanExport.row(of: fixtureRooms)
                 }
+            if cabinets {
+                do {
+                    try export.addCabinets()
+                } catch {
+                    throw ValidationError("\(rooms[0]): \(error.description)")
+                }
+            }
             let folder = URL(fileURLWithPath: output)
             try export.write(to: folder)
             print("Wrote a made-up MagicPlan plan.xml of \(rooms.joined(separator: ", ")) to \(folder.path)")

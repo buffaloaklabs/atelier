@@ -145,4 +145,25 @@ struct MagicPlanPlanFileTests {
             """)
         #expect(missing.floors[0].rooms[0].problems.first == "point 1: no interior_y")
     }
+
+    /// Kept for the owner's check alone, which prints them with counts (decision 1373).
+    @Test func attributeNamesAndValueKeysAreKept() throws {
+        let export = SyntheticMagicPlanExport(floors: [
+            .init(
+                floorType: 0,
+                rooms: [
+                    .init(
+                        type: "Kitchen", origin: .zero,
+                        points: [Vec2(x: 0, z: 0), Vec2(x: 4, z: 0), Vec2(x: 4, z: 3), Vec2(x: 0, z: 3)],
+                        items: [
+                            .init(
+                                element: .door, symbolID: "wallcabinet", wallIndex: 0, u: 0.5, width: 0.6, height: 0.7,
+                                sill: 1.4)
+                        ], furniture: [.plain("basecabinet", width: 0.6, depth: 0.6)])
+                ])
+        ])
+        let room = try MagicPlanPlanFile(data: Data(export.planXML().utf8)).floors[0].rooms[0]
+        #expect(room.furniture[0].attributeNames == ["angle", "depth", "symbolInstance", "type", "width", "x", "y"])
+        #expect(room.items[0].valueKeys == ["distanceUnit", "wallItemDistanceToFloor", "wallItemHeight"])
+    }
 }

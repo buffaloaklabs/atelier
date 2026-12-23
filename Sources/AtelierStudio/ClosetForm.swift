@@ -30,7 +30,8 @@ public struct ClosetForm: Sendable, Equatable {
     // MARK: Opening the form
 
     /// A new closet behind `openingID`, or behind a new door centered on `wallID`. With neither, the door goes on the
-    /// first wall where the form has no problem, or on the room's first wall when each has one.
+    /// first wall where the form has no problem and no built-in stands in front of the door, else the first with no
+    /// problem, or on the room's first wall when each has one.
     public static func adding(to room: Room, behind openingID: String?, onWall wallID: String?) -> ClosetForm {
         if let openingID, let opening = room.opening(openingID) {
             return ClosetForm(
@@ -38,8 +39,9 @@ public struct ClosetForm: Sendable, Equatable {
                 lengths: .standard(doorWidth: opening.width), ceiling: room.ceilingHeight, isRectangle: true)
         }
         if let wall = wallID.flatMap({ room.wall($0) }) { return adding(to: room, onWall: wall) }
-        let forms = room.walls.lazy.map { adding(to: room, onWall: $0) }
-        return forms.first { $0.problem(in: room) == nil } ?? adding(to: room, onWall: room.walls.first)
+        let forms = room.walls.map { adding(to: room, onWall: $0) }.filter { $0.problem(in: room) == nil }
+        return forms.first { $0.builtInsBeforeNewDoor(in: room).isEmpty } ?? forms.first
+            ?? adding(to: room, onWall: room.walls.first)
     }
 
     /// A new closet behind a new door centered on `wall`.
@@ -182,6 +184,26 @@ public struct ClosetForm: Sendable, Equatable {
     public func newDoorNote(in room: Room) -> String? {
         guard case .new(let wallID, _, _) = door, let wall = room.wall(wallID) else { return nil }
         return ClosetText.newDoorNote(height: Self.newDoorHeight(on: wall))
+    }
+
+    /// Under a new door's fields: the built-ins that would stand in front of the door; `nil` when none would. Never a
+    /// problem, since the owner may be about to take them out.
+    public func blockedDoorNote(in room: Room) -> String? {
+        let builtIns = builtInsBeforeNewDoor(in: room)
+        return builtIns.isEmpty ? nil : ClosetText.blockedDoorNote(builtIns)
+    }
+
+    /// The IDs of the fixed features that stand within a foot of the wall in front of the new door, or hang there below
+    /// its top.
+    private func builtInsBeforeNewDoor(in room: Room) -> [String] {
+        guard let door = newDoor(in: room), let wall = room.wall(door.wallID) else { return [] }
+        let start = wall.start + wall.segment.direction * door.offset
+        let end = start + wall.segment.direction * door.width
+        let reach = wall.inwardNormal * 0.3048
+        let front = ConvexShape(vertices: [start, end, end + reach, start + reach])
+        return room.fixedFeatures
+            .filter { $0.bottom < door.height && $0.footprint.shape.overlaps(front, tolerance: 0.001) }
+            .map(\.id)
     }
 
     /// Under Depth: a door that swings into the closet and is wider than the closet is deep. Never a problem.

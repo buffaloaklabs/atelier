@@ -351,6 +351,7 @@
                     title: "Walls", color: FinishRow.wallsColor(room.surfaces),
                     text: FinishText.walls(room.surfaces, wallCount: room.walls.count), enabled: model.canChangeFinishes
                 ) { model.openFinishSheet(.room, .walls) }
+                BuiltInRows(model: model, room: room)
                 RoomCoveringRows(model: model)
                 Text(FinishText.approximate)
                     .font(.caption)
@@ -369,6 +370,27 @@
                     guard let roomType else { return }
                     Task { await model.setRoomType(roomType) }
                 })
+        }
+    }
+
+    /// The Room section's Built-ins group (decision 1377): what the bodies of each run's cabinets are finished in, by
+    /// kind, and of each other finished feature. Nothing in a room with none.
+    struct BuiltInRows: View {
+        let model: StudioModel
+        let room: Room
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            let rows = BuiltInFinishes.rows(in: room)
+            if !rows.isEmpty {
+                RoomSubheader(title: "Built-ins", colors: colors)
+                ForEach(rows) { row in
+                    FinishRow(
+                        title: row.title, chip: FinishRow.chip(row.body, size: 12), text: FinishText.builtIns(row.body),
+                        enabled: model.canChangeFinishes
+                    ) { model.openBuiltInFinishSheet(row: row) }
+                }
+            }
         }
     }
 
@@ -399,11 +421,33 @@
     /// than crowding the button.
     struct FinishRow: View {
         let title: String
-        let color: LabColor?
+        let chip: FinishChip
         let text: String
         let enabled: Bool
         let change: () -> Void
         @Environment(\.studioColors) private var colors
+
+        init(title: String, chip: FinishChip, text: String, enabled: Bool, change: @escaping () -> Void) {
+            self.title = title
+            self.chip = chip
+            self.text = text
+            self.enabled = enabled
+            self.change = change
+        }
+
+        init(title: String, color: LabColor?, text: String, enabled: Bool, change: @escaping () -> Void) {
+            self.init(
+                title: title, chip: FinishChip(color: color, size: 12), text: text, enabled: enabled, change: change)
+        }
+
+        /// The chip of several features' finish: its color, dots when they are not alike, or none.
+        static func chip(_ finish: BuiltInRow.Finish, size: CGFloat) -> FinishChip {
+            switch finish {
+            case .notSet: FinishChip(color: nil, size: size)
+            case .one(let finish): FinishChip(color: finish.shownColor, size: size)
+            case .mixed: FinishChip(color: nil, size: size, isMixed: true)
+            }
+        }
 
         /// The walls' chip: their own finish, else the first wall's that differs.
         static func wallsColor(_ surfaces: RoomSurfaces?) -> LabColor? {
@@ -424,7 +468,7 @@
                             .disabled(!enabled)
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        FinishChip(color: color, size: 12)
+                        chip
                             .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
                         Text(text)
                             .font(.callout)

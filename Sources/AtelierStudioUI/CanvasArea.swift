@@ -138,6 +138,10 @@
                                 wall: wall,
                                 mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))
                         }
+                        // The features the built-ins' sheet reaches (decision 1377).
+                        FeatureHighlight(
+                            features: model.highlightedFeatures, scene: scene,
+                            mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))
                         // What the closet sheet's fields describe, over the plan too (decision 1440).
                         if let sheet = model.closetSheet, sheet.slug == model.selectedRoom {
                             ClosetPreview(
@@ -431,6 +435,41 @@
             .stroke(colors.accent.opacity(0.85), style: StrokeStyle(lineWidth: 7, lineCap: .round))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+        }
+    }
+
+    /// Built-in features outlined in the accent over the plan, each as the plan draws it: dashed when it hangs overhead
+    /// (decision 1377).
+    struct FeatureHighlight: View {
+        let features: [FixedFeature]
+        let scene: PlanScene
+        let mapping: PlanMapping
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            ForEach(features, id: \.id) { feature in
+                let isOverhead = Self.isDrawnOverhead(feature.id, in: scene)
+                outline(feature).fill(colors.accent.opacity(isOverhead ? 0 : 0.2))
+                outline(feature).stroke(
+                    colors.accent.opacity(0.85),
+                    style: StrokeStyle(lineWidth: 3, dash: Self.dash(isOverhead: isOverhead)))
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+
+        /// Dashed over a feature the plan draws dashed.
+        static func dash(isOverhead: Bool) -> [CGFloat] { isOverhead ? [6, 4] : [] }
+
+        static func isDrawnOverhead(_ id: String, in scene: PlanScene) -> Bool {
+            scene.elements.contains { $0.subject == id && $0.style == .featureOverhead }
+        }
+
+        private func outline(_ feature: FixedFeature) -> Path {
+            Path { path in
+                path.addLines(feature.footprint.corners.compactMap(mapping.viewPoint))
+                path.closeSubpath()
+            }
         }
     }
 

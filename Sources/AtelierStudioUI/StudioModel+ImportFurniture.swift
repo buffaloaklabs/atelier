@@ -23,6 +23,7 @@
             importFurnitureRead = Task { [weak self] in
                 await previous?.value
                 await self?.readImportFurniture(record)
+                await self?.readClosetBuiltIns(record)
             }
         }
 
@@ -37,11 +38,17 @@
             }
             let library = importLibrary
             let catalog = pieceCatalog
+            let house = house
             let read = await Task.detached(priority: .userInitiated) {
-                () -> (furniture: MagicPlanFurniture?, pieces: Result<[Piece], PieceCatalogError>) in
+                () -> (
+                    furniture: MagicPlanFurniture?, pieces: Result<[Piece], PieceCatalogError>, names: SymbolNames
+                ) in
                 let furniture = library.planXML(of: record.id).flatMap { try? MagicPlanFurniture.read(planXML: $0) }
-                guard furniture != nil else { return (nil, .success([])) }
-                return (furniture, Result { () throws(PieceCatalogError) -> [Piece] in try catalog.pieces() })
+                guard furniture != nil else { return (nil, .success([]), .none) }
+                return (
+                    furniture, Result { () throws(PieceCatalogError) -> [Piece] in try catalog.pieces() },
+                    SymbolNames(house: house)
+                )
             }.value
             guard importReview?.record.id == record.id else { return }
             guard let furniture = read.furniture else {
@@ -54,7 +61,7 @@
             case .success(let read): pieces = read
             case .failure(let error): catalogProblem = "The pieces catalog could not be read: \(error.description)"
             }
-            let plan = FurnitureImportPlan(furniture: furniture, catalog: pieces)
+            let plan = FurnitureImportPlan(furniture: furniture, catalog: pieces, names: read.names)
             guard !plan.isEmpty else {
                 importFurniture = nil
                 return

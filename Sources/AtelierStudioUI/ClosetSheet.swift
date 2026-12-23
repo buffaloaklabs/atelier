@@ -124,6 +124,7 @@
                 length("From the wall's start", newDoor(\.offset))
                 length("Door width", newDoor(\.width))
                 if let note = form.newDoorNote(in: room) { self.note(note) }
+                if let note = form.blockedDoorNote(in: room) { self.note(note) }
             }
         }
 

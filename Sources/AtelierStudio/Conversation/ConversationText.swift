@@ -164,6 +164,25 @@ public enum ConversationText {
         "\(id) is not in this layout."
     }
 
+    /// "island-1 is built in, so it stays as it is. I can change only the furniture." (decision 1368).
+    static func builtIn(_ features: [FixedFeature]) -> String {
+        let (are, stay) = features.count == 1 ? ("is", "it stays as it is") : ("are", "they stay as they are")
+        return "\(named(features)) \(are) built in, so \(stay). I can change only the furniture."
+    }
+
+    /// "Did you mean cart-1 or the built-in island-1?" (decision 1368).
+    static func whichOrBuiltIn(_ items: [PlacedItem], _ features: [FixedFeature]) -> String {
+        "Did you mean \(items.map(\.id).joined(separator: ", ")) or the built-in \(named(features))?"
+    }
+
+    /// The features' IDs; of more than four, three and the rest counted.
+    private static func named(_ features: [FixedFeature]) -> String {
+        let ids = features.map(\.id)
+        guard ids.count > 4 else { return list(ids) }
+        let what = features.allSatisfy(\.kind.isCabinetry) ? "cabinets" : "built-ins"
+        return list(Array(ids.prefix(3)) + ["\(ids.count - 3) more \(what)"])
+    }
+
     /// "dining is not a zone in this layout."
     public static func notAZone(_ id: String) -> String {
         "\(id) is not a zone in this layout."

@@ -413,6 +413,56 @@ final class USDExporterClosetTests {
         #expect(!childNames(geometry, "/Room/Closets/closet_1").contains("Threshold_2"))
     }
 
+    // MARK: Cabinets beside a closet
+
+    /// Cabinets on both walls that a closet stands behind, one over the end of closet-1, where wall-3 changes its
+    /// thickness, and one hung there: each has its back on the wall's face, and no wall, closet or floor changes for them.
+    @Test func cabinetsBesideAClosetStandAgainstTheirWalls() throws {
+        let plain = try bedroom()
+        var room = plain
+        func cabinet(
+            _ id: String, _ kind: FixedFeature.Kind, _ center: Vec2, yaw: Double, elevation: Double? = nil
+        ) -> FixedFeature {
+            FixedFeature(
+                id: id, kind: kind,
+                footprint: OrientedBox(center: center, width: 0.5, depth: 0.6, yawDegrees: yaw), height: 0.7,
+                blocksFloor: elevation == nil, elevation: elevation,
+                bodyFinish: USDExporterCabinetryTests.green)
+        }
+        // wall-3 runs along x = 3.66 with closet-1 behind it from z = 1.99, its door from 2.14; wall-4 along z = 0 with
+        // closet-2's door from x = 0.2 to 0.96.
+        room.fixedFeatures = [
+            cabinet("baseCabinet-1", .baseCabinet, Vec2(x: 3.36, z: 1.88), yaw: 270),
+            cabinet("wallCabinet-1", .wallCabinet, Vec2(x: 3.36, z: 1.88), yaw: 270, elevation: 1.4),
+            cabinet("baseCabinet-2", .baseCabinet, Vec2(x: 1.22, z: 0.3), yaw: 0),
+        ]
+        room.schemaVersion = room.lowestSchemaVersion
+        room = try room.validated()
+        #expect(room.closets == plain.closets)
+        let geometry = try stage(room)
+        expectBounds(bounds(geometry, "/Room/Features/baseCabinet_1"), x: 3.06...3.66, y: 0...0.7, z: 1.63...2.13)
+        expectBounds(bounds(geometry, "/Room/Features/wallCabinet_1"), x: 3.06...3.66, y: 1.4...2.1, z: 1.63...2.13)
+        expectBounds(bounds(geometry, "/Room/Features/baseCabinet_2"), x: 0.97...1.47, y: 0...0.7, z: 0...0.6)
+        #expect(abs(bounds(geometry, "/Room/Walls/wall_3").min.x - 3.66) < 1e-6)
+        #expect(abs(bounds(geometry, "/Room/Walls/wall_4").max.z) < 1e-6)
+        #expect(wallPointsInside(room, geometry).isEmpty)
+
+        let before = try stage(plain)
+        for path in ["/Room/Walls", "/Room/Closets", "/Room/Floor"] {
+            #expect(
+                geometry.meshFaces(under: USDLayer.Path(path)).map { $0.faces.map(\.points) }
+                    == before.meshFaces(under: USDLayer.Path(path)).map { $0.faces.map(\.points) }, "\(path)")
+        }
+        // The doorway's floor stops at the wall's face, where the cabinet beside it stops too.
+        #expect(abs(bounds(geometry, "/Room/Closets/closet_2/Threshold_1").max.z) < 1e-6)
+        #expect(binding(geometry.stage, "/Room/Closets/closet_1/Threshold_1") == "/Room/Looks/Floor")
+        let wall = childNames(geometry, "/Room/Closets/closet_1/Walls")[0]
+        #expect(binding(geometry.stage, "/Room/Closets/closet_1/Walls/\(wall)") == "/Room/Looks/Wall")
+        let finished = binding(geometry.stage, "/Room/Features/baseCabinet_1")
+        #expect(finished != nil && finished != "/Room/Looks/Wall")
+        #expect(finished == binding(geometry.stage, "/Room/Features/baseCabinet_2"))
+    }
+
     @Test func aPassageWithASillHasNoFloorThroughIt() throws {
         // The first door has a sill, so the second's floor is the only one, and keeps its number.
         var raised = closetDoor("door-6", wall: "wall-2", offset: 0.4, width: 0.8)

@@ -13,15 +13,16 @@ public enum HeadsetSurfaces {
     /// a finish whose source was `.image` becomes `.lab` with no color (its kind's default, which the headset does not
     /// paint, `isPainted` false); a proposed finish whose source is `.designer` becomes `.hex`; and the layout's ignored
     /// findings are removed. A room's finish keeps the source `.designer`, which validation then refuses, since no room
-    /// may hold it. Both are validated again, so their versions fall to the lowest that holds them. When nothing is
-    /// changed, `room` and `layout` are returned as given and `changed` is false.
+    /// may hold it. Both are validated again, so their versions fall to the lowest that holds them. When none of these
+    /// is there, `changed` is false, and `layout` and the room's surfaces are returned as given.
     ///
-    /// The room never has closets (`HeadsetClosets.stripped`, decision 1320), which `changed` does not count, since the
-    /// headset shows the same without them; the layout keeps the items that stand in them.
+    /// The room never has closets (`HeadsetClosets.stripped`, decision 1320) or cabinetry (`HeadsetCabinetry.stripped`,
+    /// decision 1370), neither of which `changed` counts, since the headset shows the same without them; the layout
+    /// keeps the items that stand in the closets.
     public static func stripped(room: Room, layout: Layout) throws(ValidationError) -> (
         room: Room, layout: Layout, changed: Bool
     ) {
-        let room = HeadsetClosets.stripped(room)
+        let room = HeadsetCabinetry.stripped(HeadsetClosets.stripped(room), for: layout)
         var copyRoom = room
         var copyLayout = layout
         var changed = false

@@ -12,15 +12,26 @@ public enum RoomUpdateText {
         public var id: String { label }
     }
 
-    /// "Update Made-up Living from the plan of Dec 18".
+    /// The label of the section on the plan's fixed objects.
+    public static let featuresLabel = "Fixed objects"
+
+    /// "Update Made-up Living from the plan of Dec 18", or "Built-ins in Made-up Living's plan".
     public static func title(_ review: RoomUpdateReview) -> String {
-        let date = review.importedAt.formatted(
-            Date.FormatStyle(locale: Locale(identifier: "en_US")).month(.abbreviated).day())
-        return "Update \(review.plan.before.name) from the plan of \(date)"
+        review.isRereading
+            ? builtInsTitle(room: review.plan.before.name)
+            : "Update \(review.plan.before.name) from the plan of \(date(of: review))"
     }
 
-    /// "Matched by MagicPlan's room ID · 2 openings agree · 1 removed".
+    public static func builtInsTitle(room name: String) -> String { "Built-ins in \(name)'s plan" }
+
+    private static func date(of review: RoomUpdateReview) -> String {
+        review.importedAt.formatted(
+            Date.FormatStyle(locale: Locale(identifier: "en_US")).month(.abbreviated).day())
+    }
+
+    /// "Matched by MagicPlan's room ID · 2 openings agree · 1 removed", or "From the plan imported Dec 18".
     public static func match(_ review: RoomUpdateReview) -> String {
+        if review.isRereading { return "From the plan imported \(date(of: review))" }
         let how =
             switch review.plan.match.how {
             case .sourceUID: "Matched by MagicPlan's room ID"
@@ -39,15 +50,22 @@ public enum RoomUpdateText {
     /// Whether the match line wants the owner's eye: a kept opening's uid disagrees, or the match came from the import
     /// record or the owner's choice rather than MagicPlan's room ID.
     public static func matchNeedsAttention(_ review: RoomUpdateReview) -> Bool {
-        review.plan.openingAgreement.disagree > 0 || review.plan.match.how != .sourceUID
+        !review.isRereading
+            && (review.plan.openingAgreement.disagree > 0 || review.plan.match.how != .sourceUID)
     }
 
-    /// Every section, in the design's order; Problems first when the updated room does not validate.
+    /// Every section, in the design's order; Problems first when the updated room does not validate. A rereading has the
+    /// fixed objects, and the layouts once something is chosen.
     public static func sections(_ review: RoomUpdateReview, layoutsChecked: Bool = true) -> [Section] {
         let plan = review.plan
         var sections: [Section] = []
         if !plan.issues.isEmpty {
             sections.append(Section(label: "Problems", parts: plan.issues.map(\.description)))
+        }
+        let layouts = Section(label: "Layouts", parts: layoutsChecked ? review.layouts.map(layout) : ["checking…"])
+        if plan.isRereading {
+            sections.append(Section(label: featuresLabel, parts: builtIns(plan)))
+            return plan.room == plan.before ? sections : sections + [layouts]
         }
         sections.append(Section(label: "Walls", parts: walls(plan)))
         sections.append(
@@ -58,13 +76,80 @@ public enum RoomUpdateText {
                         ?? "unchanged"
                 ]))
         sections.append(Section(label: "Openings", parts: openings(plan)))
-        sections.append(Section(label: "Features", parts: features(plan)))
+        sections.append(Section(label: featuresLabel, parts: features(plan)))
         sections.append(Section(label: "Pieces", parts: pieces(review.furniture)))
         sections.append(Section(label: "Answers", parts: answers(plan)))
         sections.append(Section(label: "Finishes", parts: finishes(plan)))
-        sections.append(
-            Section(label: "Layouts", parts: layoutsChecked ? review.layouts.map(layout) : ["checking…"]))
-        return sections
+        return sections + [layouts]
+    }
+
+    /// A line for each built-in a rereading offers, with whether it will be added, then `builtInNotes(_:)`.
+    static func builtIns(_ plan: RoomUpdatePlan) -> [String] {
+        let offered = plan.offered.map { proposal -> String in
+            guard proposal.placement == .placed else { return label(proposal, in: plan) }
+            for outcome in plan.features {
+                switch outcome {
+                case .added(let id, proposal.id): return "\(label(proposal, in: plan)): will be added as \(id)"
+                case .moved(_, proposal.id, _): return "\(label(proposal, in: plan)): will be changed"
+                default: continue
+                }
+            }
+            return "\(label(proposal, in: plan)): not chosen"
+        }
+        return offered + builtInNotes(plan)
+    }
+
+    /// The proposals to choose from, in groups: what a rereading offers, or every one of an update.
+    public static func featureGroups(_ plan: RoomUpdatePlan) -> [FeatureProposalGroup] {
+        FeatureProposalGroups.groups(of: plan.isRereading ? plan.offered : plan.proposals, in: plan.room)
+    }
+
+    /// What a rereading says beside its boxes: what the room has already, that there is nothing else, what was lowered,
+    /// and what its closets leave behind.
+    public static func builtInNotes(_ plan: RoomUpdatePlan) -> [String] {
+        let offered = plan.offered
+        guard !plan.proposals.isEmpty else {
+            return ["The plan has no built-ins in this room."] + plan.closetBuiltIns
+        }
+        let isOffered = Set(offered.map(\.id))
+        var known = Set(plan.matchedFeatures.filter { !isOffered.contains($0.key) }.values)
+        let uids = Set(plan.proposals.filter { !isOffered.contains($0.id) }.compactMap(\.feature.sourceUID))
+        known.formUnion(plan.before.fixedFeatures.filter { $0.sourceUID.map(uids.contains) ?? false }.map(\.id))
+        let ids = plan.before.fixedFeatures.map(\.id).filter(known.contains)
+        var notes = ids.isEmpty ? [] : ["Already in the room: \(list(ids))"]
+        if offered.isEmpty { notes.append("The plan has no others.") }
+        return notes + lowered(plan) + plan.closetBuiltIns
+    }
+
+    /// A proposal's box: "Base cabinet, 2′ 0″ × 2′ 0″ · against wall-2, 4′ 2″ along it", then how it was
+    /// matched, what it is in the room already, the finish it takes, and what is assumed or keeps it out.
+    public static func label(_ proposal: FeatureProposal, in plan: RoomUpdatePlan) -> String {
+        let footprint = proposal.feature.footprint
+        var label =
+            "\(proposal.words), \(Length.feetAndInches(footprint.width)) × \(Length.feetAndInches(footprint.depth))"
+        if let note = matchNote(proposal) { label += " · \(note)" }
+        if proposal.placement == .placed { label += " · " + place(of: proposal.feature, in: plan.room) }
+        if let inRoom = alreadyInRoom(proposal, in: plan) {
+            label += " · \(inRoom)"
+            if plan.isRereading {
+                let isConfirmed =
+                    plan.matchedFeatures[proposal.id].flatMap { plan.before.fixedFeature($0) }?.origin == .annotated
+                label +=
+                    ", which becomes \(FeatureProposalGroups.aWords(for: proposal.feature.kind)) and "
+                    + (isConfirmed
+                        ? "keeps the place, size and height you confirmed" : "takes the plan's place, size and height")
+            }
+        }
+        for case .added(let id, proposal.id) in plan.features {
+            if let finish = finishTaken(by: id, in: plan) { label += " · \(finish)" }
+        }
+        switch proposal.placement {
+        case .placed:
+            for assumed in FeatureProposalGroups.assumed(proposal) { label += " · \(assumed)" }
+        case .outsideRoom: label += " · outside the room"
+        case .noPosition: label += " · no position in the plan"
+        }
+        return label
     }
 
     static func walls(_ plan: RoomUpdatePlan) -> [String] {
@@ -100,40 +185,185 @@ public enum RoomUpdateText {
     }
 
     public static func features(_ plan: RoomUpdatePlan) -> [String] {
-        let byID = Dictionary(plan.proposals.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var parts: [String] = []
-        for outcome in plan.features {
+        let parts =
+            plan.features.compactMap { feature($0, in: plan) } + slidIn(plan) + lowered(plan)
+            + notBroughtOver(wallMounted: plan.wallMounted, others: plan.otherObjects)
+            + plan.closetBuiltIns
+        return parts.isEmpty ? ["none"] : parts
+    }
+
+    /// The lines of `features(_:)` the sheet shows beside its boxes: what is about neither a proposal nor a removal the
+    /// owner may uncheck.
+    public static func featuresWithoutBoxes(_ plan: RoomUpdatePlan) -> [String] {
+        let kept = plan.features.filter { outcome in
             switch outcome {
-            case .added(let featureID, let proposal):
-                let place = byID[proposal].map { " \(self.place(of: $0.feature, in: plan.room))" } ?? ""
-                parts.append("+ \(byID[proposal]?.words ?? featureID) as \(featureID)\(place)")
-            case .moved(let featureID, let proposal, let by):
-                parts.append(
-                    "\(featureID) (\(byID[proposal]?.words ?? "feature")) moved \(Length.feetAndInches(by)) to "
-                        + "MagicPlan's place")
-            case .notBroughtIn(let proposal):
-                guard let found = byID[proposal] else { continue }
-                let why =
-                    switch found.placement {
-                    case .placed: "not brought in"
-                    case .outsideRoom: "outside the room, so not brought in"
-                    case .noPosition: "no position in the plan, so not brought in"
-                    }
-                let place = found.placement == .placed ? " \(self.place(of: found.feature, in: plan.room))" : ""
-                parts.append("\(found.words)\(found.isExact ? "" : " (matched by name)")\(place): \(why)")
-            case .onlyInDrawingRoom(let featureID):
-                parts.append("\(featureID) only in Drawing Room, kept")
+            case .added, .moved, .notBroughtIn, .removed, .perhapsRedrawn: false
+            case .keptThoughGone(_, let variants): !variants.isEmpty
+            case .onlyInDrawingRoom, .keptUnplaced, .keptUnread, .leftThoughGone: true
             }
         }
-        if plan.wallMounted > 0 {
-            parts.append(
-                "\(plan.wallMounted) wall- or ceiling-mounted object\(plan.wallMounted == 1 ? "" : "s") not brought over"
-            )
+        return kept.compactMap { feature($0, in: plan) } + slidIn(plan) + lowered(plan)
+            + notBroughtOver(wallMounted: plan.wallMounted, others: plan.otherObjects)
+            + plan.closetBuiltIns
+    }
+
+    /// The features gone from the plan that the owner may take out or keep, in the room's order, each with whether it is
+    /// taken out.
+    public static func removals(_ plan: RoomUpdatePlan) -> [(featureID: String, isRemoved: Bool)] {
+        plan.features.compactMap { outcome in
+            switch outcome {
+            case .removed(let id): (id, true)
+            case .keptThoughGone(let id, let variants) where variants.isEmpty: (id, false)
+            case .perhapsRedrawn(let id): (id, false)
+            default: nil
+            }
         }
-        if plan.otherObjects > 0 {
-            parts.append("\(plan.otherObjects) other object\(plan.otherObjects == 1 ? "" : "s") not brought over")
+    }
+
+    /// "Remove baseCabinet-3, finished in Hale Navy: no longer in the plan", a removal's box, with why it is not checked
+    /// when a new object left out may be it.
+    public static func removal(of featureID: String, in plan: RoomUpdatePlan) -> String {
+        "Remove \(named(featureID, in: plan)): no longer in the plan"
+            + (plan.features.contains(.perhapsRedrawn(featureID: featureID))
+                ? ". MagicPlan may have redrawn it: see the new ones above" : "")
+    }
+
+    /// What applying the update would take out of the room, for a dry run: "Would remove baseCabinet-3, finished in Hale
+    /// Navy". `nil` when nothing.
+    public static func wouldRemove(_ plan: RoomUpdatePlan) -> String? {
+        let ids = removals(plan).filter(\.isRemoved).map(\.featureID)
+        return ids.isEmpty ? nil : "Would remove " + ids.map { named($0, in: plan) }.joined(separator: "; ")
+    }
+
+    /// The features gone from the plan that the update leaves undecided: "baseCabinet-3, finished in Hale Navy; island-1".
+    /// `nil` when none.
+    public static func leftThoughGone(_ plan: RoomUpdatePlan) -> String? {
+        let ids = plan.features.compactMap { outcome in
+            if case .leftThoughGone(let id) = outcome { id } else { nil }
         }
-        return parts.isEmpty ? ["none"] : parts
+        return ids.isEmpty ? nil : ids.map { named($0, in: plan) }.joined(separator: "; ")
+    }
+
+    /// "in the room as baseCabinet-1", or with how far the plan has it from there when it is more than half a centimeter,
+    /// or with how far it moved when its wall did; `nil` for a proposal that is no feature of the updated room.
+    public static func alreadyInRoom(_ proposal: FeatureProposal, in plan: RoomUpdatePlan) -> String? {
+        guard let id = plan.matchedFeatures[proposal.id], plan.room.fixedFeature(id) != nil,
+            let feature = plan.before.fixedFeature(id)
+        else { return nil }
+        if let moved = movedWithWall(id, in: plan) { return "in the room as \(id), \(moved)" }
+        let distance = feature.footprint.center.distance(to: proposal.feature.footprint.center)
+        return "in the room as \(id)"
+            + (distance > RoomUpdatePlan.unchanged ? ", \(Length.feetAndInches(distance)) from the plan's place" : "")
+    }
+
+    /// "takes its run's finish, Hale Navy", for an added feature that does.
+    public static func finishTaken(by featureID: String, in plan: RoomUpdatePlan) -> String? {
+        plan.finishesTaken[featureID].map { "takes its run's finish, \($0)" }
+    }
+
+    private static func feature(_ outcome: RoomUpdatePlan.FeatureOutcome, in plan: RoomUpdatePlan) -> String? {
+        let found = { (id: String) in plan.proposals.first { $0.id == id } }
+        switch outcome {
+        case .added(let id, let proposal):
+            let place = found(proposal).map { " \(self.place(of: $0.feature, in: plan.room))" } ?? ""
+            return "+ \(found(proposal)?.words ?? id) as \(id)\(place)"
+                + (finishTaken(by: id, in: plan).map { "; \($0)" } ?? "")
+        case .moved(let id, let proposal, let by):
+            let subject = "\(id) (\(found(proposal)?.words ?? "feature"))"
+            if let moved = movedWithWall(id, in: plan) { return "\(subject) \(moved)" }
+            if plan.before.fixedFeature(id)?.origin == .annotated { return "\(subject) kept where you confirmed it" }
+            return by <= RoomUpdatePlan.unchanged
+                ? "\(subject) is where MagicPlan has it"
+                : "\(subject) moved \(Length.feetAndInches(by)) to MagicPlan's place"
+        case .notBroughtIn(let id):
+            guard let proposal = found(id) else { return nil }
+            if let place = alreadyInRoom(proposal, in: plan) {
+                let hasMoved = plan.matchedFeatures[id].flatMap { plan.movedWithWall[$0] } != nil
+                return "\(proposal.words): \(place)" + (hasMoved ? "" : ", left as it is")
+            }
+            let place = proposal.placement == .placed ? " \(self.place(of: proposal.feature, in: plan.room))" : ""
+            return "\(proposal.words)\(matchNote(proposal).map { " (\($0))" } ?? "")\(place): "
+                + whyNotBroughtIn(proposal.placement)
+        case .onlyInDrawingRoom(let id):
+            return "\(id) only in Drawing Room, kept"
+        case .removed(let id):
+            return "\(named(id, in: plan)): no longer in the plan, removed"
+        case .keptThoughGone(let id, let variants):
+            let why = variants.isEmpty ? "" : " because \(list(variants)) \(variants.count == 1 ? "faces" : "face") it"
+            return "\(id): no longer in the plan, kept\(why)"
+        case .keptUnread(let id, let variants):
+            return "\(id): no longer in the plan, kept because \(list(variants)) cannot be read and may face it"
+        case .leftThoughGone(let id):
+            return "\(named(id, in: plan)): no longer in the plan, left in the room"
+        case .perhapsRedrawn(let id):
+            return "\(named(id, in: plan)): no longer in the plan, left in the room; MagicPlan may have redrawn it"
+        case .keptUnplaced(let id, let placement):
+            let why =
+                switch placement {
+                case .outsideRoom: "the plan now has it outside the room"
+                case .noPosition: "the plan gives no position for it"
+                case .placed, nil: "the plan still has it, but not as a fixed object Drawing Room can place"
+                }
+            return "\(id) kept as it is: \(why)"
+        }
+    }
+
+    /// "moved 0′ 1½″ with its wall", for a feature the updated outline no longer held where it was.
+    private static func movedWithWall(_ featureID: String, in plan: RoomUpdatePlan) -> String? {
+        plan.movedWithWall[featureID].map { "moved \(Length.feetAndInches($0)) with its wall" }
+    }
+
+    /// "baseCabinet-1 slid 0′ 1½″ back inside the room".
+    private static func slidIn(_ plan: RoomUpdatePlan) -> [String] {
+        plan.room.fixedFeatures.compactMap { feature in
+            plan.slidIn[feature.id].map { "\(feature.id) slid \(Length.feetAndInches($0)) back inside the room" }
+        }
+    }
+
+    /// "wallCabinet-1 lowered to fit under the ceiling: its bottom at 4′ 4″, 3′ 6″ tall", or "is lower or
+    /// shorter in the plan" for one that is clear of the ceiling; "shelving-1 stands on the floor in the plan: it hung at
+    /// 4′ 6″" for one that no longer hangs.
+    private static func lowered(_ plan: RoomUpdatePlan) -> [String] {
+        plan.lowered.compactMap { plan.room.fixedFeature($0) }.map { feature in
+            if feature.elevation == nil, let hung = plan.before.fixedFeature(feature.id)?.elevation {
+                return "\(feature.id) stands on the floor in the plan: it hung at \(Length.feetAndInches(hung))"
+            }
+            let isAtCeiling = feature.top > plan.room.ceilingHeight - 0.01
+            return
+                "\(feature.id) \(isAtCeiling ? "lowered to fit under the ceiling" : "is lower or shorter in the plan"): "
+                + "its bottom at \(Length.feetAndInches(feature.bottom)), \(Length.feetAndInches(feature.height)) tall"
+        }
+    }
+
+    /// An old feature's ID, with its finish when it has one: "baseCabinet-3, finished in Hale Navy".
+    private static func named(_ featureID: String, in plan: RoomUpdatePlan) -> String {
+        let finish = plan.before.fixedFeature(featureID).flatMap(FinishText.finish(of:))
+        return featureID + (finish.map { ", finished in \($0)" } ?? "")
+    }
+
+    /// Why a proposal is not in the room: "outside the room, so not brought in".
+    public static func whyNotBroughtIn(_ placement: FeatureProposal.Placement) -> String {
+        switch placement {
+        case .placed: "not brought in"
+        case .outsideRoom: "outside the room, so not brought in"
+        case .noPosition: "no position in the plan, so not brought in"
+        }
+    }
+
+    /// "matched by name" for a proposal known by its catalog name, or by its symbol's stem alone; `nil` for one the table
+    /// names exactly, and for a cabinet matched by its stem, since MagicPlan numbers its cabinets by size (decision
+    /// 1374).
+    public static func matchNote(_ proposal: FeatureProposal) -> String? {
+        let isStemMatch = !proposal.isExact && !proposal.feature.kind.isCabinetry
+        return proposal.matchedByName || isStemMatch ? "matched by name" : nil
+    }
+
+    /// The objects only counted: "2 wall- or ceiling-mounted objects not brought over", "1 other object not brought
+    /// over".
+    public static func notBroughtOver(wallMounted: Int, others: Int) -> [String] {
+        [(wallMounted, "wall- or ceiling-mounted object"), (others, "other object")].filter { $0.0 > 0 }.map {
+            "\($0.0) \($0.1)\($0.0 == 1 ? "" : "s") not brought over"
+        }
     }
 
     static func pieces(_ furniture: FurnitureImportPlan) -> [String] {
@@ -173,14 +403,19 @@ public enum RoomUpdateText {
         return parts.isEmpty ? ["none"] : parts
     }
 
-    /// Where a proposed feature lands (decision 1056): "near wall-4, 0′ 2″ from it, 4′ 2″ along it", the wall nearest
+    /// Where a proposed feature lands (decision 1056): "near wall-4, 0′ 2″ from it, 4′ 2″ along it", or
+    /// "against wall-4, 4′ 2″ along it" when it is less than half a centimeter from it: the wall nearest
     /// its footprint, the gap between them and how far along the wall from its start the footprint's center is.
     public static func place(of feature: FixedFeature, in room: Room) -> String {
         let corners = feature.footprint.shape.vertices
         func gap(_ wall: Wall) -> Double { corners.map { wall.segment.distance(to: $0) }.min() ?? 0 }
         guard let wall = room.walls.min(by: { gap($0) < gap($1) }) else { return "" }
         let along = min(max((feature.footprint.center - wall.start).dot(wall.segment.direction), 0), wall.length)
-        return "near \(wall.id), \(Length.feetAndInches(gap(wall))) from it, \(Length.feetAndInches(along)) along it"
+        let distance = gap(wall)
+        let to =
+            distance < RoomUpdatePlan.unchanged
+            ? "against \(wall.id)" : "near \(wall.id), \(Length.feetAndInches(distance)) from it"
+        return "\(to), \(Length.feetAndInches(along)) along it"
     }
 
     /// "good: still valid (0.91 → 0.89)".

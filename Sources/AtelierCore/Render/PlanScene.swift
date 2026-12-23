@@ -85,6 +85,8 @@ public struct PlanScene: Sendable, Equatable {
         case doorSwing
         case window
         case feature
+        /// A fixed feature hung clear of the floor, dashed and unfilled over the others (decision 1366).
+        case featureOverhead
         /// A floor-mounted item other than a rug.
         case item
         /// A wall- or surface-mounted item, drawn dashed above the floor items.
@@ -157,7 +159,7 @@ public struct PlanScene: Sendable, Equatable {
     public struct Element: Sendable, Equatable {
         public var shape: Shape
         public var style: StyleClass
-        /// The ID of the wall, opening, feature or item the element depicts, if any.
+        /// The ID of the wall, opening, feature or item the element depicts, if any; `CabinetRun.id` for a run's label.
         public var subject: String?
         /// For text in the blueprint look, the surface under it, whose color its halo takes; `nil` otherwise.
         public var halo: HaloSurface?

@@ -301,6 +301,114 @@
             #expect(try room("upper-hall").closets?.count == 1)
         }
 
+        /// Before the choice and after it (decision 1380).
+        @Test func attachingAClosetWithCabinetsSaysSo() async throws {
+            func said(_ kinds: String) -> String {
+                "Closet has \(kinds) in its plan. A closet can't hold built-ins, so they are not brought in."
+            }
+            var export = SyntheticMagicPlanExport.withTraps([
+                try fixtureCatalog.room("living-rect").validated(), try fixtureCatalog.room("bedroom-rect").validated(),
+            ])
+            for floor in export.floors.indices {
+                for room in export.floors[floor].rooms.indices where export.floors[floor].rooms[room].type == "Closet" {
+                    export.floors[floor].rooms[room].furniture += [0.3, 0.9].enumerated().map { index, x in
+                        .plain(
+                            "basecabinet", width: 0.6, depth: 0.6, height: 0.9, at: Vec2(x: x, z: 0.3),
+                            uid: "mu-inside-\(floor)-\(room)-\(index)")
+                    }
+                }
+            }
+            let folder = try temporaryDirectory().appending(path: "export")
+            let model = try await importing(export, to: folder)
+            let record = try #require(model.importReview?.record.id)
+            let closet = try index(of: "Closet", in: model)
+            #expect(model.foundClosets.builtInsLeft[closet] == said("2 base cabinets"))
+            model.refreshFoundClosets()
+            #expect(model.foundClosets.builtInsLeft[closet] == said("2 base cabinets"))
+            layOut(AddRoomClosets(model: model, index: try index(of: "Made-up Hall", in: model)))
+            layOut(AttachToMenu(model: model, index: closet))
+            try await addHall(model, closets: [])
+            #expect(model.notice == nil)
+            model.openImport(record)
+            await model.attachFoundRoom(closet, toRoom: "upper-hall")
+            #expect(model.notice?.message == said("2 base cabinets"))
+            #expect(try room("upper-hall").closets?.count == 1 && room("upper-hall").fixedFeatures.isEmpty)
+            // Added with its closet, in another import of the plan.
+            await model.importFile(at: folder)
+            try await addHall(model)
+            #expect(model.notice?.message == said("2 base cabinets"))
+        }
+
+        /// The export `importing` reads, a base cabinet in each closet.
+        private func cabinetsInClosets() throws -> SyntheticMagicPlanExport {
+            var export = SyntheticMagicPlanExport.withTraps([
+                try fixtureCatalog.room("living-rect").validated(), try fixtureCatalog.room("bedroom-rect").validated(),
+            ])
+            for floor in export.floors.indices {
+                for room in export.floors[floor].rooms.indices where export.floors[floor].rooms[room].type == "Closet" {
+                    export.floors[floor].rooms[room].furniture.append(
+                        .plain(
+                            "basecabinet", width: 0.6, depth: 0.6, height: 0.9, at: Vec2(x: 0.3, z: 0.3),
+                            uid: "mu-one-\(floor)-\(room)"))
+                }
+            }
+            return export
+        }
+
+        /// A plan iCloud has not brought yet is said to be unread, and is read again once the import changes (decision
+        /// 1380).
+        @Test func aPlanNotYetReadIsReadAgain() async throws {
+            let folder = try temporaryDirectory().appending(path: "export")
+            let model = try await importing(try cabinetsInClosets(), to: folder)
+            let record = try #require(model.importReview?.record)
+            let closet = try index(of: "Closet", in: model)
+            let file = ImportLibrary(house: house).url.appending(path: record.id).appending(path: "plan.xml")
+            let stored = try Data(contentsOf: file)
+            try FileManager.default.removeItem(at: file)
+            await model.readClosetBuiltIns(record)
+            #expect(
+                model.foundClosets.builtInsLeft[closet]
+                    == "Closet's plan could not be read, so its built-ins could not be checked.")
+            layOut(AttachToMenu(model: model, index: closet))
+            try stored.write(to: file)
+            model.refreshFoundClosets()
+            await model.importFurnitureRead?.value
+            #expect(
+                model.foundClosets.builtInsLeft[closet]
+                    == "Closet has 1 base cabinet in its plan. A closet can't hold built-ins, so it is not brought in.")
+            // Read, it is not read again.
+            let read = model.importFurnitureRead
+            model.refreshFoundClosets()
+            #expect(model.importFurnitureRead == read)
+        }
+
+        /// The sheet for a house room says what its plan has and the room does not.
+        @Test func theAttachSheetSaysWhatThePlanHas() async throws {
+            let folder = try temporaryDirectory().appending(path: "export")
+            let model = try await importing(try cabinetsInClosets(), to: folder)
+            let id = try #require(model.importReview?.record.id)
+            let library = ImportLibrary(house: house)
+            let closet = try index(of: "Closet", in: model)
+            let slug = try library.add(
+                closet, of: id, name: "Made-up Nook", ceilingHeight: 2.4, roomType: .other
+            ).slug
+            let request = ClosetAttachRequest(slug: slug, name: "Made-up Nook", house: house, imports: library)
+            #expect(request.contents.builtIns == 0)
+            #expect(
+                request.planBuiltIns
+                    == "Closet has 1 base cabinet in its plan. A closet can't hold built-ins, so it is not brought in.")
+            let candidate = HouseClosetAttach.Candidate(
+                slug: slug, parentSlug: "upper-hall", parentName: "Upper Hall",
+                closet: Closet(id: "closet-1", outline: [], ceilingHeight: 2.4, openingIDs: []), gap: 0.12)
+            func height(_ planBuiltIns: String?) -> CGFloat {
+                let shown = ClosetAttachRequest(
+                    slug: slug, name: "Made-up Nook", candidates: [candidate], contents: request.contents,
+                    planBuiltIns: planBuiltIns)
+                return NSHostingView(rootView: ClosetAttachSheet(model: model, request: shown)).fittingSize.height
+            }
+            #expect(height(request.planBuiltIns) > height(nil))
+        }
+
         // MARK: The checklist
 
         @Test func confirmingAClosetsCeilingSettlesItAsItIs() async throws {
@@ -639,7 +747,7 @@
                 model.selectFoundRoom(index)
                 layOut(StudioWindow(model: model))
                 let found = try #require(model.importReview?.found)
-                layOut(AddRoomSheet(model: model, form: AddRoomForm(index: index, found: found)))
+                layOut(AddRoomSheet(model: model, form: AddRoomForm(importID: "made-up", index: index, found: found)))
             }
             let record = try #require(model.importReview?.record)
             #expect(AddRoomClosets.isSeparateRoom(closet, in: record))

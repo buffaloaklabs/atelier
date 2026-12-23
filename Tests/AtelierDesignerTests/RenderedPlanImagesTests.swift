@@ -53,8 +53,8 @@ struct ModelImageDigestTests {
         let expected = Set(
             ModelImageCases.all.map { "png/\($0.room)/\($0.variant)" }
                 + ModelImageCases.withLayouts.map { "svg/\($0.room)/\($0.variant)" })
-        #expect(ModelImageCases.all.count == 41)
-        #expect(ModelImageCases.withLayouts.count == 31)
+        #expect(ModelImageCases.all.count == 43)
+        #expect(ModelImageCases.withLayouts.count == 32)
         #expect(Set(try ModelImageCases.recorded().keys) == expected)
     }
 }

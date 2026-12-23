@@ -198,7 +198,8 @@
             let model = try await openGood()
             #expect(!model.isPresentingSheet && model.editMenuReachesLayout)
             model.openFinishSheet(.room, .walls)
-            #expect(model.finishSheet == FinishSheetState(target: .room, surface: .walls, selectedWallID: nil))
+            let id = try #require(model.finishSheet?.id)
+            #expect(model.finishSheet == FinishSheetState(id: id, target: .room, surface: .walls, selectedWallID: nil))
             #expect(model.isPresentingSheet && !model.editMenuReachesLayout && !model.canChangeFinishes)
             model.finishSheet?.selectedWallID = "wall-2"
             #expect(model.highlightedWallID == "wall-2")
@@ -287,20 +288,24 @@
         @Test func aPaintImportFillsItsRow() throws {
             let paint = try PaintPageReader.read(try paintPage()).get()
             var floor: FinishForm? = nil
+            var builtIn: FinishForm? = nil
             var walls: FinishForm? = FinishForm(nil)
             var own: [String: FinishForm] = ["wall-2": FinishForm(nil)]
             own["wall-2"]?.lrv = "20"
             let wall = FinishSheet.importing(
-                paint, surface: .walls, toRow: "wall-2", floor: &floor, walls: &walls, own: &own)
+                paint, surface: .walls, toRow: "wall-2", floor: &floor, walls: &walls, own: &own, builtIn: &builtIn)
             #expect(wall?.offeredLRV == "16" && own["wall-2"]?.lrv == "20" && own["wall-2"]?.hex == "#5A7380")
             #expect(walls == FinishForm(nil))
-            _ = FinishSheet.importing(paint, surface: .walls, toRow: nil, floor: &floor, walls: &walls, own: &own)
+            _ = FinishSheet.importing(
+                paint, surface: .walls, toRow: nil, floor: &floor, walls: &walls, own: &own, builtIn: &builtIn)
             #expect(walls?.lrv == "16")
             #expect(
-                FinishSheet.importing(paint, surface: .walls, toRow: "wall-3", floor: &floor, walls: &walls, own: &own)
+                FinishSheet.importing(
+                    paint, surface: .walls, toRow: "wall-3", floor: &floor, walls: &walls, own: &own, builtIn: &builtIn)
                     == nil)
             #expect(
-                FinishSheet.importing(paint, surface: .floor, toRow: nil, floor: &floor, walls: &walls, own: &own)
+                FinishSheet.importing(
+                    paint, surface: .floor, toRow: nil, floor: &floor, walls: &walls, own: &own, builtIn: &builtIn)
                     == nil)
         }
 
@@ -336,20 +341,25 @@
         @Test func aNixReadingFillsItsRow() {
             let scan = NixScan.reading(NixReading(hex: "#ECE9DF", lab: LabColor(l: 92.23, a: -0.10, b: 4.88)))
             var floor: FinishForm? = nil
+            var builtIn: FinishForm? = nil
             var walls: FinishForm? = FinishForm(nil)
             var own: [String: FinishForm] = [:]
-            let made = FinishSheet.importing(scan, surface: .walls, toRow: nil, floor: &floor, walls: &walls, own: &own)
+            let made = FinishSheet.importing(
+                scan, surface: .walls, toRow: nil, floor: &floor, walls: &walls, own: &own, builtIn: &builtIn)
             #expect(made?.notes.first == NixReadingText.adapted)
             #expect(walls?.entry == .lab && walls?.l == "92.18" && walls?.lrv == "81")
             #expect(
-                FinishSheet.importing(scan, surface: .walls, toRow: "wall-3", floor: &floor, walls: &walls, own: &own)
-                    == nil)
-            #expect(
-                FinishSheet.importing(scan, surface: .floor, toRow: nil, floor: &floor, walls: &walls, own: &own)
+                FinishSheet.importing(
+                    scan, surface: .walls, toRow: "wall-3", floor: &floor, walls: &walls, own: &own, builtIn: &builtIn)
                     == nil)
             #expect(
                 FinishSheet.importing(
-                    .failure(.noColor), surface: .walls, toRow: nil, floor: &floor, walls: &walls, own: &own) == nil)
+                    scan, surface: .floor, toRow: nil, floor: &floor, walls: &walls, own: &own, builtIn: &builtIn)
+                    == nil)
+            #expect(
+                FinishSheet.importing(
+                    .failure(.noColor), surface: .walls, toRow: nil, floor: &floor, walls: &walls, own: &own,
+                    builtIn: &builtIn) == nil)
         }
 
         // MARK: Floor images and tiles (decision 1190)
@@ -416,6 +426,25 @@
             var cleared: FinishForm? = nil
             FinishSheet.applying(Self.tiledFloor, toFloor: &cleared)
             #expect(cleared == nil)
+        }
+
+        /// What was started for a wall's form still lands on it with another wall selected, and not once the form was
+        /// cleared, though it has a form again, or the sheet was closed and opened again (decision 1377).
+        @Test func aLateResultIsForItsOwnSheetAndRow() async throws {
+            let model = try await openGood()
+            model.openFinishSheet(.room, .walls)
+            model.finishSheet?.selectedWallID = "wall-1"
+            let first = try #require(model.finishSheet?.ticket(row: "wall-1"))
+            let walls = try #require(model.finishSheet?.ticket(row: nil))
+            model.finishSheet?.selectedWallID = "wall-2"
+            #expect(model.finishSheet?.takes(first) == true && model.finishSheet?.takes(walls) == true)
+            model.finishSheet?.noteCleared(row: "wall-1")
+            #expect(model.finishSheet?.takes(first) == false && model.finishSheet?.takes(walls) == true)
+            let again = try #require(model.finishSheet?.ticket(row: "wall-1"))
+            #expect(model.finishSheet?.takes(again) == true)
+            model.closeFinishSheet()
+            model.openFinishSheet(.room, .walls)
+            #expect(model.finishSheet?.takes(again) == false && model.finishSheet?.takes(walls) == false)
         }
     }
 #endif

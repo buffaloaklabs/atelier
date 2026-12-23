@@ -25,7 +25,7 @@ public struct FinishForm: Sendable, Equatable {
     public var image: SurfaceImage?
     /// The finish the form was opened over: an imported one is given back when it is saved unchanged, and a designer's
     /// color stays the designer's while it is the one entered (decision 1271).
-    public let original: SurfaceFinish?
+    public private(set) var original: SurfaceFinish?
 
     /// A form over `finish`, or an empty one of paint.
     public init(_ finish: SurfaceFinish?) {
@@ -102,6 +102,12 @@ public struct FinishForm: Sendable, Equatable {
             case .success(let color) = enteredColor()
         else { return false }
         return color == original.color
+    }
+
+    /// Takes the designer's mark off the finish the form was opened over, so its color reads as L*a*b* typed: for a
+    /// built-in, which a room records as it is and never as a suggestion (decision 1377).
+    mutating func dropDesignersMark() {
+        if original?.source == .designer { original?.source = .lab }
     }
 
     /// The color entered, `nil` when the L*a*b* fields are all empty, or the first problem with the entry.

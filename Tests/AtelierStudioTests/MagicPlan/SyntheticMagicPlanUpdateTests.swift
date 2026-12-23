@@ -55,6 +55,25 @@ struct SyntheticMagicPlanUpdateTests {
         #expect(first.after.planXML() == second.after.planXML())
     }
 
+    @Test func cabinetsAreAddedOnlyWhenAskedFor() throws {
+        typealias UID = SyntheticMagicPlanUpdate.CabinetUID
+        let room = try fixtureCatalog.room("living-rect").validated()
+        let plain = try SyntheticMagicPlanUpdate.pair(of: room)
+        #expect(!(plain.before.planXML() + plain.after.planXML()).contains("basecabinet"))
+        let pair = try SyntheticMagicPlanUpdate.pair(of: room, cabinets: true)
+        func uids(_ export: SyntheticMagicPlanExport) throws -> [String?] {
+            let data = Data(export.planXML().utf8)
+            let found = try importer.importPlan(planXML: data).rooms
+            #expect(found[0].issues.isEmpty)
+            let cabinets = FeatureReading.read(planXML: data, rooms: found)[0].proposals
+                .filter { $0.feature.kind == .baseCabinet }
+            #expect(cabinets.allSatisfy { $0.placement == .placed && $0.slid == nil })
+            return cabinets.map(\.feature.sourceUID)
+        }
+        #expect(try uids(pair.before) == [UID.kept, UID.moved, UID.gone])
+        #expect(try uids(pair.after) == [UID.kept, UID.moved, UID.added])
+    }
+
     @Test func anotherShapeIsRefused() throws {
         #expect(throws: SyntheticMagicPlanUpdate.PairError.notARectangle) {
             _ = try SyntheticMagicPlanUpdate.pair(of: try fixtureCatalog.room("living-l-shaped").validated())

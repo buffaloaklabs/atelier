@@ -7,7 +7,7 @@
     /// from its `HouseChangeWatching`, and reads again what another Mac changed, once nothing of its own is in flight.
     extension StudioModel {
         /// The words shown when a room or layout was read again because another Mac changed it.
-        static let updatedFromAnotherMac = "Updated from another Mac."
+        nonisolated static let updatedFromAnotherMac = "Updated from another Mac."
         /// Added when this Mac's edit was refused because the other Mac's change came first.
         static let editNotSaved = "Your last edit wasn't saved, because the layout had changed on the other Mac."
         /// Under a room with conflict copies (decision 752).

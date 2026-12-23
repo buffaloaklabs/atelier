@@ -397,4 +397,44 @@ struct AppearancePromptTests {
         _ = await intentGenerator.generate(room: room, brief: brief)
         #expect(intentModel.requests.first?.prompt.contains(expected) == true)
     }
+
+    /// The cabinets' lines and the appearance stand in one prompt, and the cabinets' finishes in neither (decisions 1265,
+    /// 1365 and 1368).
+    @Test(arguments: Asked.allCases)
+    func aRoomWithCabinetsSaysThemAndItsAppearance(_ asked: Asked) throws {
+        var room = try catalog.room("dining-cabinets")
+        room.surfaces = RoomSurfaces(
+            floor: SurfaceFinish(
+                kind: .wood, color: LabColor(l: 30, a: 10, b: 25), name: "Made-up Walnut", source: .lab))
+        room = try room.validated()
+        var bare = room
+        for index in bare.fixedFeatures.indices { bare.fixedFeatures[index].bodyFinish = nil }
+        #expect(bare != room)
+        let (_, brief) = try movieNights()
+        let layout = try catalog.layout(room: "dining-cabinets", variant: "good")
+        func text(_ room: Room) -> String {
+            let notes = AppearanceNotes.make(room: room, layout: nil)
+            let candidate = CritiquePrompt.Candidate(
+                id: "A", layout: layout, report: RuleCatalog.standard.evaluate(room: room, layout: layout))
+            let built =
+                switch asked {
+                case .direct: DirectLayoutPrompt.build(room: room, brief: brief, appearance: notes)
+                case .intent: IntentPrompt.build(room: room, brief: brief, appearance: notes)
+                case .review:
+                    CritiquePrompt.review(
+                        room: room, brief: brief, candidate: candidate, comparison: "", selection: nil,
+                        appearance: notes)
+                case .choice:
+                    CritiquePrompt.choice(
+                        room: room, brief: brief, comparison: "", rationales: [("A", "Calm.")], selection: nil,
+                        appearance: notes)
+                }
+            return Self.text(built)
+        }
+        let prompt = text(room)
+        #expect(prompt == text(bare))
+        #expect(prompt.contains("Floor: wood, dark brown"))
+        #expect(!prompt.contains("Made-up Navy"))
+        #expect(prompt.contains("4 base cabinets in a run along wall-1"))
+    }
 }

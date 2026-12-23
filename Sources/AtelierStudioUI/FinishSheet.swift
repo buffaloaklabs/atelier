@@ -12,6 +12,8 @@
         var size: CGFloat = 14
         var thumbnail: CGImage?
         var quarterTurns = 0
+        /// Several finishes together: dots in the chip, and none of their colors (decision 1377).
+        var isMixed = false
         @Environment(\.studioColors) private var colors
 
         var body: some View {
@@ -27,8 +29,13 @@
                     }
                 }
                 .overlay {
-                    RoundedRectangle(cornerRadius: 3).strokeBorder(colors.border, lineWidth: 1)
-                    if color == nil, thumbnail == nil {
+                    // The border's gray vanishes on a selected row, and a mixed chip has no fill to show its shape.
+                    RoundedRectangle(cornerRadius: 3)
+                        .strokeBorder(isMixed ? colors.secondaryText : colors.border, lineWidth: 1)
+                    if isMixed {
+                        Image(systemName: "ellipsis").font(.system(size: size * 0.6)).foregroundStyle(
+                            colors.secondaryText)
+                    } else if color == nil, thumbnail == nil {
                         // No finish: a slash through an empty chip.
                         Path { path in
                             path.move(to: CGPoint(x: size - 3, y: 3))
@@ -48,13 +55,14 @@
         }
     }
 
-    /// The finish sheet (decision 768): the room's floor or walls, or the layout's proposal for them. One form edits
-    /// a finish's kind, its color as L*a*b*, hex or a photo's sample, its name and its LRV, and an image, for the walls
-    /// (decision 826) and the floor (decision 1190), stretched or tiled from a product page (`TileArea`). For walls a
-    /// list of every
-    /// wall by ID and length sits beside it, the walls' own finish first; selecting a wall's row highlights it on the
-    /// plan, and the wall is "Same as the walls" until given its own. Save is off while a form holds a mistake, which
-    /// shows under it. One Save is one change: one answer for the room, one undoable step for the layout.
+    /// The finish sheet (decision 768): the room's floor, walls or built-ins, or the layout's proposal for its floor or
+    /// walls. One form edits a finish's kind, its color as L*a*b*, hex or a photo's sample, its name and its LRV, and an
+    /// image, for the walls (decision 826) and the floor (decision 1190), stretched or tiled from a product page
+    /// (`TileArea`). For walls a list of every wall by ID and length sits beside it, the walls' own finish first;
+    /// selecting a wall's row highlights it on the plan, and the wall is "Same as the walls" until given its own. For a
+    /// built-in, a list of how far the finish reaches stands in that list's place and the form takes no image (decision
+    /// 1377, `BuiltInFinishDraft`). Save is off while a form holds a mistake, which shows under it. One Save is one
+    /// change: one answer for the room, one undoable step for the layout.
     struct FinishSheet: View {
         let model: StudioModel
         let state: FinishSheetState
@@ -64,7 +72,6 @@
         @State private var floor: FinishForm?
         @State private var walls: FinishForm?
         @State private var own: [String: FinishForm]
-        @State private var photoProblem: String?
         @Environment(\.studioColors) private var colors
 
         init(model: StudioModel, state: FinishSheetState, room: Room, start: RoomSurfaces?) {
@@ -100,6 +107,7 @@
                 var form = walls ?? FinishForm(nil)
                 form.kind = FinishSheetState.formKind(for: product, current: form.kind)
                 walls = form
+            case .builtIns: break
             }
             return (floor, walls)
         }
@@ -147,6 +155,10 @@
                     kept?.wallFinishes = made?.wallFinishes ?? []
                     return kept.flatMap { $0.isEmpty ? nil : $0 }
                 }
+            case .builtIns:
+                // Its finish is saved apart from the surfaces; only a mistake in its form shows here.
+                guard let builtIn = state.builtIn else { return .success(start) }
+                return builtIn.finish().map { _ in start }.mapError { FinishSheetError(row: title, error: $0) }
             }
         }
 
@@ -156,6 +168,7 @@
             case (.room, .walls): "Walls"
             case (.layout, .floor): "Proposed Floor"
             case (.layout, .walls): "Proposed Walls"
+            case (_, .builtIns): "Built-Ins"
             }
         }
 
@@ -170,7 +183,11 @@
             VStack(alignment: .leading, spacing: 12) {
                 Text(title).font(.headline).foregroundStyle(colors.text)
                 HStack(alignment: .top, spacing: 14) {
-                    if state.surface == .walls { wallList }
+                    switch state.surface {
+                    case .floor: EmptyView()
+                    case .walls: wallList
+                    case .builtIns: scopeList
+                    }
                     // The tile area makes the editor taller than a window: it scrolls past `maximumEditorHeight`, the
                     // walls' list staying put, so Save and Cancel stay on screen (decision 1192). The padding leaves
                     // room for a scroller beside the editor.
@@ -207,15 +224,21 @@
         }
 
         private var canSave: Bool {
-            if case .success = result { return true }
-            return false
+            guard case .success = result else { return false }
+            guard case .builtIns = state.surface else { return true }
+            return state.builtIn?.save(in: room) != nil
         }
 
         /// Closes the sheet and writes its finishes; a page sent from Safari whose tile they hold leaves the waiting
         /// list then (decision 1191).
         private func save() {
             guard case .success(let surfaces) = result else { return }
-            model.saveFinishSheet(surfaces)
+            guard case .builtIns = state.surface else {
+                model.saveFinishSheet(surfaces)
+                return
+            }
+            guard let save = state.builtIn?.save(in: room) else { return }
+            Task { await model.saveBuiltInFinish(save.finish, scope: save.scope) }
         }
 
         // MARK: The walls' list
@@ -248,13 +271,19 @@
         }
 
         private func row(title: String, detail: String, form: FinishForm?, isSuggested: Bool) -> some View {
-            HStack(spacing: 8) {
-                FinishChip(
+            row(
+                title: title, detail: detail, isSuggested: isSuggested,
+                chip: FinishChip(
                     color: form.flatMap(made)?.shownColor,
                     thumbnail: form?.image.flatMap {
                         model.surfaceImageCache.image(for: $0, in: model.surfaceImageLibrary)
                     },
-                    quarterTurns: form?.image?.quarterTurns ?? 0)
+                    quarterTurns: form?.image?.quarterTurns ?? 0))
+        }
+
+        private func row(title: String, detail: String, isSuggested: Bool = false, chip: FinishChip) -> some View {
+            HStack(spacing: 8) {
+                chip
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.callout)
                     Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -265,6 +294,35 @@
                 }
             }
             .padding(.vertical, 2)
+            .accessibilityElement(children: .combine)
+        }
+
+        // MARK: The built-ins' scopes
+
+        /// How far around its feature the finish reaches, each scope with what it is finished in now.
+        private var scopeList: some View {
+            List(
+                selection: Binding(
+                    get: { state.scope(in: room)?.reach },
+                    set: { reach in
+                        guard let reach else { return }
+                        model.finishSheet?.builtIn?.select(reach, in: room)
+                    })
+            ) {
+                if let builtIn = state.builtIn {
+                    ForEach(BuiltInFinishes.scopes(for: builtIn.featureID, in: room)) { scope in
+                        let finish = BuiltInFinishes.finish(of: scope, in: room)
+                        row(
+                            title: scope.label, detail: FinishText.builtIns(finish),
+                            chip: FinishRow.chip(finish, size: 14)
+                        )
+                        .tag(scope.reach)
+                    }
+                }
+            }
+            .listStyle(.bordered)
+            .frame(width: 280, height: 220)
+            .accessibilityLabel("What the finish is for")
         }
 
         /// Gives the walls' form (`row` `nil`) or a wall's own form `image`, as the forms stand now; a row whose form
@@ -284,27 +342,47 @@
             floor?.image = image
         }
 
-        /// Fills the floor's form, the walls' (`row` `nil`) or a wall's own with `paint`, as the forms stand now
-        /// (decision 838); a row whose form was cleared meanwhile takes nothing, and gives `nil`.
+        /// Fills the floor's form, the walls' (`row` `nil`), a wall's own or the built-ins' with `paint`, as the forms
+        /// stand now (decision 838); a row whose form was cleared meanwhile takes nothing, and gives `nil`.
         static func importing(
             _ paint: PaintColor, surface: FinishSheetState.Surface, toRow row: String?, floor: inout FinishForm?,
-            walls: inout FinishForm?, own: inout [String: FinishForm]
+            walls: inout FinishForm?, own: inout [String: FinishForm], builtIn: inout FinishForm?
         ) -> PaintImport? {
-            filling({ $0.importing(paint) }, surface: surface, toRow: row, floor: &floor, walls: &walls, own: &own)
+            filling(
+                { $0.importing(paint) }, surface: surface, toRow: row, floor: &floor, walls: &walls, own: &own,
+                builtIn: &builtIn)
         }
 
         /// Fills the row's form with what a Nix reading's image or text gave (decision 859), as `importing(_:…)` fills
         /// it with a page's color; a failure, or a row whose form was cleared meanwhile, takes nothing.
         static func importing(
             _ scan: NixScan, surface: FinishSheetState.Surface, toRow row: String?, floor: inout FinishForm?,
-            walls: inout FinishForm?, own: inout [String: FinishForm]
+            walls: inout FinishForm?, own: inout [String: FinishForm], builtIn: inout FinishForm?
         ) -> PaintImport? {
-            filling({ $0.importing(scan) }, surface: surface, toRow: row, floor: &floor, walls: &walls, own: &own)
+            filling(
+                { $0.importing(scan) }, surface: surface, toRow: row, floor: &floor, walls: &walls, own: &own,
+                builtIn: &builtIn)
+        }
+
+        /// Gives the row's form the color `color` a photo was sampled at, as `importing(_:…)` fills it, and nothing else;
+        /// whether a form took it.
+        static func sampling(
+            _ color: LabColor, surface: FinishSheetState.Surface, toRow row: String?, floor: inout FinishForm?,
+            walls: inout FinishForm?, own: inout [String: FinishForm], builtIn: inout FinishForm?
+        ) -> Bool {
+            let made = filling(
+                { form in
+                    var form = form
+                    form.sampled = color
+                    return PaintImport(form: form, notes: [], offeredLRV: nil)
+                }, surface: surface, toRow: row, floor: &floor, walls: &walls, own: &own, builtIn: &builtIn)
+            return made != nil
         }
 
         private static func filling(
             _ make: (FinishForm) -> PaintImport?, surface: FinishSheetState.Surface, toRow row: String?,
-            floor: inout FinishForm?, walls: inout FinishForm?, own: inout [String: FinishForm]
+            floor: inout FinishForm?, walls: inout FinishForm?, own: inout [String: FinishForm],
+            builtIn: inout FinishForm?
         ) -> PaintImport? {
             func fill(_ form: inout FinishForm?) -> PaintImport? {
                 guard let current = form, let made = make(current) else { return nil }
@@ -315,6 +393,7 @@
             case (.floor, _): return fill(&floor)
             case (.walls, nil): return fill(&walls)
             case (.walls, let row?): return fill(&own[row])
+            case (.builtIns, _): return fill(&builtIn)
             }
         }
 
@@ -332,6 +411,7 @@
                 let key = model.finishSheet?.selectedWallID
                 guard let key else { return $walls }
                 return Binding(get: { own[key] }, set: { own[key] = $0 })
+            case .builtIns: return model.builtInForm(for: (model.finishSheet ?? state).ticket(row: nil))
             }
         }
 
@@ -343,6 +423,18 @@
 
         private var isWallRow: Bool { state.surface == .walls && model.finishSheet?.selectedWallID != nil }
 
+        private var isBuiltIns: Bool { state.surface == .builtIns }
+
+        /// Whether the form takes an image: a built-in takes none (decision 1377).
+        var offersImage: Bool { !isBuiltIns }
+
+        /// What an empty form reads: for built-ins, what their scope is finished in now, unless it was cleared.
+        private var emptyText: String {
+            guard isBuiltIns else { return isWallRow ? inheritedText : unsetText }
+            return state.builtIn?.shown(in: room).map(FinishText.builtIns)
+                ?? "What this finish was for is no longer in this room."
+        }
+
         @ViewBuilder private var editor: some View {
             let binding = editedForm
             if let form = binding.wrappedValue {
@@ -350,20 +442,36 @@
                     // The row the image is entered for, fixed now: the image lands on that row's form as it stands when
                     // the image is stored, never on a copy from before (the review's finding 3).
                     let row = model.finishSheet?.selectedWallID
+                    // The form as it stands now: what ends after it was cleared, or in another scope or sheet, is
+                    // dropped (decision 1377).
+                    let ticket = (model.finishSheet ?? state).ticket(row: row)
+                    let isCurrent = { model.finishSheet?.takes(ticket) == true }
+                    let builtInForm = model.builtInForm(for: ticket)
                     FinishFormView(
-                        form: Binding(get: { form }, set: { binding.wrappedValue = $0 }), photoProblem: $photoProblem,
-                        model: model, room: room,
+                        form: Binding(get: { form }, set: { if isCurrent() { binding.wrappedValue = $0 } }),
+                        model: offersImage ? model : nil, room: room,
                         tileSurface: state.surface == .floor ? .floor : .wall,
                         enterImage: { image in
+                            guard isCurrent() else { return false }
                             switch state.surface {
                             case .floor: FinishSheet.applying(image, toFloor: &floor)
                             case .walls: FinishSheet.applying(image, toRow: row, walls: &walls, own: &own)
+                            case .builtIns: return false
                             }
+                            return true
+                        },
+                        enterSample: { color in
+                            guard isCurrent() else { return }
+                            _ = FinishSheet.sampling(
+                                color, surface: state.surface, toRow: row, floor: &floor, walls: &walls, own: &own,
+                                builtIn: &builtInForm.wrappedValue)
                         },
                         readPage: model.canReadPaintPage ? { await model.readPaintPage($0) } : nil,
                         importPaint: { paint in
-                            FinishSheet.importing(
-                                paint, surface: state.surface, toRow: row, floor: &floor, walls: &walls, own: &own)
+                            guard isCurrent() else { return nil }
+                            return FinishSheet.importing(
+                                paint, surface: state.surface, toRow: row, floor: &floor, walls: &walls, own: &own,
+                                builtIn: &builtInForm.wrappedValue)
                         },
                         takePageAddress: {
                             defer { model.finishSheet?.pageAddress = nil }
@@ -371,8 +479,10 @@
                         },
                         readNix: { await model.readNixImage($0) },
                         importNix: { scan in
-                            FinishSheet.importing(
-                                scan, surface: state.surface, toRow: row, floor: &floor, walls: &walls, own: &own)
+                            guard isCurrent() else { return nil }
+                            return FinishSheet.importing(
+                                scan, surface: state.surface, toRow: row, floor: &floor, walls: &walls, own: &own,
+                                builtIn: &builtInForm.wrappedValue)
                         },
                         takeNixImage: {
                             defer { model.finishSheet?.nixImage = nil }
@@ -384,23 +494,37 @@
                         },
                         takeSentPageID: { model.takeSentPageID() }
                     )
-                    // A row's own import notes, reset when another row is selected.
-                    .id(row ?? "")
+                    // A row's own import notes, reset when another row or scope is selected.
+                    .id(ticket)
                     Button(
                         isWallRow
                             ? (inheritedText == "Same as the walls" ? "Same as the Walls" : "As the Room") : "Clear"
-                    ) { binding.wrappedValue = nil }
+                    ) {
+                        if isBuiltIns {
+                            model.finishSheet?.builtIn?.clear()
+                        } else {
+                            binding.wrappedValue = nil
+                            model.finishSheet?.noteCleared(row: row)
+                        }
+                    }
                     .controlSize(.small)
                 }
             } else {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(isWallRow ? inheritedText : unsetText)
+                    Text(emptyText)
                         .foregroundStyle(colors.secondaryText)
                     Button(isWallRow ? "Give This Wall Its Own Finish" : "Set a Finish") {
+                        guard !isBuiltIns else {
+                            model.finishSheet?.builtIn?.setFinish()
+                            return
+                        }
                         // A wall's own finish starts from the walls'.
                         binding.wrappedValue =
                             isWallRow
                             ? (walls.flatMap(made).map { FinishForm($0) } ?? FinishForm(nil)) : FinishForm(nil)
+                    }
+                    if state.builtIn?.shown(in: room) == .mixed {
+                        Button("Clear All") { model.finishSheet?.builtIn?.clear() }.controlSize(.small)
                     }
                 }
             }
@@ -437,15 +561,16 @@
     /// 826) or tiled (decision 1190).
     private struct FinishFormView: View {
         @Binding var form: FinishForm
-        @Binding var photoProblem: String?
         /// The window, when the form takes an image: the walls' forms and the floor's.
         let model: StudioModel?
         /// The room the forms are for: a floor tile's direction is along one of its walls.
         var room: Room?
         /// Which surface a tile is for.
         var tileSurface: TileSurface = .wall
-        /// Puts a stored image on the form's row as it stands then.
-        var enterImage: (SurfaceImage) -> Void = { _ in }
+        /// Puts a stored image on the form's row as it stands then; whether the row still took it.
+        var enterImage: (SurfaceImage) -> Bool = { _ in false }
+        /// Gives the form's row a photo's sampled color, as it stands then.
+        var enterSample: (LabColor) -> Void = { _ in }
         /// Reads a paint color's page (decision 838); `nil` when the app has no page loader.
         var readPage: ((String) async -> Result<PaintColor, PaintPageError>)?
         /// Fills the form's row with a page's paint color, as it stands then.
@@ -473,6 +598,7 @@
         @State private var offeredLRV: String?
         @State private var isTargeted = false
         @State private var imageProblem: String?
+        @State private var photoProblem: String?
         @Environment(\.studioColors) private var colors
 
         var body: some View {
@@ -547,8 +673,8 @@
                     TileArea(
                         model: model, surface: tileSurface, kind: form.kind, room: room, image: form.image,
                         enterImage: { image in
-                            enterImage(image)
                             imageProblem = nil
+                            return enterImage(image)
                         },
                         takePageAddress: takeSurfacePageAddress, takeSentPageID: takeSentPageID)
                 }
@@ -576,7 +702,7 @@
         private func enter(_ source: SurfaceImageSource, model: StudioModel) async {
             switch await model.storeSurfaceImage(from: source) {
             case .success(let image):
-                enterImage(image)
+                _ = enterImage(image)
                 imageProblem = nil
             case .failure(let error):
                 imageProblem = error.description
@@ -782,7 +908,7 @@
 
         private func sample(_ url: URL) async {
             if let color = await StudioModel.sampleColor(from: url) {
-                form.sampled = color
+                enterSample(color)
                 photoProblem = nil
             } else {
                 photoProblem = "That file is not a photo Drawing Room can read."

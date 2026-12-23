@@ -91,11 +91,13 @@ public struct PlanTheme: Sendable {
     }
 
     /// A classic theme with entries for the classes only the blueprint look draws, so every class has a style in
-    /// every theme (decision 405); a classic scene never draws them.
+    /// every theme (decision 405); a classic scene never draws them. `featureOverhead`, which both looks draw, is
+    /// derived here too.
     static func classic(background: Color, styles: [PlanScene.StyleClass: Style], selection: Style) -> PlanTheme {
         var all = styles
         all[.closetFloor] = closetFloor(ground: background, floor: styles[.floor]?.fill ?? background)
         all[.closetWall] = closetWall(styles[.wall]?.stroke)
+        all[.featureOverhead] = featureOverhead(styles[.feature]?.stroke)
         all[.ceilingFixture] = styles[.raisedItem]
         all[.dimensionBreak] = Style(fill: background)
         all[.violationTag] = styles[.violation]
@@ -112,6 +114,12 @@ public struct PlanTheme: Sendable {
     /// A closet's outline in every theme: the wall's color at 60 % of its width (decision 1318).
     static func closetWall(_ wall: Color?) -> Style {
         Style(stroke: wall, lineWidth: PlanScene.wallThickness * 0.6)
+    }
+
+    /// An overhead feature in every theme: the features' stroke, dashed, and no fill, so what is under it shows
+    /// (decision 1366).
+    static func featureOverhead(_ feature: Color?) -> Style {
+        Style(stroke: feature, lineWidth: 1.5, dash: [5, 3])
     }
 
     public func style(_ styleClass: PlanScene.StyleClass) -> Style {

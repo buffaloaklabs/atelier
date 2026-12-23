@@ -28,6 +28,8 @@ enum DirectEdits {
     ///   else `ConversationConstants.defaultMoveStep` with a note that says so, cut in every direction so the footprint
     ///   stops at the first wall whose segment it meets (`WallSweep`), touching its inner face, with a note naming that
     ///   wall. An item in a closet meets the closet's own walls, and one in the room the room's, so none crosses between.
+    ///   A floor item that would end on a cabinet standing on the floor stops at the first one it meets (decision 1368);
+    ///   one that ends past it, or under a hung one, is not stopped, and neither is one by a cabinet it already overlaps.
     /// - `rotate`: facing an item, an opening's middle or a wall's nearest point, the yaw `RoomDirections.facing` gives;
     ///   a quarter left adds 90°, a quarter right takes 90° away, a half turn adds 180°. `EditApplier` then takes the
     ///   nearest yaw the item may take, or refuses (decision 229).
@@ -91,6 +93,7 @@ enum DirectEdits {
         case .back: unit = -box.forward
         }
         var moved = asked
+        var stoppedAt: String?
         var notes = distance == nil ? [ConversationText.defaultStep(item.id)] : []
         // An item in a closet is held by the closet's own walls (decision 1219).
         let closet = EditResolver.closet(of: item, in: room)
@@ -104,15 +107,51 @@ enum DirectEdits {
                 return .refused(ConversationText.alreadyAgainst(item.id, wallID: wall))
             }
             moved = stop.distance
+            stoppedAt = wall
+        }
+        if item.occupiesFloor,
+            let stop = cabinetStop(
+                of: box, along: unit, distance: moved, in: room.room, tolerance: room.constants.containmentTolerance)
+        {
+            guard stop.distance > ConversationConstants.boundTolerance else {
+                return .refused(ConversationText.alreadyAgainst(item.id, wallID: stop.wallID))
+            }
+            moved = stop.distance
+            stoppedAt = stop.wallID
+        }
+        if let stoppedAt {
             notes.append(
-                ConversationText.stoppedAtWall(
-                    wall, short: asked - stop.distance, ofDefaultStep: distance == nil))
+                ConversationText.stoppedAtWall(stoppedAt, short: asked - moved, ofDefaultStep: distance == nil))
         }
         return .resolved(
             Resolved(
                 operation: .move(itemID: item.id, position: item.position + unit * moved),
                 title: ConversationText.moveTitle(item.id, distance: moved, direction: direction), notes: notes,
                 moveDistance: asked))
+    }
+
+    /// Where a cabinet standing on the floor stops a footprint that would slide `distance` and end on one: at the first it
+    /// meets; `nil` when none does. A cabinet the footprint starts more than `tolerance` into never stops it, since the
+    /// rules judge an overlap that is already there; up to `tolerance` into one, it stands against it, as against a wall.
+    private static func cabinetStop(
+        of box: OrientedBox, along unit: Vec2, distance: Double, in room: Room, tolerance: Double
+    ) -> WallSweep.Contact? {
+        let standing = room.fixedFeatures.filter { $0.blocksFloor && $0.kind.isCabinetry }
+        // A footprint a little into a run slides along it, so the edge of the run's next cabinet is not in its way.
+        let isInOne = standing.contains { $0.footprint.shape.overlaps(box.shape) }
+        let inset = isInOne ? -tolerance : 0
+        let path = box.expanded(front: inset, back: inset, left: inset, right: inset)
+        let inTheWay = standing.filter {
+            !$0.footprint.shape.overlaps(box.shape, tolerance: tolerance)
+                && WallSweep.contact(of: path, along: unit, features: [$0], tolerance: 2 * tolerance) != nil
+        }
+        var landed = box
+        landed.center = box.center + unit * distance
+        guard inTheWay.contains(where: { $0.footprint.shape.overlaps(landed.shape) }),
+            let stop = WallSweep.contact(of: box, along: unit, features: inTheWay, tolerance: tolerance),
+            stop.distance < distance
+        else { return nil }
+        return stop
     }
 
     private static func rotate(_ item: PlacedItem, target: TurnTarget, in layout: Layout, room: PreparedRoom)

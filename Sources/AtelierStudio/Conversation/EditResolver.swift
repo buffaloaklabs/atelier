@@ -7,8 +7,12 @@ import Foundation
 ///
 /// An item standing in one of the room's closets takes the direct edits where it stands, held to the closet's own walls
 /// and size, and a swap in place, whose repair may move what stands in the same closet. No search takes an item into a
-/// closet or out of one, and no move crosses a closet's wall (`crossesAClosetsWall`). So `EditApplier` is always given `placesInClosets`, as `EditSession` gives it for a step with a
-/// request (decision 1219).
+/// closet or out of one, and no move crosses a closet's wall (`crossesAClosetsWall`). So `EditApplier` is always given
+/// `placesInClosets`, as `EditSession` gives it for a step with a request (decision 1219).
+///
+/// A cabinet, a fireplace and any other built-in is a fixed feature of the room, not an item: an edit of one is refused
+/// in words that name it, or asked about when an item may be meant, and a move stops at a cabinet standing on the floor
+/// (decision 1368).
 public enum EditResolver {
     /// Off the main actor. The direct edits (move, rotate, resize, remove, lock, unlock) become one proposal, applied in
     /// order. A request may hold at most one edit resolved by search, and each of its proposals carries the direct
@@ -31,9 +35,21 @@ public enum EditResolver {
         solve: @escaping AlternativeResolution.Solve
     ) async -> EditResolution {
         guard !edits.isEmpty else { return .question("What should change in this layout?") }
+        var builtIns: [FixedFeature] = []
+        for edit in edits {
+            let named = Self.builtIns(changedBy: edit, in: context)
+            if let name = changedItem(edit), !named.isEmpty {
+                let items = context.layout.items(alsoNamed: name, in: context.room.room)
+                guard items.isEmpty else { return .question(ConversationText.whichOrBuiltIn(items, named)) }
+            }
+            builtIns += named.filter { feature in !builtIns.contains { $0.id == feature.id } }
+        }
+        let edits = edits.filter { Self.builtIns(changedBy: $0, in: context).isEmpty }
+        guard !edits.isEmpty else { return .refusal(ConversationText.builtIn(builtIns)) }
         let searches = edits.filter(\.isResolvedBySearch)
         let dropped = searches.dropFirst().map(ConversationText.oneRequestAtATime)
-        let direct = directPart(edits.filter { !$0.isResolvedBySearch }, in: context)
+        var direct = directPart(edits.filter { !$0.isResolvedBySearch }, in: context)
+        if !builtIns.isEmpty { direct.notes.insert(ConversationText.builtIn(builtIns), at: 0) }
 
         guard let search = searches.first else {
             return directResolution(direct, extraNotes: dropped, in: context)
@@ -43,6 +59,23 @@ public enum EditResolver {
             search, base: direct.layout, holding: direct.placedItemIDs, in: context, shouldStop: shouldStop,
             solve: solve)
         return finish(resolution, of: search, direct: direct, dropped: dropped, in: context)
+    }
+
+    /// What is built into the room that `edit` asks to change, which it names by ID or in words; none when it changes an
+    /// item of the layout or anything else (decision 1368).
+    static func builtIns(changedBy edit: RequestedEdit, in context: EditResolverContext) -> [FixedFeature] {
+        guard let name = changedItem(edit), context.layout.item(name) == nil else { return [] }
+        return context.room.room.builtIns(named: name)
+    }
+
+    /// The item `edit` names as the one to change.
+    private static func changedItem(_ edit: RequestedEdit) -> String? {
+        switch edit {
+        case .move(let itemID, _, _), .rotate(let itemID, _), .resize(let itemID, _), .remove(let itemID),
+            .lock(let itemID), .unlock(let itemID), .swap(let itemID, _), .tryAlternative(.item(let itemID)):
+            itemID
+        case .add, .restyle, .changeZoneIntent, .tryAlternative: nil
+        }
     }
 
     /// A search's result with the request's direct edits: its question as it is; its refusal as a note on the direct
@@ -81,7 +114,7 @@ public enum EditResolver {
                     return directResolution(
                         direct, extraNotes: [ConversationText.doesNotCombine(search)] + dropped, in: context)
                 }
-                return .refusal(first)
+                return .refusal((direct.notes + [first] + dropped).joined(separator: " "))
             }
             switch search {
             case .tryAlternative, .changeZoneIntent: return .proposals(numbered(made))

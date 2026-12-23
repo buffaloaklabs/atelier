@@ -230,4 +230,205 @@ struct HeadsetSurfacesTests {
         #expect(!text.contains(madeUpDigest("a")))
         #expect(!text.contains(madeUpDigest("b")))
     }
+
+    /// Closets, cabinetry, tiles, a floor image, the designer's mark and an ignore at once: each is left out, and what is
+    /// left is at the lowest version that holds it (decisions 1186, 1264, 1320, 1370 and 1403).
+    @Test func everythingAnOlderHeadsetRefusesIsLeftOutTogether() throws {
+        var room = try linkFixtures.room("bedroom-closets").validated()
+        let plainVersion = HeadsetClosets.stripped(room).schemaVersion
+        room.fixedFeatures += try linkFixtures.room("dining-cabinets").fixedFeatures.filter {
+            ["baseCabinet-1", "wallCabinet-1"].contains($0.id)
+        }
+        room.surfaces = RoomSurfaces(
+            floor: SurfaceFinish(kind: .wood, color: Self.oak, source: .photo, image: Self.image("a")))
+        room = try room.validated()
+        var layout = try linkFixtures.layout(room: "bedroom-closets", variant: "good")
+        layout.proposedSurfaces = RoomSurfaces(
+            walls: SurfaceFinish(kind: .paint, color: Self.sage, source: .designer, image: Self.image("c", tiled: true))
+        )
+        layout.ignoredFindings = try Self.ignoringLayout().1.ignoredFindings
+        layout = try layout.validated(in: room)
+        #expect(room.schemaVersion == Room.cabinetrySchemaVersion)
+        #expect(layout.schemaVersion == Layout.designerFinishSchemaVersion)
+
+        let stripped = try HeadsetSurfaces.stripped(room: room, layout: layout)
+        #expect(stripped.changed)
+        #expect(stripped.room.closets == nil && !stripped.room.fixedFeatures.contains(where: \.needsCabinetryVersion))
+        #expect(stripped.room.surfaces?.hasFloorImageOrTile == false)
+        #expect(stripped.layout.ignoredFindings == nil)
+        #expect(
+            stripped.layout.proposedSurfaces
+                == RoomSurfaces(walls: SurfaceFinish(kind: .paint, color: Self.sage, source: .hex)))
+        #expect(stripped.room.schemaVersion == stripped.room.lowestSchemaVersion)
+        #expect(stripped.room.schemaVersion == max(plainVersion, 3) && stripped.layout.schemaVersion == 2)
+    }
+
+    // MARK: Cabinetry (decision 1370)
+
+    /// `dining-cabinets` and its `good` layout.
+    static func cabinetRoomAndLayout() throws -> (Room, Layout) {
+        let room = try linkFixtures.room("dining-cabinets").validated()
+        return (room, try linkFixtures.layout(room: "dining-cabinets", variant: "good").validated(in: room))
+    }
+
+    /// The kinds and keys of a fixed feature that a headset build from before cabinetry does not know, found among
+    /// the encoded room's features.
+    static func laterNames(in room: Room) throws -> [String] {
+        let data = try ContractCoding.encoder.encode(room)
+        let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let features = try #require(object["fixedFeatures"] as? [[String: Any]])
+        let kinds = features.compactMap { $0["kind"] as? String }
+            .filter { FixedFeature.Kind(rawValue: $0)?.isLaterKind != false }
+        let earlier: Set = ["id", "kind", "footprint", "height", "blocksFloor", "origin"]
+        return kinds + features.flatMap(\.keys).filter { !earlier.contains($0) }
+    }
+
+    @Test func cabinetsReachTheHeadsetAsBuiltIns() throws {
+        var (room, layout) = try Self.cabinetRoomAndLayout()
+        #expect(!(try Self.laterNames(in: room)).isEmpty)
+        room.fixedFeatures[0].counterFinish = SurfaceFinish(kind: .other, color: Self.beige, source: .lab)
+        room.fixedFeatures[0].sourceUID = "made-up-cabinet-uid"
+        room = try room.validated()
+        layout = try layout.validated(in: room)
+        let stripped = try HeadsetSurfaces.stripped(room: room, layout: layout)
+        // The headset draws no feature, so nothing it shows has changed.
+        #expect(!stripped.changed)
+        #expect(stripped.layout == layout)
+        let standing = room.fixedFeatures.filter { !$0.isOverhead }
+        #expect(
+            stripped.room.fixedFeatures
+                == standing.map {
+                    FixedFeature(
+                        id: $0.id, kind: .builtIn, footprint: $0.footprint, height: $0.height, blocksFloor: true,
+                        origin: $0.origin)
+                })
+        #expect(try Self.laterNames(in: stripped.room).isEmpty)
+    }
+
+    /// A feature of an earlier kind keeps it and loses only the later fields.
+    @Test func anEarlierKindKeepsItsKind() throws {
+        var (room, layout) = try Self.cabinetRoomAndLayout()
+        let box = OrientedBox(center: Vec2(x: 5.1, z: 1), width: 0.8, depth: 0.2, yawDegrees: 270)
+        room.fixedFeatures = [
+            FixedFeature(
+                id: "radiator-1", kind: .radiator, footprint: box, height: 0.6, blocksFloor: true, elevation: 0.1,
+                sourceUID: "made-up-radiator-uid"),
+            FixedFeature(
+                id: "outlet-1", kind: .outlet, footprint: box, height: 0.1, blocksFloor: false, elevation: 0.3),
+        ]
+        room = try room.validated()
+        for index in layout.zones.indices { layout.zones[index].focalPoint = nil }
+        let stripped = try HeadsetSurfaces.stripped(room: room, layout: layout.validated(in: room))
+        #expect(
+            stripped.room.fixedFeatures == [
+                FixedFeature(id: "radiator-1", kind: .radiator, footprint: box, height: 0.6, blocksFloor: true)
+            ])
+    }
+
+    @Test func anOverheadCabinetIsLeftOut() throws {
+        var (room, layout) = try Self.cabinetRoomAndLayout()
+        let stripped = try HeadsetSurfaces.stripped(room: room, layout: layout)
+        #expect(
+            stripped.room.fixedFeatures.map(\.id) == [
+                "baseCabinet-1", "baseCabinet-2", "baseCabinet-3", "baseCabinet-4", "tallCabinet-1", "island-1",
+            ])
+        // One whose elevation nobody has said hangs all the same.
+        for index in room.fixedFeatures.indices { room.fixedFeatures[index].elevation = nil }
+        room = try room.validated()
+        layout = try layout.validated(in: room)
+        #expect(try HeadsetSurfaces.stripped(room: room, layout: layout).room == stripped.room)
+    }
+
+    /// Every zone's focal point counts.
+    @Test func anOverheadCabinetAFocalPointNamesIsKept() throws {
+        var (room, layout) = try Self.cabinetRoomAndLayout()
+        layout.zones[0].focalPoint = .feature(id: "wallCabinet-1")
+        layout.zones += [
+            Zone(id: "zone-b", purpose: .storage),
+            Zone(id: "zone-c", purpose: .storage, focalPoint: .feature(id: "wallCabinet-3")),
+        ]
+        for id in ["wallCabinet-1", "wallCabinet-3"] {
+            let index = try #require(room.fixedFeatures.firstIndex { $0.id == id })
+            room.fixedFeatures[index].bodyFinish = SurfaceFinish(kind: .paint, name: "Made-up Navy", source: .lab)
+            room.fixedFeatures[index].sourceUID = "made-up-\(id)"
+        }
+        room = try room.validated()
+        layout = try layout.validated(in: room)
+        let stripped = try HeadsetSurfaces.stripped(room: room, layout: layout)
+        #expect(stripped.layout == layout)
+        #expect(stripped.room.fixedFeature("wallCabinet-2") == nil)
+        #expect(stripped.room.schemaVersion < Room.cabinetrySchemaVersion)
+        #expect(try Self.laterNames(in: stripped.room).isEmpty)
+        for id in ["wallCabinet-1", "wallCabinet-3"] {
+            let kept = try #require(stripped.room.fixedFeature(id))
+            #expect(kept.kind == .builtIn)
+            #expect(kept.elevation == nil)
+            #expect(kept.bodyFinish == nil && kept.sourceUID == nil)
+            #expect(!kept.blocksFloor)
+        }
+        #expect(throws: Never.self) { try stripped.layout.validated(in: stripped.room.validated()) }
+    }
+
+    @Test func theStrippedRoomIsBelowTheCabinetryVersionAndValidates() async throws {
+        let (room, layout) = try Self.cabinetRoomAndLayout()
+        #expect(room.schemaVersion == Room.cabinetrySchemaVersion)
+        let made = try await SceneMessage.make(
+            room: room, layout: layout, layoutName: "dining-cabinets – good", invalidSummary: nil, pieceModels: [:],
+            digests: ModelDigests())
+        #expect(made.notes.isEmpty)
+        let data = try ContractCoding.encoder.encode(made.scene)
+        let scene = try ContractCoding.decoder.decode(SceneMessage.self, from: data).checked()
+        #expect(scene.room.schemaVersion < Room.cabinetrySchemaVersion)
+        #expect(scene.room.schemaVersion == made.scene.room.lowestSchemaVersion)
+        #expect(scene.room == made.scene.room)
+        #expect(scene.layout == layout)
+        #expect(try Self.laterNames(in: made.scene.room).isEmpty)
+    }
+
+    /// A closet, a tiled wall, a floor image and cabinetry in one room: each step runs, and the version is the lowest
+    /// that holds what is left.
+    @Test func aRoomWithAClosetTilesAndCabinetryLosesAllThree() throws {
+        var room = try linkFixtures.room("bedroom-closets").validated()
+        var layout = try linkFixtures.layout(room: "bedroom-closets", variant: "good").validated(in: room)
+        let plainVersion = HeadsetClosets.stripped(room).schemaVersion
+        room.fixedFeatures += try linkFixtures.room("dining-cabinets").fixedFeatures.filter {
+            ["baseCabinet-1", "wallCabinet-1"].contains($0.id)
+        }
+        room = try room.validated()
+        layout = try layout.validated(in: room)
+        #expect(room.closets != nil)
+        #expect(room.schemaVersion == Room.cabinetrySchemaVersion)
+
+        // The closet and the cabinetry alone are no change.
+        let quiet = try HeadsetSurfaces.stripped(room: room, layout: layout)
+        #expect(!quiet.changed)
+        #expect(quiet.room.closets == nil)
+        #expect(quiet.room.fixedFeatures.last?.id == "baseCabinet-1")
+        #expect(quiet.room.schemaVersion == plainVersion)
+        #expect(quiet.room == (try quiet.room.validated()))
+
+        room.surfaces = RoomSurfaces(
+            floor: SurfaceFinish(kind: .wood, color: Self.oak, source: .photo, image: Self.image("a")),
+            walls: SurfaceFinish(kind: .paint, color: Self.beige, source: .lab, image: Self.image("c", tiled: true)))
+        room = try room.validated()
+        let stripped = try HeadsetSurfaces.stripped(room: room, layout: layout)
+        #expect(stripped.changed)
+        #expect(stripped.room.closets == nil)
+        #expect(stripped.room.surfaces?.hasImage == false)
+        #expect(stripped.room.schemaVersion == stripped.room.lowestSchemaVersion)
+        #expect(stripped.room.schemaVersion < 9)
+        #expect(try Self.laterNames(in: stripped.room).isEmpty)
+    }
+
+    @Test func aRoomWithoutCabinetryIsStrippedAsBefore() throws {
+        for name in ["living-rect", "living-dining-open"] {
+            let room = try linkFixtures.room(name).validated()
+            let layout = try linkFixtures.layout(room: name, variant: "good").validated(in: room)
+            let stripped = try HeadsetSurfaces.stripped(room: room, layout: layout)
+            #expect(!stripped.changed)
+            #expect(stripped.room == room)
+            #expect(stripped.layout == layout)
+        }
+        #expect(try !linkFixtures.room("living-dining-open").fixedFeatures.isEmpty)
+    }
 }

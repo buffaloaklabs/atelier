@@ -11,7 +11,7 @@ struct FixtureHouseTests {
         let house = try FixtureHouse.build(at: directory.appending(path: "house"), catalog: fixtureCatalog)
         let rooms = try house.rooms()
         #expect(rooms.map(\.slug) == fixtureCatalog.rooms())
-        #expect(rooms.count == 10)
+        #expect(rooms.count == 11)
         #expect(rooms.allSatisfy { $0.problem == nil })
         #expect(rooms.map(\.name) == fixtureCatalog.rooms())
         #expect(try house.manifest().name == "Fixture House")

@@ -19,11 +19,18 @@ public struct RoomUpdateReview: Sendable {
     /// The variants' names, in manifest order, when the review was made; the update refuses when they changed
     /// (decision 1053).
     public var variantNames: [String] = []
+    /// The variants with a focal point on each feature, by its ID, and those whose layout could not be read, when the
+    /// review was made; the update refuses when a layout has come to face a feature it takes out (decision 1375).
+    public var facing: [String: [String]] = [:]
+    public var unread: [String] = []
 
     public var slug: String { plan.match.slug }
 
-    /// Whether Update may be pressed: the updated room validates.
-    public var canApply: Bool { plan.issues.isEmpty }
+    /// Whether Update may be pressed: the updated room validates, and a rereading adds something.
+    public var canApply: Bool { plan.issues.isEmpty && (!isRereading || plan.room != plan.before) }
+
+    /// Whether this reads the room's own plan again for its built-ins (`BuiltInsFinder`; decision 1376).
+    public var isRereading: Bool { plan.isRereading }
 
     /// The new variants the update would save, in manifest order of the variants they copy.
     public var newVariants: [RoomUpdateWrite.NewVariant] {
@@ -84,9 +91,12 @@ public enum RoomUpdater {
     /// owner's `choices`; the layouts are checked when `checkingLayouts`, which reads and repairs every variant and is
     /// best done off the main actor. The plan's furniture and fixed objects are read from the record's kept
     /// `plan.xml`, or from `planXML` when given, for a record not yet stored (a dry run).
+    ///
+    /// When `rereading`, `record` is the plan the room came from: only its built-ins, and the layouts they touch, can
+    /// change, and no furniture is read (decision 1376).
     public static func review(
         record: ImportRecord, match: RoomUpdateMatch, house: House, choices: RoomUpdateChoices = .defaults,
-        checkingLayouts: Bool = true, planXML: Data? = nil
+        checkingLayouts: Bool = true, planXML: Data? = nil, rereading: Bool = false
     ) throws(RoomUpdateError) -> RoomUpdateReview {
         guard record.rooms.indices.contains(match.foundIndex) else { throw .unknownFoundRoom(match.foundIndex) }
         let found = record.rooms[match.foundIndex]
@@ -105,22 +115,46 @@ public enum RoomUpdater {
         } catch {
             throw .store(error)
         }
+        let layoutsRead = store.rawLayoutsByVariant()
+        let facing = variantsFacingFeatures(layoutsRead)
+        let unread = manifest.variants.map(\.name).filter { name in !layoutsRead.contains { $0.variant == name } }
         let library = ImportLibrary(house: house)
         let pending = library.pending(forRoom: match.slug)
         let data = planXML ?? library.planXML(of: record.id)
+        // A rereading's objects stand under the ceiling the house room has now, whatever the plan says.
+        var foundRoom = found.room
+        if rereading { foundRoom.ceilingHeight = old.ceilingHeight }
         let reading =
-            data.map { FeatureReading.read(planXML: $0, floor: found.floor ?? "", room: found.name, found: found.room) }
-            ?? .none
-        let plan = RoomUpdatePlan.make(
-            old: old, oldUnconfirmed: pending.unconfirmed,
-            previous: previousImport(of: match.slug, excluding: record.id, library: library), found: found,
-            reading: reading, match: match, usedIDs: usedIDs(store),
-            closetItems: closetItems(store, in: old), choices: choices)
-        let layouts = checkingLayouts ? RoomUpdateLayouts.check(store: store, plan: plan) : []
+            data.map {
+                FeatureReading.read(
+                    planXML: $0, floor: found.floor ?? "", room: found.name, found: foundRoom,
+                    names: SymbolNames(house: house))
+            } ?? .none
+        var plan =
+            rereading
+            ? RoomUpdatePlan.rereading(
+                old: old, found: found, reading: reading, match: match, usedIDs: usedIDs(store),
+                pending: (pending.proposals, pending.unconfirmed), choices: choices)
+            : RoomUpdatePlan.make(
+                old: old, oldUnconfirmed: pending.unconfirmed,
+                previous: previousImport(of: match.slug, excluding: record.id, library: library), found: found,
+                reading: reading, match: match, usedIDs: usedIDs(store),
+                closetItems: closetItems(store, in: old), facing: facing, unread: unread, choices: choices)
+        plan.closetBuiltIns =
+            data.map {
+                ImportLibrary.builtInsLeft(
+                    byClosetsOf: plan.room, in: record, planXML: $0, names: SymbolNames(house: house))
+            } ?? []
+        // Nothing chosen yet changes no layout.
+        let layouts =
+            checkingLayouts && !(rereading && plan.room == old) ? RoomUpdateLayouts.check(store: store, plan: plan) : []
         var review = RoomUpdateReview(
             recordID: record.id, importedAt: record.importedAt, found: found, plan: plan, layouts: layouts,
-            furniture: furniture(planXML: data, found: found, house: house), activeVariant: manifest.activeVariant)
+            furniture: furniture(planXML: rereading ? nil : data, found: found, house: house),
+            activeVariant: manifest.activeVariant)
         review.variantNames = manifest.variants.map(\.name)
+        review.facing = facing
+        review.unread = unread
         return review
     }
 
@@ -167,6 +201,19 @@ public enum RoomUpdater {
         return ids
     }
 
+    /// The variants of `layouts` with a zone whose focal point is on a fixed feature, valid or not, by the feature's ID,
+    /// in the order given (decision 1375).
+    static func variantsFacingFeatures(_ layouts: [(variant: String, layout: Layout)]) -> [String: [String]] {
+        var facing: [String: [String]] = [:]
+        for (variant, layout) in layouts {
+            let ids = layout.zones.compactMap { zone -> String? in
+                if case .feature(let id) = zone.focalPoint { id } else { nil }
+            }
+            for id in Set(ids) { facing[id, default: []].append(variant) }
+        }
+        return facing
+    }
+
     /// How many items stand in each closet of `room`, by the closet's ID: an item in several of the room's layouts, by its
     /// ID, is one item (decision 1324).
     public static func closetItems(_ store: ProjectStore, in room: Room) -> [String: Int] {
@@ -190,13 +237,13 @@ public enum RoomUpdater {
         furniture.problems = []
         furniture.reasons = []
         let pieces = (try? PieceCatalog(house: house).pieces()) ?? []
-        return FurnitureImportPlan(furniture: furniture, catalog: pieces)
+        return FurnitureImportPlan(furniture: furniture, catalog: pieces, names: SymbolNames(house: house))
     }
 
     /// Applies `review`: the room and the new variants in one store operation (`ProjectStore.updateRoom`), then the
     /// import record's found room marked `updated` with the room's remaining values to measure and MagicPlan's
     /// proposals, then the furniture added to the catalog. A failure after the room's write is a warning: the room
-    /// stays updated (decision 1050).
+    /// stays updated (decision 1050). A rereading leaves the import record as it was.
     public static func apply(
         _ review: RoomUpdateReview, house: House, at date: Date = Date()
     ) throws(RoomUpdateError) -> RoomUpdateOutcome {
@@ -208,7 +255,8 @@ public enum RoomUpdater {
             throw .house(error)
         }
         let active = review.newActiveVariant
-        let write = RoomUpdateWrite(
+        let gone = review.plan.before.fixedFeatures.map(\.id).filter { review.plan.room.fixedFeature($0) == nil }
+        var write = RoomUpdateWrite(
             room: review.plan.room, expected: review.plan.before, variants: review.newVariants, activeVariant: active,
             record: RoomUpdateRecord(
                 importID: review.recordID, foundRoom: review.found.name, floor: review.found.floor,
@@ -219,6 +267,9 @@ public enum RoomUpdater {
             copiedFrom: Dictionary(
                 review.layouts.compactMap { outcome in outcome.original.map { (outcome.variant, $0) } },
                 uniquingKeysWith: { first, _ in first }))
+        write.goneFeatures = Dictionary(
+            gone.map { ($0, review.facing[$0] ?? []) }, uniquingKeysWith: { first, _ in first })
+        write.unreadVariants = review.unread
         let result: RoomUpdateResult
         do throws(ProjectStoreError) {
             result = try store.updateRoom(write)
@@ -227,20 +278,22 @@ public enum RoomUpdater {
         }
         var warnings: [String] = []
         let library = ImportLibrary(house: house)
-        do throws(ImportLibraryError) {
-            var record = try library.record(review.recordID)
-            if record.rooms.indices.contains(review.plan.match.foundIndex) {
-                var found = record.rooms[review.plan.match.foundIndex]
-                // The found room stays as MagicPlan gave it, so the next update can tell what MagicPlan changed
-                // (decision 1052); the values to measure and the proposals are by the house room's IDs.
-                found.status = .updated(slug: review.slug)
-                found.houseUnconfirmed = review.plan.unconfirmed
-                found.houseProposals = review.plan.magicPlanProposals
-                record.rooms[review.plan.match.foundIndex] = found
-                try library.save(record)
+        if !review.isRereading {
+            do throws(ImportLibraryError) {
+                var record = try library.record(review.recordID)
+                if record.rooms.indices.contains(review.plan.match.foundIndex) {
+                    var found = record.rooms[review.plan.match.foundIndex]
+                    // The found room stays as MagicPlan gave it, so the next update can tell what MagicPlan changed
+                    // (decision 1052); the values to measure and the proposals are by the house room's IDs.
+                    found.status = .updated(slug: review.slug)
+                    found.houseUnconfirmed = review.plan.unconfirmed
+                    found.houseProposals = review.plan.magicPlanProposals
+                    record.rooms[review.plan.match.foundIndex] = found
+                    try library.save(record)
+                }
+            } catch {
+                warnings.append("The import record could not be marked: \(error.description)")
             }
-        } catch {
-            warnings.append("The import record could not be marked: \(error.description)")
         }
         // A closet the update dropped is attached to nothing any more (decision 1324), whether or not the record above
         // was written: the room no longer has it, so no later update would drop its attachments.

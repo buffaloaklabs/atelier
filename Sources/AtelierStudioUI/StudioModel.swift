@@ -542,6 +542,14 @@
         var closetSheet: ClosetSheetState?
         /// The room update under review, its sheet up (decision 1048).
         var roomUpdate: RoomUpdateSheetState?
+        /// Why each room has no stored plan to find built-ins in, by its slug (decision 1376), as last read.
+        var builtInsProblems: [String: String] = [:]
+        /// The rooms `builtInsProblems` was read for: one that is not here yet has no answer.
+        var builtInsAnswered: Set<String> = []
+        /// The reading of `builtInsProblems` under way off the main actor, which a later one replaces.
+        @ObservationIgnored var builtInsTask: Task<Void, Never>?
+        /// Counts those readings, so what an earlier one found is dropped.
+        @ObservationIgnored var builtInsReading = 0
         /// The review being read off the main actor, which a newer choice cancels.
         @ObservationIgnored var roomUpdateTask: Task<Void, Never>?
         /// The house room whose checklist the import mode shows.
@@ -1106,6 +1114,7 @@
             unlistedRooms = house.unlistedRooms()
             refreshConflictCopies()
             refreshFloorGroups()
+            refreshBuiltInsProblems()
         }
 
         private static func entry(_ room: HouseRoom) -> RoomEntry {
@@ -1139,6 +1148,7 @@
             if mode == .importing {
                 mode = .edit
                 importReview = nil
+                addRoomForm = nil
                 annotation = nil
                 importEntryRoom = nil
             }

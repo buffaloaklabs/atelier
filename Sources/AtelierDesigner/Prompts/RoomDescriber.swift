@@ -5,7 +5,8 @@ import Foundation
 /// derive one (spec section 2, principle 3).
 public enum RoomDescriber {
     /// Deterministic text, meters to two decimals: the room's size and type, the outline, one line per wall, opening
-    /// and fixed feature, the main entry when the room names one, the floor area, and the areas the rules keep clear.
+    /// and fixed feature (a stretch of like cabinets on one line, decision 1368), the main entry when the room names one,
+    /// the floor area, and the areas the rules keep clear.
     /// `room` must already be validated.
     ///
     /// The "Keep clear" areas come from the same Core helpers the rules use (`Opening.swingSectors(in:)`,
@@ -32,7 +33,7 @@ public enum RoomDescriber {
             lines.append("Main entry: \(mainEntryID).")
         }
         lines += ["", "Fixed features (nothing may be placed on one that blocks the floor):"]
-        lines += room.fixedFeatures.isEmpty ? ["- none"] : room.fixedFeatures.map(featureLine)
+        lines += room.fixedFeatures.isEmpty ? ["- none"] : featureLines(room)
         lines += [
             "",
             "Keep clear. A floor item is one with mount floor that is not a rug. The hard rules keep every floor "
@@ -137,13 +138,51 @@ public enum RoomDescriber {
         }
     }
 
+    /// One line per feature, in the room's order; like cabinets side by side share one, where the first of them stands
+    /// in that order (decision 1368).
+    private static func featureLines(_ room: Room) -> [String] {
+        let stretches = CabinetStretch.find(in: room).filter { $0.members.count > 1 }
+        var written: Set<String> = []
+        return room.fixedFeatures.compactMap { feature in
+            guard !written.contains(feature.id) else { return nil }
+            guard let stretch = stretches.first(where: { $0.members.contains { $0.id == feature.id } }) else {
+                return featureLine(feature)
+            }
+            written.formUnion(stretch.members.map(\.id))
+            return stretchLine(stretch, in: room)
+        }
+    }
+
     private static func featureLine(_ feature: FixedFeature) -> String {
-        let box = feature.footprint
-        let blocks = feature.blocksFloor ? "blocks the floor" : "does not block the floor"
-        return "- \(feature.id), a \(words(feature.kind)) that \(blocks), \(PromptFormat.meters(feature.height)) tall: "
-            + "corners " + box.corners.map(PromptFormat.point).joined(separator: ", ") + "; its front runs from "
-            + "\(PromptFormat.point(box.frontEdge.a)) to \(PromptFormat.point(box.frontEdge.b)) and faces yaw "
-            + "\(PromptFormat.degrees(PromptFormat.yaw(facing: box.forward)))."
+        "- \(feature.id), \(aWords(feature.kind))"
+            + standing(feature, blocks: feature.blocksFloor ? "blocks the floor" : "does not block the floor")
+            + ": \(corners(feature.footprint)); its \(front(feature.footprint))."
+    }
+
+    private static func stretchLine(_ stretch: CabinetStretch, in room: Room) -> String {
+        let like = stretch.members[0]
+        let walls = stretch.wallIDs(in: room)
+        return "- \(stretch.names), \(stretch.members.count) \(plural(like.kind)) in a run"
+            + (walls.isEmpty ? "" : " along \(PromptFormat.list(walls))")
+            + standing(like, blocks: like.blocksFloor ? "block the floor" : "do not block the floor")
+            + ": \(corners(stretch.box)); their \(front(stretch.box))."
+    }
+
+    /// Whether a feature blocks the floor and how tall it is, and first how high it hangs when it is off the floor.
+    private static func standing(_ feature: FixedFeature, blocks: String) -> String {
+        let height = "\(PromptFormat.meters(feature.height)) tall"
+        return feature.bottom > 0
+            ? " hung \(PromptFormat.meters(feature.bottom)) above the floor, \(height), that \(blocks)"
+            : " that \(blocks), \(height)"
+    }
+
+    private static func corners(_ box: OrientedBox) -> String {
+        "corners " + box.corners.map(PromptFormat.point).joined(separator: ", ")
+    }
+
+    private static func front(_ box: OrientedBox) -> String {
+        "front runs from \(PromptFormat.point(box.frontEdge.a)) to \(PromptFormat.point(box.frontEdge.b)) and faces yaw "
+            + "\(PromptFormat.degrees(PromptFormat.yaw(facing: box.forward)))"
     }
 
     private static func words(_ type: RoomType) -> String {
@@ -176,8 +215,25 @@ public enum RoomDescriber {
     private static func words(_ kind: FixedFeature.Kind) -> String {
         switch kind {
         case .builtIn: "built-in"
+        case .baseCabinet: "base cabinet"
+        case .wallCabinet: "wall cabinet"
+        case .tallCabinet: "tall cabinet"
+        case .shelving: "built-in shelving"
         case .other: "fixed feature"
         default: kind.rawValue
         }
+    }
+
+    /// The feature's kind with its article: "a base cabinet", "an island", "built-in shelving".
+    private static func aWords(_ kind: FixedFeature.Kind) -> String {
+        switch kind {
+        case .island: "an \(words(kind))"
+        case .shelving: words(kind)
+        default: "a \(words(kind))"
+        }
+    }
+
+    private static func plural(_ kind: FixedFeature.Kind) -> String {
+        kind == .shelving ? "units of \(words(kind))" : words(kind) + "s"
     }
 }

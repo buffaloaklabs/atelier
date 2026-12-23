@@ -4,12 +4,15 @@
     import SwiftUI
 
     /// A room update's review (decision 1048): the match and its check, then each section in `RoomUpdateText`'s words,
-    /// a box per fixed object MagicPlan places, a choice per value that changed, and what happens to each layout, read
-    /// only until Update Room.
+    /// a box per fixed object MagicPlan places, in their groups, a choice per value that changed, and what happens to
+    /// each layout, read only until Update Room. Also Find Built-Ins in Its Plan…'s, over the room's own plan (decision
+    /// 1376).
     struct RoomUpdateSheet: View {
         @Environment(\.studioColors) private var colors
         @Bindable var model: StudioModel
         let state: StudioModel.RoomUpdateSheetState
+
+        private var isRereading: Bool { state.builtInsRoom != nil }
 
         var body: some View {
             VStack(alignment: .leading, spacing: 12) {
@@ -24,10 +27,10 @@
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .frame(minHeight: 280, maxHeight: 520)
-                } else {
+                } else if state.isChecking {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text("Reading the update and checking the layouts…")
+                        Text(isRereading ? "Reading the room's plan…" : "Reading the update and checking the layouts…")
                             .foregroundStyle(colors.secondaryText)
                     }
                     .frame(maxWidth: .infinity, minHeight: 120)
@@ -46,10 +49,13 @@
 
         private var header: some View {
             VStack(alignment: .leading, spacing: 2) {
-                SectionHeading("Update from MagicPlan")
-                Text(state.review.map(RoomUpdateText.title) ?? "Update \(state.slug)")
-                    .font(.headline)
-                    .foregroundStyle(colors.text)
+                SectionHeading(isRereading ? "Find built-ins" : "Update from MagicPlan")
+                Text(
+                    state.review.map(RoomUpdateText.title)
+                        ?? state.builtInsRoom.map(RoomUpdateText.builtInsTitle) ?? "Update \(state.slug)"
+                )
+                .font(.headline)
+                .foregroundStyle(colors.text)
                 if let review = state.review {
                     Text(RoomUpdateText.match(review))
                         .font(.caption)
@@ -65,10 +71,10 @@
                 Text(section.label)
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(section.label == "Problems" ? colors.problem : colors.secondaryText)
-                    .frame(width: 76, alignment: .leading)
+                    .frame(width: 92, alignment: .leading)
                 VStack(alignment: .leading, spacing: 3) {
                     switch section.label {
-                    case "Features" where !review.plan.proposals.isEmpty:
+                    case RoomUpdateText.featuresLabel where !review.plan.proposals.isEmpty:
                         features(review)
                     case "Answers" where !review.plan.conflicts.isEmpty:
                         lines(section.parts.filter { !$0.contains(": yours ") })
@@ -94,40 +100,30 @@
             }
         }
 
-        /// A box per proposal MagicPlan places, checked as the plan brings it in; then the rest of the section.
+        /// A box per proposal MagicPlan places, checked as the plan brings it in, under one for its group when it has
+        /// several, and one per feature gone from the plan, checked when it is taken out; then the rest of the section.
         @ViewBuilder
         private func features(_ review: RoomUpdateReview) -> some View {
-            ForEach(review.plan.proposals) { proposal in
+            FeatureChoiceRows(
+                groups: RoomUpdateText.featureGroups(review.plan), proposals: review.plan.proposals,
+                chosen: review.plan.accepted, label: { RoomUpdateText.label($0, in: review.plan) },
+                choose: { model.setRoomUpdateFeatures($0, included: $1) }
+            )
+            .disabled(state.isChecking)
+            ForEach(RoomUpdateText.removals(review.plan), id: \.featureID) { removal in
                 Toggle(
                     isOn: Binding(
-                        get: { review.plan.accepted.contains(proposal.id) },
-                        set: { model.setRoomUpdateFeature(proposal.id, included: $0) })
+                        get: { removal.isRemoved },
+                        set: { model.setRoomUpdateRemoval(removal.featureID, removed: $0) })
                 ) {
-                    Text(featureLabel(proposal))
+                    Text(RoomUpdateText.removal(of: removal.featureID, in: review.plan))
                         .foregroundStyle(colors.text)
                 }
-                .disabled(proposal.placement != .placed || state.isChecking)
+                .disabled(state.isChecking)
             }
             lines(
-                RoomUpdateText.features(review.plan).filter { part in
-                    part.contains("only in Drawing Room") || part.hasSuffix("not brought over")
-                })
-        }
-
-        private func featureLabel(_ proposal: FeatureProposal) -> String {
-            var label =
-                "\(proposal.words), \(Length.feetAndInches(proposal.feature.footprint.width)) × "
-                + "\(Length.feetAndInches(proposal.feature.footprint.depth))"
-            if !proposal.isExact { label += " · matched by name" }
-            if proposal.placement == .placed, let room = state.review?.plan.room {
-                label += " · " + RoomUpdateText.place(of: proposal.feature, in: room)
-            }
-            switch proposal.placement {
-            case .placed: if !proposal.heightFromFile { label += " · height to confirm" }
-            case .outsideRoom: label += " · outside the room"
-            case .noPosition: label += " · no position in the plan"
-            }
-            return label
+                review.isRereading
+                    ? RoomUpdateText.builtInNotes(review.plan) : RoomUpdateText.featuresWithoutBoxes(review.plan))
         }
 
         /// A choice per value MagicPlan changed that the owner may have measured.
@@ -158,7 +154,7 @@
                 Spacer()
                 Button("Cancel", role: .cancel) { model.cancelRoomUpdate() }
                     .keyboardShortcut(.cancelAction)
-                Button("Update Room") { Task { await model.applyRoomUpdate() } }
+                Button(isRereading ? "Add Built-Ins" : "Update Room") { Task { await model.applyRoomUpdate() } }
                     .keyboardShortcut(.defaultAction)
                     .disabled(state.review?.canApply != true || state.isChecking || model.isAnswering)
             }

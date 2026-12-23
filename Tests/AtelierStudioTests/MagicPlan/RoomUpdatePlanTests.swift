@@ -265,9 +265,9 @@ struct RoomUpdatePlanTests {
         let parts = RoomUpdateText.features(plan)
         let fireplace = try #require(parts.first { $0.hasPrefix("+ Fireplace") })
         let north = try wall(plan.room, z: 0)
-        #expect(fireplace.contains("near \(north.id), 0′ 0″ from it"))
+        #expect(fireplace.contains("against \(north.id), "))
         let radiator = try #require(parts.first { $0.hasPrefix("+ Radiator") })
-        #expect(radiator.contains("near wall-1"))
+        #expect(radiator.contains("against wall-1, "))
     }
 
     @Test func aConfirmedFeatureKeepsItsFootprintAndHeight() throws {
@@ -300,7 +300,9 @@ struct RoomUpdatePlanTests {
         setup.old.fixedFeatures = [old]
         setup.reading.proposals[index].placement = .noPosition
         let plan = plan(setup, choices: accepting(setup))
-        #expect(plan.features.contains(.onlyInDrawingRoom(featureID: "fireplace-1")))
+        // The plan still has it, so it stays and the review says why (decision 1375).
+        #expect(plan.features.contains(.keptUnplaced(featureID: "fireplace-1", placement: .noPosition)))
+        #expect(plan.room.fixedFeature("fireplace-1") == old)
     }
 
     // MARK: Order and IDs (decisions 1053 and 1054)

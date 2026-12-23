@@ -68,4 +68,25 @@ enum ClosetSamples {
             ceilingHeight: neighborCeiling, uid: "made-up-closet")
         return Export(floors: [.init(floorType: 0, ceilingHeight: 2.5, rooms: [hall, closet])])
     }
+
+    /// `hallPlan` whose closet, "Made-up Closet", holds three base cabinets and a wall shelf, one cabinet lying outside
+    /// it, and what is said of them (decision 1380).
+    static func cabinetPlan() -> SyntheticMagicPlanExport {
+        var export = hallPlan(neighbor: ("Closet", "Made-up Closet"))
+        export.floors[0].rooms[1].furniture =
+            [0.3, 0.9, 40].enumerated().map { index, x in
+                .plain(
+                    "basecabinet", width: 0.6, depth: 0.6, height: 0.9, at: Vec2(x: x, z: 2.7),
+                    uid: "mu-inside-\(index + 1)")
+            } + [
+                .plain(
+                    "furniture-5bbc6918-1cd7-43b3-9bce-7023fa57b60d", width: 0.6, depth: 0.3, height: 0.3,
+                    at: Vec2(x: 1, z: 0.15), uid: "mu-shelf")
+            ]
+        return export
+    }
+
+    static let cabinetsLeft =
+        "Made-up Closet has 3 base cabinets and 1 set of built-in shelves in its plan. A closet can't hold built-ins, so "
+        + "they are not brought in."
 }

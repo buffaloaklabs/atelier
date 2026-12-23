@@ -55,11 +55,34 @@
                     == "Named only in MagicPlan")
             #expect(
                 FurnitureRow.summary(try #require(model.importFurniture).plan)
-                    == "16 pieces · 2 types with no kind · 4 left out")
+                    == "9 pieces · 2 types with no kind · 4 left out")
             #expect(
                 FoundRooms.floors(try #require(model.importReview).record).map(\.name) == [
                     "Made-up Floor", "Floor 2", "Made-up Upstairs",
                 ])
+        }
+
+        /// The Furniture row counts what becomes a piece: cabinets and other fixtures are none.
+        @Test func theFurnitureRowCountsPiecesAlone() throws {
+            func item(_ id: String, _ type: String) -> MagicPlanFurniture.Item {
+                MagicPlanFurniture.Item(
+                    furnitureID: id, type: type, floor: "Made-up Floor", room: "Made-up Kitchen", width: 0.6,
+                    depth: 0.6, height: 0.9, idSource: .elementUID, typeSource: .element)
+            }
+            func plan(_ items: [MagicPlanFurniture.Item], catalog: [Piece] = []) -> FurnitureImportPlan {
+                FurnitureImportPlan(
+                    furniture: MagicPlanFurniture(items: items, problems: [], reasons: []), catalog: catalog)
+            }
+            let cabinets = [item("mu-1", "basecabinet15.us"), item("mu-2", "islandkitchen")]
+            let none = plan(cabinets)
+            #expect(FurnitureRow.summary(none) == "No pieces" && FurnitureRow.status(none).isEmpty)
+            let one = plan(cabinets + [item("mu-3", "sofa")])
+            #expect(FurnitureRow.summary(one) == "1 piece" && FurnitureRow.status(one) == "1 to add")
+            var sofa = try #require(one.additions.first)
+            sofa.id = "made-up-sofa"
+            let added = plan(cabinets + [item("mu-3", "sofa")], catalog: [sofa])
+            #expect(FurnitureRow.summary(added) == "1 piece · 1 in the catalog")
+            #expect(FurnitureRow.status(added) == "Added")
         }
 
         @Test func aChecklistAndEachEditorLayOut() async throws {
@@ -95,7 +118,7 @@
             #expect(entry.value == nil)
             let model = try await importing(traps: false)
             let found = try #require(model.importReview?.found)
-            let form = AddRoomForm(index: 0, found: found)
+            let form = AddRoomForm(importID: "made-up", index: 0, found: found)
             #expect(form.ceiling.text == "8′ 0″" && form.ceiling.value == 2.44)
             #expect(form.ceilingSource == "from the room")
             #expect(form.choices.first == .livingRoom)
@@ -131,7 +154,7 @@
             let model = try await importing()
             let hall = try #require(model.importReview?.record.rooms.firstIndex { $0.name == "Made-up Hall" })
             model.selectFoundRoom(hall)
-            let form = AddRoomForm(index: hall, found: try #require(model.importReview?.found))
+            let form = AddRoomForm(importID: "made-up", index: hall, found: try #require(model.importReview?.found))
             let height = try #require(form.ceiling.value)
             await model.addFoundRoom(hall, name: "Hall", ceilingHeight: height, roomType: .other)
             #expect(try house.store(forRoom: "hall").room().ceilingHeight == 2.5)
@@ -145,7 +168,7 @@
             model.selectFoundRoom(hall)
             let found = try #require(model.importReview?.found)
             #expect(found.room.openings.contains { abs($0.sillHeight + $0.height - found.room.ceilingHeight) < 1e-9 })
-            let height = try #require(AddRoomForm(index: hall, found: found).ceiling.value)
+            let height = try #require(AddRoomForm(importID: "made-up", index: hall, found: found).ceiling.value)
             await model.addFoundRoom(hall, name: "Hall", ceilingHeight: height, roomType: .other)
             #expect(model.notice == nil)
             #expect(model.annotation?.checklist.atCeiling.isEmpty == false)

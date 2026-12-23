@@ -5,8 +5,9 @@ import Testing
 
 /// No rule, plan, solver, repair or improve reads a finish; designer and solver results start "as the room", and repair
 /// and improve keep a layout's proposals (decision 765). No such reader names an image either (decision 821), nor a
-/// window covering (decision 885). A designer's or critic's prompt says what the room looks like only in the words of
-/// `AppearanceNotes`, and the blind judge's prompt not at all (decision 1266).
+/// window covering (decision 885), nor a fixed feature's finish (decision 1365). A designer's or critic's prompt says
+/// what the room looks like only in the words of `AppearanceNotes`, which say nothing of a fixed feature's finish, and
+/// the blind judge's prompt not at all (decision 1266).
 struct FinishGuardTests {
     static let white = SurfaceFinish(
         kind: .paint, color: LabColor(l: 95, a: 0, b: 2), name: "Made-up White", source: .lab)
@@ -24,13 +25,24 @@ struct FinishGuardTests {
     static let drapery = WindowCovering(
         type: .drapery, mount: .outside, material: "linen", length: .floor, source: .designer)
 
-    /// The room given a floor, walls and one wall of its own, every door glass and every window and door a covering;
-    /// the layout a proposal for another wall, the floor and every window.
+    /// `features`, each with a body finish and, where its kind takes one, a counter finish.
+    static func finished(_ features: [FixedFeature]) -> [FixedFeature] {
+        features.map {
+            var feature = $0
+            feature.bodyFinish = green
+            feature.counterFinish = feature.kind.takesCounter ? oak : nil
+            return feature
+        }
+    }
+
+    /// The room given a floor, walls and one wall of its own, every fixed feature its finishes, every door glass and
+    /// every window and door a covering; the layout a proposal for another wall, the floor and every window.
     static func dressed(_ room: Room, _ layout: Layout) -> (Room, Layout) {
         var room = room
         var layout = layout
         room.surfaces = RoomSurfaces(
             floor: oak, walls: white, wallFinishes: [WallFinish(wallID: room.walls[0].id, finish: green)])
+        room.fixedFeatures = finished(room.fixedFeatures)
         layout.proposedSurfaces = RoomSurfaces(
             floor: carpet, wallFinishes: [WallFinish(wallID: room.walls[1].id, finish: green)])
         for index in room.openings.indices where room.openings[index].isDoor {
@@ -65,17 +77,60 @@ struct FinishGuardTests {
         }
     }
 
+    /// The plan drawn with no report, so nothing but the room and its items is on it.
+    @Test(arguments: cases)
+    func noPlanSceneReadsAFeaturesFinish(name: String) throws {
+        let parts = name.split(separator: "/").map(String.init)
+        let room = try fixtureCatalog.room(parts[0]).validated()
+        let layout = try fixtureCatalog.layout(room: parts[0], variant: parts[1])
+        let (finishedRoom, finishedLayout) = Self.dressed(room, layout)
+        #expect(finishedRoom.fixedFeatures.allSatisfy { $0.bodyFinish != nil })
+        for look in [PlanOptions.Look.classic, .blueprint] {
+            let options = PlanOptions(look: look)
+            #expect(
+                PlanSceneBuilder.build(room: room, layout: layout, report: nil, options: options)
+                    == PlanSceneBuilder.build(
+                        room: finishedRoom, layout: finishedLayout, report: nil, options: options))
+        }
+    }
+
+    /// The fixture rooms do not hold every kind of feature, so each is checked in a made-up room as well.
+    @Test(arguments: FixedFeature.Kind.allCases)
+    func noRuleOrPlanReadsTheFinishOfAnyKind(kind: FixedFeature.Kind) throws {
+        var feature = CabinetryContractTests.feature(kind)
+        feature.id = "made-up-\(kind.rawValue)"
+        let room = try CabinetryContractTests.room(with: feature).validated()
+        var finishedRoom = room
+        finishedRoom.fixedFeatures = Self.finished(room.fixedFeatures)
+        finishedRoom = try finishedRoom.validated()
+        #expect(finishedRoom != room)
+        let plain = RuleCatalog.standard.evaluate(room: room, layout: Samples.layout)
+        let finished = RuleCatalog.standard.evaluate(room: finishedRoom, layout: Samples.layout)
+        #expect(try ContractCoding.encoder.encode(plain) == ContractCoding.encoder.encode(finished))
+        for options in [PlanOptions(), PlanOptions(look: .blueprint)] {
+            #expect(
+                PlanSceneBuilder.build(room: room, layout: Samples.layout, report: plain, options: options)
+                    == PlanSceneBuilder.build(
+                        room: finishedRoom, layout: Samples.layout, report: finished, options: options))
+        }
+    }
+
     /// The folders whose code must not name a finish, and the names it must not use.
     static let guardedFolders = [
         "Sources/AtelierCore/Rules", "Sources/AtelierCore/Solver", "Sources/AtelierCore/Repair",
         "Sources/AtelierCore/Improve", "Sources/AtelierCore/Placement", "Sources/AtelierCore/Render",
         "Sources/AtelierDesigner", "Sources/AtelierCore/Critique", "Sources/AtelierCore/Profiles",
         "Sources/AtelierEvals",
-        "Sources/AtelierStudio/Designer",
+        "Sources/AtelierStudio/Designer", "Sources/AtelierStudio/Taste", "Sources/AtelierStudio/Suggestions",
+        "Sources/AtelierStudio/PieceStyles",
+        "Sources/AtelierStudio/Conversation",
     ]
+    /// The studio's calls to the designer, the critic and the request parser. `TasteGuardTests` repeats `guardedFolders`
+    /// and cannot hold this one, which opens the taste log.
+    static let modelsFolder = "Sources/AtelierStudioModels"
     static let surfaceForbidden = [
         "RoomSurfaces", "SurfaceFinish", "proposedSurfaces", ".surfaces", "SurfaceImage", "surfaceImage", "drawnImage",
-        "imageKinds",
+        "imageKinds", "bodyFinish", "counterFinish", "featureFinishes",
     ]
     static let coveringForbidden = [
         "WindowCovering", "OpeningCovering", "CoveringType", "proposedCoverings", ".coverings", "glazed",
@@ -133,10 +188,26 @@ struct FinishGuardTests {
         }
     }
 
+    /// A fixed feature's finish, which no prompt says yet (decision 1365).
+    static let featureForbidden = ["bodyFinish", "counterFinish", "featureFinishes"]
+
+    /// The notes' folder and the files exempt from `noReaderNamesFinishes` may name no fixed feature's finish: their
+    /// exemptions are for the room's floor, walls and coverings (decisions 1266 and 1365).
+    @Test(arguments: ["Sources/AtelierCore/Appearance"] + (appearanceExemptPaths.union(coveringExemptPaths)).sorted())
+    func noPromptTextNamesAFeaturesFinish(path: String) throws {
+        #expect(Self.featureForbidden.allSatisfy(Self.surfaceForbidden.contains))
+        let files = Self.swiftFiles(at: path)
+        #expect(!files.isEmpty, "\(path) holds no Swift file")
+        for url in files {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            #expect(Self.featureForbidden.filter { text.contains($0) }.isEmpty, "\(url.lastPathComponent)")
+        }
+    }
+
     @Test func noReaderNamesFinishes() throws {
         let repo = fixturesRoot.deletingLastPathComponent()
         var found: [String] = []
-        for folder in Self.guardedFolders {
+        for folder in Self.guardedFolders + [Self.modelsFolder] {
             let folderURL = repo.appending(path: folder)
             let enumerator = FileManager.default.enumerator(at: folderURL, includingPropertiesForKeys: nil)
             while let url = enumerator?.nextObject() as? URL {

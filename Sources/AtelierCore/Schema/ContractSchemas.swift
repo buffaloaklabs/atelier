@@ -39,6 +39,7 @@ public enum ContractSchemas {
             SuggestionOrigin.self, PieceStyle.self, StyleJudgment.self,
             SurfaceFinish.self, WallFinish.self, RoomSurfaces.self, SurfaceImage.self, SurfaceTile.self,
             WindowCovering.self, CoveringProduct.self, OpeningCovering.self, OpeningSourceUID.self, NewClosetDoor.self,
+            FinishChange.self,
             CatalogTerms.self, CatalogHeader.self, CatalogFetchGroup.self, CatalogOffer.self, CatalogMedia.self,
             CatalogOption.self,
             CatalogIdentifier.self, FeedDimensionsText.self, CatalogVariant.self, CatalogProduct.self,
@@ -226,8 +227,12 @@ extension FixedFeature: SchemaDescribed {
                 "height": .positiveMeters,
                 "blocksFloor": .boolean,
                 "origin": .origin,
+                "elevation": .nonNegativeMeters,
+                "bodyFinish": SurfaceFinish.reference,
+                "counterFinish": SurfaceFinish.reference,
+                "sourceUID": .string(enum: nil, pattern: "\\S", description: "The source's own ID for the feature."),
             ],
-            optional: ["origin"])
+            optional: ["origin", "elevation", "bodyFinish", "counterFinish", "sourceUID"])
     }
 }
 
@@ -940,6 +945,13 @@ extension RoomAnswer: SchemaDescribed {
                 optional: ["door"]),
             .tagged(Tag.setCloset.rawValue, ["closet": Closet.reference]),
             .tagged(Tag.removeCloset.rawValue, ["closetID": .identifier]),
+            // A set of fixed features finished at once (decision 1364).
+            .tagged(
+                Tag.featureFinishes.rawValue,
+                [
+                    "featureIDs": .array(items: .identifier, minItems: 1), "body": FinishChange.reference,
+                    "counter": FinishChange.reference,
+                ]),
         ])
     }
 }
@@ -1776,6 +1788,17 @@ extension NewClosetDoor: SchemaDescribed {
                 "height": .positiveMeters,
             ],
             description: "A closet door added with a closet, from the floor, where nobody has recorded one.")
+    }
+}
+
+extension FinishChange: SchemaDescribed {
+    public static let schemaName = "FinishChange"
+    public static var jsonSchema: JSONSchema {
+        .oneOf([
+            .tagged(Tag.keep.rawValue),
+            .tagged(Tag.set.rawValue, ["finish": SurfaceFinish.reference]),
+            .tagged(Tag.clear.rawValue),
+        ])
     }
 }
 

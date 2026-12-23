@@ -335,4 +335,23 @@ struct AppearanceNotesTests {
         let kept = AppearanceNotes.keptPieces(for: items, in: room, pieces: [Self.sofa])
         #expect(Set(kept.keys) == Set(items.map(\.id)).subtracting(inCloset))
     }
+
+    /// The notes do not cover built-ins yet: finished cabinets change nothing in them (decision 1365).
+    @Test func finishedCabinetsAreNotSaid() throws {
+        var finished = try fixtureCatalog.room("dining-cabinets")
+        finished.fixedFeatures = FinishGuardTests.finished(finished.fixedFeatures)
+        var plain = finished
+        for index in plain.fixedFeatures.indices {
+            plain.fixedFeatures[index].bodyFinish = nil
+            plain.fixedFeatures[index].counterFinish = nil
+        }
+        let layout = try fixtureCatalog.layout(room: "dining-cabinets", variant: "good")
+        #expect(AppearanceNotes.make(room: finished, layout: layout).isEmpty)
+        let surfaces = RoomSurfaces(floor: Self.walnut, walls: Self.white)
+        finished.surfaces = surfaces
+        plain.surfaces = surfaces
+        let notes = AppearanceNotes.make(room: plain, layout: layout)
+        #expect(notes.lines.count == 2)
+        #expect(try AppearanceNotes.make(room: finished.validated(), layout: layout) == notes)
+    }
 }

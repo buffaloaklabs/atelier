@@ -68,9 +68,11 @@
         }
     }
 
-    /// The Add sheet's fields: the name, the ceiling height in feet and inches, and the type.
+    /// The Add sheet's fields: the name, the ceiling height in feet and inches, the type, and the plan's fixed objects.
     struct AddRoomForm: Identifiable, Equatable {
         var id: Int { index }
+        /// The import whose found room this is.
+        let importID: String
         var index: Int
         var name: String
         /// The ceiling over the found room's exact height: untouched, it adds that height (decision 367).
@@ -78,14 +80,48 @@
         var ceilingSource: String?
         var roomType: RoomType
         var proposedType: RoomType?
+        /// The found room, whose walls the objects' lines name.
+        var room: Room
+        /// The plan's fixed objects under the ceiling `readAt` (decision 1374).
+        private(set) var features = FeatureReading.none
+        private(set) var readAt: Double?
+        /// The owner's checks by proposal, kept while another ceiling is read.
+        private var checks: [String: Bool] = [:]
 
-        init(index: Int, found: FoundRoom) {
+        init(importID: String, index: Int, found: FoundRoom) {
+            self.importID = importID
             self.index = index
             name = found.name
             ceiling = LengthEntry(found.room.ceilingHeight)
             ceilingSource = found.ceilingSource
             roomType = .unspecified
             proposedType = found.proposals.roomType
+            room = found.room
+        }
+
+        /// Shows the objects read under `ceilingHeight`, unless another height was typed meanwhile.
+        mutating func show(_ reading: FeatureReading, at ceilingHeight: Double) {
+            guard ceiling.value == ceilingHeight else { return }
+            features = reading
+            readAt = ceilingHeight
+        }
+
+        mutating func choose(_ ids: [String], _ included: Bool) {
+            for id in ids { checks[id] = included }
+        }
+
+        /// The objects to bring in: those checked that the plan places.
+        var chosenFeatures: Set<String> {
+            Set(
+                features.proposals.filter { proposal in
+                    FeatureChoiceRows.canChoose(proposal) && (checks[proposal.id] ?? proposal.isCheckedByDefault)
+                }.map(\.id))
+        }
+
+        /// Named, with a ceiling whose objects have been read.
+        var canAdd: Bool {
+            guard let height = ceiling.value else { return false }
+            return !name.trimmingCharacters(in: .whitespaces).isEmpty && readAt == height
         }
 
         /// The types offered: MagicPlan's proposal first when there is one, then the rest.
@@ -148,7 +184,7 @@
                     model.selectFoundRoom(index)
                     model.openAddRoomForm(index)
                 }
-                .disabled(!found.canAdd || model.isAnswering)
+                .disabled(!found.canAdd || model.isAnswering || model.isReadingImport)
             }
             AttachToMenu(model: model, index: index)
             Button("Skip") {
@@ -279,7 +315,7 @@
             if !model.foundClosets.attached.contains(review.selectedRoom) {
                 Button("Add to House…") { model.openAddRoomForm(review.selectedRoom) }
                     .fixedSize()
-                    .disabled(!found.canAdd || model.isAnswering)
+                    .disabled(!found.canAdd || model.isAnswering || model.isReadingImport)
             }
         }
 
@@ -319,7 +355,7 @@
                 HStack {
                     Text("Furniture as owned pieces").font(.callout.weight(.medium))
                     Spacer()
-                    Text(plan.additions.isEmpty ? "Added" : "\(plan.additions.count) to add")
+                    Text(FurnitureRow.status(plan))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -332,9 +368,17 @@
             .background(isSelected ? colors.accent.opacity(0.18) : Color.clear)
         }
 
-        /// "16 pieces · 2 types with no kind · 4 left out".
+        /// "2 to add", "Added" once each is in the catalog, and nothing for a plan without a piece.
+        static func status(_ plan: FurnitureImportPlan) -> String {
+            guard plan.additions.isEmpty else { return "\(plan.additions.count) to add" }
+            return plan.alreadyInCatalog > 0 ? "Added" : ""
+        }
+
+        /// "9 pieces · 2 types with no kind · 4 left out": the furniture that is a piece or becomes one, not cabinets and
+        /// other fixtures.
         static func summary(_ plan: FurnitureImportPlan) -> String {
-            var parts = ["\(plan.furnitureCount) piece\(plan.furnitureCount == 1 ? "" : "s")"]
+            let count = plan.additions.count + plan.alreadyInCatalog
+            var parts = [count == 0 ? "No pieces" : "\(count) piece\(count == 1 ? "" : "s")"]
             if plan.alreadyInCatalog > 0 { parts.append("\(plan.alreadyInCatalog) in the catalog") }
             if !plan.unmapped.isEmpty {
                 parts.append("\(plan.unmapped.count) type\(plan.unmapped.count == 1 ? "" : "s") with no kind")
@@ -522,13 +566,29 @@
         }
     }
 
-    /// Add to House: the name, the ceiling height with where it came from, the type and the closets to attach.
+    /// Add to House: the name, the ceiling height with where it came from, the type, the closets to attach and the
+    /// plan's fixed objects by run, each to be checked.
     struct AddRoomSheet: View {
         @Bindable var model: StudioModel
         @State var form: AddRoomForm
         @Environment(\.dismiss) private var dismiss
 
         var body: some View {
+            VStack(alignment: .leading, spacing: 12) {
+                fields
+                AddRoomFeatures(form: $form)
+                buttons
+            }
+            .padding(20)
+            .frame(width: form.features.proposals.isEmpty ? 380 : 460)
+            .task(id: form.ceiling.value) {
+                guard let height = form.ceiling.value else { return }
+                let reading = await model.foundFeatures(form.index, ceilingHeight: height)
+                form.show(reading, at: height)
+            }
+        }
+
+        private var fields: some View {
             Form {
                 TextField("Name", text: $form.name)
                 TextField("Ceiling height", text: $form.ceiling.text)
@@ -546,29 +606,55 @@
                     }
                 }
                 AddRoomClosets(model: model, index: form.index)
-                HStack {
-                    Spacer()
-                    Button("Cancel") { dismiss() }
-                        .keyboardShortcut(.cancelAction)
-                    Button("Add to House") {
-                        guard let height = form.ceiling.value else { return }
-                        let form = form
-                        let closets = model.checkedClosets(forFound: form.index)
-                        dismiss()
-                        Task {
-                            await model.addFoundRoom(
-                                form.index, name: form.name, ceilingHeight: height, roomType: form.roomType,
-                                closets: closets)
+            }
+        }
+
+        private var buttons: some View {
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Add to House") {
+                    let form = form
+                    let closets = model.checkedClosets(forFound: form.index)
+                    dismiss()
+                    Task { await model.addFoundRoom(form, closets: closets) }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(!form.canAdd)
+            }
+        }
+    }
+
+    /// The Add sheet's fixed objects: nothing when the plan has none in the room.
+    struct AddRoomFeatures: View {
+        @Environment(\.studioColors) private var colors
+        @Binding var form: AddRoomForm
+
+        static let footer = "Check where each lands before bringing it in."
+
+        var body: some View {
+            if !form.features.proposals.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    SectionHeading(RoomUpdateText.featuresLabel)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 5) {
+                            FeatureChoiceRows(
+                                groups: FeatureProposalGroups.groups(of: form.features, in: form.room),
+                                proposals: form.features.proposals, chosen: form.chosenFeatures,
+                                label: { FeatureProposalGroups.line(for: $0, in: form.room) },
+                                choose: { form.choose($0, $1) })
                         }
+                        .font(.callout)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(
-                        form.name.trimmingCharacters(in: .whitespaces).isEmpty
-                            || form.ceiling.value == nil)
+                    .frame(maxHeight: 260)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Text(Self.footer)
+                        .font(.caption)
+                        .foregroundStyle(colors.secondaryText)
                 }
             }
-            .padding(20)
-            .frame(width: 380)
         }
     }
 

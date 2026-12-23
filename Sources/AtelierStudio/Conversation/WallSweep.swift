@@ -43,6 +43,24 @@ enum WallSweep {
         return best
     }
 
+    /// The first of `features` the footprint `box` meets, as `contact(of:along:walls:tolerance:)` meets a wall: each side
+    /// of a feature is a wall whose inside is the floor beside it. A footprint sliding along a side, touching it, does
+    /// not meet the feature.
+    static func contact(of box: OrientedBox, along unit: Vec2, features: [FixedFeature], tolerance: Double) -> Contact?
+    {
+        // Its corners run counterclockwise from above, as a room's outline does, so a side from each corner back to the
+        // one before faces out. The sides stop just short of the corners.
+        let sides = features.flatMap { feature in
+            let corners = feature.footprint.corners
+            return corners.indices.map { index in
+                let (start, end) = (corners[(index + 1) % corners.count], corners[index])
+                let inset = (end - start).normalized * 1e-6
+                return Wall(id: feature.id, start: start + inset, end: end - inset, height: feature.height)
+            }
+        }
+        return contact(of: box, along: unit, walls: sides, tolerance: tolerance)
+    }
+
     /// How far along `unit` from `point` the ray meets the segment from `a` to `b`, at least 0; `nil` when it misses it,
     /// runs parallel to it, or meets it more than `tolerance` behind `point`.
     private static func ray(from point: Vec2, along unit: Vec2, hits a: Vec2, _ b: Vec2, tolerance: Double) -> Double? {

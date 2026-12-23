@@ -286,6 +286,7 @@ struct RoomSurfacesAnswerTests {
     @Test func historyLinesWithImagesAreVersionSix() {
         let date = Date(timeIntervalSince1970: 1_790_000_000)
         let imaged = RoomSurfaces(walls: SurfaceFinish(kind: .paint, source: .image, image: Samples.wallImage))
+        #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.designerFinishSchemaVersion)
         #expect(HistoryEntry.surfaceImageSchemaVersion <= HistoryEntry.currentSchemaVersion)
         #expect(HistoryEntry.surfaceImageSchemaVersion == 6)
         #expect(
