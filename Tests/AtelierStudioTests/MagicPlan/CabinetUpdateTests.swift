@@ -313,27 +313,46 @@ struct CabinetUpdateTests {
         #expect(command.features.contains(.removed(featureID: "baseCabinet-3")))
     }
 
-    /// Only a new object the plan places, of the same family, may be the one that is gone.
+    /// Only a new object of the same family may be the one that is gone.
     @Test func anotherKindOrAKnownCabinetLeavesARemovalChecked() throws {
         // The two cabinets the room has are offered unchecked, and are not new.
         var setup = try setUp()
-        let new = try setup.proposal(UID.added)
-        let added = setup.reading.proposals.remove(at: new)
+        let added = setup.reading.proposals.remove(at: try setup.proposal(UID.added))
         #expect(plan(setup, accepting: []).features.contains(.removed(featureID: "baseCabinet-3")))
-        for change: (inout FeatureProposal) -> Void in [
-            { $0.feature.kind = .fireplace }, { $0.placement = .outsideRoom },
-        ] {
-            var other = added
-            change(&other)
-            setup.reading.proposals.append(other)
-            #expect(plan(setup, accepting: []).features.contains(.removed(featureID: "baseCabinet-3")))
-            setup.reading.proposals.removeLast()
-        }
+        var fireplace = added
+        fireplace.feature.kind = .fireplace
+        setup.reading.proposals.append(fireplace)
+        #expect(plan(setup, accepting: []).features.contains(.removed(featureID: "baseCabinet-3")))
+        setup.reading.proposals.removeLast()
         // A built-in is of the cabinets' family.
         var builtIn = added
         builtIn.feature.kind = .builtIn
         setup.reading.proposals.append(builtIn)
         #expect(plan(setup, accepting: []).features.contains(.perhapsRedrawn(featureID: "baseCabinet-3")))
+    }
+
+    /// A cabinet drawn again where the plan cannot place it cannot be brought in, so the old one is not taken out for it.
+    @Test(arguments: [FeatureProposal.Placement.outsideRoom, .noPosition])
+    func aNewCabinetThePlanCannotPlaceLeavesARemovalUnchecked(placement: FeatureProposal.Placement) throws {
+        var setup = try setUp()
+        setup.reading.proposals[try setup.proposal(UID.added)].placement = placement
+        // Every cabinet that can be brought in is.
+        let plan = plan(setup)
+        #expect(plan.features.contains(.perhapsRedrawn(featureID: "baseCabinet-3")))
+        #expect(plan.room.fixedFeature("baseCabinet-3") == setup.old.fixedFeature("baseCabinet-3"))
+        #expect(
+            RoomUpdateText.removal(of: "baseCabinet-3", in: plan).hasSuffix(
+                ". MagicPlan may have redrawn it: see the new ones above"))
+    }
+
+    /// One the room already has, by its uid, is not new when the plan cannot place it any more.
+    @Test(arguments: [FeatureProposal.Placement.outsideRoom, .noPosition])
+    func aKnownCabinetThePlanCannotPlaceLeavesARemovalChecked(placement: FeatureProposal.Placement) throws {
+        var setup = try setUp()
+        setup.reading.proposals[try setup.proposal(UID.kept)].placement = placement
+        let plan = plan(setup)
+        #expect(plan.features.contains(.keptUnplaced(featureID: "baseCabinet-1", placement: placement)))
+        #expect(plan.features.contains(.removed(featureID: "baseCabinet-3")))
     }
 
     @Test func anUncheckedRemovalKeepsIt() throws {

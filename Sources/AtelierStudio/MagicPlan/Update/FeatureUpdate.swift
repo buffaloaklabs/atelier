@@ -177,6 +177,7 @@ struct FeatureUpdate {
         choices: RoomUpdateChoices
     ) {
         var removed = Set<String>()
+        let uids = Set(old.fixedFeatures.compactMap(\.sourceUID))
         for (index, feature) in old.fixedFeatures.enumerated() where !claimed.contains(index) {
             guard let uid = feature.sourceUID, !reading.proposals.isEmpty else {
                 outcomes.append(.onlyInDrawingRoom(featureID: feature.id))
@@ -199,7 +200,7 @@ struct FeatureUpdate {
                 }
             } else if choices.gone == .leave {
                 outcomes.append(.leftThoughGone(featureID: feature.id))
-            } else if choices.gone == .removeUnlessRedrawn, mayBeRedrawn(feature) {
+            } else if choices.gone == .removeUnlessRedrawn, mayBeRedrawn(feature, knownUIDs: uids) {
                 outcomes.append(.perhapsRedrawn(featureID: feature.id))
             } else {
                 outcomes.append(.removed(featureID: feature.id))
@@ -209,12 +210,14 @@ struct FeatureUpdate {
         features.removeAll { removed.contains($0.id) }
     }
 
-    /// Whether a proposal left out may be `feature`, gone from the plan, drawn again: one the plan places, new to the
-    /// room, whose `updateFamily` has its kind.
-    private func mayBeRedrawn(_ feature: FixedFeature) -> Bool {
-        proposals.contains {
-            $0.placement == .placed && matches[$0.id] == nil && !accepted.contains($0.id)
-                && $0.feature.kind.updateFamily.contains(feature.kind)
+    /// Whether a proposal left out may be `feature`, gone from the plan, drawn again: one new to the room, whose
+    /// `updateFamily` has its kind, placed by the plan or not. One the plan cannot place has no match, so its uid, among
+    /// `uids`, those of the room's features before the update, says whether the room has it.
+    private func mayBeRedrawn(_ feature: FixedFeature, knownUIDs uids: Set<String>) -> Bool {
+        proposals.contains { proposal in
+            matches[proposal.id] == nil && !accepted.contains(proposal.id)
+                && !(proposal.feature.sourceUID.map(uids.contains) ?? false)
+                && proposal.feature.kind.updateFamily.contains(feature.kind)
         }
     }
 
