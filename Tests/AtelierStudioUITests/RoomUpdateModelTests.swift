@@ -1,6 +1,8 @@
 #if os(macOS)
+    import AppKit
     import AtelierCore
     import Foundation
+    import SwiftUI
     import Testing
 
     @testable import AtelierStudio
@@ -382,6 +384,243 @@
             #expect(model.roomUpdate?.review?.plan.before.ceilingHeight == 2.6)
             model.cancelRoomUpdate()
             #expect(model.roomUpdate == nil)
+        }
+
+        // MARK: Closets (decision 1465)
+
+        /// The made-up suite of `SyntheticMagicPlanUpdate.closetPair()` imported and added with its three closets and the
+        /// layouts named, its room changed by `edit`, and the review of the after plan, changed by `change`, over it.
+        private func suiteReview(
+            layouts: [String] = [], edit: (inout Room) -> Void = { _ in },
+            change: (inout SyntheticMagicPlanExport) -> Void = { _ in }
+        ) async throws -> (model: StudioModel, slug: String) {
+            let folder = try temporaryDirectory()
+            var pair = SyntheticMagicPlanUpdate.closetPair()
+            change(&pair.after)
+            try pair.before.write(to: folder.appending(path: "before"))
+            try pair.after.write(to: folder.appending(path: "after"))
+            let library = ImportLibrary(house: house)
+            let record = try library.create(from: folder.appending(path: "before"))
+            let slug = try library.add(
+                0, of: record.id, name: "Made-up Suite", ceilingHeight: 2.5, roomType: .bedroom
+            ).slug
+            let store = try house.store(forRoom: slug)
+            var room = try store.room()
+            for (name, layout) in SyntheticMagicPlanUpdate.closetLayouts(for: room) where layouts.contains(name) {
+                try store.addVariant(named: name, layout: layout)
+            }
+            edit(&room)
+            room.schemaVersion = room.lowestSchemaVersion
+            try ContractCoding.encoder.encode(try room.validated()).write(to: store.url.appending(path: "room.json"))
+            let model = StudioModel(house: house, playbook: nil)
+            await model.importFile(at: folder.appending(path: "after"))
+            model.openRoomUpdate(foundRoom: 0, slug: slug, how: .sourceUID)
+            await model.waitForRoomUpdate()
+            return (model, slug)
+        }
+
+        private func plan(_ model: StudioModel) throws -> RoomUpdatePlan {
+            try #require(model.roomUpdate?.review?.plan)
+        }
+
+        /// The ID in the house of the suite's closet called `name`.
+        private func closetID(_ name: String, in model: StudioModel) throws -> String {
+            try #require(try plan(model).before.closets?.first { $0.name == name }?.id)
+        }
+
+        /// The after plan without the coat closet's door, so that closet has no place.
+        private static func withoutCoatsDoor(_ export: inout SyntheticMagicPlanExport) {
+            export.floors[0].rooms[0].items.removeAll { $0.uid == "a17e1013.00001013" }
+        }
+
+        /// A room whose coat closet is the owner's drawing.
+        private static func drawnCoats(_ room: inout Room) {
+            for index in room.closets?.indices ?? 0..<0 where room.closets?[index].name == "Made-up Coat Closet" {
+                room.closets?[index].sourceUID = nil
+                room.closets?[index].origin = .annotated
+            }
+        }
+
+        /// A room whose walk-in the owner made 0.3 m shallower than MagicPlan's, with a ceiling of 2.3 m.
+        private static func changedWalkIn(_ room: inout Room) {
+            room.closets = room.closets?.map { closet in
+                guard closet.name == "Made-up Walk-in", let far = closet.outline.map(\.z).min() else { return closet }
+                var changed = closet
+                changed.outline = closet.outline.map { $0.z == far ? Vec2(x: $0.x, z: far + 0.3) : $0 }
+                changed.ceilingHeight = 2.3
+                return changed
+            }
+        }
+
+        /// Each setter changes the plan, and none of them undoes another choice.
+        @Test func closetChoicesReachTheReview() async throws {
+            let walkIn = "Made-up Walk-in"
+            let (model, _) = try await suiteReview(
+                layouts: ["coats"],
+                edit: { room in
+                    room.ceilingHeight = 2.45
+                    for index in room.walls.indices { room.walls[index].height = 2.45 }
+                    Self.changedWalkIn(&room)
+                },
+                change: { export in
+                    export.floors[0].rooms[0].ceilingHeight = 2.6
+                    export.floors[0].rooms[0].furniture = [
+                        .plain(
+                            "basecabinet", width: 0.6, depth: 0.6, height: 0.9, at: Vec2(x: 7.7, z: 3.7),
+                            uid: "mu-suite-cabinet")
+                    ]
+                    for index in export.floors[0].rooms.indices
+                    where export.floors[0].rooms[index].label == walkIn {
+                        export.floors[0].rooms[index].ceilingHeight = 2.4
+                    }
+                })
+            let coatsID = try closetID("Made-up Coat Closet", in: model)
+            let walkInID = try closetID(walkIn, in: model)
+            let old = try #require(try plan(model).before.closet(walkInID))
+            let ceiling = UnconfirmedValue.closetCeiling(closetID: walkInID)
+
+            // Other choices, made first.
+            model.setRoomUpdateFeature("mu-suite-cabinet", included: true)
+            await model.waitForRoomUpdate()
+            model.setRoomUpdateKeepsOld(.ceiling, true)
+            await model.waitForRoomUpdate()
+
+            var new = try #require(RoomUpdateText.newClosets(try plan(model)).first)
+            #expect(try new.isAdded && RoomUpdateText.newClosets(plan(model)).count == 1)
+            model.setRoomUpdateCloset(new.foundIndex, included: false)
+            #expect(model.roomUpdate?.isChecking == true && model.roomUpdate?.review != nil)
+            await model.waitForRoomUpdate()
+            new = try #require(RoomUpdateText.newClosets(try plan(model)).first)
+            #expect(!new.isAdded)
+            #expect(try plan(model).room.closets?.contains { $0.name == "Made-up Pantry" } == false)
+
+            var removal = try #require(RoomUpdateText.closetRemovals(try plan(model)).first)
+            #expect(removal.closetID == coatsID && !removal.isRemoved)
+            model.setRoomUpdateClosetRemoval(coatsID, removed: true)
+            await model.waitForRoomUpdate()
+            removal = try #require(RoomUpdateText.closetRemovals(try plan(model)).first)
+            #expect(removal.closetID == coatsID && removal.isRemoved)
+            #expect(try plan(model).room.closet(coatsID) == nil)
+
+            #expect(RoomUpdateText.closetShapeConflicts(try plan(model)).map(\.keepsOld) == [false])
+            #expect(try plan(model).room.closet(walkInID)?.outline != old.outline)
+            model.setRoomUpdateKeepsShape(walkInID, true)
+            await model.waitForRoomUpdate()
+            #expect(RoomUpdateText.closetShapeConflicts(try plan(model)).map(\.keepsOld) == [true])
+            #expect(try plan(model).room.closet(walkInID)?.outline == old.outline)
+
+            // Its ceiling is asked about here, and not among the answers.
+            #expect(RoomUpdateText.closetCeilingConflicts(try plan(model)).map(\.value) == [ceiling])
+            #expect(RoomUpdateText.answerConflicts(try plan(model)).map(\.value) == [.ceiling])
+            #expect(try plan(model).room.closet(walkInID)?.ceilingHeight == 2.4)
+            model.setRoomUpdateKeepsOld(ceiling, true)
+            await model.waitForRoomUpdate()
+
+            let last = try plan(model)
+            #expect(last.room.closet(walkInID)?.ceilingHeight == 2.3 && last.room.ceilingHeight == 2.45)
+            #expect(last.accepted == ["mu-suite-cabinet"])
+            #expect(RoomUpdateText.newClosets(last).map(\.isAdded) == [false])
+            #expect(RoomUpdateText.closetRemovals(last).map(\.isRemoved) == [true])
+            #expect(last.room.closet(walkInID)?.outline == old.outline)
+        }
+
+        @Test func aBlockedClosetKeepsUpdateOff() async throws {
+            let (model, slug) = try await suiteReview(edit: Self.drawnCoats, change: Self.withoutCoatsDoor)
+            let id = try closetID("Made-up Coat Closet", in: model)
+            #expect(try plan(model).blockedClosets == [id])
+            #expect(model.roomUpdate?.review?.canApply == false)
+            #expect(RoomUpdateText.closetRemovals(try plan(model)).map(\.isRemoved) == [false])
+            let before = try house.store(forRoom: slug).room()
+            await model.applyRoomUpdate()
+            #expect(model.roomUpdate != nil)
+            #expect(try house.store(forRoom: slug).room() == before)
+            model.setRoomUpdateClosetRemoval(id, removed: true)
+            await model.waitForRoomUpdate()
+            #expect(try plan(model).blockedClosets.isEmpty && model.roomUpdate?.review?.canApply == true)
+            await model.applyRoomUpdate()
+            #expect(model.roomUpdate == nil)
+            #expect(try house.store(forRoom: slug).room().closet(id) == nil)
+        }
+
+        /// The owner unchecks the removal of a closet gone with its door: it stops the update, and its box stays to be
+        /// checked again.
+        @Test func aGoneClosetWithNoPlaceKeepsItsBox() async throws {
+            let (model, _) = try await suiteReview(change: Self.withoutCoatsDoor)
+            let id = try closetID("Made-up Coat Closet", in: model)
+            func boxes() throws -> [String] {
+                RoomUpdateText.closetRemovals(try plan(model)).map { "\($0.closetID) \($0.isRemoved)" }
+            }
+            #expect(try boxes() == ["\(id) true"] && model.roomUpdate?.review?.canApply == true)
+            model.setRoomUpdateClosetRemoval(id, removed: false)
+            await model.waitForRoomUpdate()
+            #expect(try plan(model).blockedClosets == [id])
+            #expect(try boxes() == ["\(id) false"] && model.roomUpdate?.review?.canApply == false)
+            model.setRoomUpdateClosetRemoval(id, removed: true)
+            await model.waitForRoomUpdate()
+            #expect(try boxes() == ["\(id) true"] && model.roomUpdate?.review?.canApply == true)
+        }
+
+        /// A choice made on a review that is being read again, or is gone, changes nothing.
+        @Test func aClosetChoiceNeedsAReviewThatIsRead() async throws {
+            let (model, _) = try await suiteReview()
+            let index = try #require(RoomUpdateText.newClosets(try plan(model)).first?.foundIndex)
+            let id = try closetID("Made-up Coat Closet", in: model)
+            func chooseAll() {
+                model.setRoomUpdateCloset(index, included: false)
+                model.setRoomUpdateClosetRemoval(id, removed: false)
+                model.setRoomUpdateKeepsShape(id, true)
+            }
+            model.readRoomUpdate()
+            let reading = model.roomUpdateTask
+            chooseAll()
+            #expect(model.roomUpdateTask == reading && model.roomUpdate?.choices == .defaults)
+            await model.waitForRoomUpdate()
+            #expect(RoomUpdateText.newClosets(try plan(model)).map(\.isAdded) == [true])
+            model.cancelRoomUpdate()
+            chooseAll()
+            #expect(model.roomUpdate == nil && model.roomUpdateTask == nil)
+        }
+
+        @Test func updatingWithClosetsShowsThemOnTheChecklist() async throws {
+            let (model, slug) = try await suiteReview(change: { export in
+                export.floors[0].ceilingHeight = 2.5
+                for index in export.floors[0].rooms.indices
+                where export.floors[0].rooms[index].label == "Made-up Pantry" {
+                    export.floors[0].rooms[index].ceilingHeight = nil
+                }
+            })
+            await model.applyRoomUpdate()
+            #expect(model.annotation?.slug == slug)
+            let closets = try house.store(forRoom: slug).room().closets ?? []
+            #expect(closets.compactMap(\.name) == ["Made-up Linen Closet", "Made-up Walk-in", "Made-up Pantry"])
+            let pantry = try #require(closets.last?.id)
+            let value = UnconfirmedValue.closetCeiling(closetID: pantry)
+            #expect(model.annotation?.unconfirmed.filter { $0 == value }.count == 1)
+            let rows = model.annotation?.checklist.open.filter { $0.group == .toMeasure } ?? []
+            #expect(rows.filter { $0.title.contains("Made-up Pantry") }.count == 1, "\(rows)")
+        }
+
+        /// The sheet over the suite's review, with each control, and with a closet that stops the update.
+        @Test func theClosetsSectionCompiles() async throws {
+            func layOut(_ model: StudioModel) throws {
+                let host = NSHostingView(rootView: RoomUpdateSheet(model: model, state: try #require(model.roomUpdate)))
+                host.frame = NSRect(x: 0, y: 0, width: 560, height: 700)
+                host.layoutSubtreeIfNeeded()
+                #expect(host.fittingSize.width == 560)
+            }
+            let (model, _) = try await suiteReview(
+                layouts: ["good", "coats"],
+                edit: Self.changedWalkIn,
+                change: { export in
+                    for index in export.floors[0].rooms.indices { export.floors[0].rooms[index].ceilingHeight = 2.4 }
+                })
+            #expect(RoomUpdateText.closetShapeConflicts(try plan(model)).count == 1)
+            // The linen closet's too: MagicPlan changed every ceiling.
+            #expect(RoomUpdateText.closetCeilingConflicts(try plan(model)).count == 2)
+            try layOut(model)
+            let (blocked, _) = try await suiteReview(edit: Self.drawnCoats, change: Self.withoutCoatsDoor)
+            #expect(try !plan(blocked).blockedClosets.isEmpty)
+            try layOut(blocked)
         }
 
         @Test func launchOptionsParseAndConflict() throws {

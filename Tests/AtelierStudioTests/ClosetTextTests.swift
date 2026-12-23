@@ -451,6 +451,45 @@ struct ClosetTextTests {
         let all = RoomUpdateText.closets(review)
         #expect(all.count == beside.count + 6 && beside.allSatisfy(all.contains), "\(all)")
         #expect(try RoomUpdateText.closetsWithoutControls(self.review([])) == ["none"])
+
+        // The six are what these boxes and pickers say. Two more boxes have a line beside them, with what they leave out.
+        let plan = review.plan
+        #expect(RoomUpdateText.newClosets(plan).map(\.foundIndex) == [1, 2, 4])
+        #expect(RoomUpdateText.newClosets(plan).map(\.isAdded) == [true, false, false])
+        #expect(RoomUpdateText.closetRemovals(plan).map(\.closetID) == ["closet-2", "closet-3", "closet-8"])
+        #expect(RoomUpdateText.closetRemovals(plan).map(\.isRemoved) == [true, false, false])
+        #expect(RoomUpdateText.closetShapeConflicts(plan).map(\.closetID) == ["closet-1"])
+        #expect(RoomUpdateText.closetCeilingConflicts(plan).map(\.value) == [.closetCeiling(closetID: "closet-1")])
+        #expect(RoomUpdateText.answerConflicts(plan).isEmpty)
+    }
+
+    /// A closet that stops the update has its box and its choices, and one taken out only its box.
+    @Test func aClosetWithNoPlaceKeepsItsControls() throws {
+        let closet = made("closet-1", uid: nil)
+        func controls(_ outcome: RoomUpdatePlan.ClosetOutcome) throws -> (removed: [Bool], choices: Int) {
+            let plan = try review([outcome], before: [closet]) { plan in
+                plan.closetConflicts = [
+                    ClosetShapeConflict(
+                        closetID: "closet-1", old: closet, new: made("closet-1", depth: 2), keepsOld: true,
+                        keepsOldByDefault: true)
+                ]
+                plan.conflicts = [
+                    ValueConflict(
+                        value: .closetCeiling(closetID: "closet-1"), old: 2.44, new: 2.6, keepsOld: true,
+                        keepsOldByDefault: true)
+                ]
+            }.plan
+            return (
+                RoomUpdateText.closetRemovals(plan).map(\.isRemoved),
+                RoomUpdateText.closetShapeConflicts(plan).count + RoomUpdateText.closetCeilingConflicts(plan).count
+            )
+        }
+        let blocked = try controls(.blocked(closetID: "closet-1", why: "made-up reason"))
+        #expect(blocked.removed == [false] && blocked.choices == 2)
+        let removed = try controls(.removed(closetID: "closet-1"))
+        #expect(removed.removed == [true] && removed.choices == 0)
+        let dropped = try controls(.dropped(closetID: "closet-1", why: "made-up reason"))
+        #expect(dropped.removed.isEmpty)
     }
 
     /// A layout that cannot be read may have furniture in a closet that goes.

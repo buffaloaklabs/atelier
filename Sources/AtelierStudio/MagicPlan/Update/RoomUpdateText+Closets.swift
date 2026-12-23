@@ -12,17 +12,14 @@ extension RoomUpdateText {
     /// closet from a plan that offers none.
     public static func closets(_ review: RoomUpdateReview) -> [String] {
         let plan = review.plan
-        let shapeConflicts = plan.closetConflicts.filter { plan.hasLiveConflicts($0.closetID) }.map { conflict in
+        let shapeConflicts = closetShapeConflicts(plan).map { conflict in
             // Nothing is kept of a closet with no place.
             shape(of: conflict, in: plan)
                 + (plan.blockedClosets.contains(conflict.closetID) ? "" : kept(owners: conflict.keepsOld))
         }
-        let ceilingConflicts = plan.conflicts.filter { conflict in
-            if case .closetCeiling(let id) = conflict.value { plan.hasLiveConflicts(id) } else { false }
-        }
         let parts =
             unchangedClosets(plan) + plan.closets.flatMap { closetLines($0, in: review) } + shapeConflicts
-            + ceilingConflicts.map { self.conflict($0, in: plan) } + noWayIn(plan)
+            + closetCeilingConflicts(plan).map { self.conflict($0, in: plan) } + noWayIn(plan)
         return parts.isEmpty ? ["none"] : parts
     }
 
@@ -44,6 +41,49 @@ extension RoomUpdateText {
             }
         }
         return unchangedClosets(plan) + lines + noWayIn(plan)
+    }
+
+    /// The new closets the owner may add or leave out, in the plan's order, each with whether it is added: a box each.
+    public static func newClosets(_ plan: RoomUpdatePlan) -> [(foundIndex: Int, isAdded: Bool)] {
+        plan.closets.compactMap { outcome in
+            switch outcome {
+            case .added(_, let index): (index, true)
+            case .offered(let index, _): (index, false)
+            case .unchanged, .changed, .movedWithDoor, .kept, .dropped, .blocked, .removed, .refused, .leftThoughGone:
+                nil
+            }
+        }
+    }
+
+    /// The closets the owner may take out or keep, in the room's order, each with whether it is taken out: a box each.
+    /// One gone from the plan is not among them while a layout that cannot be read may have furniture in it, nor is one
+    /// that is dropped, since neither choice would change anything.
+    public static func closetRemovals(_ plan: RoomUpdatePlan) -> [(closetID: String, isRemoved: Bool)] {
+        plan.closets.compactMap { outcome in
+            switch outcome {
+            case .removed(let id): (id, true)
+            case .blocked(let id, _), .leftThoughGone(let id, canRemove: true): (id, false)
+            case .unchanged, .changed, .movedWithDoor, .kept, .dropped, .added, .offered, .refused, .leftThoughGone:
+                nil
+            }
+        }
+    }
+
+    /// The closets' shapes the owner has to choose between, theirs and MagicPlan's.
+    public static func closetShapeConflicts(_ plan: RoomUpdatePlan) -> [ClosetShapeConflict] {
+        plan.closetConflicts.filter { plan.hasLiveConflicts($0.closetID) }
+    }
+
+    /// The closets' ceilings the owner has to choose between, theirs and MagicPlan's.
+    public static func closetCeilingConflicts(_ plan: RoomUpdatePlan) -> [ValueConflict] {
+        plan.conflicts.filter { conflict in
+            if case .closetCeiling(let id) = conflict.value { plan.hasLiveConflicts(id) } else { false }
+        }
+    }
+
+    /// The values to choose between under Answers: every one but the closets' ceilings, which are under Closets.
+    public static func answerConflicts(_ plan: RoomUpdatePlan) -> [ValueConflict] {
+        plan.conflicts.filter { !isClosets($0) }
     }
 
     /// A new closet's box: "Made-up Pantry · 3′ 11″ × 2′ 0″ · door-9".
@@ -113,14 +153,19 @@ extension RoomUpdateText {
         return (difference.sizes.old, new + away)
     }
 
+    /// "Made-up Walk-in's shape".
+    public static func shapeTitle(_ closetID: String, in plan: RoomUpdatePlan) -> String {
+        "\(closetTitle(closetID, in: plan))'s shape"
+    }
+
     /// "Made-up Walk-in's shape: yours 8′ 6½″ × 5′ 3″, MagicPlan's 8′ 6½″ × 6′ 7″".
     static func shape(of conflict: ClosetShapeConflict, in plan: RoomUpdatePlan) -> String {
         let shapes = shapes(of: conflict, in: plan)
-        return "\(closetTitle(conflict.closetID, in: plan))'s shape: yours \(shapes.yours), MagicPlan's "
+        return "\(shapeTitle(conflict.closetID, in: plan)): yours \(shapes.yours), MagicPlan's "
             + shapes.magicPlans
     }
 
-    static func isClosets(_ conflict: ValueConflict) -> Bool {
+    private static func isClosets(_ conflict: ValueConflict) -> Bool {
         if case .closetCeiling = conflict.value { true } else { false }
     }
 

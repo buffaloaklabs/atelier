@@ -384,7 +384,7 @@ public enum RoomUpdateText {
         if !plan.dropped.isEmpty {
             parts.append("dropped: " + plan.dropped.map { "\($0.what) (\($0.why))" }.joined(separator: ", "))
         }
-        return parts + plan.conflicts.filter { !isClosets($0) }.map { self.conflict($0, in: plan) }
+        return parts + answerConflicts(plan).map { self.conflict($0, in: plan) }
     }
 
     /// "window-1's sill: yours 2′ 11½″, MagicPlan's 3′ 3½″ (MagicPlan's kept)".

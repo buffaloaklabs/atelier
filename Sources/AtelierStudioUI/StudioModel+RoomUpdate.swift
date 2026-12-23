@@ -157,6 +157,30 @@
             readRoomUpdate()
         }
 
+        /// Adds the closet that is the plan's found room `foundIndex` or leaves it out, and reads the review again.
+        func setRoomUpdateCloset(_ foundIndex: Int, included: Bool) {
+            chooseForClosets { $0.closets[foundIndex] = included }
+        }
+
+        /// Takes a closet gone from the plan, or with no place in the updated room, out or keeps it, and reads the review
+        /// again.
+        func setRoomUpdateClosetRemoval(_ closetID: String, removed: Bool) {
+            chooseForClosets { $0.closetRemovals[closetID] = removed }
+        }
+
+        /// Keeps the owner's shape of a closet over MagicPlan's, or not, and reads the review again.
+        func setRoomUpdateKeepsShape(_ closetID: String, _ keepsOld: Bool) {
+            chooseForClosets { $0.keepOldShape[closetID] = keepsOld }
+        }
+
+        /// Makes a choice about the closets of the review shown. Nothing while it is being read again, when its controls
+        /// are off.
+        private func chooseForClosets(_ choose: (inout RoomUpdateChoices) -> Void) {
+            guard let state = roomUpdate, state.review != nil, !state.isChecking else { return }
+            choose(&roomUpdate!.choices)
+            readRoomUpdate()
+        }
+
         /// Reads the review of the sheet's update with its choices, off the main actor; a newer read replaces it.
         func readRoomUpdate() {
             guard let state = roomUpdate else { return }
