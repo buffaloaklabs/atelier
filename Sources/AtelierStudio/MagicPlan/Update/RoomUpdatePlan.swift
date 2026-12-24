@@ -359,7 +359,8 @@ public struct RoomUpdatePlan: Sendable {
         }
         var unconfirmed = found.unconfirmed.compactMap(final)
         var conflicts: [ValueConflict] = []
-        let oldUnmeasured = Set(oldUnconfirmed)
+        let oldUnmeasured = Set(oldUnconfirmed).union(
+            closetReading.guessedCeilings.map { .closetCeiling(closetID: $0) })
         /// The value to use for `key` (decision 1052, amending 1043): the old one when they agree, then no longer
         /// unconfirmed unless it was; MagicPlan's when the old one was never measured; the owner's, quietly, when
         /// MagicPlan's own number did not change since the previous import (`was`); otherwise a conflict, MagicPlan's

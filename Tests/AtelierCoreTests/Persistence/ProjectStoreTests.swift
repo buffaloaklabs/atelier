@@ -238,6 +238,39 @@ struct ProjectStoreTests {
         #expect(try ProjectStore(url: package).room().roomType == other)
     }
 
+    /// Refuses every write of the manifest.
+    private struct ManifestRefused: FileCoordinating {
+        func coordinateWriting(at url: URL, _ accessor: (URL) throws -> Void) throws {
+            if url.lastPathComponent == ProjectStore.manifestFile { throw CocoaError(.fileWriteNoPermission) }
+            try accessor(url)
+        }
+    }
+
+    /// The type is saved, so a manifest that then cannot take the new date is no failure (decision 1520).
+    @Test func aRoomTypeWhoseManifestCannotBeDatedIsStillASave() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        let before = try store.manifest()
+        let original = Samples.room.roomType
+        let other: RoomType = original == .bedroom ? .homeOffice : .bedroom
+        try ProjectStore(url: package, coordinator: ManifestRefused()).setRoomType(other, expecting: original)
+        #expect(try store.room().roomType == other)
+        #expect(try store.manifest() == before)
+    }
+
+    /// A manifest that cannot be read is found before anything is written.
+    @Test func aRoomTypeIsNotWrittenUnderAnUnreadableManifest() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        try Data("not a manifest".utf8).write(to: package.appending(path: ProjectStore.manifestFile))
+        let original = Samples.room.roomType
+        let other: RoomType = original == .bedroom ? .homeOffice : .bedroom
+        #expect(throws: ProjectStoreError.self) { try store.setRoomType(other, expecting: original) }
+        #expect(try store.room().roomType == original)
+    }
+
     @Test func setRoomTypeRefusesWhenTheFileHoldsAnotherType() throws {
         let (directory, package) = try scratch()
         defer { try? FileManager.default.removeItem(at: directory) }

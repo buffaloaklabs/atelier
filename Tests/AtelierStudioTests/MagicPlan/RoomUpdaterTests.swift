@@ -602,6 +602,43 @@ struct RoomUpdaterTests {
             ])
     }
 
+    /// The room took the closet but no record says so, and the next plan guesses another height. The house's is still
+    /// MagicPlan's earlier guess, so it follows the plan and is asked for, unless the owner has given it another since
+    /// or a plan measured it at that height (decision 1521).
+    @Test(arguments: ["guessed", "set by the owner", "measured by a plan"])
+    func aGuessNoRecordAttachesFollowsALaterGuess(ceiling: String) throws {
+        func plan(floor: Double, closet: Double?) -> SyntheticMagicPlanExport {
+            var plan = ClosetSamples.hallPlan(neighborCeiling: closet)
+            plan.floors[0].ceilingHeight = floor
+            return plan
+        }
+        let fixture = try ClosetUpdateHouse.make(
+            before: ClosetSamples.hallPlan(hasCloset: false), after: plan(floor: 2.44, closet: nil), dressed: false)
+        defer { fixture.remove() }
+        let review = try fixture.review()
+        let folder = fixture.library.url.appending(path: fixture.afterRecord.id).path
+        chmod(folder, 0o555)
+        defer { chmod(folder, 0o755) }
+        #expect(try RoomUpdater.apply(review, house: fixture.house).warnings.count == 1)
+        chmod(folder, 0o755)
+        var closet = try #require(try fixture.store.room().closets?.first)
+        #expect(closet.ceilingHeight == 2.44 && fixture.attachments.isEmpty)
+        if ceiling == "set by the owner" {
+            closet.ceilingHeight = 2.2
+            try fixture.answer(.setCloset(closet))
+        } else if ceiling == "measured by a plan" {
+            _ = try fixture.importing(plan(floor: 2.6, closet: 2.44))
+        }
+        let stood = ceiling == "set by the owner" ? 2.2 : 2.44
+        let later = try fixture.importing(plan(floor: 2.6, closet: nil), days: 2)
+        #expect(try fixture.update(from: later).warnings.isEmpty)
+        let isGuessed = ceiling == "guessed"
+        #expect(try fixture.store.room().closets?.map(\.ceilingHeight) == [isGuessed ? 2.6 : stood])
+        #expect(
+            fixture.library.closetCeilings(forRoom: fixture.slug)
+                == (isGuessed ? [.closetCeiling(closetID: "closet-1")] : []))
+    }
+
     /// The older record cannot be written, so it still names the closet the update took out. The next update mends it.
     @Test func aFailedDetachIsMendedByTheNextUpdate() throws {
         let gone = ClosetSamples.hallPlan(hasCloset: false)

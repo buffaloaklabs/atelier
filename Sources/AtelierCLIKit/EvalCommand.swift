@@ -1000,7 +1000,7 @@ public struct EvalCommand: AsyncParsableCommand {
                 case's kept items, and the best layout is scored and recorded under model none on the path \
                 solver-hand-intent, its solve time as its latency. Writes a new run directory under \
                 ATELIER_DATA_DIR/evals; no call is made or counted. Run it from a release build \
-                (just eval-release solve …), since a debug build solves about twenty times slower. Exits 0, or 2 on \
+                (just eval-release solve …), since a debug build's solves take about a third longer. Exits 0, or 2 on \
                 a usage or load error. With --profile (repeatable) or --profiles all (every loaded profile, then no \
                 profile), each case is solved within each profile, and one run is written per profile, its name the \
                 run's name with the profile's ID (or none) appended; an unknown profile exits 2.
@@ -1104,7 +1104,7 @@ public struct EvalCommand: AsyncParsableCommand {
                 solved with the case's kept items and the default options, scored and judged. Each outcome keeps the \
                 original call's record (model, latency, tokens) with the new solver time. No call is made or counted, \
                 and the source run is not changed. A run made with the playbook or profiles is refused. Run it from a release build (just eval-release resolve …), since a \
-                debug build solves about twenty times slower. Exits 0, or 2 on a usage or load error.
+                debug build's solves take about a third longer. Exits 0, or 2 on a usage or load error.
                 """)
 
         @Argument(help: "The intent-path run directory whose answers to solve again.")

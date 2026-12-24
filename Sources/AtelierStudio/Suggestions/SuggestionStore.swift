@@ -117,17 +117,18 @@ public struct SuggestionStore: Sendable {
     }
 
     /// The latest judgment of each product, by product ID. A line that cannot be read is skipped;
-    /// `readJudgments()` counts them.
+    /// `readJudgments()` names them.
     public func judgments() throws(SuggestionStoreError) -> [String: SuggestionJudgmentLine] {
         try readJudgments().latest
     }
 
     /// The latest judgment of each product, one made with its photo kept over a later one made on its text alone under
-    /// the same prompt (`SuggestionJudgmentLine.outweighs(_:)`, decision 1417), and how many complete lines were skipped because they were not a
-    /// judgment: a line torn by two writers before appends were locked (decision 1350). A skipped product has no
-    /// judgment, so the next pass judges it again. A line of a newer version is refused.
+    /// the same prompt (`SuggestionJudgmentLine.outweighs(_:)`, decision 1417), and the complete lines skipped because they
+    /// were not a judgment, each with its number and why (decision 1522): a line torn by two writers before appends were
+    /// locked (decision 1350). A skipped product has no judgment, so the next pass judges it again. A line of a newer
+    /// version is refused.
     public func readJudgments() throws(SuggestionStoreError)
-        -> (latest: [String: SuggestionJudgmentLine], skippedLines: Int)
+        -> (latest: [String: SuggestionJudgmentLine], skippedLines: [UnreadableLine])
     {
         let reading = try JSONLines.reading(SuggestionJudgmentLine.self, from: judgmentsFile)
         var latest: [String: SuggestionJudgmentLine] = [:]
@@ -140,6 +141,38 @@ public struct SuggestionStore: Sendable {
 
     private struct VersionOnly: Decodable {
         var schemaVersion: Int
+    }
+}
+
+/// A complete line of a JSON Lines file that could not be read (decision 1522): its number in the file, from 1, and why.
+/// `reason` names at most one of the line type's own fields and never anything the line holds.
+public struct UnreadableLine: Sendable, Equatable {
+    public var number: Int
+    /// "not valid JSON", "not a JSON object", "no 'judgment'" or "a 'date' that can't be read".
+    public var reason: String
+
+    public init(number: Int, reason: String) {
+        self.number = number
+        self.reason = reason
+    }
+
+    /// Only the first step of a decoding path is named: it is a field of the line, where a later one may be a key of a
+    /// dictionary the line holds.
+    static func reason(_ error: any Error) -> String {
+        let path: [any CodingKey]
+        switch error as? DecodingError {
+        case .keyNotFound(let key, let context)?:
+            if context.codingPath.isEmpty { return "no '\(key.stringValue)'" }
+            path = context.codingPath
+        case .dataCorrupted(let context)?:
+            if context.codingPath.isEmpty { return "not valid JSON" }
+            path = context.codingPath
+        case .typeMismatch(_, let context)?, .valueNotFound(_, let context)?:
+            if context.codingPath.isEmpty { return "not a JSON object" }
+            path = context.codingPath
+        default: return "can't be read"
+        }
+        return "a '\(path[0].stringValue)' that can't be read"
     }
 }
 
@@ -248,33 +281,33 @@ enum JSONLines {
         try reading(type, from: url, currentVersion: currentVersion).lines
     }
 
-    /// `read`'s lines, and how many complete lines it skipped because they could not be read. A last line without
-    /// its newline, an append still being written or one a crash cut short, is not counted.
+    /// `read`'s lines, and the complete lines it skipped because they could not be read. A last line without its
+    /// newline, an append still being written or one a crash cut short, is not among them.
     static func reading<Line: Decodable>(_ type: Line.Type, from url: URL, currentVersion: Int = 1)
-        throws(SuggestionStoreError) -> (lines: [Line], skippedLines: Int)
+        throws(SuggestionStoreError) -> (lines: [Line], skippedLines: [UnreadableLine])
     {
-        guard FileManager.default.fileExists(atPath: url.path) else { return ([], 0) }
+        guard FileManager.default.fileExists(atPath: url.path) else { return ([], []) }
         let data: Data
         do {
             data = try Data(contentsOf: url)
         } catch {
             throw .unreadable(path: url.path, reason: error.localizedDescription)
         }
-        var lines = data.split(separator: 0x0A, omittingEmptySubsequences: true)
-        if data.last != 0x0A, !lines.isEmpty { lines.removeLast() }
+        // What follows the last newline is no complete line. Empty ones are kept to count by.
+        let lines = data.split(separator: 0x0A, omittingEmptySubsequences: false).dropLast()
         var result: [Line] = []
-        var skipped = 0
-        for line in lines {
+        var skipped: [UnreadableLine] = []
+        for (index, line) in lines.enumerated() where !line.isEmpty {
             let bytes = Data(line)
             if let version = try? JSONDecoder().decode(VersionOnly.self, from: bytes).schemaVersion,
                 version > currentVersion
             {
                 throw .newerVersion(path: url.path, version: version)
             }
-            if let decoded = try? ContractCoding.decoder.decode(Line.self, from: bytes) {
-                result.append(decoded)
-            } else {
-                skipped += 1
+            do {
+                result.append(try ContractCoding.decoder.decode(Line.self, from: bytes))
+            } catch {
+                skipped.append(UnreadableLine(number: index + 1, reason: UnreadableLine.reason(error)))
             }
         }
         return (result, skipped)

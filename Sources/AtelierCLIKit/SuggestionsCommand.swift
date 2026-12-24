@@ -58,11 +58,29 @@ public struct SuggestionsCommand: AsyncParsableCommand {
         console.output(summary.purgeWords)
     }
 
-    /// Says on standard error how many lines of `judgments.jsonl` were skipped as unreadable, when any were: their
-    /// products are judged again (decision 1350).
-    static func tellSkippedJudgments(_ skipped: Int, console: Console) {
-        guard skipped > 0 else { return }
-        console.error("Skipped \(skipped) unreadable \(skipped == 1 ? "line" : "lines") in judgments.jsonl.")
+    /// Says on standard error which lines of `judgments.jsonl` were skipped as unreadable and why, when any were: their
+    /// products are judged again (decisions 1350 and 1522).
+    static func tellSkippedJudgments(_ skipped: [UnreadableLine], console: Console) {
+        guard !skipped.isEmpty else { return }
+        console.error(
+            "Skipped \(skipped.count) unreadable \(skipped.count == 1 ? "line" : "lines") in judgments.jsonl: "
+                + "\(places(of: skipped)).")
+    }
+
+    /// "lines 4 and 9 (not valid JSON); line 12 (no 'judgment')": at most ten numbers for each reason, the reasons in the
+    /// order they first come.
+    static func places(of lines: [UnreadableLine]) -> String {
+        var reasons: [String] = []
+        for line in lines where !reasons.contains(line.reason) { reasons.append(line.reason) }
+        return reasons.map { reason in
+            let numbers = lines.filter { $0.reason == reason }.map { String($0.number) }
+            var shown = Array(numbers.prefix(10))
+            if numbers.count > shown.count { shown.append("\(numbers.count - shown.count) more") }
+            let list =
+                shown.count == 1
+                ? shown[0] : "\(shown.dropLast().joined(separator: ", ")) and \(shown[shown.count - 1])"
+            return "\(numbers.count == 1 ? "line" : "lines") \(list) (\(reason))"
+        }.joined(separator: "; ")
     }
 
     /// Parses `arguments` as a suggestions subcommand other than `bakeoff` and runs it, writing to `console`: the

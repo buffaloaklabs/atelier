@@ -283,8 +283,8 @@ final class USDExporterTests {
     }
 
     /// Every face faces out: its right-hand normal (USD's default orientation) agrees with the normal written for it
-    /// and points away from the middle of the box it belongs to. The file is read back; boxes are written as six
-    /// quadrilaterals in a row, and the floor and ceiling as triangles facing up and down.
+    /// and points away from the middle of the box it belongs to. The file is read back; a box is written as its top,
+    /// its bottom and its sides in a row, and the floor and ceiling as triangles facing up and down.
     @Test(arguments: catalog.rooms())
     func facesPointOutward(roomName: String) throws {
         let room = try catalog.room(roomName)
@@ -302,9 +302,12 @@ final class USDExporterTests {
                 }
                 continue
             }
-            #expect(mesh.faces.count % 6 == 0 && mesh.faces.allSatisfy { $0.points.count == 4 }, "\(mesh.path)")
-            for boxStart in stride(from: 0, to: mesh.faces.count, by: 6) {
-                let box = mesh.faces[boxStart..<min(boxStart + 6, mesh.faces.count)]
+            // Each box, or wall piece cut to another shape, starts with its top (decision 1510).
+            let starts = mesh.faces.indices.filter { mesh.faces[$0].normal.y > 0.5 }
+            #expect(starts.first == 0, "\(mesh.path)")
+            for (start, end) in zip(starts, starts.dropFirst() + [mesh.faces.count]) {
+                let box = mesh.faces[start..<end]
+                #expect(box.count == mesh.faces[start].points.count + 2, "\(mesh.path)")
                 let corners = box.flatMap(\.points)
                 let center = corners.reduce(Point3(x: 0, y: 0, z: 0), +) * (1 / Double(corners.count))
                 for face in box {

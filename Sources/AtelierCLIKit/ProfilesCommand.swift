@@ -1,6 +1,7 @@
 import ArgumentParser
 import AtelierCore
 import AtelierDesigner
+import AtelierStudio
 import Foundation
 
 /// `atelier profiles`: the design profiles the playbook loads, and how far a layout sits from each.
@@ -43,6 +44,19 @@ public struct ProfilesCommand: ParsableCommand {
         guard let value else { return "n/a" }
         if measure.unit == .count, value == value.rounded() { return String(format: "%.0f", value) }
         return String(format: "%.2f", value)
+    }
+
+    /// A reading's value against its target: "just under 0.85" or "just over 0.75" for one outside it that rounds to the
+    /// bound it misses, as the studio's `StyleFitText` says it in its own units (decisions 1486 and 1523).
+    static func value(of reading: TendencyReading, against target: Tendency) -> String {
+        let text = value(reading.value, of: reading.measure)
+        guard reading.inside == false, let value = reading.value else { return text }
+        func looksEqual(_ limit: Double) -> Bool {
+            text == Self.value(limit, of: reading.measure) || number(value) == number(limit)
+        }
+        if let minimum = target.minimum, value < minimum, looksEqual(minimum) { return "just under \(text)" }
+        if let maximum = target.maximum, value > maximum, looksEqual(maximum) { return "just over \(text)" }
+        return text
     }
 
     static func number(_ value: Double) -> String {
@@ -204,16 +218,20 @@ public struct ProfilesCommand: ParsableCommand {
             for reading in fit.readings {
                 let name = Self.readingName(reading.measure).padding(
                     toLength: width, withPad: " ", startingAt: 0)
-                var line = "  \(name)  \(ProfilesCommand.value(reading.value, of: reading.measure))"
+                let target = profile == nil ? nil : reading.target
+                let value =
+                    target.map { ProfilesCommand.value(of: reading, against: $0) }
+                    ?? ProfilesCommand.value(reading.value, of: reading.measure)
+                var line = "  \(name)  \(value)"
                 if profile != nil {
-                    if let target = reading.target {
+                    if let target {
                         line += "  target \(ProfilesCommand.describe(target))"
                         switch reading.inside {
                         case true?: line += "  inside"
                         case false?: line += "  outside"
                         case nil: line += "  nothing to measure"
                         }
-                        if let miss = reading.miss { line += String(format: "  miss %.2f", miss) }
+                        if let miss = reading.miss { line += "  \(StyleFitText.miss(miss))" }
                     } else {
                         line += "  no target"
                     }

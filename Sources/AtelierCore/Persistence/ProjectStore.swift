@@ -241,7 +241,8 @@ public struct ProjectStore: Sendable {
     /// Sets the room's `roomType` to `roomType` when `room.json` holds `expected`, changing nothing else in the file:
     /// the room is written as read, not as validation normalizes it. Under the manifest lock, with the manifest's
     /// `modifiedAt` brought up to now. Throws `roomTypeChanged` when the file holds another type, so a caller never
-    /// writes over someone else's choice.
+    /// writes over someone else's choice. A manifest that then cannot be written keeps its earlier `modifiedAt`, and the
+    /// change succeeds (decision 1520).
     public func setRoomType(_ roomType: RoomType, expecting expected: RoomType) throws(ProjectStoreError) {
         try withManifestLock { () throws(ProjectStoreError) in
             var room = try read(Room.self, from: ProjectStore.roomFile, supported: Room.currentSchemaVersion)
@@ -249,11 +250,12 @@ public struct ProjectStore: Sendable {
                 throw .roomTypeChanged(expected: expected.rawValue, found: room.roomType.rawValue)
             }
             guard room.roomType != roomType else { return }
+            var manifest = try manifest()
             room.roomType = roomType
             try write(room, to: ProjectStore.roomFile)
-            var manifest = try manifest()
+            // The type is saved by now, so a date that cannot be written is not reported (decision 1520).
             manifest.modifiedAt = ProjectStore.now()
-            try write(manifest, to: ProjectStore.manifestFile)
+            try? write(manifest, to: ProjectStore.manifestFile)
         }
     }
 

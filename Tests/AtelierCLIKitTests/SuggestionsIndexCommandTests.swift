@@ -176,19 +176,32 @@
             let first = try #require(text.firstIndex(of: "\n"))
             text.replaceSubrange(text.startIndex..<text.index(first, offsetBy: -40), with: "")
             try Data(text.utf8).write(to: store.judgmentsFile)
-            #expect(try store.readJudgments().skippedLines == 1)
+            #expect(try store.readJudgments().skippedLines.map(\.number) == [1])
 
             let status = try await Self.run(["status"], data: data, model: model)
             #expect(
-                status.errorText.contains("Skipped 1 unreadable line in judgments.jsonl."),
+                status.errorText.contains("Skipped 1 unreadable line in judgments.jsonl: line 1 (not valid JSON)."),
                 "\(status.outputText) \(status.errorText)")
             let again = try await Self.run(
                 ["index", "made-up", "--limit", "3", "--no-kind-model", "--model", "stand-in"], data: data,
                 model: model)
             #expect(
-                again.errorText.contains("Skipped 1 unreadable line in judgments.jsonl."),
+                again.errorText.contains("Skipped 1 unreadable line in judgments.jsonl: line 1 (not valid JSON)."),
                 "\(again.outputText) \(again.errorText)")
             #expect(judged.isSubset(of: try store.judgments().keys), "\(again.outputText)")
+        }
+
+        /// Lines skipped for one reason are told together, at most ten of them by number (decision 1522).
+        @Test func skippedLinesAreToldByReason() {
+            func lines(_ numbers: [Int], _ reason: String) -> [UnreadableLine] {
+                numbers.map { UnreadableLine(number: $0, reason: reason) }
+            }
+            let mixed = lines([4], "not valid JSON") + lines([7], "no 'judgment'") + lines([9], "not valid JSON")
+            #expect(
+                SuggestionsCommand.places(of: mixed) == "lines 4 and 9 (not valid JSON); line 7 (no 'judgment')")
+            #expect(
+                SuggestionsCommand.places(of: lines(Array(1...12), "not valid JSON"))
+                    == "lines 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more (not valid JSON)")
         }
 
         /// The stand-in judges from names alone, so its pass fetches no photo (decision 1007).

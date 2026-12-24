@@ -90,3 +90,11 @@ func flattenedText(_ stage: USDStage, in directory: URL) throws -> String {
         .filter { !$0.contains("Generated from Composed Stage of root layer") }
         .joined(separator: "\n")
 }
+
+/// After an intended change to the exported geometry, `ATELIER_UPDATE_GOLDENS=1` writes the saved export `name` again
+/// from this text; the bundled copy is compared on the next build.
+func updateSavedExport(_ name: String, to text: String) throws {
+    guard ProcessInfo.processInfo.environment["ATELIER_UPDATE_GOLDENS"] == "1" else { return }
+    let file = fixturesRoot.deletingLastPathComponent().appending(path: "Tests/AtelierUSDTests/Resources/\(name).usda")
+    try Data(text.utf8).write(to: file)
+}

@@ -204,6 +204,58 @@ enum ClosetGeometry {
         return result
     }
 
+    /// What closes the room's outside corners where a closet's face is near one, by the index of the wall that ends
+    /// there (decision 1511): the corner as deep on each wall's side as that wall is there, less the room, its doorways
+    /// and its closets. Most of each is wall already; what is not, such as the space between closets behind both walls
+    /// or a jamb at a door that ends at the corner, was open. None in a room without closets.
+    static func cornerFillers(in room: Room, thickness: Double) -> [(wall: Int, piece: Prism)] {
+        let closets = (room.closets ?? []).filter { $0.doorways(in: room) != nil }
+        let faces = closets.flatMap { faces(of: $0, in: room) }
+        guard !faces.isEmpty else { return [] }
+        let walls = room.walls
+        /// How deep wall `index` is drawn at `along`, one of its ends; `nil` when no face is near.
+        func depth(ofWall index: Int, at along: Double) -> Double? {
+            faces.filter {
+                $0.wall == index && $0.span.start - thickness < along && along < $0.span.end + thickness
+            }.map { max(thickness, $0.span.depth(at: min(max(along, $0.span.start), $0.span.end))) }.max()
+        }
+        // As high as the walls or higher, so nothing of them is left above.
+        func column(_ base: [Vec2]) -> Prism { Prism(base: base, bottom: -1, top: 1000) }
+        let openings = room.openings.compactMap { opening -> [Vec2]? in
+            guard let wall = room.wall(opening.wallID), let segment = opening.segment(in: room) else { return nil }
+            let outward = -wall.inwardNormal * thickness
+            return [segment.a, segment.b, segment.b + outward, segment.a + outward]
+        }
+        let spaces =
+            ([room.outline] + (room.closets ?? []).map(\.outline)).flatMap(ShellGeometry.triangulate)
+            + closets.flatMap { stretchesBeforeFaces(of: $0, in: room) }.map(\.vertices) + openings
+        return walls.indices.flatMap { index -> [(wall: Int, piece: Prism)] in
+            let next = (index + 1) % walls.count
+            let (incoming, outgoing) = (walls[index].segment.direction, walls[next].segment.direction)
+            let depths = (depth(ofWall: index, at: walls[index].length), depth(ofWall: next, at: 0))
+            // Only at an outside corner, and not one so sharp that its walls' bands stop short of closing it.
+            guard depths.0 != nil || depths.1 != nil, incoming.cross(outgoing) < -1e-6,
+                ShellGeometry.cornerExtension(incoming: incoming, outgoing: outgoing, thickness: 1) < 4
+            else { return [] }
+            let corner = walls[index].end
+            func outline(_ first: Double, _ second: Double) -> [Vec2]? {
+                let a = corner - walls[index].inwardNormal * first
+                let b = corner - walls[next].inwardNormal * second
+                // Where the two walls' outer faces meet.
+                let far = a + incoming * ((b - a).cross(outgoing) / incoming.cross(outgoing))
+                let turns = [(corner, a, far), (a, far, b), (far, b, corner), (b, corner, a)]
+                    .map { ($0.1 - $0.0).cross($0.2 - $0.1) }
+                return turns.allSatisfy { $0 > 1e-9 } || turns.allSatisfy { $0 < -1e-9 } ? [corner, a, far, b] : nil
+            }
+            // At a corner far from square, two depths far apart have no such shape between them.
+            guard
+                let base = outline(depths.0 ?? thickness, depths.1 ?? thickness) ?? outline(thickness, thickness)
+            else { return [] }
+            let filler = Prism(base: base, bottom: 0, top: walls[index].height)
+            return WallSolids.pieces([filler], without: spaces.map(column)).map { (index, $0) }
+        }
+    }
+
     /// The floor through each of the closet's doorways, from the room's wall line to the closet's face, by the doorway's
     /// number (1-based, the closet's `openingIDs` order). None for a doorway with no gap or with a sill above the floor,
     /// and none when the doorways cannot be read.

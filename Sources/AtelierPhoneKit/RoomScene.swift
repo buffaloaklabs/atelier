@@ -8,6 +8,8 @@ public struct RoomScene: Sendable, Equatable {
     public var file: URL
     /// What is drawn plainly, and why: a line each.
     public var notes: [String]
+    /// Whether some furniture is drawn as boxes only until its models arrive from iCloud (decision 1514).
+    public var awaitsModels: Bool
     /// The room as exported, which frames the camera.
     public var room: Room
     /// The house, room and layout shown, so a change to a layout keeps the camera and another room does not.
@@ -39,7 +41,9 @@ public struct RoomScene: Sendable, Equatable {
         let boxes = open.pieces.filter { models[$0.id] != nil && here[$0.id] == nil }
             .map { "\($0.name) is drawn as a box: its model has not arrived from iCloud." }
         return RoomScene(
-            file: file, notes: boxes + modelNotes + result.notes, room: open.room,
+            file: file, notes: boxes + modelNotes + result.notes,
+            awaitsModels: !boxes.isEmpty || !open.hasCatalog && open.layout.items.contains { $0.pieceID != nil },
+            room: open.room,
             key: "\(open.house.path)|\(open.slug)|\(open.variant)")
     }
 }
