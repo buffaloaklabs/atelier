@@ -156,6 +156,8 @@ public struct FeatureReading: Sendable, Equatable {
     /// Whether the plan has the room and furniture in it, in any room: only then is an object the room's own lacks gone
     /// from it (decision 1471). A plan without any may have been exported so.
     public var isRead = false
+    /// The uids more than one furniture element of the whole plan has, which say nothing of which object it is.
+    var repeatedUIDs: Set<String> = []
 
     public static let none = FeatureReading(proposals: [], wallMounted: 0)
 
@@ -291,6 +293,15 @@ public struct FeatureReading: Sendable, Equatable {
         var reading = read(floor: floor, room: room, found: found, names: names)
         reading.isRead = file.floors.contains { floor in
             !floor.furniture.isEmpty || floor.rooms.contains { !$0.furniture.isEmpty }
+        }
+        var seen = Set<String>()
+        for floor in file.floors {
+            for furniture in floor.furniture + floor.rooms.flatMap(\.furniture) {
+                let instance = furniture.instanceID.flatMap { floor.instances[$0] }
+                for uid in Set([instance?.uid, furniture.uid].compactMap(nonEmpty)) where !seen.insert(uid).inserted {
+                    reading.repeatedUIDs.insert(uid)
+                }
+            }
         }
         return reading
     }

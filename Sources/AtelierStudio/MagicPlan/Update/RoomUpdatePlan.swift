@@ -236,6 +236,8 @@ public struct RoomUpdatePlan: Sendable {
     public var matchedFeatures: [String: String]
     /// An added feature's ID to the finish it took from its run, in words (decision 1375).
     public var finishesTaken: [String: String]
+    /// An added feature's ID to the room it was moved from and the finish it kept, in words (decision 1475).
+    public var finishesKept: [String: String] = [:]
     /// A feature the updated outline no longer held, by its ID, to how far it moved to the plan's place with its wall.
     public var movedWithWall: [String: Double]
     /// A feature the plan does not place and the updated outline no longer held, by its ID, to how far it was slid back
@@ -327,14 +329,14 @@ public struct RoomUpdatePlan: Sendable {
     /// said at that import, `reading`, the found room's fixed objects, `usedIDs`, every ID the room, its variants'
     /// references and its earlier rooms have used, which no new element takes (decision 1054), `closets`, what the plan
     /// and the records say of the room's closets, `closetContents`, the items standing in each, `facing`, the variants
-    /// with a focal point on each feature, by its ID, `unread`, the variants whose layout cannot be read, and the owner's
-    /// `choices`.
+    /// with a focal point on each feature, by its ID, `unread`, the variants whose layout cannot be read,
+    /// `movedFinishes`, what objects new to the room had in another room, by uid, and the owner's `choices`.
     static func make(
         old: Room, oldUnconfirmed: [UnconfirmedValue], previous previousImport: PreviousImport? = nil,
         found: FoundRoom,
         reading: FeatureReading, match: RoomUpdateMatch, usedIDs: Set<String> = [],
         closets closetReading: ClosetReading = .none, closetContents: ClosetContents = [:],
-        facing: [String: [String]] = [:], unread: [String] = [],
+        facing: [String: [String]] = [:], unread: [String] = [], movedFinishes: [String: MovedFinish] = [:],
         choices: RoomUpdateChoices = .defaults
     ) -> RoomUpdatePlan {
         let correspondence = RoomCorrespondence.make(old: old, new: found.room, usedIDs: usedIDs)
@@ -590,7 +592,8 @@ public struct RoomUpdatePlan: Sendable {
         // Fixed features (decisions 1045 and 1375), under the ceiling settled above. One may be called `closet-<n>` too.
         let features = FeatureUpdate.make(
             old: old, room: room, reading: reading, shift: correspondence.shift,
-            usedIDs: usedIDs.union((room.closets ?? []).map(\.id)), facing: facing, unread: unread, choices: choices)
+            usedIDs: usedIDs.union((room.closets ?? []).map(\.id)), facing: facing, unread: unread,
+            moved: movedFinishes, choices: choices)
         room.fixedFeatures = features.features
         dropped += features.dropped
 
@@ -618,6 +621,7 @@ public struct RoomUpdatePlan: Sendable {
             walls: wallChanges(old: old, correspondence: correspondence), ceiling: ceiling, openings: openingChanges,
             proposals: features.proposals, accepted: features.accepted, features: features.outcomes,
             matchedFeatures: features.matches, finishesTaken: features.finishesTaken,
+            finishesKept: features.finishesKept,
             movedWithWall: features.movedWithWall, slidIn: features.slidIn, lowered: features.lowered,
             wallMounted: reading.wallMounted, otherObjects: reading.others,
             conflicts: conflicts, carried: carried, dropped: dropped, closets: closets.outcomes,

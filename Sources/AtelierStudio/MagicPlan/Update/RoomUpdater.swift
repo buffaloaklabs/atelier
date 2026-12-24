@@ -153,7 +153,9 @@ public enum RoomUpdater {
                 closets: ClosetReading.make(
                     record: record, foundIndex: match.foundIndex, old: old, slug: match.slug, house: house,
                     records: library.records().records),
-                closetContents: contents, facing: facing, unread: unread, choices: choices)
+                closetContents: contents, facing: facing, unread: unread,
+                movedFinishes: MovedFinish.find(for: reading, old: old, slug: match.slug, house: house),
+                choices: choices)
         plan.closetBuiltIns =
             data.map {
                 ImportLibrary.builtInsLeft(
