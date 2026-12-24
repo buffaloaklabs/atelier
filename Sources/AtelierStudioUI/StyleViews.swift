@@ -120,24 +120,40 @@
             .padding(.top, 4)
         }
 
-        /// Under no style: the profile to measure against, none chosen at first.
+        /// Under no style: the profile to measure against, none chosen at first. The picker is as wide as its longest
+        /// title, so it goes under the words where the two do not fit side by side.
         private var measuredAgainst: some View {
-            HStack(spacing: 4) {
-                Text(model.activeStyleID == nil ? "No style. Fit to" : "Unknown style. Fit to")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Picker("Fit to", selection: $model.fitProfileID) {
-                    Text("Choose…").tag(String?.none)
-                    ForEach(model.styleChoices, id: \.id) { profile in
-                        Text(PieceStyleText.title(of: profile, starts: true)).tag(Optional(profile.id))
-                    }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                    measuredAgainstWords
+                    measuredAgainstPicker
                 }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .controlSize(.small)
-                .fixedSize()
-                .help("See how this layout fits a style without changing its own")
+                VStack(alignment: .leading, spacing: 4) {
+                    measuredAgainstWords
+                    measuredAgainstPicker
+                }
             }
+        }
+
+        private var measuredAgainstWords: some View {
+            Text(model.activeStyleID == nil ? "No style. Fit to" : "Unknown style. Fit to")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+
+        private var measuredAgainstPicker: some View {
+            Picker("Fit to", selection: $model.fitProfileID) {
+                Text("Choose…").tag(String?.none)
+                ForEach(model.styleChoices, id: \.id) { profile in
+                    Text(PieceStyleText.title(of: profile, starts: true)).tag(Optional(profile.id))
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .controlSize(.small)
+            .fixedSize()
+            .help("See how this layout fits a style without changing its own")
         }
     }
 
