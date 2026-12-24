@@ -649,7 +649,7 @@ struct ProductPlanBuilderTests {
         #expect(pinned.stalePins.isEmpty)
     }
 
-    @Test func anotherCurrencyIsUnpricedNotSummed() throws {
+    @Test func anotherCurrencyIsSaidAndNotSummed() throws {
         let setting = try Self.setting()
         let sofa = try #require(setting.layout.item("sofa-1"))
         let plan = ProductPlanBuilder.build(
@@ -658,9 +658,11 @@ struct ProductPlanBuilderTests {
         #expect(Self.proposal(plan, "sofa-1")?.chosen.product.id == "eur")
         #expect(plan.total.amount == Self.usd(0))
         #expect(plan.total.proposed == Self.usd(0))
-        #expect(plan.total.unpricedItems == 1)
+        #expect(plan.total.unpricedItems == 0)
+        let note = "1 item is priced in another currency and is left out of the total."
+        #expect(ProductPlanText.totalNotes(plan.total).first == note)
 
-        // A piece priced in another currency is unpriced too.
+        // A piece priced in another currency is told apart from an unpriced one too.
         var layout = setting.layout
         let index = try #require(layout.items.firstIndex { $0.id == "sofa-1" })
         layout.items[index].pieceID = "euro-sofa"
@@ -670,7 +672,8 @@ struct ProductPlanBuilderTests {
         let withPiece = ProductPlanBuilder.build(
             setting.input([], layout: layout, pieces: [piece]), fitCheck: setting.stub().check)
         #expect(withPiece.total.pieces == Self.usd(0))
-        #expect(withPiece.total.unpricedItems == 1)
+        #expect(withPiece.total.unpricedItems == 0)
+        #expect(ProductPlanText.totalNotes(withPiece.total).first == note)
     }
 
     @Test func aRoomBudgetMarksTheExcessAndFiltersNothing() throws {

@@ -82,6 +82,7 @@ public enum ProductPlanBuilder {
         var proposed = Decimal(0)
         var pieces = Decimal(0)
         var unpriced = 0
+        var otherCurrency = 0
         var withoutProposal = 0
         var expired = 0
         var owned = 0
@@ -90,8 +91,12 @@ public enum ProductPlanBuilder {
             case .piece(_, let piece):
                 if piece?.status == .owned {
                     owned += row.count
-                } else if let price = piece?.price, price.currency == "USD" {
-                    pieces += price.amount * Decimal(row.count)
+                } else if let price = piece?.price {
+                    if price.currency == "USD" {
+                        pieces += price.amount * Decimal(row.count)
+                    } else {
+                        otherCurrency += row.count
+                    }
                 } else {
                     unpriced += row.count
                 }
@@ -101,6 +106,8 @@ public enum ProductPlanBuilder {
                     unpriced += row.count
                 } else if let price = proposal.chosen.product.usdPrice {
                     proposed += price.amount * Decimal(row.count)
+                } else if proposal.chosen.product.latestPrice != nil {
+                    otherCurrency += row.count
                 } else {
                     unpriced += row.count
                 }
@@ -116,7 +123,8 @@ public enum ProductPlanBuilder {
         return ProductPlanTotal(
             amount: Money(amount: amount, currency: "USD"), proposed: Money(amount: proposed, currency: "USD"),
             pieces: Money(amount: pieces, currency: "USD"), unpricedItems: unpriced,
-            itemsWithoutProposal: withoutProposal, expiredProposals: expired, ownedItems: owned, budget: budget,
+            otherCurrencyItems: otherCurrency, itemsWithoutProposal: withoutProposal, expiredProposals: expired,
+            ownedItems: owned, budget: budget,
             excess: excess)
     }
 }

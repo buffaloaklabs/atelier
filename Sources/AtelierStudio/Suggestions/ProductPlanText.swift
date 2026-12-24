@@ -18,7 +18,8 @@ public enum ProductPlanText {
     /// The total, in whole dollars when it is whole: "$6,240", "$1,899.50".
     public static func total(_ total: ProductPlanTotal) -> String { money(total.amount) }
 
-    /// What the total leaves out: items the owner has already, unpriced items, items without a proposal, expired proposals; empty when nothing.
+    /// What the total leaves out: items the owner has already, items priced in another currency, unpriced items, items
+    /// without a proposal, expired proposals; empty when nothing.
     public static func totalNotes(_ total: ProductPlanTotal) -> [String] {
         var notes: [String] = []
         if total.ownedItems > 0 {
@@ -26,6 +27,12 @@ public enum ProductPlanText {
                 total.ownedItems == 1
                     ? "1 item you own is left out of the total."
                     : "\(total.ownedItems) items you own are left out of the total.")
+        }
+        if total.otherCurrencyItems > 0 {
+            notes.append(
+                total.otherCurrencyItems == 1
+                    ? "1 item is priced in another currency and is left out of the total."
+                    : "\(total.otherCurrencyItems) items are priced in another currency and are left out of the total.")
         }
         if total.unpricedItems > 0 {
             notes.append(

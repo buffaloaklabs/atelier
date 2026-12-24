@@ -152,9 +152,10 @@ public struct ProductPlanTotal: Sendable, Equatable {
     public var proposed: Money
     /// The US dollar price of each placed piece the owner does not have yet, once per item (decision 1420).
     public var pieces: Money
-    /// Items, count-weighted, with no current US dollar price: another currency, no price, a missing piece, an expired
-    /// proposal.
+    /// Items, count-weighted, with no current price: no price, a missing piece, an expired proposal.
     public var unpricedItems: Int
+    /// Items, count-weighted, whose current price is in another currency, which is never converted (decision 1483).
+    public var otherCurrencyItems: Int
     /// Items, count-weighted, in gap rows.
     public var itemsWithoutProposal: Int
     /// Rows whose proposal is expired.
@@ -166,13 +167,14 @@ public struct ProductPlanTotal: Sendable, Equatable {
     public var excess: Money?
 
     public init(
-        amount: Money, proposed: Money, pieces: Money, unpricedItems: Int, itemsWithoutProposal: Int,
-        expiredProposals: Int, ownedItems: Int = 0, budget: Money?, excess: Money?
+        amount: Money, proposed: Money, pieces: Money, unpricedItems: Int, otherCurrencyItems: Int = 0,
+        itemsWithoutProposal: Int, expiredProposals: Int, ownedItems: Int = 0, budget: Money?, excess: Money?
     ) {
         self.amount = amount
         self.proposed = proposed
         self.pieces = pieces
         self.unpricedItems = unpricedItems
+        self.otherCurrencyItems = otherCurrencyItems
         self.itemsWithoutProposal = itemsWithoutProposal
         self.expiredProposals = expiredProposals
         self.ownedItems = ownedItems
