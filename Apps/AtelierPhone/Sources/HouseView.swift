@@ -41,6 +41,7 @@ private struct RoomList: View {
                                 }
                             }
                             .accessibilityElement(children: .combine)
+                            .accessibilityAddTraits(.isButton)
                             .tag(room.id)
                         }
                     } header: {
