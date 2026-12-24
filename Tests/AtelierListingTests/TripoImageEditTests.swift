@@ -481,8 +481,8 @@
             let error = await failure { () throws(GenerationError) in
                 _ = try await client(transport).waitForEdit(Self.submitted, into: folder)
             }
-            guard case .rejected(code, _) = error else {
-                Issue.record("expected a refusal, got \(String(describing: error))")
+            guard case .checkFailed(code, _) = error else {
+                Issue.record("expected a refused check, got \(String(describing: error))")
                 return
             }
             #expect(transport.requests.count == 1)

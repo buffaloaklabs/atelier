@@ -63,6 +63,9 @@ public enum GenerationError: Error, Sendable, Equatable, CustomStringConvertible
     case noKey(SecretError)
     /// The service refused the request before charging for it.
     case rejected(code: Int, message: String)
+    /// The service accepted the task, and a later check on it was refused or could not be read (-1 with no code of the
+    /// service's). The task may still finish, and is counted as charged (decision 1491).
+    case checkFailed(code: Int, message: String)
     /// The service refused to create the task because it is running as many as it allows this account, which it does not
     /// charge for (decision 1341).
     case busy
@@ -83,6 +86,9 @@ public enum GenerationError: Error, Sendable, Equatable, CustomStringConvertible
         switch self {
         case .noKey(let error): error.description
         case .rejected(let code, let message): "The generation was refused before it began (\(code)): \(message)"
+        case .checkFailed(let code, let message):
+            "Tripo accepted the generation, but Drawing Room could not check on it\(code == -1 ? "" : " (\(code))"): "
+                + "\(message) It may still finish. It is counted as charged and kept as pending."
         case .busy: Self.busyLine
         case .ended: "The generation ended without a model. Nothing is charged for it."
         case .timedOut: "The generation took longer than twenty minutes. It may still finish; try again later."
@@ -104,7 +110,7 @@ public enum GenerationError: Error, Sendable, Equatable, CustomStringConvertible
     /// Whether the service charged for the generation that failed this way.
     public var wasCharged: Bool {
         switch self {
-        case .downloadFailed, .expired, .outcomeUnknown: true
+        case .checkFailed, .downloadFailed, .expired, .outcomeUnknown: true
         default: false
         }
     }

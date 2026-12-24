@@ -270,7 +270,7 @@
             guard status != 429 else { return }
             let polling = StandInTransport([Self.task: busy])
             await #expect(
-                throws: GenerationError.rejected(code: 2000, message: "You have exceeded the limit of generation")
+                throws: GenerationError.checkFailed(code: 2000, message: "You have exceeded the limit of generation")
             ) {
                 _ = try await client(polling).wait(
                     for: SubmittedGeneration(taskID: "made-up-task-0001", submittedAt: Date()), into: folder
@@ -337,6 +337,30 @@
                     #expect(error.wasCharged)
                 }
                 #expect(transport.requests.filter { $0.url.absoluteString == Self.model }.count == tries)
+            }
+        }
+
+        /// A check Tripo refuses, or whose answer cannot be read, is not a refusal of the generation, which began and
+        /// is charged (decision 1491).
+        @Test(arguments: [
+            (401, #"{"code": 1002, "message": "Made-up refusal"}"#, "Made-up refusal"),
+            (200, #"{"code": 0}"#, "`data`"),
+        ])
+        func aRefusedCheckNeverSaysTheGenerationDidNotBegin(status: Int, body: String, says: String) async throws {
+            let transport = StandInTransport([Self.task: .body(Data(body.utf8), status: status)])
+            do throws(GenerationError) {
+                _ = try await client(transport).wait(for: Self.submitted, into: folder) { _ in }
+                Issue.record("expected a failed check")
+            } catch {
+                guard case .checkFailed = error else {
+                    Issue.record("expected a failed check, got \(error)")
+                    return
+                }
+                #expect(error.wasCharged)
+                let words = error.description
+                #expect(!words.contains("refused before it began"), "\(words)")
+                #expect(words.contains("counted as charged") && words.contains("pending"), "\(words)")
+                #expect(words.contains(says) && !words.contains("(-1)"), "\(words)")
             }
         }
 

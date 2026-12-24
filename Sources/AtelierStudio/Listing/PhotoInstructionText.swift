@@ -128,7 +128,7 @@ public enum PhotoInstructionText {
         guard submitted else {
             switch error {
             case .noKey, .unsuitablePhoto, .busy: return error.description
-            case .rejected(let code, let message):
+            case .rejected(let code, let message), .checkFailed(let code, let message):
                 return "Nothing was charged: Tripo refused the edit (\(code)): \(message)"
             case .downloadFailed(let reason), .outcomeUnknown(let reason), .ended(let reason):
                 return "Nothing was charged: the edit could not be sent (\(reason))."
@@ -149,7 +149,7 @@ public enum PhotoInstructionText {
         case .expired: return "The edited image was deleted before it was downloaded. \(counted)"
         case .downloadFailed(let reason):
             return "The edit is counted as charged, but its image could not be downloaded: \(reason)"
-        case .rejected(_, let message): return "\(unfinished) \(message)"
+        case .rejected(_, let message), .checkFailed(_, let message): return "\(unfinished) \(message)"
         // Only a request to create a task is answered so, before anything is submitted.
         case .busy: return "\(unfinished) Tripo is busy."
         case .noKey(let reason): return "\(unfinished) \(reason.description)"

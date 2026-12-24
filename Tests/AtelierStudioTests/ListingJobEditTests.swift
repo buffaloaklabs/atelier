@@ -211,7 +211,7 @@ final class ListingJobEditTests {
 
     /// Once the task exists, a wait that fails any other way leaves the reservation counted at the estimate.
     @Test(arguments: [
-        GenerationError.timedOut, .downloadFailed("made-up"), .rejected(code: 500, message: "made-up"),
+        GenerationError.timedOut, .downloadFailed("made-up"), .checkFailed(code: 500, message: "made-up"),
         .noKey(.missing(.tripo)),
     ])
     func aFailedWaitStaysReserved(_ error: GenerationError) async throws {
@@ -426,7 +426,7 @@ final class ListingJobEditTests {
                 + "materials exactly as they are.")
         #expect(PhotoInstructionText.editedLine == "Edited by Tripo. Check that the product itself is unchanged.")
         let charged: [GenerationError] = [
-            .canceled, .timedOut, .expired, .downloadFailed("made-up"), .rejected(code: 500, message: "made-up"),
+            .canceled, .timedOut, .expired, .downloadFailed("made-up"), .checkFailed(code: 500, message: "made-up"),
             .outcomeUnknown("made-up"), .noKey(.missing(.tripo)),
         ]
         for error in charged {

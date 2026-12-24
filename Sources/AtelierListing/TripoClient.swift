@@ -145,7 +145,7 @@
                 do throws(RequestFailure) {
                     answer = try await exchange(HTTPRequest(url: url), key: key)
                 } catch {
-                    guard error.isTransient else { throw error.error }
+                    guard error.isTransient else { throw Self.checkFailure(error.error) }
                 }
                 if let answer {
                     let state = try Self.state(in: answer)
@@ -167,18 +167,25 @@
             }
         }
 
+        /// `error` as a status check's: a refusal of the check is not one of the task, which Tripo accepted (decision
+        /// 1491).
+        private static func checkFailure(_ error: GenerationError) -> GenerationError {
+            if case .rejected(let code, let message) = error { return .checkFailed(code: code, message: message) }
+            return error
+        }
+
         /// What a status answer says of its task, which runs or has succeeded; one that ended otherwise, whose files
         /// are gone or that cannot be read throws.
         private static func state(in answer: [String: Any]) throws(GenerationError)
             -> (status: String, fraction: Double, data: [String: Any])
         {
             guard let data = answer["data"] as? [String: Any] else {
-                throw .rejected(
+                throw .checkFailed(
                     code: -1, message: "The task's status could not be read: Tripo's answer has no `data`.")
             }
             if data["files_expired"] as? Bool == true { throw .expired }
             guard let status = (data["status"] as? String)?.lowercased() else {
-                throw .rejected(
+                throw .checkFailed(
                     code: -1, message: "The task's status could not be read: Tripo's answer has no `data.status`.")
             }
             if ["failed", "cancelled", "canceled", "banned", "expired"].contains(status) {
