@@ -1459,6 +1459,27 @@
             #expect(!model.listingRows.contains { $0.phase == .waitingToRead || $0.phase == .reading })
         }
 
+        /// A confirmed close stops the pages being read and those in line alike: none is left waiting for a turn that
+        /// never comes, should the window live on (decision 1484).
+        @Test func aConfirmedCloseEndsTheRowsWaitingToRead() async throws {
+            let loader = StudioAutoSizeReadTests.PermitPageLoader(
+                try StudioAutoSizeReadTests.page("product-group"), permits: 0)
+            let (model, _) = try await openForReads(loader, transport: Self.readNetwork(), automatic: false)
+            _ = try await enter(model)
+            let asked = model.importAllRows
+            model.importAllProducts(asked)
+            try await until { loader.waitingCount == 3 }
+            #expect(model.listingRows.contains { $0.phase == .waitingToRead })
+            await model.stopEverything(endChildProcesses: {})
+            #expect(model.listingRows.count == asked.count)
+            #expect(
+                model.listingRows.allSatisfy { if case .failed = $0.phase { true } else { false } },
+                "\(model.listingRows.map(\.phase))")
+            #expect(loader.asked.count == 3)
+            // They count as ended, so each may be imported again.
+            #expect(model.importAllCount == asked.count)
+        }
+
         // MARK: Clicks that cross (decision 982)
 
         /// A loader whose loads ignore a cancellation, as a slow page may, and end only when a test ends them.
