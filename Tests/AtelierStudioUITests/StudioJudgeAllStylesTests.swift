@@ -275,6 +275,21 @@
             #expect(model.judgeAllStyles?.judged == ["grand-sofa", "long-haul-sofa"])
         }
 
+        /// Once a quit has begun, neither the question's Judge nor a piece's own starts a call (decision 1505).
+        @Test func quittingStartsNoJudging() async throws {
+            try giveModels(["grand-sofa", "long-haul-sofa"])
+            let judge = judge()
+            let model = try await open(judge: judge)
+            await model.requestJudgeAllStyles()
+            await model.stopEverything(endChildProcesses: {})
+            model.startJudgeAllStyles(modelName: "stand-in")
+            #expect(model.judgeAllStyles == nil)
+            model.judgePieceStyle("grand-sofa")
+            await model.waitForJudgeAllStyles()
+            await model.waitForStyleJudging()
+            #expect(judge.requests.isEmpty)
+        }
+
         @Test func quittingDuringTheRunAsksThenStopsIt() async throws {
             try giveModels(["grand-sofa", "long-haul-sofa"])
             let gate = Gate()

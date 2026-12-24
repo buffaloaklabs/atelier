@@ -5,7 +5,8 @@ import Foundation
 /// item takes the named house piece's size, else the middle of its kind's `typicalSize`; it goes in the request's
 /// zone, else the `beside` item's, else the layout's first; `PiecePlacing.findRoom` finds its place, preferring one
 /// near the `beside` item, or near the items of a zone the request itself names, a rug under them; and the proposal is a
-/// `place` of it, requested as an `add` of fixed ranges at that size, or as the `place` when the layout has no zone.
+/// `place` of it, under an ID no item of the session's layout has, so it is never read as an item the request removes
+/// (decision 1500), requested as an `add` of fixed ranges at that size, or as the `place` when the layout has no zone.
 enum AddResolution {
     static func proposals(
         _ request: AddRequest, base: Layout, in context: EditResolverContext, shouldStop: @Sendable () -> Bool
@@ -50,7 +51,7 @@ enum AddResolution {
         let found = PiecePlacing.findRoom(
             kind: kind, size: size, pieceID: piece?.id, zoneID: zoneID, nearAny: place.near,
             under: place.under, pieceName: piece?.name, in: base, room: context.room, profile: over.profile,
-            shouldStop: { shouldStop() })
+            avoiding: Set(context.layout.items.map(\.id)), shouldStop: { shouldStop() })
         switch found {
         case .stopped:
             return .proposals([])

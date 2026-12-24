@@ -141,6 +141,15 @@
             #expect(table.generator?.submitCount == 0 && table.spending.reservations == 0)
         }
 
+        /// Once a quit has begun, no page is read, whose description a model would read (decision 1505).
+        @Test func quittingStartsNoImport() async throws {
+            let model = StudioModel(house: house, playbook: nil)
+            model.listingServices = try chairGenerating().services
+            await model.stopEverything(endChildProcesses: {})
+            #expect(model.startListing(url: Self.chair) == nil)
+            #expect(model.listingRows.isEmpty)
+        }
+
         /// The same while a request to the designer is being read: the question names the charge first, the request is
         /// stopped too, and the generation in line never starts (decisions 1214 and 1341).
         @Test func quittingWhileARequestIsReadStartsNoWaitingGeneration() async throws {

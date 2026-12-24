@@ -228,7 +228,7 @@
             url: URL, pageLoader: (any ProductPageLoading)? = nil, queuedID: UUID? = nil, name: String? = nil,
             services given: ListingServices? = nil, inLine: Bool = false
         ) -> UUID? {
-            guard var services = given ?? listingServices else { return nil }
+            guard !isStoppingToQuit, var services = given ?? listingServices else { return nil }
             if let pageLoader { services.pageLoader = pageLoader }
             guard url.scheme == "https" || url.scheme == "http", url.host() != nil else {
                 notice = Notice(message: PageLoadError.notAWebAddress.description)
@@ -394,7 +394,7 @@
             let width = review.proposal.width?.meters
             let height = review.proposal.height?.meters
             let ranked = await Task.detached(priority: .userInitiated) {
-                reader.candidates(files: files, width: width, height: height)
+                await reader.candidates(files: files, width: width, height: height)
             }.value
             return Array(ranked.prefix(Self.maximumArtCandidates))
         }

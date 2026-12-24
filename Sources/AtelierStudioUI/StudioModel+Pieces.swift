@@ -326,7 +326,8 @@
         /// Reads `text` with the model `modelName` off the main actor: one counted call; its proposal fills the form,
         /// marked, and what it dropped shows under the paste area.
         func proposeFromDescription(_ text: String, modelName: String) async {
-            guard let extractor = pieceExtractor, var state = pieceSheet, !state.isExtracting else { return }
+            guard !isStoppingToQuit, let extractor = pieceExtractor, var state = pieceSheet, !state.isExtracting
+            else { return }
             let sheet = state.id
             state.isExtracting = true
             state.extractionNotes = []

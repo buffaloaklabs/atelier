@@ -47,11 +47,13 @@ public enum ReportFormatter {
             profile = " · profile \(id), \(without) without deferrals"
         }
         let ignored = units == .feetAndInches ? ignoredSummary(report).map { " · \($0)" } ?? "" : ""
+        // A model's prompt holds this text, so what a person or a file named is cleaned for it (decision 1501).
+        func shown(_ name: String) -> String { units == .meters ? QuotedName.id(name) : name }
         lines.append(
-            "\(verdict) · soft score \(String(format: "%.2f", report.softScore))\(profile)\(ignored) · \(layout.name) "
-                + "(\(layout.id)) in \(room.name) (\(room.id))")
+            "\(verdict) · soft score \(String(format: "%.2f", report.softScore))\(profile)\(ignored) · "
+                + "\(shown(layout.name)) (\(shown(layout.id))) in \(shown(room.name)) (\(shown(room.id)))")
         for deferral in report.deferrals ?? [] {
-            lines.append(deferralLine(deferral))
+            lines.append(shown(deferralLine(deferral)))
         }
         if units == .meters { lines += acceptedLines(report) }
 
@@ -212,11 +214,13 @@ public enum ReportFormatter {
     static func subject(_ finding: RuleFinding, _ units: Units) -> String {
         guard units == .meters else { return finding.message }
         let named = finding.itemIDs + finding.openingIDs + finding.featureIDs
-        return named.isEmpty ? "the layout" : "on " + named.joined(separator: ", ")
+        return named.isEmpty ? "the layout" : "on " + named.map(QuotedName.id).joined(separator: ", ")
     }
 
     static func describe(_ measurement: RuleMeasurement, _ units: Units = .feetAndInches) -> String {
-        var parts = ["\(measurement.name): \(value(measurement.value, measurement.unit, units))"]
+        // A measurement's name may hold an item's or opening's ID.
+        let name = units == .meters ? QuotedName.line(measurement.name) : measurement.name
+        var parts = ["\(name): \(value(measurement.value, measurement.unit, units))"]
         if let ideal = measurement.ideal {
             parts.append("ideal \(range(ideal, measurement.unit, units))")
         }

@@ -221,7 +221,7 @@
                     TextField("b*", text: form.b, prompt: Text(verbatim: "b*"))
                 }
                 .labelsHidden()
-                note(FinishText.labNote)
+                note(FinishText.labNote(for: form.wrappedValue))
             case .hex:
                 TextField("Hex", text: form.hex, prompt: Text("#F2EFE6"))
             case .photo:

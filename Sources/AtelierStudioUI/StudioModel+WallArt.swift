@@ -47,7 +47,7 @@
             pieceSheet = asked
             let reader = ArtImageReader(preparer: surfaceImagePreparer, coder: swatchCoder)
             let result = await Task.detached(priority: .userInitiated) {
-                reader.candidate(from: source)
+                await reader.candidate(from: source)
             }.value
             guard var state = pieceSheet, state.id == sheet, state.artRequest == request else { return }
             state.artRequest = nil

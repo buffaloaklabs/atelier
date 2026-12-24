@@ -39,7 +39,7 @@ struct CabinetStretch {
     }
 
     /// The members' IDs in words, as `FixedFeature.names(of:)` gives them.
-    var names: String { FixedFeature.names(of: members.map(\.id)) }
+    var names: String { FixedFeature.names(of: members.map { QuotedName.id($0.id) }) }
 
     /// This stretch with `feature` at one of its ends, or `nil` when it is unlike the members, apart from them, or not
     /// in line with the first at the front and the back: measured against the box, small differences would add up.

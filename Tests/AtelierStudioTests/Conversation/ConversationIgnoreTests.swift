@@ -175,6 +175,30 @@ struct ConversationIgnoreTests {
         #expect(made.count == 1 && made.first?.layout.ignoredFindings == nil)
     }
 
+    /// An item removed and one just like it added in the same request: the new one has an ID of its own, so it takes none
+    /// of the old one's ignores (decision 1500).
+    @Test func anItemAddedInPlaceOfOneRemovedTakesNoneOfItsIgnores() async throws {
+        var (room, _, ignored) = try IgnoredFixture.ignoredSwing()
+        let index = try #require(ignored.items.firstIndex { $0.id == "armchair-1" })
+        // Just what an add makes: the kind's own name and usual size.
+        let usual = ItemFactory.item(kind: .armchair, at: .zero, in: ignored)
+        ignored.items[index].name = usual.name
+        ignored.items[index].size = usual.size
+        ignored.ignoredFindings = nil
+        ignored.ignoredFindings = [try IgnoredFixture.ignore("doorSwingClear", in: room, ignored)]
+        let zoneID = try #require(ignored.items[index].zoneID)
+        let made = try proposals(
+            await EditResolver.resolve(
+                [
+                    .remove(itemID: "armchair-1"),
+                    .add(AddRequest(kind: .armchair, zoneID: zoneID, besideItemID: nil, pieceID: nil)),
+                ], in: try context(room, ignored)))
+        let proposal = try #require(made.first)
+        #expect(proposal.layout.item("armchair-1") == nil)
+        #expect(proposal.layout.item("armchair-2") != nil)
+        #expect(proposal.layout.ignoredFindings == nil)
+    }
+
     /// The critic's placer reads the ignores as the loop does: what it adds leaves the layout valid.
     @Test func theCriticsAddReadsTheIgnores() throws {
         let (room, _, ignored) = try IgnoredFixture.ignoredSwing()
