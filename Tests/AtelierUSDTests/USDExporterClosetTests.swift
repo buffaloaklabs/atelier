@@ -224,6 +224,34 @@ final class USDExporterClosetTests {
             closets: [closet("closet-1", x: 6...6.8, z: 0.5...2.5, doors: ["door-6"])])
     }
 
+    /// A wall mesh's faces, one list per prism: each starts with its top, the one face that looks up.
+    private func prisms(_ faces: [StageGeometry.Face]) -> [ArraySlice<StageGeometry.Face>] {
+        let starts = faces.indices.filter { faces[$0].normal.y > 0.5 } + [faces.count]
+        return zip(starts, starts.dropFirst()).map { faces[$0..<$1] }
+    }
+
+    /// The drawn wall pieces that share space, the room's and the closets': where two do, their tops lie on one plane
+    /// and flicker, and so may their sides.
+    private func sharedSpace(_ geometry: StageGeometry) -> [String] {
+        let pieces = geometry.meshFaces().filter { "\($0.path)".contains("/Walls/") }.flatMap { mesh in
+            prisms(mesh.faces).map { faces in
+                let heights = faces.flatMap(\.points).map(\.y)
+                return (
+                    name: "\(mesh.path)",
+                    base: ConvexShape(vertices: faces[faces.startIndex].points.map { Vec2(x: $0.x, z: $0.z) }),
+                    bottom: heights.min() ?? 0, top: heights.max() ?? 0
+                )
+            }
+        }
+        #expect(pieces.count > 3)
+        return pieces.indices.flatMap { index in
+            pieces[(index + 1)...].filter { other in
+                min(pieces[index].top, other.top) - max(pieces[index].bottom, other.bottom) > 1e-5
+                    && pieces[index].base.overlaps(other.base, tolerance: 1e-5)
+            }.map { "\(pieces[index].name) and \($0.name) at \($0.base.centroid)" }
+        }
+    }
+
     /// Where two drawn walls of different prims lie on one plane, overlap and face the same way, where a person could
     /// see them: the two prims and the plane. Walls of different looks would flicker there. The walls' tops are left out.
     private func flickers(_ geometry: StageGeometry) -> Set<String> {
@@ -242,10 +270,10 @@ final class USDExporterClosetTests {
             guard path.contains("/Walls/") else { continue }
             // A closet's walls all have one look.
             let name = path.contains("/Closets/") ? "closets" : path
-            for start in stride(from: 0, to: mesh.faces.count, by: 6) {
-                let box = mesh.faces[start..<(start + 6)]
+            for box in prisms(mesh.faces) {
                 let heights = box.flatMap(\.points).map(\.y)
-                boxes.append((Polygon(vertices: box[start].points.map { Vec2(x: $0.x, z: $0.z) }), heights.max() ?? 0))
+                boxes.append(
+                    (Polygon(vertices: box[box.startIndex].points.map { Vec2(x: $0.x, z: $0.z) }), heights.max() ?? 0))
                 for face in box where abs(face.normal.y) < 0.5 {
                     let plan = face.points.map { Vec2(x: $0.x, z: $0.z) }
                     let far = plan.max { $0.distance(to: plan[0]) < $1.distance(to: plan[0]) } ?? plan[0]
@@ -291,12 +319,10 @@ final class USDExporterClosetTests {
         return found
     }
 
-    /// In every layout these tests build, a closet adds no two walls of different looks on one plane. Two walls of the
-    /// room already share the outside planes of its corners.
-    @Test func noWallsOfDifferentLooksLieOnOnePlane() throws {
+    private func madeUpLayouts() throws -> [(String, Room)] {
         var low = try bedroom()
         low.closets?[0].ceilingHeight = 1.93
-        let layouts: [(String, Room)] = [
+        return [
             ("the fixture", try bedroom()), ("skewed", try skewedRoom()), ("low", low),
             ("past the corner", try bedroom(walkInBehind: 0.114, from: -0.8)),
             ("close and past the corner", try bedroom(walkInBehind: 0.05, from: -0.8)),
@@ -316,11 +342,49 @@ final class USDExporterClosetTests {
             ("in the notch", try inTheNotch()), ("between the arms", try betweenTheArms()),
             ("touching the wall", try touchingTheWall()),
         ]
-        for (name, room) in layouts {
-            var bare = room
-            bare.closets = nil
-            let added = try flickers(stage(room)).subtracting(flickers(stage(bare)))
-            #expect(added == [], "\(name)")
+    }
+
+    /// No two pieces of wall share any space, so nothing flickers where they meet, their tops included (decision 1510).
+    @Test func noTwoPiecesOfWallShareSpace() throws {
+        for (name, room) in try madeUpLayouts() {
+            #expect(try sharedSpace(stage(room)) == [], "\(name)")
+        }
+        for name in ["living-rect", "living-l-shaped", "dining-french"] {
+            #expect(try sharedSpace(stage(catalog.room(name))) == [], "\(name)")
+        }
+    }
+
+    /// Between closets behind both walls of a corner no daylight shows from above (decision 1511).
+    @Test(arguments: [(0.05, 0.114), (0.114, 0.05), (0.05, 0.06), (0.114, 0.114), (0.3, 0.3), (0.3, 0.05)])
+    func theCornerBetweenTwoClosetsIsFilled(eastGap: Double, northGap: Double) throws {
+        let room = try behindBothWalls(eastGap: eastGap, northGap: northGap)
+        let geometry = try stage(room)
+        #expect(wallPointsInside(room, geometry) == [])
+        for x in stride(from: 6.003, to: 6 + max(0.1, eastGap), by: 0.006) {
+            for z in stride(from: 0.003, to: max(0.1, northGap), by: 0.006) {
+                #expect(isCovered(geometry, x: x, z: -z), "daylight at (\(x), \(-z))")
+            }
+        }
+    }
+
+    /// A door that ends at the room's corner has a jamb there as deep as the gap before its closet, which runs on past
+    /// the corner (decision 1511).
+    @Test func aDoorAtTheCornerHasAWholeJamb() throws {
+        let room = try room(
+            hall, openings: [closetDoor("door-6", wall: "wall-2", offset: 2, width: 1)],
+            closets: [closet("closet-1", x: 6.3...7, z: -0.8...2, doors: ["door-6"])])
+        let geometry = try stage(room)
+        #expect(wallPointsInside(room, geometry) == [])
+        #expect(!hits(geometry, from: (5.5, 1, 0.5), to: (6.9, 1, 0.5)))
+        for x in stride(from: 6.005, to: 6.3, by: 0.01) {
+            #expect(hits(geometry, from: (x, 1, 0.5), to: (x, 1, -0.6)), "open at x = \(x)")
+        }
+    }
+
+    /// In every layout these tests build, no two walls of different looks lie on one plane.
+    @Test func noWallsOfDifferentLooksLieOnOnePlane() throws {
+        for (name, room) in try madeUpLayouts() {
+            #expect(try flickers(stage(room)) == [], "\(name)")
         }
     }
 
@@ -765,8 +829,10 @@ final class USDExporterClosetTests {
         #expect(!stage.prim(at: USDLayer.Path("/Room/Closets/closet_1/Threshold_1")).isValid)
         // Every piece of the wall reaches 3.76, those in front of the closet too, and none goes on to its face.
         let mesh = try faces(stage, "/Room/Walls/wall_3")
-        for box in stride(from: 0, to: mesh.points.count, by: 6) {
-            let depth = mesh.points[box..<(box + 6)].joined().map(\.x).max() ?? 0
+        let tops = mesh.normals.indices.filter { mesh.normals[$0].y > 0.5 }
+        #expect(!tops.isEmpty)
+        for top in tops {
+            let depth = mesh.points[top].map(\.x).max() ?? 0
             #expect(abs(depth - 3.76) < 1e-6)
         }
     }

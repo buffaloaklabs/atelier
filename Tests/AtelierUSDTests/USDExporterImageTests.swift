@@ -57,6 +57,7 @@ final class USDExporterImageTests {
             .split(separator: "\n", omittingEmptySubsequences: false)
             .filter { !$0.contains("Generated from Composed Stage of root layer") }
             .joined(separator: "\n")
+        try updateSavedExport("living-rect-good", to: text)
         let saved = try #require(
             Bundle.module.url(forResource: "living-rect-good", withExtension: "usda", subdirectory: "Resources"))
         #expect(text == (try String(contentsOf: saved, encoding: .utf8)))

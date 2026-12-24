@@ -13,6 +13,7 @@ import USDKit
 /// - `Walls/<wall>`: one mesh per wall, boxes `wallThickness` deep on the outside of the wall line and as high as the
 ///   wall, with a gap for each opening (`ShellGeometry.wallPieces`). So the room's inside measures what the room does.
 ///   In front of a closet a wall is as deep as the gap between the two (`ClosetGeometry.thickenings`, decision 1437).
+///   No two pieces of wall share any space (`WallSolids`, decision 1510).
 /// - `Features/<feature>`: each fixed feature as a box from its elevation, else the floor, to its top, in its
 ///   `bodyFinish`'s color (`FeatureFinish`, `FeatureFinish_2`, …, one per look), else the neutral `Feature`. A
 ///   finish's image and a `counterFinish` are not drawn (decision 1369).
@@ -260,11 +261,12 @@ public enum USDExporter {
             try writer.mesh("/Room/Ceiling", ceiling, material: "Ceiling")
         }
 
+        let solids = WallSolids(room: room, closets: closets, thickness: wallThickness)
         writer.define("/Room/Walls", type: "Xform")
         for (index, name) in USDNames.primNames(for: room.walls.map(\.id)).enumerated() {
             var mesh = MeshData()
             ShellGeometry.addWall(
-                index, in: room, thickness: wallThickness, image: wallImages[index]?.wall, to: &mesh)
+                index, in: room, pieces: solids.room[index], image: wallImages[index]?.wall, to: &mesh)
             try writer.mesh(
                 "/Room/Walls/\(name)", mesh, material: wallMaterials[index], displayName: room.walls[index].id,
                 imageMaterial: wallImages[index]?.material)
@@ -285,7 +287,8 @@ public enum USDExporter {
             // A tiled floor runs on into a closet; a stretched image covers the room's floor alone.
             let closetFloorImage = surfaces.floor?.image?.tile == nil ? nil : floorImage
             writer.define("/Room/Closets", type: "Xform")
-            for (closet, name) in zip(closets, USDNames.primNames(for: closets.map(\.id))) {
+            for (index, name) in USDNames.primNames(for: closets.map(\.id)).enumerated() {
+                let closet = closets[index]
                 let path = "/Room/Closets/\(name)"
                 writer.define(path, type: "Xform", displayName: closet.id)
                 var floor = MeshData()
@@ -306,7 +309,7 @@ public enum USDExporter {
                     try writer.mesh("\(path)/Ceiling", ceiling, material: "Ceiling")
                 }
                 writer.define("\(path)/Walls", type: "Xform")
-                for wall in ClosetGeometry.wallPieces(of: closet, in: room, thickness: wallThickness) {
+                for wall in solids.closets[index] {
                     var mesh = MeshData()
                     for piece in wall.pieces { mesh.addPrism(piece) }
                     try writer.mesh("\(path)/Walls/Wall_\(wall.edge)", mesh, material: closetMaterial)
