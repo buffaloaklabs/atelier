@@ -43,6 +43,8 @@ struct RoomView: View {
                 ForEach(PhoneModel.Look.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Show the Room As")
             .frame(maxWidth: 260)
             .padding(.vertical, 8)
         }

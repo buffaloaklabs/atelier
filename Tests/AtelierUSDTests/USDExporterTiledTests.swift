@@ -74,6 +74,7 @@ final class USDExporterTiledTests {
             options: USDExportOptions(imageFiles: [image.fileName: url], pieceImages: ["made-up-rug": image]))
         let text = try flattenedText(stage, in: directory)
             .replacing(#/@[^@\[]*\.usdz\[/#, with: "@<package>[")
+        try updateSavedExport("living-rect-good-images", to: text)
         let saved = try #require(
             Bundle.module.url(forResource: "living-rect-good-images", withExtension: "usda", subdirectory: "Resources"))
         // The image's digest is set aside in both texts, since another ImageIO may write the PNG's bytes differently.
@@ -115,6 +116,38 @@ final class USDExporterTiledTests {
     /// Review Focus 4: an L-shaped room's reflex corner, where a wall's band stops at the corner, is no seam.
     @Test func tiledWallsAreContinuousAroundAnLShapedRoom() throws {
         try expectContinuousTiledWalls(in: "living-l-shaped")
+    }
+
+    /// At an L-shaped room's inner corner one wall's end lay on the other's inside face, a bare strip as wide as a wall
+    /// is deep. Now every face on the outline that looks into the room carries the tiles (decision 1510).
+    @Test func noBareWallEndShowsInTheRoom() throws {
+        let (image, url) = try storedSurfaceImage(in: directory, tile: Self.wallTile)
+        var room = try catalog.room("living-l-shaped")
+        room.surfaces = RoomSurfaces(walls: finish(image))
+        let (_, stage, _) = try export(room, nil, options: USDExportOptions(imageFiles: [image.fileName: url]))
+        let walls = try room.validated().walls
+        var seen = 0
+        for wall in walls {
+            let path = "/Room/Walls/\(primName(wall.id))"
+            let mesh = try faces(stage, path)
+            let tiled = Set(try #require(subsetIndices(stage, "\(path)/ImageFaces")))
+            for index in mesh.points.indices {
+                let plan = mesh.points[index].map { Vec2(x: $0.x, z: $0.z) }
+                let normal = Vec2(x: mesh.normals[index].x, z: mesh.normals[index].z)
+                let isInTheRoom = walls.contains { other in
+                    normal.dot(other.inwardNormal) > 1 - 1e-6
+                        && plan.allSatisfy { point in
+                            let along = (point - other.start).dot(other.segment.direction)
+                            return abs((point - other.start).dot(other.inwardNormal)) < 1e-5 && along > -1e-5
+                                && along < other.length + 1e-5
+                        }
+                }
+                guard isInTheRoom else { continue }
+                seen += 1
+                #expect(tiled.contains(index), "\(wall.id): a bare face at \(plan)")
+            }
+        }
+        #expect(seen >= walls.count)
     }
 
     @Test func aWallWithItsOwnTiledFinishStartsAtZero() throws {
