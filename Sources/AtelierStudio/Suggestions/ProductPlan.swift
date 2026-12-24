@@ -127,13 +127,16 @@ public struct ProductPlanRow: Sendable, Identifiable {
     public var sizeUnknown: [SuggestionCandidate]
     /// Resize to Fit It (decision 1228): set on every `.noneWithinTolerance` row, nil on every other row.
     public var resize: ProductResizeCheck?
+    /// The pins of the row's items that have no effect now, in the items' order (decision 1487).
+    public var inactivePins: [InactivePin]
 
     public var id: String { itemIDs[0] }
     public var count: Int { itemIDs.count }
 
     public init(
         itemIDs: [String], kind: FurnitureKind, itemSize: ItemSize, content: Content,
-        sizeUnknown: [SuggestionCandidate] = [], resize: ProductResizeCheck? = nil
+        sizeUnknown: [SuggestionCandidate] = [], resize: ProductResizeCheck? = nil,
+        inactivePins: [InactivePin] = []
     ) {
         self.itemIDs = itemIDs
         self.kind = kind
@@ -141,6 +144,7 @@ public struct ProductPlanRow: Sendable, Identifiable {
         self.content = content
         self.sizeUnknown = sizeUnknown
         self.resize = resize
+        self.inactivePins = inactivePins
     }
 }
 
@@ -180,6 +184,41 @@ public struct ProductPlanTotal: Sendable, Equatable {
         self.ownedItems = ownedItems
         self.budget = budget
         self.excess = excess
+    }
+}
+
+/// A pin that has no effect in a plan, and why (decision 1487).
+public struct InactivePin: Sendable, Equatable {
+    public enum Reason: Sendable, Equatable {
+        /// Its source's terms, or its expiry, keep it from being shown.
+        case notShown
+        case dismissed
+        case offStyle
+        case overBudget
+        /// The item has a budget, and the product no US dollar price to hold against it.
+        case unpriced
+        case sizeUnknown
+        /// Another row's pin claimed it.
+        case pinnedElsewhere
+        /// The layout could not be checked with it, as one that fails a hard rule already.
+        case notChecked
+        case itemLocked
+        /// The row shares one product, and the pin of its earlier item comes first.
+        case behind(itemID: String)
+    }
+
+    /// The item it is pinned to.
+    public var itemID: String
+    public var productID: String
+    /// The product's name; `nil` when the product may not be shown or is no longer in the index.
+    public var name: String?
+    public var reason: Reason
+
+    public init(itemID: String, productID: String, name: String?, reason: Reason) {
+        self.itemID = itemID
+        self.productID = productID
+        self.name = name
+        self.reason = reason
     }
 }
 

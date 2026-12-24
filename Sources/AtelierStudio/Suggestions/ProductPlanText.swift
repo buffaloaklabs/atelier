@@ -103,6 +103,25 @@ public enum ProductPlanText {
         }
     }
 
+    /// Why a pin has no effect: "The pinned Harbor Sofa isn't used now: it is over the budget for sofa-1." (decision
+    /// 1487). A product that may not be shown is not named.
+    public static func inactivePin(_ pin: InactivePin) -> String {
+        let reason =
+            switch pin.reason {
+            case .notShown: "its catalog does not show it"
+            case .dismissed: "you marked it Not Interested"
+            case .offStyle: "it is off the layout's style"
+            case .overBudget: "it is over the budget for \(pin.itemID)"
+            case .unpriced: "it has no price in US dollars, and \(pin.itemID) has a budget"
+            case .sizeUnknown: "its size is not known yet"
+            case .pinnedElsewhere: "it is pinned for another item"
+            case .notChecked: "the layout could not be checked with it"
+            case .itemLocked: "\(pin.itemID) is locked"
+            case .behind(let itemID): "the pin on \(itemID) comes first"
+            }
+        return "The pinned \(pin.name ?? "product") isn't used now: \(reason)."
+    }
+
     /// "× 2" for a row of several items; nil for one.
     public static func count(_ row: ProductPlanRow) -> String? {
         row.count > 1 ? "× \(row.count)" : nil

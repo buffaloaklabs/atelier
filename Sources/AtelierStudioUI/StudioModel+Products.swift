@@ -603,6 +603,12 @@
             setPins(row.itemIDs.map { ($0, nil) })
         }
 
+        /// Clears the pin of one of the row's items alone, as one that has no effect (decision 1487), and builds again.
+        func unpinProduct(item itemID: String, row rowID: String) {
+            guard let row = actionableRow(rowID), row.itemIDs.contains(itemID) else { return }
+            setPins([(itemID, nil)])
+        }
+
         private func setPins(_ pins: [(itemID: String, productID: String?)]) {
             guard let state = products, let store = suggestionStore, let layout = session?.layout else { return }
             let kept = Set(layout.items.map(\.id))

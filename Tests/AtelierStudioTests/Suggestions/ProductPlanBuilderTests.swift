@@ -284,6 +284,7 @@ struct ProductPlanBuilderTests {
     /// The row shows its ordinary ranking, and the pin is reported dormant, never stale.
     static func expectDormant(
         _ input: ProductPlanInput, _ setting: Setting, pin: String = "P", chosen: String? = "s1",
+        because reason: InactivePin.Reason, named name: String? = "P",
         fitCheck: ProductFitChecking? = nil, sourceLocation: SourceLocation = #_sourceLocation
     ) {
         let plan = ProductPlanBuilder.build(input, fitCheck: fitCheck ?? setting.stub().check)
@@ -291,13 +292,19 @@ struct ProductPlanBuilderTests {
         #expect(plan.dormantPins == ["sofa-1": pin], sourceLocation: sourceLocation)
         #expect(proposal(plan, "sofa-1")?.chosen.product.id == chosen, sourceLocation: sourceLocation)
         #expect(proposal(plan, "sofa-1")?.isPinned != true, sourceLocation: sourceLocation)
+        // The row says which pin has no effect, and why (decision 1487).
+        let named = name.map { id in input.products.first { $0.id == id }?.name ?? "no such product" }
+        #expect(
+            row(plan, "sofa-1")?.inactivePins == [
+                InactivePin(itemID: "sofa-1", productID: pin, name: named, reason: reason)
+            ], sourceLocation: sourceLocation)
     }
 
     @Test func aPinWhoseSizeIsUnreadableIsKept() throws {
         let setting = try Self.setting()
         var products = Self.sofas(["P", "s1"], in: setting.layout)
         products[0].size = nil
-        Self.expectDormant(setting.input(products, pins: ["sofa-1": "P"]), setting)
+        Self.expectDormant(setting.input(products, pins: ["sofa-1": "P"]), setting, because: .sizeUnknown)
     }
 
     /// The caller leaves a hidden source's products out; the index still holds them.
@@ -306,11 +313,12 @@ struct ProductPlanBuilderTests {
         let sofa = try #require(setting.layout.item("sofa-1"))
         var input = setting.input(Self.sofas(["s1"], in: setting.layout), pins: ["sofa-1": "P"])
         input.indexedIDs = ["P", "s1"]
-        Self.expectDormant(input, setting)
+        Self.expectDormant(input, setting, because: .notShown, named: nil)
         // The builder's own filter tells the same.
         let hidden = Self.product("P", like: sofa, source: "example-hidden")
         Self.expectDormant(
-            setting.input([hidden] + Self.sofas(["s1"], in: setting.layout), pins: ["sofa-1": "P"]), setting)
+            setting.input([hidden] + Self.sofas(["s1"], in: setting.layout), pins: ["sofa-1": "P"]), setting,
+            because: .notShown, named: nil)
     }
 
     @Test func aPinOverItsItemsBudgetIsKept() throws {
@@ -320,14 +328,16 @@ struct ProductPlanBuilderTests {
             [Self.product("P", like: sofa, price: 2000)] + Self.sofas(["s1"], in: setting.layout),
             pins: ["sofa-1": "P"])
         input.itemBudgets = ["sofa-1": Self.usd(1600)]
-        Self.expectDormant(input, setting)
+        Self.expectDormant(input, setting, because: .overBudget)
+        input.products[0] = Self.product("P", like: sofa, price: nil)
+        Self.expectDormant(input, setting, because: .unpriced)
     }
 
     @Test func aDismissedPinIsKept() throws {
         let setting = try Self.setting()
         var input = setting.input(Self.sofas(["P", "s1"], in: setting.layout), pins: ["sofa-1": "P"])
         input.dismissed = ["P"]
-        Self.expectDormant(input, setting)
+        Self.expectDormant(input, setting, because: .dismissed)
     }
 
     @Test func anOffStylePinIsKept() throws {
@@ -345,7 +355,7 @@ struct ProductPlanBuilderTests {
                 model: "stand-in", promptVersion: 2, promptHash: "h", profileVersions: [profile.id: profile.version],
                 photoSHA256: nil, date: Self.now)
         ]
-        Self.expectDormant(input, setting)
+        Self.expectDormant(input, setting, because: .offStyle)
     }
 
     /// A layout that fails before the product goes in says nothing about the product.
@@ -358,7 +368,7 @@ struct ProductPlanBuilderTests {
         }
         Self.expectDormant(
             setting.input(Self.sofas(["P", "s1"], in: setting.layout), pins: ["sofa-1": "P"]), setting, chosen: nil,
-            fitCheck: failing)
+            because: .notChecked, fitCheck: failing)
     }
 
     /// Two rows pin one product: the first holds it, and the other's pin waits.
@@ -372,6 +382,40 @@ struct ProductPlanBuilderTests {
         #expect(Self.proposal(plan, "side-table-1")?.isPinned == true)
         #expect(Self.proposal(plan, "side-table-2")?.chosen.product.id == "b1")
         #expect(plan.stalePins.isEmpty && plan.dormantPins == ["side-table-2": "x"])
+        #expect(Self.row(plan, "side-table-1")?.inactivePins == [])
+        #expect(Self.row(plan, "side-table-2")?.inactivePins.map(\.reason) == [.pinnedElsewhere])
+    }
+
+    /// A locked item's pin waits for the lock, and a group's later pin for its earlier one; a pin that is to be deleted
+    /// is not told (decision 1487).
+    @Test func pinsWithNoEffectSaySo() throws {
+        let setting = try Self.setting()
+        var locked = setting.layout
+        locked.items[try #require(locked.items.firstIndex { $0.id == "sofa-1" })].locked = true
+        let sofas = Self.sofas(["P", "s1"], in: locked)
+        let plan = ProductPlanBuilder.build(
+            setting.input(sofas, layout: locked, pins: ["sofa-1": "P"]), fitCheck: setting.stub().check)
+        #expect(Self.row(plan, "sofa-1")?.inactivePins.map(\.reason) == [.itemLocked])
+        #expect(plan.dormantPins.isEmpty && plan.stalePins.isEmpty)
+
+        let (layout, chairs) = try Self.twoCloseArmchairs(setting)
+        let pair = ProductPlanBuilder.build(
+            setting.input(chairs, layout: layout, pins: ["chair-a": "slim", "chair-b": "wide"]),
+            fitCheck: setting.stub().check)
+        #expect(Self.proposal(pair, "chair-a")?.isPinned == true)
+        let behind = try #require(Self.row(pair, "chair-a")?.inactivePins.first)
+        #expect(behind.itemID == "chair-b" && behind.reason == .behind(itemID: "chair-a"))
+        #expect(
+            ProductPlanText.inactivePin(behind)
+                == "The pinned \(chairs[0].name) isn't used now: the pin on chair-a comes first.")
+
+        let stale = ProductPlanBuilder.build(
+            setting.input(sofas, pins: ["sofa-1": "gone"]), fitCheck: setting.stub().check)
+        #expect(Self.row(stale, "sofa-1")?.inactivePins == [])
+        #expect(
+            ProductPlanText.inactivePin(
+                InactivePin(itemID: "sofa-1", productID: "P", name: nil, reason: .notShown))
+                == "The pinned product isn't used now: its catalog does not show it.")
     }
 
     // MARK: A group checked together (decision 1225)
