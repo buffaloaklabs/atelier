@@ -90,8 +90,8 @@ extension CaptureCommand {
 
         @Flag(
             help: """
-                With --update, add the closets that are new in the plan, and take out the empty ones gone from it whose \
-                shape is MagicPlan's.
+                With --update, add the closets that are new in the plan, and those an earlier plan had that the room \
+                does not, and take out the empty ones gone from it whose shape is MagicPlan's.
                 """)
         var acceptClosets = false
 

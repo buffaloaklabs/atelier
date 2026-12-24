@@ -344,6 +344,12 @@ struct CaptureMagicPlanCommandTests {
         #expect(files["bedroom.room.json"]?.closets?.map(\.name) == ["Made-up Reach-in"])
     }
 
+    /// The flag also adds a closet left out of an earlier update.
+    @Test func acceptClosetsHelpNamesTheClosetsLeftOutBefore() {
+        let help = AtelierCommand.helpMessage(for: CaptureCommand.Magicplan.self, columns: 1_000)
+        #expect(help.contains("add the closets that are new in the plan, and those an earlier plan had that the room"))
+    }
+
     @Test func acceptClosetsNeedsUpdate() {
         #expect {
             _ = try AtelierCommand.parseAsRoot([
