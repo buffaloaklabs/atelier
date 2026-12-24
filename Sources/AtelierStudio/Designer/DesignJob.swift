@@ -270,9 +270,10 @@ public enum DesignJob {
                     attempt.unrepairedAfterStop = true
                 } else {
                     progress(.repairing(attempt: index))
-                    let options = RepairOptions(
+                    var options = RepairOptions(
                         batchSize: 2, snapsRugs: profile?.allowsRugsOffDirections != true,
                         extraYaws: profile?.allowsAngledFurniture == true)
+                    options.heldItemIDs = Set(request.closetItems.filter { !$0.locked }.map(\.id))
                     let repaired = LayoutRepairer.repair(layout, in: room, options: options, profile: profile)
                     attempt.repair = RepairSummaryText(repaired)
                     if let fixed = repaired.layout {

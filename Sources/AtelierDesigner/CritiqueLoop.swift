@@ -692,6 +692,7 @@ private struct State {
         }
         // The critic was not shown these items, so repair may not move them; each comes back as it was (decision 1317).
         let held = ClosetItemsNote.keeping(unshownItems, in: layout, locked: true)
+        options.heldItemIDs = Set(unshownItems.filter { !$0.locked }.map(\.id))
         let repaired = LayoutRepairer.repair(held, in: room, options: options, profile: candidate.profile)
         guard let fixed = repaired.layout.map({ ClosetItemsNote.keeping(unshownItems, in: $0, locked: false) }) else {
             let none = "Repair rejected the edited layout."

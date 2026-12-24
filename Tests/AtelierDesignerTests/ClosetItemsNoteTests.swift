@@ -367,7 +367,11 @@ struct ClosetItemsNoteTests {
         let review = try #require(outcome.rounds.first?.reviews.first)
         #expect(review.applied == [0])
         #expect(review.revisedLayout == nil && !review.revisionKept)
-        #expect(review.repairRejection?.hasPrefix("In closet-1: ") == true, "\(review.repairRejection ?? "nil")")
+        let rejection = try #require(review.repairRejection)
+        #expect(rejection.hasPrefix("In closet-1: "), "\(rejection)")
+        // Nobody locked them (decision 1476).
+        #expect(rejection.contains("leaves a closet's items where they stand"), "\(rejection)")
+        #expect(!rejection.contains("locked"), "\(rejection)")
         #expect(outcome.candidates.first?.layout == layout)
     }
 

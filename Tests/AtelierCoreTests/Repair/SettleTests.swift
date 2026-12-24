@@ -61,6 +61,14 @@ struct SettleTests {
         #expect(result.rejection?.ruleID == "surfaceSupported", "\(result.rejection?.message ?? "")")
         #expect(result.rejection?.reason == .lockedItem)
         #expect(result.log.first { $0.itemID == "table-lamp-1" }?.action != .shifted)
+        #expect(result.rejection?.message.contains("is locked; repair never moves a locked item") == true)
+
+        // Held by the caller, not locked by the owner (decision 1476).
+        var options = RepairOptions.standard
+        options.heldItemIDs = ["table-lamp-1"]
+        let held = LayoutRepairer.repair(layout, in: prepared, options: options)
+        #expect(held.rejection?.reason == .lockedItem && held.log.map(\.action) == result.log.map(\.action))
+        #expect(held.rejection?.message.contains("rests on nothing, and this repair leaves a closet's items") == true)
     }
 
     @Test func aLayoutWithNothingFloatingCostsNoEvaluationForTheSettle() throws {
