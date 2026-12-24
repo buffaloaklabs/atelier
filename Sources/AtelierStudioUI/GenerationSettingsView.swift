@@ -190,7 +190,9 @@
                 Section("Style judge") {
                     Picker("Model", selection: $styleJudgeModel) {
                         Text("None chosen").tag("")
-                        ForEach(styleJudgeModels, id: \.self) { Text($0).tag($0) }
+                        ForEach(styleJudgeModels, id: \.self) {
+                            Text(ModelNameText.readable($0, among: styleJudgeModels)).tag($0)
+                        }
                     }
                     .onChange(of: styleJudgeModel) {
                         // None clears a stored choice only when this picker offers it, so a model shown as unusable
@@ -222,7 +224,9 @@
                 Section("Designer conversation") {
                     Picker("Model", selection: $editParserModel) {
                         Text("None chosen").tag("")
-                        ForEach(editParserModels, id: \.self) { Text($0).tag($0) }
+                        ForEach(editParserModels, id: \.self) {
+                            Text(ModelNameText.readable($0, among: editParserModels)).tag($0)
+                        }
                     }
                     .onChange(of: editParserModel) {
                         if editParserModel.isEmpty {
@@ -292,7 +296,9 @@
             Section("Photo instructions") {
                 Picker("Read photo instructions with:", selection: $instructionModel) {
                     if instructionModel.isEmpty { Text("None chosen").tag("") }
-                    ForEach(instructionModels, id: \.self) { Text($0).tag($0) }
+                    ForEach(instructionModels, id: \.self) {
+                        Text(ModelNameText.readable($0, among: instructionModels)).tag($0)
+                    }
                     Text("Off").tag(PhotoInstructionSetting.offValue)
                 }
                 .onChange(of: instructionModel) {

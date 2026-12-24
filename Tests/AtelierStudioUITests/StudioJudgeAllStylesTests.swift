@@ -77,6 +77,9 @@
                 message.hasPrefix(
                     "Drawing Room asks stand-in to judge each from its photo, or from a picture of its model: one call "
                         + "each, counted in the ledger."))
+            #expect(
+                JudgeAllStylesText.message(question, modelName: "claude-code:claude-sonnet-5-5")
+                    .hasPrefix("Drawing Room asks Claude Sonnet 5.5 to judge each"))
             #expect(message.contains("one call each, counted in the ledger"))
             #expect(message.contains("3 pieces have no photo or model"))
             // Asking makes no call.

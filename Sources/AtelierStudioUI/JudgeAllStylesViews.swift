@@ -19,8 +19,8 @@
         static func message(_ question: JudgeAllStylesQuestion, modelName: String?) -> String {
             var sentences: [String] = []
             if !question.pieceIDs.isEmpty {
-                // Never a sentence that starts with a model's name, which is lowercase.
-                let model = modelName ?? "the model you choose"
+                // Never a sentence that starts with a model's name, which may be lowercase, as `stand-in` is.
+                let model = modelName.map(ModelNameText.readable) ?? "the model you choose"
                 sentences.append(
                     "Drawing Room asks \(model) to judge each from its photo, or from a picture of its model: one call "
                         + "each, counted in the ledger.")
@@ -113,7 +113,7 @@
                     Picker("Model", selection: $pickedModel) {
                         Text("Choose…").tag(String?.none)
                         ForEach(model.styleJudgeModelNames, id: \.self) { name in
-                            Text(name).tag(Optional(name))
+                            Text(ModelNameText.readable(name, among: model.styleJudgeModelNames)).tag(Optional(name))
                         }
                     }
                     .frame(width: 340)

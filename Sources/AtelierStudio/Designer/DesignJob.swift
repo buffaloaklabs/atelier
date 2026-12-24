@@ -173,7 +173,8 @@ public enum DesignJob {
                     } else if result.failure?.kind == .limit {
                         halt =
                             halt
-                            ?? "\(request.modelName) reached its usage limit, so no further call was made: "
+                            ?? "\(ModelNameText.readable(request.modelName)) reached its usage limit, so no further "
+                            + "call was made: "
                             + (result.failure?.message ?? "")
                     }
                     inbox.yield(.result(index, result))
