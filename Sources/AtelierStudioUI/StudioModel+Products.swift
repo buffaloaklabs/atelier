@@ -216,8 +216,8 @@
             rebuildCardProducts()
         }
 
-        /// Forgets the pins and the room budget of a deleted layout, or of every layout of a deleted room, off the main
-        /// actor; a file that cannot be written is left, and the deletion stands (decisions 1220 and 1221).
+        /// Forgets the pins and the budgets of a deleted layout, or of every layout of a deleted room, off the main
+        /// actor; a file that cannot be written is left, and the deletion stands (decisions 1220, 1221 and 1485).
         func forgetProductChoices(room: String, variant: String? = nil) async {
             guard let store = suggestionStore else { return }
             let house = house.url.lastPathComponent

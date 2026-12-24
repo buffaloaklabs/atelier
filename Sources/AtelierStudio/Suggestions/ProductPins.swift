@@ -74,8 +74,9 @@ extension SuggestionStore {
     }
 
     /// Forgets what was chosen for a deleted layout, or, with no `variant`, for every layout of a deleted room: its
-    /// pins and its room budget, so a new one of the same name starts with neither (decisions 1220 and 1221). Each file
-    /// is written only when it holds one of them, and one that cannot be read or written is left as it is.
+    /// pins, its room budget and its items' budgets, so a new one of the same name starts with none (decisions 1220,
+    /// 1221 and 1485). Each file is written only when it holds one of them, and one that cannot be read or written is
+    /// left as it is.
     public func forgetChoices(house: String, room: String, variant: String? = nil) {
         let layout = variant.map { SuggestionLayoutKey(house: house, room: room, variant: $0).key }
         let prefix = (layout ?? "\(house)/\(room)") + "/"
@@ -87,7 +88,7 @@ extension SuggestionStore {
                 if file.pins.count != count { try writePins(file) }
             }
         }
-        try? removeRoomBudgets { key in key == layout || (layout == nil && key.hasPrefix(prefix)) }
+        try? removeBudgets(layout: layout, under: prefix)
     }
 
     private func writePins(_ pins: ProductPinsFile) throws(SuggestionStoreError) {
