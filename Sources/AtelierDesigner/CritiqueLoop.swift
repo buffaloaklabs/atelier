@@ -414,8 +414,10 @@ public struct CritiqueLoop: Sendable {
             let new = String(format: "%.2f", after)
             if record.revisionKept {
                 let soft = String(format: "%.2f", report.softScore)
+                // A failure left is one of the items the critic is not shown (decision 1502).
+                let passes = report.isValid ? "it passes" : "the items shown pass"
                 lines.append(
-                    "The revised layout was kept: it passes every hard rule, its plain score went from \(plain) to "
+                    "The revised layout was kept: \(passes) every hard rule, its plain score went from \(plain) to "
                         + "\(new), and its soft score is now \(soft). The table above shows it as revised.")
             } else {
                 let floor = String(format: "%.0f%%", RepairOptions.standard.softScoreFloor * 100)
@@ -628,8 +630,9 @@ private struct State {
     }
 
     /// Applies a review's revisions to the candidate at `index` through the validator and repair, keeps the result
-    /// when it is valid, makes no finding the owner ignored worse and keeps the floor, measured from the candidate's
-    /// plain score before its first review, and records what happened.
+    /// when it is valid as the critic is shown it (`ClosetItemsNote.isValidAsShown`), makes no finding the owner ignored
+    /// worse and keeps the floor, measured from the candidate's plain score before its first review, and records what
+    /// happened.
     mutating func revise(
         _ index: Int, with review: Review
     ) -> (record: CandidateReviewRecord, rejection: String?) {
@@ -691,9 +694,9 @@ private struct State {
             options.extraYaws = profile.allowsAngledFurniture
         }
         // The critic was not shown these items, so repair may not move them; each comes back as it was (decision 1317).
-        let held = ClosetItemsNote.keeping(unshownItems, in: layout, locked: true)
-        let repaired = LayoutRepairer.repair(held, in: room, options: options, profile: candidate.profile)
-        guard let fixed = repaired.layout.map({ ClosetItemsNote.keeping(unshownItems, in: $0, locked: false) }) else {
+        let (repaired, whole) = ClosetItemsNote.repaired(
+            layout, keeping: unshownItems, from: reports[index], in: room, options: options, profile: candidate.profile)
+        guard let fixed = whole else {
             let none = "Repair rejected the edited layout."
             record.repairRejection = repaired.rejection?.message ?? none
             return (record, repaired.rejection.map { CritiqueLoop.rejectionText($0, of: layout) } ?? none)
@@ -705,7 +708,9 @@ private struct State {
         record.revisedLayout = fixed
         record.worsenedIgnore = IgnoredFindings.worsened(before: reports[index].ignores, after: report.ignores)
         guard record.worsenedIgnore == nil else { return (record, nil) }
-        guard report.isValid, CritiqueLoop.keepsFloor(after, start: startingScores[index]) else { return (record, nil) }
+        guard ClosetItemsNote.isValidAsShown(report, revisedFrom: reports[index], in: room.room),
+            CritiqueLoop.keepsFloor(after, start: startingScores[index])
+        else { return (record, nil) }
 
         record.revisionKept = true
         candidates[index].layout = fixed
