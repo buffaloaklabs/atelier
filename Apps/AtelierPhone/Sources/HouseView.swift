@@ -32,7 +32,7 @@ private struct RoomList: View {
         List(selection: Binding(get: { model.selectedRoom }, set: { model.select(room: $0) })) {
             if model.phase == .ready, let house = model.house {
                 ForEach(house.floors) { floor in
-                    Section(floor.title) {
+                    Section {
                         ForEach(floor.rooms) { room in
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(room.name)
@@ -40,8 +40,12 @@ private struct RoomList: View {
                                     Text(problem).font(.caption).foregroundStyle(.secondary).lineLimit(3)
                                 }
                             }
+                            .accessibilityElement(children: .combine)
                             .tag(room.id)
                         }
+                    } header: {
+                        // A house whose floors are unknown has one, without a name.
+                        if !floor.title.isEmpty { Text(floor.title) }
                     }
                 }
             }

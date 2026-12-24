@@ -94,6 +94,7 @@ public struct PlanView: View {
         )
         .accessibilityElement()
         .accessibilityLabel("Plan of \(open.name)")
+        .accessibilityValue(open.spokenSummary)
     }
 
     /// The rugs' images that are on this device, decoded.

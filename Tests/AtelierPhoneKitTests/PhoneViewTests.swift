@@ -136,6 +136,26 @@ struct PhoneViewTests {
         #expect(HouseIndex.houses(among: [house.appending(path: ".Trash/Old/house.json")]).isEmpty)
     }
 
+    @Test func aRoomIsSummedUpForVoiceOver() throws {
+        let catalog = try FixtureCatalog()
+        var open = OpenRoom(
+            house: URL(filePath: "/made-up"), slug: "living-rect", name: "Living", variant: "good", variants: ["good"],
+            activeVariant: "good", room: try catalog.room("living-rect"),
+            layout: try catalog.layout(room: "living-rect", variant: "good"), pieces: [])
+        let count = open.layout.items.count
+        let box = open.room.outlinePolygon.boundingBox
+        let size = "\(OpenRoom.spoken(box.max.x - box.min.x)) by \(OpenRoom.spoken(box.max.z - box.min.z))"
+        #expect(count > 1)
+        #expect(open.spokenSummary == "\(size), \(count) pieces of furniture")
+        open.layout.items = [open.layout.items[0]]
+        #expect(open.spokenSummary == "\(size), 1 piece of furniture")
+        open.layout.items = []
+        #expect(open.spokenSummary == "\(size), no furniture")
+        #expect(OpenRoom.spoken(12.5 * 0.3048) == "12 feet 6 inches")
+        #expect(OpenRoom.spoken(3.0479) == "10 feet")
+        #expect(OpenRoom.spoken(13 * 0.0254) == "1 foot 1 inch")
+    }
+
     @Test func aPlanFillsAPhonesView() throws {
         let catalog = try FixtureCatalog()
         let open = OpenRoom(

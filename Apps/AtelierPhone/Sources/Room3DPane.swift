@@ -49,8 +49,9 @@ struct Room3DPane: View {
             }
         }
         .background(Color(.secondarySystemBackground))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("The room in 3D")
+        .accessibilityElement()
+        .accessibilityLabel(model.open.map { "\($0.name) in 3D" } ?? "The room in 3D")
+        .accessibilityValue(model.open?.spokenSummary ?? "")
         .overlay { status }
         .overlay(alignment: .topTrailing) { notes }
     }
