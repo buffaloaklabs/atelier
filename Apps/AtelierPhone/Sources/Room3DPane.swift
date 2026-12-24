@@ -7,10 +7,7 @@ struct Room3DPane: View {
     let model: PhoneModel
     @State private var root = Entity()
     @State private var camera = PerspectiveCamera()
-    @State private var orbit: OrbitCamera?
-    /// Whether fingers have moved the camera, which then stays where they put it when the view changes size.
-    @State private var isMoved = false
-    @State private var aspect = 1.0
+    @State private var view = RoomCamera()
     @State private var shown: RoomScene?
     /// The scene's walls, in the room's order.
     @State private var walls: [Entity?] = []
@@ -28,7 +25,7 @@ struct Room3DPane: View {
                 content.add(root)
                 for light in Self.lights() { content.add(light) }
             } update: { _ in
-                guard let orbit else { return }
+                guard let orbit = view.orbit else { return }
                 camera.look(at: orbit.target, from: orbit.position, relativeTo: nil)
                 guard let shown else { return }
                 for (wall, isOutside) in zip(walls, orbit.isOutside(wallsOf: shown.room)) {
@@ -37,21 +34,18 @@ struct Room3DPane: View {
             }
             .overlay {
                 TouchSurface { touch in
-                    isMoved = touch != .doubleTap
                     switch touch {
-                    case .drag(let by): orbit?.orbit(x: by.x, y: by.y)
+                    case .drag(let by): view.move { $0.orbit(x: by.x, y: by.y) }
                     case .twoFingerDrag(let by):
-                        orbit?.pan(x: by.x, y: by.y, viewHeight: geometry.size.height)
-                    case .pinch(let scale, _): orbit?.zoom(by: scale)
-                    case .doubleTap:
-                        if let shown { orbit = OrbitCamera(framing: shown.room, aspect: aspect) }
+                        view.move { $0.pan(x: by.x, y: by.y, viewHeight: geometry.size.height) }
+                    case .pinch(let scale, _): view.move { $0.zoom(by: scale) }
+                    case .doubleTap: view.frame()
                     }
                 }
             }
             .task(id: model.scene) { await load(model.scene) }
             .onChange(of: geometry.size, initial: true) { _, size in
-                aspect = size.width / max(size.height, 1)
-                if let shown, !isMoved { orbit = OrbitCamera(framing: shown.room, aspect: aspect) }
+                view.resize(aspect: size.width / max(size.height, 1))
             }
         }
         .background(Color(.secondarySystemBackground))
@@ -78,8 +72,7 @@ struct Room3DPane: View {
             root.children.removeAll()
             walls = []
             self.shown = nil
-            orbit = nil
-            isMoved = false
+            view.clear()
         }
         do {
             let room = try await Entity(contentsOf: scene.file)
@@ -89,7 +82,7 @@ struct Room3DPane: View {
             let shell = room.findEntity(named: "Walls")
             walls = scene.wallNames.map { shell?.findEntity(named: $0) }
             // An edit to the layout keeps the camera where the person put it.
-            if orbit == nil { orbit = OrbitCamera(framing: scene.room, aspect: aspect) }
+            view.show(scene.room)
             shown = scene
             problem = nil
         } catch {

@@ -73,6 +73,31 @@ struct PhoneViewTests {
         #expect(camera.target.y == start.target.y && camera.target.z == start.target.z)
     }
 
+    /// A touch before the first scene moves nothing, so the room is still framed when the view then changes size
+    /// (decision 1512).
+    @Test func aTouchBeforeTheFirstSceneIsForgotten() throws {
+        let room = try FixtureCatalog().room("living-rect")
+        var view = RoomCamera()
+        view.resize(aspect: 1)
+        view.move { $0.orbit(x: 30, y: 0) }
+        #expect(view.orbit == nil)
+        view.show(room)
+        view.resize(aspect: 0.5)
+        #expect(view.orbit == OrbitCamera(framing: room, aspect: 0.5))
+        // Once moved, it stays through a new size and an edit, until a double tap or another room.
+        view.move { $0.orbit(x: 30, y: 0) }
+        let moved = view.orbit
+        view.resize(aspect: 2)
+        view.show(room)
+        #expect(view.orbit == moved)
+        view.frame()
+        #expect(view.orbit == OrbitCamera(framing: room, aspect: 2))
+        view.move { $0.zoom(by: 2) }
+        view.clear()
+        view.show(room)
+        #expect(view.orbit == OrbitCamera(framing: room, aspect: 2))
+    }
+
     /// The walls on the camera's side are left out, all four from the middle of the room stay, and so do all from above.
     @Test func onlyTheWallsInTheWayAreLeftOut() throws {
         let room = try FixtureCatalog().room("living-rect")

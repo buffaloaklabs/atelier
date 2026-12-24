@@ -1277,7 +1277,7 @@ headset measures never changes the design. The owner's check is steps 23 to 37 o
 - **`HouseIndex`** is the house's name and its rooms by floor, as `SidebarGroups` groups them, and **`OpenRoom`** one layout of one room with the pieces it names. Both are read through `House`, `ProjectStore` and `PieceCatalog`.
 - **`PhoneModel`** is the app's state: it fetches the house's JSON, opens the room's active layout or the one picked, reads again when a file changes, and exports the 3D scene while 3D shows.
 - **`PlanView`** draws the plan with the studio's `PlanCanvas`, at a text scale chosen for the view (`PlanTextScale`), and `PlanZoom` is its zoom and pan.
-- **`RoomScene`** is the room exported with `USDExporter`, without a ceiling, to a temporary folder; `OrbitCamera` is the camera the fingers move. The app draws the scene with RealityKit, without the walls between the camera and the room (decision 1470).
+- **`RoomScene`** is the room exported with `USDExporter`, without a ceiling, to a temporary folder; `OrbitCamera` is the camera the fingers move. The app draws the scene with RealityKit, without the walls between the camera and the room (decision 1470). `RoomCamera` frames the room again when the view changes size, until fingers move the camera (decision 1512).
 
 ## Key design decisions
 
