@@ -265,7 +265,10 @@ public struct ProjectStore: Sendable {
     /// manifest order, whose layout would not validate in it (a variant whose file is already unreadable is skipped,
     /// since this change did not break it; validation never reads the ceiling, so a lower ceiling is not this). When
     /// the append fails, `expected` is written back and the append's error thrown, or `unconfirmedSave` when that
-    /// write fails too, as decision 290 does for a room-type line. `layoutInvalidated` also names a variant with an
+    /// write fails too, as decision 290 does for a room-type line. A manifest that then cannot be written keeps its
+    /// earlier `modifiedAt`, and the replacement succeeds (decision 1474).
+    ///
+    /// `layoutInvalidated` also names a variant with an
     /// item that stands in a closet now and would stand in none in `room`: a closet with an item in it cannot be
     /// removed or changed from under it (decision 1314).
     public func replaceRoom(with room: Room, expecting expected: Room, recording entry: HistoryEntry)
@@ -315,8 +318,9 @@ public struct ProjectStore: Sendable {
                 }
                 throw failure
             }
+            // The room and its line are saved by now, so a date that cannot be written is not reported (decision 1474).
             manifest.modifiedAt = ProjectStore.now()
-            try write(manifest, to: ProjectStore.manifestFile)
+            try? write(manifest, to: ProjectStore.manifestFile)
         }
     }
 
