@@ -666,6 +666,31 @@
             #expect(log.appended.isEmpty)
         }
 
+        /// The score card's rating row in a window of its own, `text` typed in its note and not yet saved.
+        private func typeNote(
+            _ text: String, in model: StudioModel
+        ) async throws -> (window: NSWindow, host: NSHostingView<AnyView>) {
+            let host = NSHostingView(rootView: AnyView(RatingRow(model: model).frame(width: 300, height: 100)))
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.titled], backing: .buffered,
+                defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+            func textField(in view: NSView) -> NSTextField? {
+                (view as? NSTextField) ?? view.subviews.lazy.compactMap(textField(in:)).first
+            }
+            let field = try #require(textField(in: host))
+            #expect(window.makeFirstResponder(field))
+            let editor = try #require(field.currentEditor() as? NSTextView)
+            editor.insertText(text, replacementRange: NSRange(location: 0, length: 0))
+            // The field has taken focus and the text once the view has told the model and been laid out again.
+            for _ in 0..<500 where !model.isEditingNote { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(model.isEditingNote && field.stringValue == text)
+            host.layoutSubtreeIfNeeded()
+            return (window, host)
+        }
+
         /// A note still being typed when the window goes to another house is saved in the house it was typed in.
         @Test func aNoteTypedAsTheHouseChangesIsSavedToTheOldOne() async throws {
             let model = await open("good", taste: log)
@@ -680,26 +705,9 @@
             other.selectVariant("good")
             await other.rate(3)
 
-            let host = NSHostingView(rootView: RatingRow(model: model).frame(width: 300, height: 100))
-            let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.titled], backing: .buffered,
-                defer: false)
-            window.isReleasedWhenClosed = false
-            window.contentView = host
+            let (window, host) = try await typeNote("Made-up note", in: model)
             defer { window.close() }
-            host.layoutSubtreeIfNeeded()
-            func textField(in view: NSView) -> NSTextField? {
-                (view as? NSTextField) ?? view.subviews.lazy.compactMap(textField(in:)).first
-            }
-            let field = try #require(textField(in: host))
-            #expect(window.makeFirstResponder(field))
-            let editor = try #require(field.currentEditor() as? NSTextView)
-            editor.insertText("Made-up note", replacementRange: NSRange(location: 0, length: 0))
-            // The field has taken focus and the text once the view has told the model and been laid out again.
-            for _ in 0..<500 where !model.isEditingNote { try await Task.sleep(for: .milliseconds(10)) }
-            #expect(model.isEditingNote && field.stringValue == "Made-up note")
-            host.layoutSubtreeIfNeeded()
-            host.rootView = RatingRow(model: other).frame(width: 300, height: 100)
+            host.rootView = AnyView(RatingRow(model: other).frame(width: 300, height: 100))
             host.layoutSubtreeIfNeeded()
             for _ in 0..<200 where model.ratingNote(ofLayout: "living-rect/good").isEmpty {
                 try await Task.sleep(for: .milliseconds(10))
@@ -752,6 +760,18 @@
             await model.waitForTasteWrites()
             #expect(model.houseName == "Elm Street")
             #expect(model.notice?.message.contains("the disk is full") == true)
+        }
+
+        /// A note still being typed when the app quits is saved first (decision 1482).
+        @Test func aNoteTypedAsTheAppQuitsIsSaved() async throws {
+            let model = await open("good", taste: log)
+            await model.rate(4)
+            #expect(!model.hasTasteToWrite)
+            let (window, _) = try await typeNote("Made-up note", in: model)
+            defer { window.close() }
+            try await quit(model)
+            #expect(try log.ratings().ratings[key("good", in: model)]?.note == "Made-up note")
+            #expect(rated.map(\.note) == ["", "Made-up note"])
         }
 
         /// While the note has focus, the Edit menu goes to its text.

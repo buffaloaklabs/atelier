@@ -98,7 +98,10 @@
                 .help("Why you rated it so, at most \(TasteRatings.Entry.noteLimit) characters")
                 .accessibilityLabel("Rating note")
                 .onAppear(perform: fill)
-                .onChange(of: note) { entry.edited(note, item: layoutKey) }
+                .onChange(of: note) {
+                    entry.edited(note, item: layoutKey)
+                    model.ratingNoteDraft = entry.typedFor.map { (layout: $0, text: note) }
+                }
                 .onChange(of: layoutKey) {
                     // A note typed for the layout shown before is saved to it, before the field shows the new one's.
                     submit()
@@ -124,6 +127,7 @@
 
         private func submit() {
             guard let typed = entry.take(note) else { return }
+            model.ratingNoteDraft = nil
             model.saveRatingNote(typed.text, ofLayout: typed.itemID)
             fill()
         }
