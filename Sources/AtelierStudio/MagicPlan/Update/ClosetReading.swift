@@ -19,6 +19,9 @@ struct ClosetReading: Sendable, Equatable {
     /// The IDs of the room's closets an import record attaches to a found room, and so says whether the ceiling of each
     /// was measured.
     var attached: Set<String> = []
+    /// The IDs of the room's closets no record attaches whose ceiling is still a height some plan only guessed, applied
+    /// or not: an update that could not save its record left them (decision 1521).
+    var guessedCeilings: Set<String> = []
 
     /// Nothing known: every closet stays as it is, or goes with its door.
     static let none = ClosetReading(
@@ -61,8 +64,31 @@ extension ClosetReading {
             }
         }
         reading.attached = records.closetsAttached(toRoom: slug)
+        reading.guessedCeilings = guessedCeilings(
+            of: (old.closets ?? []).filter { !reading.attached.contains($0.id) }, in: records)
         reading.ownRooms = ownRooms(of: Set(reading.proposals.compactMap(\.closet.sourceUID)), but: slug, in: house)
         return reading
+    }
+
+    /// The IDs of those of `closets` whose ceiling is one MagicPlan took from the floor or a default in some record, and
+    /// measured in none. One the owner gave it is no plan's, unless they gave it the guess itself.
+    private static func guessedCeilings(of closets: [Closet], in records: [ImportRecord]) -> Set<String> {
+        guard closets.contains(where: { $0.sourceUID != nil }) else { return [] }
+        let proposals = records.filter { $0.kind == .magicPlan }.flatMap { record in
+            let counts = uids(in: record)
+            return record.rooms.flatMap { $0.adjoining ?? [] }.filter { proposal in
+                proposal.closet.sourceUID.map { counts[$0] == 1 } ?? false
+            }
+        }
+        let guessed = closets.filter { closet in
+            guard let uid = closet.sourceUID else { return false }
+            let same = proposals.filter {
+                $0.closet.sourceUID == uid
+                    && abs($0.closet.ceilingHeight - closet.ceilingHeight) <= RoomUpdatePlan.sameValue
+            }
+            return !same.isEmpty && same.allSatisfy(\.ceilingUnconfirmed)
+        }
+        return Set(guessed.map(\.id))
     }
 
     /// Each uid of the record's rooms, with how many of them hold it.
