@@ -159,6 +159,42 @@
             #expect(scripted.spending.reservations == 0)
         }
 
+        /// A retexture from a piece's sheet is asked about before quitting, and the quit cancels it and waits, so its
+        /// charge and its pending record are kept (decision 1494).
+        @Test func quittingAsksAboutAPiecesRetextureAndWaitsForIt() async throws {
+            guard let (model, scripted, entry) = try await finishedPlacing() else { return }
+            try await save(model)
+            let retexturer = StandInRetexturer(.running)
+            model.listingServices?.retexturer = retexturer
+            let piece = try #require(model.pieces.first { $0.catalogEntryID == entry.id })
+            model.openPiece(piece.id)
+            model.retexturePiece(piece.id)
+            await model.waitForRetexture()
+            #expect(model.quitQuestion == nil)
+            model.confirmRetexture()
+            for _ in 0..<500 where scripted.services.catalog.pendingGenerations(now: Date()).isEmpty {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(retexturer.submitCount == 1)
+            #expect(model.quitQuestion == PhotoInstructionText.quitDuringRetextureLine)
+            await model.stopEverything(endChildProcesses: {})
+            if case .running? = model.retexture?.phase { Issue.record("the quit did not wait for the retexture") }
+            #expect(model.quitQuestion == nil && scripted.spending.released == 0)
+            #expect(scripted.services.catalog.pendingGenerations(now: Date()).filter(\.isRetexture).count == 1)
+        }
+
+        /// One from an import's placing step is asked about in the same words, not a generation's.
+        @Test func quittingNamesAnImportsRetexture() async throws {
+            guard let (model, _, _) = try await finishedPlacing() else { return }
+            model.dismissRetexture()
+            model.listingServices?.retexturer = StandInRetexturer(.running)
+            model.retexturePlacingModel()
+            await model.waitForRetexture()
+            model.confirmRetexture()
+            #expect(model.quitQuestion == PhotoInstructionText.quitDuringRetextureLine)
+            await model.stopEverything(endChildProcesses: {})
+        }
+
         /// A page-finished piece's sheet offers the retry; kept, the result is the sheet's pending model, saved with
         /// the retexture in place of the finishes.
         @Test func aPiecesSheetRetexturesItsModel() async throws {

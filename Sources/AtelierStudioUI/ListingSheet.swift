@@ -107,6 +107,13 @@
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 if model.showsListingInstructions { ListingPromptArea(model: model, row: state) }
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(ListingSheetText.wallArtHint).font(.callout).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    Button("This Is Wall Art") { model.takeListingAsWallArt() }
+                        .disabled(!model.canTakeListingAsWallArt)
+                        .help("Uses one of these photos as the picture, for free, in place of a model")
+                }
                 Text(ListingSheetText.footer(offer)).font(.caption).foregroundStyle(.secondary)
             case .waitingToGenerate:
                 if let review = state.review { reviewLines(review) }
@@ -352,6 +359,9 @@
         static func artLine(_ candidate: ArtCandidate) -> String {
             "Photo \(candidate.pageIndex + 1) of the page shows the artwork best. Confirm its crop in the piece sheet."
         }
+
+        /// Beside This Is Wall Art, on an offer (decision 1493).
+        static let wallArtHint = "A framed print or a painting needs only its picture."
 
         static func footer(_ offer: GenerationOffer) -> String {
             "This month: \(offer.monthToDate.words) of \(offer.cap.words)"

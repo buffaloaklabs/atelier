@@ -982,6 +982,25 @@ final class ListingJobTests {
         #expect(review.notes.contains(ArtText.reviewLine))
     }
 
+    /// A framed print read as something else, taken as wall art, is reviewed as one read as art, from what the job
+    /// holds already: nothing is loaded, asked or spent (decision 1493).
+    @Test func aMisreadPageTakenAsWallArtIsReviewedAsOne() async throws {
+        let page = try Self.page("wall-art-framed")
+        var misread = try setup(page: .success(page))
+        misread.services.extractor = KindExtractor(kind: .armchair)
+        let job = job(misread)
+        let review = try await job.read(extractionModel: "made-up-model")
+        #expect(!review.isWallArt)
+        let taken = await job.wallArtReview(of: review)
+        var art = try setup(page: .success(page))
+        art.services.extractor = KindExtractor(kind: .wallArt)
+        let read = try await self.job(art).read(extractionModel: "made-up-model")
+        #expect(taken.isWallArt && taken.proposal == read.proposal && taken.listing == read.listing)
+        #expect(taken.notes == read.notes)
+        #expect(await job.wallArtReview(of: taken) == taken)
+        #expect(misread.transport.requests.isEmpty && misread.generator.callCount == 0)
+    }
+
     @Test func aKeywordMakesWallArtWithoutAnExtraction() async throws {
         let page = try Self.page("wall-art-lettered")
         #expect(ListingParser.parse(page).name == "Made-up Framed Print")

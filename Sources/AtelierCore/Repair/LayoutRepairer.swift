@@ -523,17 +523,20 @@ struct RepairSession {
         let item = current.item(id)
         let name = item?.name ?? id
         if item?.locked == true {
+            let why =
+                isHeld(id) ? ", and \(Self.leavesClosetItems)" : " and is locked; repair never moves a locked item"
             return RepairResult.Rejection(
                 reason: .lockedItem, ruleID: target.ruleID, itemIDs: [id],
-                message:
-                    "\(name) rests on nothing and is locked; repair never moves a locked item. \(message(of: target))")
+                message: "\(name) rests on nothing\(why). \(message(of: target))")
         }
         if let rider = heldBy[id] {
+            let why =
+                isHeld(id)
+                ? "carries \(rider), and \(Self.leavesClosetItems)"
+                : "carries the locked \(rider); repair never moves a locked item"
             return RepairResult.Rejection(
                 reason: .lockedItem, ruleID: target.ruleID, itemIDs: [id],
-                message:
-                    "\(name) rests on nothing and carries the locked \(rider); repair never moves a locked item. "
-                    + message(of: target))
+                message: "\(name) rests on nothing and \(why). \(message(of: target))")
         }
         let why =
             item?.kind == .ceilingLight
@@ -841,15 +844,19 @@ struct RepairSession {
 
         let names = target.itemIDs.map { current.item($0)?.name ?? $0 }.joined(separator: ", ")
         if moves.movable.isEmpty, !moves.locked.isEmpty {
-            let locked = moves.locked.map { id in
+            // An item the owner locked is the reason to give when there is one.
+            let owners = moves.locked.filter { !isHeld($0) }
+            let named = (owners.isEmpty ? moves.locked : owners).map { id in
                 let name = current.item(id)?.name ?? id
-                return heldBy[id].map { "\(name) (it carries the locked \($0))" } ?? name
+                return heldBy[id].map { "\(name) (it carries \(owners.isEmpty ? "" : "the locked ")\($0))" } ?? name
             }.joined(separator: ", ")
+            let why =
+                owners.isEmpty
+                ? "stays: \(Self.leavesClosetItems)" : "is locked; repair never moves a locked item"
             return RepairResult.Rejection(
                 reason: .lockedItem, ruleID: target.ruleID, itemIDs: moves.locked,
                 message:
-                    "\(target.ruleID) fails, and the item in the way, \(locked), is locked; repair never moves a "
-                    + "locked item. \(message(of: target))")
+                    "\(target.ruleID) fails, and the item in the way, \(named), \(why). \(message(of: target))")
         }
         if case .some(.some(let refusal)) = nearestRefusal {
             return RepairResult.Rejection(
@@ -1708,11 +1715,29 @@ struct RepairSession {
             + "the original is kept with its failure named." + cost
     }
 
-    /// " sofa-1 is locked and was not moved.", for the locked items in the way of a failure other items could not clear.
+    /// " sofa-1 is locked and not moved.", for the locked items in the way of a failure other items could not clear,
+    /// and " dresser-2 stays: …" for those only this repair holds.
     private func lockedSentence(_ locked: [String]) -> String {
-        locked.isEmpty
-            ? "" : " \(locked.joined(separator: ", ")) \(locked.count == 1 ? "is" : "are") locked and not moved."
+        let owners = locked.filter { !isHeld($0) }
+        let held = locked.filter(isHeld)
+        var sentences = ""
+        if !owners.isEmpty {
+            sentences += " \(owners.joined(separator: ", ")) \(owners.count == 1 ? "is" : "are") locked and not moved."
+        }
+        if !held.isEmpty {
+            sentences +=
+                " \(held.joined(separator: ", ")) \(held.count == 1 ? "stays" : "stay"): \(Self.leavesClosetItems)."
+        }
+        return sentences
     }
+
+    /// Whether the caller, and not the owner, keeps this item where it stands, or the item it carries
+    /// (`RepairOptions.heldItemIDs`).
+    private func isHeld(_ id: String) -> Bool {
+        options.heldItemIDs.contains(current.item(id)?.locked == true ? id : heldBy[id] ?? id)
+    }
+
+    private static let leavesClosetItems = "this repair leaves a closet's items where they stand"
 
     private func format(_ value: Double, digits: Int = 2) -> String {
         String(format: "%.\(digits)f", value)

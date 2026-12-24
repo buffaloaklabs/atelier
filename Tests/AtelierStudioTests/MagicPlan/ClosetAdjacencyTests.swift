@@ -192,6 +192,12 @@ struct ClosetAdjacencyTests {
                     + "most 0.60 m from it.",
                 "Add it as a room.",
             ])
+
+        // Too low for its door as well: the log says both (decision 1473).
+        closet.ceilingHeight = 1.93
+        let low = try run(plan([room("Bedroom", x: 0, items: doors), closet]))
+        let reason = try #require(closetNotes(low.rooms[1]).first?.message)
+        #expect(reason.contains("most 0.60 m from it; and its ceiling height is 1.93 m, below the top of"), "\(reason)")
     }
 
     /// A closet's ceiling is at least as high as its doors (decision 1430): MagicPlan's door is 2.04 m tall.

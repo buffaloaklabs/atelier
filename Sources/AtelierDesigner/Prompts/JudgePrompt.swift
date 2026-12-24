@@ -186,19 +186,19 @@ public enum JudgePrompt {
         var lines = ["Items: ID, kind, center (x, z), width × depth × height, yaw, mount, zone."]
         for item in layout.items {
             var line =
-                "- \(item.id): \(item.kind.rawValue), at \(PromptFormat.point(item.position)), "
+                "- \(QuotedName.id(item.id)): \(item.kind.rawValue), at \(PromptFormat.point(item.position)), "
                 + "\(PromptFormat.number(item.size.width)) × \(PromptFormat.number(item.size.depth)) × "
                 + "\(PromptFormat.number(item.size.height)) m, yaw \(PromptFormat.degrees(item.yawDegrees)), "
                 + item.mount.rawValue
             if item.elevation > 0 { line += " at \(PromptFormat.meters(item.elevation)) up" }
-            line += item.zoneID.map { ", \($0)" } ?? ", no zone"
+            line += item.zoneID.map { ", \(QuotedName.id($0))" } ?? ", no zone"
             if item.locked { line += ", kept by the person" }
             lines.append(line)
         }
         if !layout.zones.isEmpty {
             lines.append("Zones:")
             for zone in layout.zones {
-                lines.append("- \(zone.id): \(zone.purpose.rawValue), \(focus(zone.focalPoint))")
+                lines.append("- \(QuotedName.id(zone.id)): \(zone.purpose.rawValue), \(focus(zone.focalPoint))")
             }
         }
         return lines.joined(separator: "\n")
@@ -207,10 +207,10 @@ public enum JudgePrompt {
     private static func focus(_ focalPoint: FocalPoint?) -> String {
         switch focalPoint {
         case nil: "no focal point"
-        case .item(let id): "facing \(id)"
-        case .opening(let id): "facing \(id)"
-        case .feature(let id): "facing \(id)"
-        case .wallPoint(let wallID, let offset): "facing \(wallID) at \(PromptFormat.meters(offset))"
+        case .item(let id): "facing \(QuotedName.id(id))"
+        case .opening(let id): "facing \(QuotedName.id(id))"
+        case .feature(let id): "facing \(QuotedName.id(id))"
+        case .wallPoint(let wallID, let offset): "facing \(QuotedName.id(wallID)) at \(PromptFormat.meters(offset))"
         }
     }
 

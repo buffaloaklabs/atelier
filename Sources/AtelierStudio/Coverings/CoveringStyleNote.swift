@@ -55,7 +55,7 @@ public struct CoveringStyleNote: Sendable, Equatable {
         let paletteMatch = nearestColor(for: covering.color, in: profile.palette)
         let matchedMaterial = matchMaterial(covering.material, against: profile.materials)
         let sentence = formatSentence(
-            profileTitle: profile.title,
+            profileTitle: PieceStyleText.title(of: profile, starts: false),
             paletteMatch: paletteMatch,
             matchedMaterial: matchedMaterial,
             rawMaterial: covering.material)

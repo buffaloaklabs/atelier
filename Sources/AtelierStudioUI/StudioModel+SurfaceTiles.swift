@@ -164,7 +164,7 @@
             return await Task.detached(priority: .userInitiated) {
                 () -> Result<(TileForm, SwatchImage), SurfaceImageError> in
                 do throws(SurfaceImageError) {
-                    let stored = try library.store(try preparer.prepare(source))
+                    let stored = try library.store(try await preparer.prepare(source))
                     guard case .success(let pixels) = library.pixels(of: stored, coder: coder) else {
                         throw .notAnImage(name: source.displayName)
                     }

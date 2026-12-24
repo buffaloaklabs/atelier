@@ -34,12 +34,12 @@ public struct ArtImageReader: Sendable {
     }
 
     /// Prepares `source`, decodes it and finds the art; `.notAnImage` when the coder cannot read the prepared bytes.
-    public func candidate(from source: SurfaceImageSource, pageIndex: Int = 0) -> Result<
+    public func candidate(from source: SurfaceImageSource, pageIndex: Int = 0) async -> Result<
         ArtCandidate, SurfaceImageError
     > {
         let prepared: PreparedSurfaceImage
         do {
-            prepared = try preparer.prepare(source)
+            prepared = try await preparer.prepare(source)
         } catch {
             return .failure(error)
         }
@@ -54,10 +54,10 @@ public struct ArtImageReader: Sendable {
     /// Each file read as `candidate`, its index in `files` its page order, the unreadable skipped, ranked by
     /// `ArtPhotoRanking`. One file is prepared and decoded at a time, and only the prepared bytes are kept, so no
     /// more than one image's pixels are held at once.
-    public func candidates(files: [URL], width: Double?, height: Double?) -> [ArtCandidate] {
+    public func candidates(files: [URL], width: Double?, height: Double?) async -> [ArtCandidate] {
         var read: [ArtCandidate] = []
         for (index, file) in files.enumerated() {
-            if case .success(let candidate) = candidate(from: .file(file), pageIndex: index) {
+            if case .success(let candidate) = await candidate(from: .file(file), pageIndex: index) {
                 read.append(candidate)
             }
         }

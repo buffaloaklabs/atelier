@@ -285,20 +285,19 @@
         }
 
         /// A preparer held at a gate, so an edit lands while an image is being prepared, however loaded the machine:
-        /// preparing signals that it has begun, then waits to be released before it finishes. It runs detached,
-        /// never on the main actor, so its waits block no edit.
-        private final class GatedPreparer: SurfaceImagePreparing, @unchecked Sendable {
-            private let started = DispatchSemaphore(value: 0)
-            private let released = DispatchSemaphore(value: 0)
+        /// preparing says that it has begun, then waits to be released before it finishes, holding no thread
+        /// (decision 1507).
+        private struct GatedPreparer: SurfaceImagePreparing {
+            private let started = StepGate()
+            private let released = StepGate()
 
-            /// Blocks until preparing has begun; call it off the main actor.
-            func waitUntilStarted() { started.wait() }
+            func waitUntilStarted() async { await started.wait() }
 
-            func release() { released.signal() }
+            func release() { released.open() }
 
-            func prepare(_ source: SurfaceImageSource) throws(SurfaceImageError) -> PreparedSurfaceImage {
-                started.signal()
-                released.wait()
+            func prepare(_ source: SurfaceImageSource) async throws(SurfaceImageError) -> PreparedSurfaceImage {
+                started.open()
+                await released.wait()
                 return try SurfaceImagePreparer().prepare(source)
             }
         }
@@ -316,7 +315,7 @@
             model.selectedItemID = "rug-1"
             let url = try drawnPNG()
             let entering = Task { await model.setRugImage(from: .file(url)) }
-            await Task.detached { preparer.waitUntilStarted() }.value
+            await preparer.waitUntilStarted()
             await model.apply(.setPiece(itemID: "rug-1", piece: PieceAssignment(piece)))
             preparer.release()
             await entering.value

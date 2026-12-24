@@ -20,6 +20,8 @@
         private static let task = TripoClient.baseURL.appending(path: "tasks/made-up-task-0001").absoluteString
         private static let model = "https://downloads.example.com/made-up-task-0001/model.glb"
 
+        private static let submitted = SubmittedGeneration(taskID: "made-up-task-0001", submittedAt: Date())
+
         private let folder: URL
 
         init() throws {
@@ -268,7 +270,7 @@
             guard status != 429 else { return }
             let polling = StandInTransport([Self.task: busy])
             await #expect(
-                throws: GenerationError.rejected(code: 2000, message: "You have exceeded the limit of generation")
+                throws: GenerationError.checkFailed(code: 2000, message: "You have exceeded the limit of generation")
             ) {
                 _ = try await client(polling).wait(
                     for: SubmittedGeneration(taskID: "made-up-task-0001", submittedAt: Date()), into: folder
@@ -290,6 +292,76 @@
             ) { _ in }
             #expect(made.taskID == "made-up-task-0001")
             #expect(transport.requests.filter { $0.url.absoluteString == Self.task }.count == 4)
+        }
+
+        /// A model's download is tried again after a failure that may pass, the paid task never asked for again and the
+        /// key never sent with the signed address (decision 1490).
+        @Test(arguments: 1..<TripoClient.downloadTries)
+        func aModelsDownloadThatFailsAndThenAnswersKeepsTheModel(failures: Int) async throws {
+            let failing: [StandInTransport.Stub] = [
+                .failure(.unreachable("made-up reset")), .failure(.timedOut),
+                .body(Data("made-up gateway page".utf8), status: 503),
+            ]
+            for failure in failing {
+                let transport = StandInTransport(sequences: [
+                    Self.task: [Self.response("success")],
+                    Self.model: Array(repeating: failure, count: failures) + [.file(try glb())],
+                ])
+                let made = try await client(transport).wait(for: Self.submitted, into: folder.appending(path: "out")) {
+                    _ in
+                }
+                #expect(ModelConverter.kind(of: made.file) == .glb)
+                let downloads = transport.requests.filter { $0.url.absoluteString == Self.model }
+                #expect(downloads.count == failures + 1)
+                #expect(downloads.allSatisfy { $0.headers["Authorization"] == nil })
+                #expect(transport.requests.count == failures + 2)
+            }
+        }
+
+        /// The tries end: a download that only fails, and at once one that cannot succeed, is `downloadFailed`, which
+        /// keeps the generation pending (decision 1490).
+        @Test func aModelsDownloadIsTriedOnlySoManyTimes() async throws {
+            for (failure, tries) in [
+                (StandInTransport.Stub.failure(.unreachable("made-up reset")), TripoClient.downloadTries),
+                (.body(Data("gone".utf8), status: 404), 1),
+            ] {
+                let transport = StandInTransport([Self.task: Self.response("success"), Self.model: failure])
+                do throws(GenerationError) {
+                    _ = try await client(transport).wait(for: Self.submitted, into: folder) { _ in }
+                    Issue.record("expected a failed download")
+                } catch {
+                    guard case .downloadFailed = error else {
+                        Issue.record("expected a failed download, got \(error)")
+                        continue
+                    }
+                    #expect(error.wasCharged)
+                }
+                #expect(transport.requests.filter { $0.url.absoluteString == Self.model }.count == tries)
+            }
+        }
+
+        /// A check Tripo refuses, or whose answer cannot be read, is not a refusal of the generation, which began and
+        /// is charged (decision 1491).
+        @Test(arguments: [
+            (401, #"{"code": 1002, "message": "Made-up refusal"}"#, "Made-up refusal"),
+            (200, #"{"code": 0}"#, "`data`"),
+        ])
+        func aRefusedCheckNeverSaysTheGenerationDidNotBegin(status: Int, body: String, says: String) async throws {
+            let transport = StandInTransport([Self.task: .body(Data(body.utf8), status: status)])
+            do throws(GenerationError) {
+                _ = try await client(transport).wait(for: Self.submitted, into: folder) { _ in }
+                Issue.record("expected a failed check")
+            } catch {
+                guard case .checkFailed = error else {
+                    Issue.record("expected a failed check, got \(error)")
+                    return
+                }
+                #expect(error.wasCharged)
+                let words = error.description
+                #expect(!words.contains("refused before it began"), "\(words)")
+                #expect(words.contains("counted as charged") && words.contains("pending"), "\(words)")
+                #expect(words.contains(says) && !words.contains("(-1)"), "\(words)")
+            }
         }
 
         @Test func cancelStopsPolling() async throws {

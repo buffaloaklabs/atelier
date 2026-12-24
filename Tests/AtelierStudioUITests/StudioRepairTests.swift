@@ -105,13 +105,26 @@
         /// An edit made while repair runs drops the proposal, and says so.
         @Test func anEditDuringRepairDropsTheProposal() async throws {
             let model = try await openBroken()
+            // The repair ends only once the edit has landed (decision 1506).
+            let landed = StepGate()
+            let repairer = model.repairer
+            model.repairer = { room, layout, profile, options in
+                await landed.wait()
+                return await repairer(room, layout, profile, options)
+            }
             // Runs at once to where it waits for the repair.
             let repair = Task.immediate { await model.proposeRepair() }
             #expect(model.isRepairing)
-            await model.apply(.move(itemID: "plant-1", position: Vec2(x: 3.9, z: 4.4)))
+            let moved = Vec2(x: 3.9, z: 4.4)
+            await model.apply(.move(itemID: "plant-1", position: moved))
+            #expect(model.session?.layout.item("plant-1")?.position == moved)
+            #expect(model.isRepairing && model.repairProposal == nil)
+            landed.open()
             await repair.value
-            #expect(model.repairProposal == nil)
-            #expect(model.notice?.message.contains("repair") == true, "\(String(describing: model.notice))")
+            #expect(!model.isRepairing && model.repairProposal == nil)
+            #expect(
+                model.notice?.message
+                    == "The layout changed while repair ran, so its result was dropped; repair it again.")
         }
     }
 #endif

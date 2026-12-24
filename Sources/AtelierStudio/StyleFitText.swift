@@ -25,7 +25,7 @@ public enum StyleFitText {
         public var id: String
         /// "at least 85%", "at most 0′ 6″", "45% to 75%", "exactly 1".
         public var target: String
-        /// "62%", "1′ 4″", "n/a".
+        /// "62%", "1′ 4″", "n/a"; "just under 85%" for one outside its target that rounds to its bound.
         public var reading: String
         public var status: Status
 
@@ -41,7 +41,7 @@ public enum StyleFitText {
         /// "miss 0.26" when the target is missed; `nil` otherwise.
         public var missText: String? {
             guard case .outside(let miss) = status else { return nil }
-            return String(format: "miss %.2f", miss)
+            return StyleFitText.miss(miss)
         }
     }
 
@@ -58,8 +58,27 @@ public enum StyleFitText {
                 }
             return Row(
                 measure: reading.measure, name: name(of: reading.measure), id: reading.measure.rawValue,
-                target: Self.target(target), reading: value(reading.value, of: reading.measure), status: status)
+                target: Self.target(target), reading: words(reading, against: target), status: status)
         }
+    }
+
+    /// A miss in words: "miss 0.26", or "miss under 0.01" for one that would read as none (decision 1486).
+    public static func miss(_ miss: Double) -> String {
+        let text = String(format: "%.2f", miss)
+        return miss > 0 && text == "0.00" ? "miss under 0.01" : "miss \(text)"
+    }
+
+    /// The reading's value, told apart from the bound it misses when both round to the same words (decision 1486).
+    private static func words(_ reading: TendencyReading, against target: Tendency) -> String {
+        let text = value(reading.value, of: reading.measure)
+        guard reading.inside == false, let value = reading.value else { return text }
+        func looksEqual(_ limit: Double) -> Bool {
+            text == Self.value(limit, of: reading.measure)
+                || bound(value, of: reading.measure) == bound(limit, of: reading.measure)
+        }
+        if let minimum = target.minimum, value < minimum, looksEqual(minimum) { return "just under \(text)" }
+        if let maximum = target.maximum, value > maximum, looksEqual(maximum) { return "just over \(text)" }
+        return text
     }
 
     /// A reading's name in words (`TendencyMeasure.displayName`, which `atelier profiles fit` prints too), as the

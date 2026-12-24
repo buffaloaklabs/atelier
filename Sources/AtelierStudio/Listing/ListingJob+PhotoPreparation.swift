@@ -114,7 +114,7 @@ extension ListingJob {
                 model = answer.model
             } else {
                 kept = [largest]
-                notes.append(PhotoInstructionText.noModelLine)
+                notes.append(answer == nil ? PhotoInstructionText.noModelLine : PhotoInstructionText.noPartNamedLine)
             }
             needsEdit = answer?.needsEdit ?? false
         }

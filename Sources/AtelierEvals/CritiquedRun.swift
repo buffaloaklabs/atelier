@@ -89,7 +89,8 @@ public enum CritiquedRun {
             name: name ?? destination.root.lastPathComponent, startedAt: Date(), models: info.models,
             cases: selectedCases, attachPlanImage: planImages != nil, prompts: [prompt],
             derivedFrom: source.root.lastPathComponent, path: path, playbook: true, profiles: info.profiles,
-            criticAdds: addPlacer == nil ? nil : true)
+            includeCoverings: info.includeCoverings, criticAdds: addPlacer == nil ? nil : true,
+            includeAppearance: info.includeAppearance, includeFinishes: info.includeFinishes)
         try destination.writeRunInfo(written)
 
         // Each case and model, in the order of the source's cases and then its models, whatever order its calls

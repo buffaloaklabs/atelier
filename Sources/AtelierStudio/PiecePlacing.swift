@@ -198,18 +198,19 @@ public enum PiecePlacing {
     /// places then rank by how far the rug's center is from that middle. Decision 492's acceptance stands either way.
     /// A table lamp is offered only the tops `MountedPlacement.takesLamp` allows, and is told when none is free. A size
     /// that is not finite and positive finds no room, in the piece's bad-size words when `pieceID` is given;
-    /// `pieceName` names the piece in the other words.
+    /// `pieceName` names the piece in the other words. The new item takes no ID among `avoiding` (decision 1500).
     public static func findRoom(
         kind: FurnitureKind, size: ItemSize, pieceID: String?, zoneID: String, nearAny: [String],
         under served: [String] = [], pieceName: String? = nil, in layout: Layout, room: PreparedRoom,
-        profile: DesignProfile?,
+        profile: DesignProfile?, avoiding: Set<String> = [],
         options: SearchOptions = .standard, shouldStop: () -> Bool = { false }
     ) -> Found {
         guard isUsable(size) else {
             return .noRoom(
                 pieceID.map { Refusal.badSize(pieceID: $0).description } ?? noRoomWords(kind: kind))
         }
-        var template = ItemFactory.item(kind: kind, at: room.room.outlinePolygon.centroid, in: layout)
+        var template = ItemFactory.item(
+            kind: kind, at: room.room.outlinePolygon.centroid, in: layout, avoiding: avoiding)
         template.zoneID = zoneID.isEmpty ? nil : zoneID
         let anchors = nearAny.compactMap { layout.item($0) }
         let middle = kind == .rug ? rugMiddle(under: served.compactMap { layout.item($0) }, size: size) : nil

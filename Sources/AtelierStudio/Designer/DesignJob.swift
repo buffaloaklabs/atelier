@@ -173,7 +173,8 @@ public enum DesignJob {
                     } else if result.failure?.kind == .limit {
                         halt =
                             halt
-                            ?? "\(request.modelName) reached its usage limit, so no further call was made: "
+                            ?? "\(ModelNameText.readable(request.modelName)) reached its usage limit, so no further "
+                            + "call was made: "
                             + (result.failure?.message ?? "")
                     }
                     inbox.yield(.result(index, result))
@@ -270,9 +271,10 @@ public enum DesignJob {
                     attempt.unrepairedAfterStop = true
                 } else {
                     progress(.repairing(attempt: index))
-                    let options = RepairOptions(
+                    var options = RepairOptions(
                         batchSize: 2, snapsRugs: profile?.allowsRugsOffDirections != true,
                         extraYaws: profile?.allowsAngledFurniture == true)
+                    options.heldItemIDs = Set(request.closetItems.filter { !$0.locked }.map(\.id))
                     let repaired = LayoutRepairer.repair(layout, in: room, options: options, profile: profile)
                     attempt.repair = RepairSummaryText(repaired)
                     if let fixed = repaired.layout {

@@ -77,6 +77,9 @@
                 message.hasPrefix(
                     "Drawing Room asks stand-in to judge each from its photo, or from a picture of its model: one call "
                         + "each, counted in the ledger."))
+            #expect(
+                JudgeAllStylesText.message(question, modelName: "claude-code:claude-sonnet-5-5")
+                    .hasPrefix("Drawing Room asks Claude Sonnet 5.5 to judge each"))
             #expect(message.contains("one call each, counted in the ledger"))
             #expect(message.contains("3 pieces have no photo or model"))
             // Asking makes no call.
@@ -270,6 +273,21 @@
             await model.waitForJudgeAllStyles()
             #expect(judge.requests.map(\.pieceID) == ["grand-sofa", "long-haul-sofa"])
             #expect(model.judgeAllStyles?.judged == ["grand-sofa", "long-haul-sofa"])
+        }
+
+        /// Once a quit has begun, neither the question's Judge nor a piece's own starts a call (decision 1505).
+        @Test func quittingStartsNoJudging() async throws {
+            try giveModels(["grand-sofa", "long-haul-sofa"])
+            let judge = judge()
+            let model = try await open(judge: judge)
+            await model.requestJudgeAllStyles()
+            await model.stopEverything(endChildProcesses: {})
+            model.startJudgeAllStyles(modelName: "stand-in")
+            #expect(model.judgeAllStyles == nil)
+            model.judgePieceStyle("grand-sofa")
+            await model.waitForJudgeAllStyles()
+            await model.waitForStyleJudging()
+            #expect(judge.requests.isEmpty)
         }
 
         @Test func quittingDuringTheRunAsksThenStopsIt() async throws {

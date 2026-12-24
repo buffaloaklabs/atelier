@@ -5,8 +5,8 @@
 
     /// The style choices, shared by the inspector's picker and the Layout menu's Style submenu: None, then the
     /// playbook's profiles by title, and the layout's own style when it is none of them (the owner's personal profile
-    /// by its title, or an ID the playbook does not hold, marked unknown). Choosing one is one undoable "Change Style"
-    /// (decision 285).
+    /// as "Your taste", or an ID the playbook does not hold, marked unknown). Choosing one is one undoable "Change
+    /// Style" (decision 285).
     struct StyleChoices: View {
         @Bindable var model: StudioModel
 
@@ -15,7 +15,8 @@
             Divider()
             ForEach(model.styleChoices, id: \.id) { profile in
                 // The style the placed pieces are closest to is marked (decision 1066).
-                Text(profile.id == model.closestStyleID ? "\(profile.title) — closest to your pieces" : profile.title)
+                let title = PieceStyleText.title(of: profile, starts: true)
+                Text(profile.id == model.closestStyleID ? "\(title) — closest to your pieces" : title)
                     .tag(Optional(profile.id))
             }
             if let id = model.activeStyleID, !model.styleChoices.contains(where: { $0.id == id }) {
@@ -99,8 +100,10 @@
                             }
                             let deferrals = model.session?.profile == nil ? [] : model.deferralLines
                             if !deferrals.isEmpty {
-                                SectionHeading("DEFERRED TO \(profile.title.uppercased())")
-                                    .padding(.top, 4)
+                                SectionHeading(
+                                    "DEFERRED TO \(PieceStyleText.title(of: profile, starts: false).uppercased())"
+                                )
+                                .padding(.top, 4)
                                 ForEach(deferrals, id: \.self) { line in
                                     Text(line)
                                         .font(.caption)
@@ -117,24 +120,40 @@
             .padding(.top, 4)
         }
 
-        /// Under no style: the profile to measure against, none chosen at first.
+        /// Under no style: the profile to measure against, none chosen at first. The picker is as wide as its longest
+        /// title, so it goes under the words where the two do not fit side by side.
         private var measuredAgainst: some View {
-            HStack(spacing: 4) {
-                Text(model.activeStyleID == nil ? "No style. Fit to" : "Unknown style. Fit to")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Picker("Fit to", selection: $model.fitProfileID) {
-                    Text("Choose…").tag(String?.none)
-                    ForEach(model.styleChoices, id: \.id) { profile in
-                        Text(profile.title).tag(Optional(profile.id))
-                    }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                    measuredAgainstWords
+                    measuredAgainstPicker
                 }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .controlSize(.small)
-                .fixedSize()
-                .help("See how this layout fits a style without changing its own")
+                VStack(alignment: .leading, spacing: 4) {
+                    measuredAgainstWords
+                    measuredAgainstPicker
+                }
             }
+        }
+
+        private var measuredAgainstWords: some View {
+            Text(model.activeStyleID == nil ? "No style. Fit to" : "Unknown style. Fit to")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+
+        private var measuredAgainstPicker: some View {
+            Picker("Fit to", selection: $model.fitProfileID) {
+                Text("Choose…").tag(String?.none)
+                ForEach(model.styleChoices, id: \.id) { profile in
+                    Text(PieceStyleText.title(of: profile, starts: true)).tag(Optional(profile.id))
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .controlSize(.small)
+            .fixedSize()
+            .help("See how this layout fits a style without changing its own")
         }
     }
 
@@ -201,7 +220,7 @@
                 Capsule().fill(colors.soft).frame(width: max(3, 40 * min(max(miss, 0), 1)))
             }
             .frame(width: 40, height: 5)
-            .accessibilityLabel("miss \(String(format: "%.2f", miss))")
+            .accessibilityLabel(StyleFitText.miss(miss))
         }
     }
 #endif

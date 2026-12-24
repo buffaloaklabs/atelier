@@ -639,13 +639,14 @@
         private static let artRect = SurfaceTile.PixelRect(x: 150, y: 100, width: 300, height: 440)
         private static let inch = 0.0254
 
-        /// An extraction that proposes wall art and nothing else.
+        /// An extraction that proposes a kind, wall art unless another is given, and nothing else.
         private struct WallArtExtractor: PieceExtracting {
+            var kind = FurnitureKind.wallArt
             var modelNames: [String] { ["made-up-model"] }
             func propose(from description: String, modelName: String) async throws(PieceExtractionError)
                 -> PieceFormProposal
             {
-                PieceFormProposal(kind: .wallArt)
+                PieceFormProposal(kind: kind)
             }
         }
 
@@ -689,7 +690,7 @@
 
         /// The framed print's page read through `SnapshotPageLoader`, its first photo a made-up room shot and its
         /// second the made-up print on a wall, or with `photos` false both failing to download.
-        private func wallArt(photos: Bool = true) throws -> WallArtSetup {
+        private func wallArt(photos: Bool = true, readAs kind: FurnitureKind = .wallArt) throws -> WallArtSetup {
             let fixtures = try FixtureCatalog()
             let scripted = try ScriptedListingServices(
                 script: ListingScript(page: Self.artPage), fixtures: fixtures, assets: assets,
@@ -711,11 +712,11 @@
             }
             var services = scripted.services
             services.transport = transport
-            services.extractor = WallArtExtractor()
+            services.extractor = WallArtExtractor(kind: kind)
             services.pageLoader = SnapshotPageLoader(page: page)
             let spending = CountingSpending()
             services.spending = spending
-            let model = StudioModel(house: house, playbook: nil, pieceExtractor: WallArtExtractor())
+            let model = StudioModel(house: house, playbook: nil, pieceExtractor: WallArtExtractor(kind: kind))
             model.listingServices = services
             model.swatchCoder = coder
             model.surfaceImagePreparer = ArtPassThroughPreparer()
@@ -925,6 +926,75 @@
                 if case .wallArt = search.result { Issue.record("expected the model search's result") }
             default: Issue.record("expected the model search's result, got \(row.phase)")
             }
+        }
+
+        /// A framed print read as another kind is offered a paid generation; This Is Wall Art takes it down wall art's
+        /// path from the photos the offer holds, with nothing downloaded, asked or spent (decision 1493).
+        @Test func anOfferTakenAsWallArtSpendsNothing() async throws {
+            let setup = try wallArt(readAs: .armchair)
+            let model = setup.model
+            let id = try await open(model, url: Self.artURL)
+            guard case .offer(let offer, _)? = model.listingRow(id)?.phase else {
+                Issue.record("expected the offer, got \(String(describing: model.listingRow(id)?.phase))")
+                return
+            }
+            #expect(offer.photos.count == 2 && model.canTakeListingAsWallArt)
+            let calls = setup.spending.calls
+            let requests = setup.transport.requests.count
+            model.takeListingAsWallArt()
+            #expect(model.listingSheet == nil)
+            await model.waitForListing()
+            let row = try #require(model.listingRow(id))
+            guard case .review(let review, let search?) = row.phase, case .wallArt = search.result else {
+                Issue.record("expected the artwork's photos, got \(row.phase)")
+                return
+            }
+            #expect(review.isWallArt && review.proposal.kind == .wallArt)
+            #expect(abs((review.proposal.width?.meters ?? 0) - 26 * Self.inch) < 1e-9)
+            #expect(row.artCandidates?.first?.pageIndex == 1)
+            #expect(model.importStatus(row) == .needsYou(.confirmPicture))
+            #expect(!row.notes.contains(ArtText.reviewLine))
+            #expect(setup.spending.calls == calls && setup.transport.requests.count == requests)
+            #expect(setup.scripted.generator?.callCount == 0)
+            model.openListingRow(id)
+            model.continueToPlacing()
+            await model.waitForPieceSheetArtPreview()
+            #expect(model.pieceSheet?.form.kind == .wallArt && model.pieceSheet?.art != nil)
+        }
+
+        /// Look for a Model Instead undoes it: the offer is back as it was, with nothing downloaded again.
+        @Test func lookingForAModelAfterTakingItAsArtBringsTheOfferBack() async throws {
+            let setup = try wallArt(readAs: .armchair)
+            let model = setup.model
+            let id = try await open(model, url: Self.artURL)
+            let offered = try #require(model.listingRow(id))
+            let requests = setup.transport.requests.count
+            model.takeListingAsWallArt()
+            await model.waitForListing()
+            model.openListingRow(id)
+            #expect(!model.canTakeListingAsWallArt)
+            model.lookForModelInstead()
+            await model.waitForListing()
+            let row = try #require(model.listingRow(id))
+            #expect(row.phase == offered.phase && row.review == offered.review && row.notes == offered.notes)
+            #expect(row.artCandidates == nil && setup.transport.requests.count == requests)
+            #expect(model.listingSheet?.id == id && model.canTakeListingAsWallArt)
+        }
+
+        /// The owner's own photos, once added, are the artwork's, as a drop on a wall art sheet is (decision 1199).
+        @Test func theOwnersPhotosAreTheArtworks() async throws {
+            let setup = try wallArt(readAs: .armchair)
+            let model = setup.model
+            let id = try await open(model, url: Self.artURL)
+            let photo = directory.appending(path: "own.png")
+            try #require(
+                setup.coder.png(MadeUpArtwork.photo(size: (width: 600, height: 650), art: Self.artRect, frame: 12))
+            ).write(to: photo)
+            #expect(model.addOwnListingPhotos([photo]))
+            await model.waitForListing()
+            model.takeListingAsWallArt()
+            await model.waitForListing()
+            #expect(model.listingRow(id)?.artCandidates?.count == 1)
         }
 
         @Test func confirmingOpensThePieceSheetOnTheCrop() async throws {

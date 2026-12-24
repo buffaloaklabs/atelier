@@ -278,7 +278,9 @@
                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(.quaternary))
                 HStack {
                     Picker("Model", selection: modelBinding) {
-                        ForEach(model.extractionModelNames, id: \.self) { Text($0).tag($0) }
+                        ForEach(model.extractionModelNames, id: \.self) {
+                            Text(ModelNameText.readable($0, among: model.extractionModelNames)).tag($0)
+                        }
                     }
                     .labelsHidden()
                     .controlSize(.small)

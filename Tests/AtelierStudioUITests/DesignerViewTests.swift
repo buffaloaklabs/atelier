@@ -144,7 +144,13 @@
             #expect(
                 ModelCallsView.line(
                     ModelChoice(name: "claude-code:claude-opus-5-5", billing: "subscription", concurrency: 3))
-                    == "claude-code:claude-opus-5-5  subscription  concurrency 3")
+                    == "Claude Opus 5.5  subscription  concurrency 3")
+            #expect(
+                modelLabel(ModelChoice(name: "claude-code:claude-opus-5-5", billing: "subscription", concurrency: 3))
+                    == "Claude Opus 5.5 · subscription")
+            #expect(
+                DesignerText.stage(.calling(since: Date()), model: "claude-code:claude-opus-5-5", now: Date())
+                    .hasPrefix("Asking Claude Opus 5.5 · "))
             let model = await model()
             await model.refreshTally()
             layOut(ModelCallsView(tally: model.callTally, models: model.modelChoices))

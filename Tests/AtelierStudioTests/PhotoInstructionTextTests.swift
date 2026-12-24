@@ -57,4 +57,30 @@ struct PhotoInstructionTextTests {
         #expect(PhotoInstructionText.minimumShortSide == 256)
         #expect(PhotoInstructionText.warningShortSide == 512)
     }
+
+    /// The quit's question for every mix of paid work: each says what is charged, what is downloaded later and how, and
+    /// that an edit is not (decision 1494).
+    @Test func theQuitNamesEachPaidWorkUnderWay() {
+        #expect(PhotoInstructionText.quitLine(generating: false, retexturing: false, editing: false) == nil)
+        #expect(
+            PhotoInstructionText.quitLine(generating: true, retexturing: false, editing: true)
+                == PhotoInstructionText.quitDuringBothLine)
+        #expect(
+            PhotoInstructionText.quitLine(generating: false, retexturing: true, editing: false)
+                == PhotoInstructionText.quitDuringRetextureLine)
+        for generating in [false, true] {
+            for retexturing in [false, true] {
+                for editing in [false, true] where generating || retexturing || editing {
+                    let line =
+                        PhotoInstructionText.quitLine(
+                            generating: generating, retexturing: retexturing, editing: editing) ?? ""
+                    #expect(line.contains("charges for") && line.hasSuffix("Quit anyway?"), "\(line)")
+                    #expect(line.contains("generated") == generating, "\(line)")
+                    #expect(line.contains("retextur") == retexturing, "\(line)")
+                    #expect(line.contains("edit") == editing, "\(line)")
+                    #expect(line.contains("within 7 days") == (generating || retexturing), "\(line)")
+                }
+            }
+        }
+    }
 }

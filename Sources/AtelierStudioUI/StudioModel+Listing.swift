@@ -31,6 +31,13 @@
                 case failed(hint: String, reason: String)
             }
 
+            /// An offer set aside while its import is taken as wall art, with the review and notes shown over it.
+            struct OfferBeforeArt: Equatable {
+                var phase: Phase
+                var review: ListingReview?
+                var notes: [String]
+            }
+
             var id = UUID()
             var url: URL
             /// The product's name once the page is read, else the waiting product's, else the page's site.
@@ -54,6 +61,8 @@
             var readyPhase: Phase?
             /// The offer whose generation the owner confirmed, which a busy service brings back (decision 1341).
             var confirmedOffer: Phase?
+            /// The offer This Is Wall Art was pressed on, which Look for a Model Instead brings back (decision 1493).
+            var offerBeforeArt: OfferBeforeArt?
             /// The placing step and the retexture, set aside while Tripo retextures (decision 615).
             var stashedCapture: CaptureSheetState?
             var stashedRetexture: RetextureState?
@@ -219,7 +228,7 @@
             url: URL, pageLoader: (any ProductPageLoading)? = nil, queuedID: UUID? = nil, name: String? = nil,
             services given: ListingServices? = nil, inLine: Bool = false
         ) -> UUID? {
-            guard var services = given ?? listingServices else { return nil }
+            guard !isStoppingToQuit, var services = given ?? listingServices else { return nil }
             if let pageLoader { services.pageLoader = pageLoader }
             guard url.scheme == "https" || url.scheme == "http", url.host() != nil else {
                 notice = Notice(message: PageLoadError.notAWebAddress.description)
@@ -385,7 +394,7 @@
             let width = review.proposal.width?.meters
             let height = review.proposal.height?.meters
             let ranked = await Task.detached(priority: .userInitiated) {
-                reader.candidates(files: files, width: width, height: height)
+                await reader.candidates(files: files, width: width, height: height)
             }.value
             return Array(ranked.prefix(Self.maximumArtCandidates))
         }
@@ -411,11 +420,64 @@
             }
         }
 
+        /// Whether the open import's offer can be taken as wall art: not while the owner's photos are being added.
+        var canTakeListingAsWallArt: Bool {
+            guard let sheet = listingSheet, case .offer = sheet.phase else { return false }
+            return sheet.addingOwnPhotos == 0
+        }
+
+        /// This Is Wall Art, on an offer (decision 1493): the import takes wall art's path (decision 1199) from the
+        /// photos the offer holds, the owner's own alone when any were added. Nothing is downloaded, asked of a model
+        /// or spent, and an edit still waiting its turn is not sent. The offer is kept for Look for a Model Instead.
+        func takeListingAsWallArt() {
+            guard canTakeListingAsWallArt, let sheet = listingSheet, let job = listingJobs[sheet.id],
+                case .offer(let offer, _) = sheet.phase
+            else { return }
+            let id = sheet.id
+            if withdrawWaitingEdit(in: id) { showChargeNotice(PhotoInstructionText.editNotSentLine, in: id) }
+            let own = offer.photos.indices.filter(offer.isOwnPhoto).map { offer.photos[$0] }
+            let photos = own.isEmpty ? offer.photos : own
+            let review = sheet.review ?? Self.minimalReview(url: sheet.url, name: sheet.name)
+            importSheetWentDown(.continued, row: id)
+            openListingRowID = nil
+            updateListingRow(id) {
+                $0.offerBeforeArt = .init(phase: sheet.phase, review: sheet.review, notes: sheet.notes)
+                $0.problem = nil
+                $0.phase = .findingModel("Finding the artwork…")
+            }
+            runListing(id) { studio in
+                let art = await job.wallArtReview(of: review)
+                let candidates = await studio.rankedArtCandidates(photos, review: art)
+                guard studio.listingRow(id) != nil else { return }
+                studio.updateListingRow(id) {
+                    $0.review = art
+                    $0.artCandidates = candidates
+                }
+                let result: ModelSearch.Result =
+                    candidates.isEmpty ? .none(reason: ListingJob.noArtPhotoReadReason) : .wallArt(photos: photos)
+                studio.show(ModelSearch(result: result, notes: []), review: art, in: id)
+                studio.rowLeftWork(id)
+            }
+        }
+
         /// Look for a Model Instead, on a wall art review (decision 1199): the page is taken as not wall art, its photos
-        /// let go, and the model search runs for the row, so a page misread as art can still get a model.
+        /// let go, and the model search runs for the row, so a page misread as art can still get a model. An offer
+        /// taken as wall art comes back as it was, with no search (decision 1493).
         func lookForModelInstead() {
             guard let sheet = listingSheet, sheet.review?.isWallArt == true, case .review = sheet.phase else { return }
             let id = sheet.id
+            if let before = sheet.offerBeforeArt {
+                updateListingRow(id) {
+                    $0.phase = before.phase
+                    $0.review = before.review
+                    $0.notes = before.notes
+                    $0.artCandidates = nil
+                    $0.offerBeforeArt = nil
+                    $0.problem = nil
+                }
+                listingPhotoChosen(in: id)
+                return
+            }
             importSheetWentDown(.continued, row: id)
             openListingRowID = nil
             updateListingRow(id) {

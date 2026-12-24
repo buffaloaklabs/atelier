@@ -252,7 +252,7 @@
             try? await Task.sleep(for: listingSuggestionDelay)
             // One call at a time in a row: the call clears itself before its value is given, so this ends.
             while let running = listingPromptWork[id]?.call { _ = await running.value }
-            guard !Task.isCancelled, mayFill(photo, in: id), let model = instructionModel(in: id),
+            guard !Task.isCancelled, !isStoppingToQuit, mayFill(photo, in: id), let model = instructionModel(in: id),
                 let index = chosenListingPhoto(in: id)?.index
             else { return }
             let asked = listingPrompts[id]?.texts[photo]
@@ -297,7 +297,8 @@
         /// Prepares row `id`'s chosen photo, the parts `keeping` when the owner clicked them; `earlier` is the image
         /// that stays in view meanwhile, and again when the parts asked for cannot be prepared.
         private func startPreparing(in id: UUID, keeping: Set<Int>?, from earlier: PreparedPhoto?) {
-            guard let job = listingJobs[id], listingRow(id)?.addingOwnPhotos == 0, listingPrompts[id]?.edit == nil,
+            guard !isStoppingToQuit, let job = listingJobs[id], listingRow(id)?.addingOwnPhotos == 0,
+                listingPrompts[id]?.edit == nil,
                 let chosen = chosenListingPhoto(in: id)
             else { return }
             let words = listingInstruction(for: id)
@@ -640,6 +641,9 @@
                 updateListingRow(id) {
                     $0.phase = $0.phase.withMonthToDate(monthToDate)
                     $0.readyPhase = $0.readyPhase?.withMonthToDate(monthToDate)
+                    if let before = $0.offerBeforeArt {
+                        $0.offerBeforeArt?.phase = before.phase.withMonthToDate(monthToDate)
+                    }
                 }
             }
             listingPromptWork[id]?.edit = nil
@@ -652,8 +656,9 @@
                 switch result {
                 case .success:
                     if case .offer = row.phase { return }
-                    // Past the offer the sheet has nowhere to say it, but the piece sheet may go back to the offer.
-                    let returns = if case .offer? = row.readyPhase { true } else { false }
+                    // Past the offer the sheet has nowhere to say it, but the piece sheet, or Look for a Model Instead
+                    // on an offer taken as wall art, may go back to the offer.
+                    let returns = if case .offer? = row.readyPhase { true } else { row.offerBeforeArt != nil }
                     showChargeNotice(
                         returns ? PhotoInstructionText.editReturnLine : PhotoInstructionText.editUnusedLine, in: id)
                 case .failure(let error):

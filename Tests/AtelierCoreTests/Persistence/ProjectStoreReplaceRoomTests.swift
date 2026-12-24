@@ -206,6 +206,30 @@ struct ProjectStoreReplaceRoomTests {
         }
     }
 
+    /// The room and its line are saved, so a manifest that then cannot take the new date is no failure (decision 1474).
+    @Test func aManifestThatCannotBeDatedIsStillASave() throws {
+        let (directory, store, room) = try project()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // Once the history line is flushed, the package no longer takes new files.
+        let failing = ProjectStore(
+            url: store.url,
+            posix: POSIXCalls(
+                write: POSIXCalls.system.write, pread: POSIXCalls.system.pread,
+                fsync: { descriptor in
+                    let result = POSIXCalls.system.fsync(descriptor)
+                    chmod(store.url.path, 0o555)
+                    return result
+                },
+                ftruncate: POSIXCalls.system.ftruncate))
+        defer { chmod(store.url.path, 0o755) }
+        let before = try store.manifest()
+        let answered = try room.answering(doorAnswer())
+        try failing.replaceRoom(with: answered, expecting: room, recording: answerLine(doorAnswer()))
+        #expect(try store.room() == answered.validated())
+        #expect(try store.history() == [answerLine(doorAnswer())])
+        #expect(try store.manifest() == before)
+    }
+
     /// System calls whose history writes fail.
     private func failingWrites() -> POSIXCalls {
         POSIXCalls(

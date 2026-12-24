@@ -17,6 +17,9 @@ public enum PhotoInstructionText {
     /// Shown when no model read the instruction, so the largest part was kept.
     public static let noModelLine =
         "No model read the instruction. The largest part was kept; click parts to change it."
+    /// Shown when a model read the instruction and named no part of the photo, so the largest is kept (decision 1492).
+    public static let noPartNamedLine =
+        "The model named no part to keep. The largest part was kept; click parts to change it."
     /// Shown when the instruction asks a cut-out to remove something in front of the product.
     public static let cannotCutOutLine = "Cutting out can't remove something that covers the product."
     /// Shown when Vision finds nothing in the photo.
@@ -69,10 +72,41 @@ public enum PhotoInstructionText {
     /// Shown when an edit finished while the piece sheet was over its import's offer, which the sheet may go back to.
     public static let editReturnLine =
         "The photo's edit is done and paid for. It is kept with its import while the import is open."
+    /// The quit's question while a model is generated.
+    public static let quitDuringGenerationLine =
+        "A model is being generated. Tripo finishes it and charges for it; Drawing Room downloads it the next time you "
+        + "add this product, within 7 days. Quit anyway?"
+    /// The quit's question while a piece's model is retextured (decision 1494).
+    public static let quitDuringRetextureLine =
+        "A model is being retextured. Tripo finishes it and charges for it; Drawing Room downloads it the next time "
+        + "you retexture this piece the same way, within 7 days. Quit anyway?"
+    /// The quit's question while a photo is edited.
+    public static let quitDuringEditLine =
+        "Tripo is editing a photo and charges for it; Drawing Room does not download it later. Quit anyway?"
     /// The quit's question while a model is generated and a photo edited.
     public static let quitDuringBothLine =
         "A model is being generated and a photo edited. Tripo finishes both and charges for them; Drawing Room "
         + "downloads the model the next time you add this product, within 7 days, but not the edit. Quit anyway?"
+
+    /// The quit's question for the paid work under way; `nil` with none (decision 1494).
+    public static func quitLine(generating: Bool, retexturing: Bool, editing: Bool) -> String? {
+        let later = "within 7 days"
+        switch (generating, retexturing, editing) {
+        case (false, false, false): return nil
+        case (true, false, false): return quitDuringGenerationLine
+        case (false, true, false): return quitDuringRetextureLine
+        case (false, false, true): return quitDuringEditLine
+        case (true, false, true): return quitDuringBothLine
+        case (false, true, true):
+            return "A model is being retextured and a photo edited. Tripo finishes both and charges for them; Drawing "
+                + "Room downloads the model the next time you retexture this piece the same way, \(later), but not the "
+                + "edit. Quit anyway?"
+        case (true, true, _):
+            return "A model is being generated and another retextured\(editing ? ", and a photo edited" : ""). Tripo "
+                + "finishes the work and charges for it; Drawing Room downloads each model the next time you ask for "
+                + "it, \(later)\(editing ? ", but not the edit" : ""). Quit anyway?"
+        }
+    }
 
     /// Shown whenever `count` edits paid for are not in view (decision 1339), beside Show the Edit: what the button
     /// brings back. `words` are the edit's, when the box does not hold them; `otherPhoto` says another photo is chosen.
@@ -128,7 +162,7 @@ public enum PhotoInstructionText {
         guard submitted else {
             switch error {
             case .noKey, .unsuitablePhoto, .busy: return error.description
-            case .rejected(let code, let message):
+            case .rejected(let code, let message), .checkFailed(let code, let message):
                 return "Nothing was charged: Tripo refused the edit (\(code)): \(message)"
             case .downloadFailed(let reason), .outcomeUnknown(let reason), .ended(let reason):
                 return "Nothing was charged: the edit could not be sent (\(reason))."
@@ -149,7 +183,7 @@ public enum PhotoInstructionText {
         case .expired: return "The edited image was deleted before it was downloaded. \(counted)"
         case .downloadFailed(let reason):
             return "The edit is counted as charged, but its image could not be downloaded: \(reason)"
-        case .rejected(_, let message): return "\(unfinished) \(message)"
+        case .rejected(_, let message), .checkFailed(_, let message): return "\(unfinished) \(message)"
         // Only a request to create a task is answered so, before anything is submitted.
         case .busy: return "\(unfinished) Tripo is busy."
         case .noKey(let reason): return "\(unfinished) \(reason.description)"

@@ -88,9 +88,9 @@ public enum EditParserPrompt {
         var lines = ["## Room", RoomDescriber.describe(input.room), "", "## Layout"]
         let shown = ClosetItemsNote.shown(input.layout, in: input.room)
         for item in shown.layout.items {
-            var parts = ["- \(item.id): \(item.kind.rawValue)", "\"\(QuotedName.clean(item.name))\""]
+            var parts = ["- \(QuotedName.id(item.id)): \(item.kind.rawValue)", "\"\(QuotedName.clean(item.name))\""]
             if let piece = item.pieceID.flatMap({ pieces[$0] }) { parts.append("\"\(QuotedName.clean(piece.name))\"") }
-            if let zoneID = item.zoneID { parts.append("zone \(zoneID)") }
+            if let zoneID = item.zoneID { parts.append("zone \(QuotedName.id(zoneID))") }
             if item.locked { parts.append("locked") }
             var line = parts.joined(separator: ", ")
             if item.id == input.selectedItemID { line += " (selected)" }
@@ -99,11 +99,11 @@ public enum EditParserPrompt {
         if shown.layout.items.isEmpty { lines.append("- None.") }
         if let note = shown.note {
             let selected = shown.closetItems.first { $0.id == input.selectedItemID }
-            lines.append(note + (selected.map { " The selected item is \($0.id)." } ?? ""))
+            lines.append(note + (selected.map { " The selected item is \(QuotedName.id($0.id))." } ?? ""))
         }
 
         lines += ["", "## Zones"]
-        lines += input.layout.zones.map { "- \($0.id): \($0.purpose.rawValue)" }
+        lines += input.layout.zones.map { "- \(QuotedName.id($0.id)): \($0.purpose.rawValue)" }
         if input.layout.zones.isEmpty { lines.append("- None.") }
 
         lines += ["", "## Styles"]
@@ -112,7 +112,7 @@ public enum EditParserPrompt {
 
         lines += ["", "## House pieces"]
         let listed = listedPieces(input.housePieces, layout: input.layout)
-        lines += listed.map { "- \($0.id): \($0.kind.rawValue), \"\(QuotedName.clean($0.name))\"" }
+        lines += listed.map { "- \(QuotedName.id($0.id)): \($0.kind.rawValue), \"\(QuotedName.clean($0.name))\"" }
         if listed.isEmpty { lines.append("- None.") }
 
         lines += ["", "## Earlier turns"]

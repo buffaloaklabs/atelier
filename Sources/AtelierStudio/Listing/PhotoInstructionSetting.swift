@@ -40,7 +40,8 @@ public struct PhotoInstructionSetting: @unchecked Sendable {
     /// Why the stored choice reads nothing, a sentence, when it is a model not among `available`; `nil` otherwise.
     public func unusableChoice(among available: [String]) -> String? {
         guard let name = storedModel, name != Self.offValue, !available.contains(name) else { return nil }
-        return "\(name) cannot read a photo, so no instruction is suggested until another model is chosen."
+        return "\(ModelNameText.readable(name)) cannot read a photo, so no instruction is suggested until another "
+            + "model is chosen."
     }
 
     public func choose(_ name: String) {

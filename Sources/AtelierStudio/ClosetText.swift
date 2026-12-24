@@ -294,19 +294,25 @@ public enum ClosetText {
     }
 
     /// Why the room refused `closet` outside the sheet, on the checklist or while attaching it: the ceiling's sentence when
-    /// that is the reason, `otherwise` for validation's other words, else the answer's own (decision 1430). The door may be
-    /// the wrong number there, not the ceiling.
+    /// that is a reason, then `otherwise` when validation has another, else the answer's own words (decisions 1430 and
+    /// 1473). The door may be the wrong number there, not the ceiling.
     public static func refusal(
         _ error: RoomAnswerError, of closet: Closet, in room: Room, otherwise: String = cannotBeSaved
     ) -> String {
-        guard case .invalid = error else { return error.description }
+        guard case .invalid(let issues) = error else { return error.description }
+        var sentences: [String] = []
         if let opening = closet.openingAboveCeiling(in: room) {
             let sentence = ceilingBelow(
                 opening.id, top: opening.sillHeight + opening.height,
                 typed: Length.feetAndInches(closet.ceilingHeight))
-            return "\(sentence) If the door's height is wrong, correct that instead."
+            sentences.append("\(sentence) If the door's height is wrong, correct that instead.")
+        } else if closet.ceilingHeight > RoomAnswer.highestCeiling {
+            sentences.append(ceilingTooHigh)
         }
-        return closet.ceilingHeight > RoomAnswer.highestCeiling ? ceilingTooHigh : otherwise
+        if sentences.isEmpty || issues.contains(where: { !$0.path.hasSuffix("/ceilingHeight") }) {
+            sentences.append(otherwise)
+        }
+        return sentences.joined(separator: " ")
     }
 
     /// Why a closet was not attached when validation refuses it for more than its ceiling.

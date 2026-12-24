@@ -45,6 +45,8 @@ public enum EvalSummaryDocument {
                 "",
             ]
         }
+        // Pooled runs share their settings (`RunPooling`), so the first run's stand for all.
+        if let settings = settingsLine(run) { lines += [settings, ""] }
         if let profile {
             let what = profile == RunInfo.noProfile ? "made with no profile" : "made under the profile `\(profile)`"
             let sets = runs.map { "\($0.name): \($0.profileSet.joined(separator: ", "))" }.joined(separator: "; ")
@@ -90,6 +92,15 @@ public enum EvalSummaryDocument {
             }
         }
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// What the designer was asked for besides furniture and told of the room, `nil` when it was neither (decision 1508).
+    static func settingsLine(_ run: RunInfo) -> String? {
+        let settings = [
+            (run.usesCoverings, "window coverings"), (run.usesAppearance, "the room's appearance"),
+            (run.usesFinishes, "wall and floor finishes"),
+        ].filter(\.0).map(\.1)
+        return settings.isEmpty ? nil : "Settings on: \(settings.joined(separator: ", "))."
     }
 
     /// Which prompt pooled runs used. `RunPooling` has checked that their latest records agree, so the first run's

@@ -258,9 +258,11 @@ public enum RoomUpdateText {
             + (distance > RoomUpdatePlan.unchanged ? ", \(Length.feetAndInches(distance)) from the plan's place" : "")
     }
 
-    /// "takes its run's finish, Hale Navy", for an added feature that does.
+    /// "takes its run's finish, Hale Navy", or "keeps its finish from Kitchen, Hale Navy" for one moved from another
+    /// room, for an added feature that does.
     public static func finishTaken(by featureID: String, in plan: RoomUpdatePlan) -> String? {
-        plan.finishesTaken[featureID].map { "takes its run's finish, \($0)" }
+        if let kept = plan.finishesKept[featureID] { return "keeps its finish from \(kept)" }
+        return plan.finishesTaken[featureID].map { "takes its run's finish, \($0)" }
     }
 
     private static func feature(_ outcome: RoomUpdatePlan.FeatureOutcome, in plan: RoomUpdatePlan) -> String? {

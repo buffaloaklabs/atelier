@@ -46,7 +46,9 @@ public struct PreparedSurfaceImage: Sendable, Equatable {
 /// The seam an image is decoded, turned upright, reduced and re-encoded behind (decision 822), so `AtelierStudio`
 /// imports no ImageIO: the app sets `AtelierStudioUI`'s `SurfaceImagePreparer`, and tests a stand-in.
 public protocol SurfaceImagePreparing: Sendable {
-    func prepare(_ source: SurfaceImageSource) throws(SurfaceImageError) -> PreparedSurfaceImage
+    /// Asynchronous so a stand-in can wait without blocking a thread (decision 1507); the live one reads and encodes in
+    /// one step, so call it off the main actor.
+    func prepare(_ source: SurfaceImageSource) async throws(SurfaceImageError) -> PreparedSurfaceImage
 }
 
 /// A preparer that gives back what it was given, or throws it.

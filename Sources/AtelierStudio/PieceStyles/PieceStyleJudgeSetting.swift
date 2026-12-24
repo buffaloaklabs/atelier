@@ -32,7 +32,8 @@ public struct PieceStyleJudgeSetting: @unchecked Sendable {
     /// Why the stored choice judges nothing, a sentence, when it is not one of `available`; `nil` otherwise.
     public func unusableChoice(among available: [String]) -> String? {
         guard let name = storedModel, !available.contains(name) else { return nil }
-        return "\(name) cannot judge a style from a photo, so nothing is judged until another model is chosen."
+        return "\(ModelNameText.readable(name)) cannot judge a style from a photo, so nothing is judged until another "
+            + "model is chosen."
     }
 
     public func choose(_ name: String) {

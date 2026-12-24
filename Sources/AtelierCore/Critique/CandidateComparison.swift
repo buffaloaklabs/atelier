@@ -68,7 +68,7 @@ public enum CandidateComparison {
         (report.ignores ?? []).filter { $0.outcome == .ignored && $0.identity.closetID == nil }.map { ignore in
             let subject = ignore.identity.subjectIDs
             return "The owner accepted: \(RuleCatalog.displayName(of: ignore.identity.ruleID)) "
-                + (subject.isEmpty ? "for the layout" : "on \(subject.joined(separator: ", "))")
+                + (subject.isEmpty ? "for the layout" : "on \(subject.map(QuotedName.id).joined(separator: ", "))")
         }
     }
 

@@ -39,9 +39,10 @@
             }
         }
 
-        /// `claude-code:claude-opus-5-5  subscription  concurrency 3`, as `atelier models list` prints it.
+        /// "Claude Opus 5.5  subscription  concurrency 3": a line of `atelier models list` with the name in words
+        /// (decision 1495).
         static func line(_ model: ModelChoice) -> String {
-            "\(model.name)  \(model.billing)  concurrency \(model.concurrency)"
+            "\(ModelNameText.readable(model.name))  \(model.billing)  concurrency \(model.concurrency)"
         }
     }
 
@@ -65,8 +66,8 @@
         }
     }
 
-    /// A model in a popup: "name · billing".
+    /// A model in a popup: "Claude Opus 5.5 · subscription".
     func modelLabel(_ model: ModelChoice) -> String {
-        "\(model.name) · \(model.billing)"
+        "\(ModelNameText.readable(model.name)) · \(model.billing)"
     }
 #endif

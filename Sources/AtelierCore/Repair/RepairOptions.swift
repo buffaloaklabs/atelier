@@ -31,6 +31,10 @@ public struct RepairOptions: Codable, Sendable, Equatable {
     /// the solver passes `true` under a profile that `allowsAngledFurniture`. The set needs nothing of the profile but
     /// that flag, so the options carry the flag, not the profile.
     public var extraYaws: Bool
+    /// The items the caller locked for this repair alone, to leave them where they stand in a closet, though the owner
+    /// did not lock them: a rejection then says so instead of calling them locked (decision 1476). Never written to a
+    /// file, and it changes no result but those words.
+    public var heldItemIDs: Set<String> = []
 
     public init(
         maximumPasses: Int = 8,

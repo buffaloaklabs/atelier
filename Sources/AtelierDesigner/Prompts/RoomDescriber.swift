@@ -16,7 +16,7 @@ public enum RoomDescriber {
         let outline = room.outlinePolygon
         let bounds = outline.boundingBox
         var lines = [
-            "\(room.name) (\(words(room.roomType))): \(PromptFormat.meters(bounds.width)) wide along x by "
+            "\(QuotedName.id(room.name)) (\(words(room.roomType))): \(PromptFormat.meters(bounds.width)) wide along x by "
                 + "\(PromptFormat.meters(bounds.depth)) deep along z, from \(PromptFormat.point(bounds.min)) to "
                 + "\(PromptFormat.point(bounds.max)); ceiling \(PromptFormat.meters(room.ceilingHeight)); "
                 + "floor area \(PromptFormat.number(outline.area)) square meters.",
@@ -30,7 +30,7 @@ public enum RoomDescriber {
         lines +=
             room.openings.isEmpty ? ["- none"] : room.openings.map { openingLine($0, in: room, constants: constants) }
         if let mainEntryID = room.mainEntryID {
-            lines.append("Main entry: \(mainEntryID).")
+            lines.append("Main entry: \(QuotedName.id(mainEntryID)).")
         }
         lines += ["", "Fixed features (nothing may be placed on one that blocks the floor):"]
         lines += room.fixedFeatures.isEmpty ? ["- none"] : featureLines(room)
@@ -59,7 +59,7 @@ public enum RoomDescriber {
                     hinge + open * sector.radius,
                 ]
                 lines.append(
-                    "- \(opening.id) swing, hinged at \(PromptFormat.point(hinge)), radius "
+                    "- \(QuotedName.id(opening.id)) swing, hinged at \(PromptFormat.point(hinge)), radius "
                         + "\(PromptFormat.meters(sector.radius)), sweeping from yaw "
                         + "\(PromptFormat.degrees(PromptFormat.yaw(facing: closed))) (closed) to yaw "
                         + "\(PromptFormat.degrees(PromptFormat.yaw(facing: open))) (open); the quarter circle lies "
@@ -70,14 +70,14 @@ public enum RoomDescriber {
                 let area = DoorApproachClearRule.approachArea(of: opening, in: room, depth: constants.doorApproachDepth)
             {
                 lines.append(
-                    "- \(opening.id) approach, \(PromptFormat.meters(constants.doorApproachDepth)) deep: "
+                    "- \(QuotedName.id(opening.id)) approach, \(PromptFormat.meters(constants.doorApproachDepth)) deep: "
                         + PromptFormat.points(area.vertices))
             }
         }
         for feature in room.fixedFeatures where feature.kind == .fireplace {
             let area = FireplaceClearRule.clearArea(of: feature, in: room, clearance: constants.fireplaceClearance)
             lines.append(
-                "- \(feature.id) clearance, \(PromptFormat.meters(constants.fireplaceClearance)) deep: "
+                "- \(QuotedName.id(feature.id)) clearance, \(PromptFormat.meters(constants.fireplaceClearance)) deep: "
                     + PromptFormat.points(area.vertices))
         }
         for window in room.openings where window.kind == .window {
@@ -85,7 +85,7 @@ public enum RoomDescriber {
                 continue
             }
             lines.append(
-                "- \(window.id) (sill \(PromptFormat.meters(window.sillHeight)); nothing here taller than "
+                "- \(QuotedName.id(window.id)) (sill \(PromptFormat.meters(window.sillHeight)); nothing here taller than "
                     + "\(PromptFormat.meters(window.sillHeight + constants.windowSillAllowance))), "
                     + "\(PromptFormat.meters(constants.windowZoneDepth)) deep: " + PromptFormat.points(area.vertices))
         }
@@ -93,19 +93,20 @@ public enum RoomDescriber {
     }
 
     private static func wallLine(_ wall: Wall) -> String {
-        "- \(wall.id): from \(PromptFormat.point(wall.start)) to \(PromptFormat.point(wall.end)), length "
+        "- \(QuotedName.id(wall.id)): from \(PromptFormat.point(wall.start)) to \(PromptFormat.point(wall.end)), length "
             + "\(PromptFormat.meters(wall.length)); the room lies toward \(PromptFormat.direction(wall.inwardNormal)); "
             + "faces the room at yaw \(PromptFormat.degrees(PromptFormat.yaw(facing: wall.inwardNormal)))"
     }
 
     private static func openingLine(_ opening: Opening, in room: Room, constants: RuleConstants) -> String {
         guard let span = opening.segment(in: room) else {
-            return "- \(opening.id), a \(words(opening, constants: constants)) on unknown wall \(opening.wallID)"
+            return
+                "- \(QuotedName.id(opening.id)), a \(words(opening, constants: constants)) on unknown wall \(QuotedName.id(opening.wallID))"
         }
         var line =
-            "- \(opening.id), a \(words(opening, constants: constants)) in \(opening.wallID): from \(PromptFormat.point(span.a)) to "
+            "- \(QuotedName.id(opening.id)), a \(words(opening, constants: constants)) in \(QuotedName.id(opening.wallID)): from \(PromptFormat.point(span.a)) to "
             + "\(PromptFormat.point(span.b)) (offset \(PromptFormat.meters(opening.offset)) from the start of "
-            + "\(opening.wallID)), width \(PromptFormat.meters(opening.width)), sill "
+            + "\(QuotedName.id(opening.wallID))), width \(PromptFormat.meters(opening.width)), sill "
             + "\(PromptFormat.meters(opening.sillHeight)), head \(PromptFormat.meters(opening.sillHeight + opening.height))"
         if opening.isDoor {
             line += "; " + swing(of: opening, span: span)
@@ -154,7 +155,7 @@ public enum RoomDescriber {
     }
 
     private static func featureLine(_ feature: FixedFeature) -> String {
-        "- \(feature.id), \(aWords(feature.kind))"
+        "- \(QuotedName.id(feature.id)), \(aWords(feature.kind))"
             + standing(feature, blocks: feature.blocksFloor ? "blocks the floor" : "does not block the floor")
             + ": \(corners(feature.footprint)); its \(front(feature.footprint))."
     }
@@ -163,7 +164,7 @@ public enum RoomDescriber {
         let like = stretch.members[0]
         let walls = stretch.wallIDs(in: room)
         return "- \(stretch.names), \(stretch.members.count) \(like.kind.pluralWords) in a run"
-            + (walls.isEmpty ? "" : " along \(PromptFormat.list(walls))")
+            + (walls.isEmpty ? "" : " along \(PromptFormat.list(walls.map(QuotedName.id)))")
             + standing(like, blocks: like.blocksFloor ? "block the floor" : "do not block the floor")
             + ": \(corners(stretch.box)); their \(front(stretch.box))."
     }

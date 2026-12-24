@@ -125,6 +125,25 @@ public enum QuotedName {
     public static let maximumLength = 80
     static let dropped: Set<Character> = ["#", "`", "*", "_", "[", "]", "<", ">", "|", "~", "\\"]
 
+    /// An item's, zone's, wall's, opening's or feature's ID, or a room's name, as a prompt writes it: on one line, without
+    /// control or format characters, its double quotes made single, and otherwise whole, since a model answers with the ID.
+    /// A plain ID is unchanged (decision 1501).
+    public static func id(_ id: String) -> String {
+        clean(id, maximumLength: .max, dropping: [])
+    }
+
+    /// `text`, a sentence that may quote an ID, unchanged when it holds no line break and no control or format
+    /// character, else cleaned as an ID is, so it cannot start a line of its own (decision 1501).
+    public static func line(_ text: String) -> String {
+        let breaks = text.unicodeScalars.contains {
+            switch $0.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator: true
+            default: false
+            }
+        }
+        return breaks ? id(text) : text
+    }
+
     /// `dropping` is the characters dropped besides control and format characters; `nil` drops `dropped`.
     public static func clean(
         _ text: String, maximumLength: Int = QuotedName.maximumLength, dropping: Set<Character>? = nil

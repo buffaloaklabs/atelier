@@ -21,6 +21,7 @@
                     case .piece(let pieceID, let piece): pieceContent(pieceID, piece)
                     case .gap(let gap): gapContent(gap)
                     }
+                    ForEach(row.inactivePins, id: \.itemID) { inactivePin($0) }
                     if !row.sizeUnknown.isEmpty { sizeUnknownHeading }
                 }
             }
@@ -207,6 +208,23 @@
             }
         }
 
+        // MARK: Pins with no effect
+
+        /// A pin that has no effect now, why, and Unpin, which clears it alone (decision 1487).
+        private func inactivePin(_ pin: InactivePin) -> some View {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Label(ProductPlanText.inactivePin(pin), systemImage: "pin.slash")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button("Unpin") { model.unpinProduct(item: pin.itemID, row: row.id) }
+                    .controlSize(.small)
+                    .disabled(state.awaitsPlan)
+                    .help(waiting ?? "Forget this pin on \(pin.itemID)")
+            }
+        }
+
         // MARK: Size unknown
 
         /// "Size unknown (3)", which opens the products under the row, and, while it is closed, how many are being
@@ -311,7 +329,8 @@
                 .help(
                     state.awaitsPlan
                         ? ProductPlanText.awaitsPlan
-                        : state.profile.map { "Hide this product for \($0.title)" } ?? "Hide this product")
+                        : state.profile.map { "Hide this product for \(PieceStyleText.title(of: $0, starts: false))" }
+                            ?? "Hide this product")
         }
     }
 

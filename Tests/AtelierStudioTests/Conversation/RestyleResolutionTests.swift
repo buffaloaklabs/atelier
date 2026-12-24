@@ -75,6 +75,14 @@ struct RestyleResolutionTests {
         #expect(proposals.first?.requested == .restyle(instruction: "make it calmer"))
     }
 
+    /// The owner's personal profile is "your taste" on the card (decision 1496).
+    @Test func thePersonalProfileIsYourTaste() async throws {
+        var context = try context(sofaPiece: nil, pieces: [])
+        let index = try #require(context.profiles.firstIndex { $0.id == "japandi" })
+        context.profiles[index].kind = .personal
+        #expect(try await proposals(context).first?.title == "Use your taste")
+    }
+
     @Test func offPiecesGetASecondProposal() async throws {
         let harbor = try Self.harbor(Self.judged(["japandi": .off]))
         let low = Self.lowSofa(Self.chosen(typical: ["japandi"]))

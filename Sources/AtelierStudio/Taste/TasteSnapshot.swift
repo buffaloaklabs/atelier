@@ -55,7 +55,8 @@ public struct TasteSnapshot: Codable, Sendable, Equatable {
 /// How the log and the ratings name a house.
 public enum TasteHouseKey {
     /// The first 16 hexadecimal characters of the SHA-256 of the house's name, so the log holds no house's name. A
-    /// house has no ID, so a renamed one has a new key (decision 1243).
+    /// house has no ID, so a renamed one has a new key (decision 1243), to which the studio moves its ratings and its
+    /// part of the log (decision 1481).
     public static func of(houseName: String) -> String {
         String(SHA256Digest.hex(of: Data(houseName.utf8)).prefix(16))
     }

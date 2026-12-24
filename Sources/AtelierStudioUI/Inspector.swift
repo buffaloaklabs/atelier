@@ -374,7 +374,7 @@
     }
 
     /// The Room section's Built-ins group (decision 1377): what the bodies of each run's cabinets are finished in, by
-    /// kind, and of each other finished feature. Nothing in a room with none.
+    /// kind, and of each other feature but a bare vent or outlet. Nothing in a room with none.
     struct BuiltInRows: View {
         let model: StudioModel
         let room: Room

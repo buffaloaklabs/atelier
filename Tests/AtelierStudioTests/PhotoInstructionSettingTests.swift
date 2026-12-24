@@ -55,4 +55,23 @@ final class PhotoInstructionSettingTests {
         setting.turnOff()
         #expect(!setting.isOff)
     }
+
+    /// A choice no longer offered is named in words in each setting's sentence, and stored as it was (decision 1495).
+    @Test func anUnusableChoiceIsNamedInWords() throws {
+        let suite = "PhotoInstructionSettingTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let name = "claude-code:claude-sonnet-5-5"
+        PhotoInstructionSetting(defaults: defaults).choose(name)
+        PieceStyleJudgeSetting(defaults: defaults).choose(name)
+        EditParserSetting(defaults: defaults).choose(name)
+        let sentences = [
+            PhotoInstructionSetting(defaults: defaults).unusableChoice(among: ["codex"]),
+            PieceStyleJudgeSetting(defaults: defaults).unusableChoice(among: ["codex"]),
+            EditParserSetting(defaults: defaults).unusableChoice(among: ["codex"]),
+        ]
+        #expect(sentences.allSatisfy { $0?.hasPrefix("Claude Sonnet 5.5 ") == true }, "\(sentences)")
+        #expect(PhotoInstructionSetting(defaults: defaults).storedModel == name)
+        #expect(PieceStyleJudgeSetting(defaults: defaults).storedModel == name)
+    }
 }

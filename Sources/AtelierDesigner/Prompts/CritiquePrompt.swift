@@ -76,7 +76,7 @@ public enum CritiquePrompt {
                     id: "feedback", title: "What became of your last revisions",
                     body: "Your last review of this candidate proposed revisions. Each was applied or refused as "
                         + "follows; correct a refused one if it is still wanted.\n"
-                        + candidate.feedback.map { "- \($0)" }.joined(separator: "\n")))
+                        + candidate.feedback.map { "- \(QuotedName.line($0))" }.joined(separator: "\n")))
         }
         sections.append(
             PromptSection(

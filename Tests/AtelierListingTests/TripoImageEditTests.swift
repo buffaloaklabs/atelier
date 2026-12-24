@@ -481,8 +481,8 @@
             let error = await failure { () throws(GenerationError) in
                 _ = try await client(transport).waitForEdit(Self.submitted, into: folder)
             }
-            guard case .rejected(code, _) = error else {
-                Issue.record("expected a refusal, got \(String(describing: error))")
+            guard case .checkFailed(code, _) = error else {
+                Issue.record("expected a refused check, got \(String(describing: error))")
                 return
             }
             #expect(transport.requests.count == 1)
@@ -545,7 +545,7 @@
             #expect(answers.requests.count == (whileChecking ? 1 : 2))
         }
 
-        @Test(arguments: 1..<TripoClient.editDownloadTries)
+        @Test(arguments: 1..<TripoClient.downloadTries)
         func aDownloadThatFailsAndThenAnswersKeepsTheEdit(failures: Int) async throws {
             for failing in Self.passing {
                 let transport = paidEdit(
@@ -573,7 +573,7 @@
             } catch ListingFailure.photoEdit(.downloadFailed(let reason), submitted: true) {
                 #expect(reason.contains("made-up reset for [address]") && !reason.contains("made-up-signature"))
             }
-            #expect(count(Self.image, in: transport) == TripoClient.editDownloadTries)
+            #expect(count(Self.image, in: transport) == TripoClient.downloadTries)
             #expect(spending.settled.isEmpty && spending.released == 0)
         }
 

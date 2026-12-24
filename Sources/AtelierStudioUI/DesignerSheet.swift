@@ -173,7 +173,8 @@
         static func stage(_ stage: DesignRunState.Stage, model: String, now: Date) -> String {
             switch stage {
             case .queued: "Waiting"
-            case .calling(let since): "Asking \(model) · \(elapsed(now.timeIntervalSince(since)))"
+            case .calling(let since):
+                "Asking \(ModelNameText.readable(model)) · \(elapsed(now.timeIntervalSince(since)))"
             case .solving: "Placing with the solver"
             case .repairing: "Repairing"
             case .saved(let isValid, _): isValid ? "Saved" : "Saved · INVALID"

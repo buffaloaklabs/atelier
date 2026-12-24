@@ -355,6 +355,47 @@ struct TasteLogTests {
 
     // MARK: - The learned targets
 
+    /// A renamed house's own rooms move, in the ratings and in the log; another house of the same name keeps its rooms,
+    /// and every line this build cannot read stays as it is (decision 1481).
+    @Test func aRenamedHousesRecordsMoveToItsNewKey() throws {
+        let folder = try missingFolder()
+        let log = TasteLog(directory: folder)
+        let old = TasteHouseKey.of(houseName: "Made-up House")
+        let new = TasteHouseKey.of(houseName: "Elm Street")
+        func entry(_ stars: Int, after seconds: Double = 0) -> TasteRatings.Entry {
+            TasteRatings.Entry(
+                stars: stars, note: "", digest: "made-up", ratedAt: Self.date.addingTimeInterval(seconds))
+        }
+        try log.setRating(entry(4), forKey: "\(old)/living-rect/good")
+        try log.setRating(entry(2), forKey: "\(old)/den/good")
+        // The house had the new name once before: the later rating of each layout stays.
+        try log.setRating(entry(1, after: -60), forKey: "\(new)/living-rect/good")
+        try log.setRating(entry(5, after: 60), forKey: "\(new)/living-rect/no-lamps")
+        try log.setRating(entry(3), forKey: "\(old)/living-rect/no-lamps")
+        let note = #"it said "house":"\#(old)""#
+        let quoting = Self.event(.rated(TasteEvent.Rating(stars: 4, note: note, snapshot: Self.snapshot)))
+        try log.append(quoting)
+        try log.append(Self.event(room: "den"))
+        let choices = folder.appending(path: "choices.jsonl")
+        try appendText("not JSON\n", to: choices)
+
+        try log.renameHouse(from: old, to: new, rooms: ["living-rect"])
+        #expect(
+            try log.ratings().ratings == [
+                "\(new)/living-rect/good": entry(4), "\(new)/living-rect/no-lamps": entry(5, after: 60),
+                "\(old)/den/good": entry(2),
+            ])
+        var moved = quoting
+        moved.house = new
+        #expect(try log.events() == TasteEventsRead(events: [moved, Self.event(room: "den")], skipped: 1))
+        #expect(try String(contentsOf: choices, encoding: .utf8).hasSuffix("\nnot JSON\n"))
+
+        // Nothing of the house left: neither file is written.
+        let before = try Data(contentsOf: choices)
+        try log.renameHouse(from: old, to: new, rooms: ["living-rect"])
+        #expect(try Data(contentsOf: choices) == before)
+    }
+
     private static let learned: LearnedTargets = {
         let lowness = Tendency(measure: .lowness, minimum: 0.6, maximum: nil)
         let plants = Tendency(measure: .plants, minimum: 1, maximum: nil)

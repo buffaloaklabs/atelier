@@ -71,6 +71,32 @@ struct StyleFitTextTests {
         #expect(rows[2].reading == "n/a" && rows[2].statusText == "nothing to measure" && rows[2].missText == nil)
     }
 
+    /// A reading that misses its target by less than the words show says which side it is on (decision 1486).
+    @Test func aMissThatRoundsAwayIsStillSaid() {
+        func row(_ measure: TendencyMeasure, _ value: Double, minimum: Double?, maximum: Double?, miss: Double)
+            -> StyleFitText.Row
+        {
+            let target = Tendency(measure: measure, minimum: minimum, maximum: maximum)
+            return StyleFitText.rows(
+                ProfileFit(
+                    profileID: "made-up",
+                    readings: [
+                        TendencyReading(measure: measure, value: value, target: target, inside: false, miss: miss)
+                    ],
+                    inside: 0, targeted: 1, share: 0, miss: miss))[0]
+        }
+        let under = row(.symmetry, 0.848, minimum: 0.85, maximum: nil, miss: 0.002)
+        #expect(under.target == "at least 85%" && under.reading == "just under 85%")
+        #expect(under.missText == "miss under 0.01")
+        let over = row(.symmetry, 0.752, minimum: 0.45, maximum: 0.75, miss: 0.002)
+        #expect(over.target == "45% to 75%" && over.reading == "just over 75%")
+        let count = row(.plants, 1.499, minimum: 1.5, maximum: nil, miss: 0.001)
+        #expect(count.target == "at least 1.5" && count.reading == "just under 1.50")
+        // One the words tell apart is written as it was.
+        let plain = row(.symmetry, 0.84, minimum: 0.85, maximum: nil, miss: 0.01)
+        #expect(plain.reading == "84%" && plain.missText == "miss 0.01")
+    }
+
     /// Every reading has a name in words, not its ID, and no two share one.
     @Test func everyReadingHasANameInWords() {
         let names = TendencyMeasure.allCases.map(StyleFitText.name(of:))

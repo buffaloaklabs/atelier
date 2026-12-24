@@ -18,8 +18,13 @@ extension SuggestionsCommand {
     }
 
     /// Counts in the ledger the calls of any pass that ended before its summary, a crash, and marks them counted.
+    /// Each is held while it is counted, so of passes started together one counts it (decision 1480).
     static func summarizeCrashedPasses(_ store: SuggestionStore, ledger: BudgetLedger, console: Console) async throws {
         for log in SuggestionPassLog.unsummarized(in: store) {
+            guard let hold = try? log.hold() else { continue }
+            defer { hold.release() }
+            // Another pass may have counted it between the listing and the hold.
+            guard let info = try log.info(), !info.summarized else { continue }
             try await summarize(
                 log, ledger: ledger, note: "suggestions index \(log.folder.lastPathComponent), counted late")
             console.output("Counted \(log.folder.lastPathComponent)'s calls, left uncounted when it stopped.")

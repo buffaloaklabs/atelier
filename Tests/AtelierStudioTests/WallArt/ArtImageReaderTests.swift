@@ -59,9 +59,9 @@ enum ArtPhotos {
 
 /// Reading a photo of wall art into a candidate, and cropping it to the bytes to store (decision 1196).
 struct ArtImageReaderTests {
-    @Test func aPhotoOnAPlainMarginIsFound() throws {
+    @Test func aPhotoOnAPlainMarginIsFound() async throws {
         let image = MadeUpArtwork.photo(size: ArtPhotos.size, art: ArtPhotos.art, frame: 12)
-        let result = ArtPhotos.reader().candidate(
+        let result = await ArtPhotos.reader().candidate(
             from: .data(ArtPhotos.encoded(image), name: "Harbor Print.png"), pageIndex: 3)
         let candidate = try result.get()
         #expect(candidate.finding.whole == nil)
@@ -72,8 +72,8 @@ struct ArtImageReaderTests {
         #expect(candidate.prepared.pixelWidth == 600 && candidate.prepared.pixelHeight == 650)
     }
 
-    @Test func notAnImageIsRefusedInWords() {
-        let result = ArtPhotos.reader().candidate(
+    @Test func notAnImageIsRefusedInWords() async {
+        let result = await ArtPhotos.reader().candidate(
             from: .data(Data("<html><body>Not found</body></html>".utf8), name: "print.png"))
         #expect(result == .failure(.notAnImage(name: "print.png")))
         if case .failure(let error) = result {
@@ -81,7 +81,7 @@ struct ArtImageReaderTests {
         }
     }
 
-    @Test func unreadableFilesAreSkipped() throws {
+    @Test func unreadableFilesAreSkipped() async throws {
         let folder = try ArtPhotos.folder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let good = MadeUpArtwork.photo(size: ArtPhotos.size, art: ArtPhotos.art)
@@ -91,32 +91,33 @@ struct ArtImageReaderTests {
             folder.appending(path: "missing.png"),
             try ArtPhotos.write(ArtPhotos.encoded(good), named: "good.png", in: folder),
         ]
-        let candidates = ArtPhotos.reader().candidates(files: files, width: nil, height: nil)
+        let candidates = await ArtPhotos.reader().candidates(files: files, width: nil, height: nil)
         #expect(candidates.count == 1)
         #expect(candidates.first?.name == "good")
         #expect(candidates.first?.pageIndex == 3)
     }
 
-    @Test func aWholeCropStoresThePreparedBytesUnchanged() throws {
+    @Test func aWholeCropStoresThePreparedBytesUnchanged() async throws {
         let image = MadeUpArtwork.poster(size: (width: 400, height: 500))
         let reader = ArtPhotos.reader()
-        let candidate = try reader.candidate(from: .data(ArtPhotos.encoded(image), name: "poster.png")).get()
+        let candidate = try await reader.candidate(from: .data(ArtPhotos.encoded(image), name: "poster.png")).get()
         let whole = SurfaceTile.PixelRect(x: 0, y: 0, width: 400, height: 500)
         #expect(try reader.cropped(candidate, to: whole).get() == candidate.prepared)
     }
 
-    @Test func aCropIsReencodedInItsFormat() throws {
+    @Test func aCropIsReencodedInItsFormat() async throws {
         let image = MadeUpArtwork.photo(size: ArtPhotos.size, art: ArtPhotos.art)
         let crop = SurfaceTile.PixelRect(x: 140, y: 90, width: 320, height: 470)
         let reader = ArtPhotos.reader()
-        let candidate = try reader.candidate(from: .data(ArtPhotos.encoded(image), name: "print.png")).get()
+        let candidate = try await reader.candidate(from: .data(ArtPhotos.encoded(image), name: "print.png")).get()
         let stored = try reader.cropped(candidate, to: crop).get()
         #expect(StandInSwatchImageCoder().decode(stored.bytes) == image.cropped(crop))
         #expect(stored.fileExtension == .png)
         #expect(stored.pixelWidth == 320 && stored.pixelHeight == 470)
 
         let jpegReader = ArtPhotos.reader(fileExtension: .jpg)
-        let jpegCandidate = try jpegReader.candidate(from: .data(ArtPhotos.encoded(image), name: "print.jpg")).get()
+        let jpegCandidate = try await jpegReader.candidate(from: .data(ArtPhotos.encoded(image), name: "print.jpg"))
+            .get()
         let jpegStored = try jpegReader.cropped(jpegCandidate, to: crop).get()
         #expect(jpegStored.fileExtension == .jpg)
         #expect(StandInSwatchImageCoder().decode(jpegStored.bytes) == image.cropped(crop))
@@ -142,23 +143,23 @@ struct ArtImageReaderTests {
 
     /// A crop of a JPEG photo is encoded by `jpeg(_:)`, never `png(_:)`, and a PNG's by `png(_:)` (decision 1196),
     /// which the stand-in coder, writing one format for both, cannot tell apart.
-    @Test func aJpegCropIsEncodedAsAJpeg() throws {
+    @Test func aJpegCropIsEncodedAsAJpeg() async throws {
         let image = MadeUpArtwork.photo(size: ArtPhotos.size, art: ArtPhotos.art)
         let crop = SurfaceTile.PixelRect(x: 140, y: 90, width: 320, height: 470)
         for (fileExtension, expected) in [(SurfaceImage.FileExtension.jpg, "jpeg"), (.png, "png")] {
             let coder = RecordingCoder()
             let reader = ArtImageReader(preparer: PassThroughPreparer(fileExtension: fileExtension), coder: coder)
-            let candidate = try reader.candidate(from: .data(ArtPhotos.encoded(image), name: "print")).get()
+            let candidate = try await reader.candidate(from: .data(ArtPhotos.encoded(image), name: "print")).get()
             let stored = try reader.cropped(candidate, to: crop).get()
             #expect(stored.fileExtension == fileExtension)
             #expect(coder.encoded == [expected])
         }
     }
 
-    @Test func aCropOutsideTheImageIsClampedNeverRefusedOrCrashed() throws {
+    @Test func aCropOutsideTheImageIsClampedNeverRefusedOrCrashed() async throws {
         let image = MadeUpArtwork.photo(size: ArtPhotos.size, art: ArtPhotos.art)
         let reader = ArtPhotos.reader()
-        let candidate = try reader.candidate(from: .data(ArtPhotos.encoded(image), name: "print.png")).get()
+        let candidate = try await reader.candidate(from: .data(ArtPhotos.encoded(image), name: "print.png")).get()
 
         // Reaching past every border: the whole image, its bytes unchanged.
         let past = SurfaceTile.PixelRect(x: -50, y: -40, width: 10_000, height: 10_000)

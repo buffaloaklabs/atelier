@@ -208,6 +208,8 @@ public actor ListingJob {
     var workFolder: URL { folder.withLock { $0 } }
     private let now: @Sendable () -> Date
     var review: ListingReview?
+    /// What the extraction read of the page, for `wallArtReview(of:)`.
+    private var extracted: PieceFormProposal?
     private var droppedIdentifiers: [ProductIdentifier]?
     /// The last generation offered, which `confirm(photo:)` reads.
     var lastOffer: GenerationOffer?
@@ -277,7 +279,19 @@ public actor ListingJob {
         }
         let review = ListingReview(listing: listing, proposal: proposal, notes: notes, isWallArt: isWallArt)
         self.review = review
+        self.extracted = extracted
         return review
+    }
+
+    /// `review` taken as wall art's, as `read` reviews a page it knows is art, from what the page and the extraction
+    /// said: nothing is loaded, asked or spent (decision 1493). The job keeps its own review, so an offer taken as art
+    /// can be taken up again.
+    public func wallArtReview(of review: ListingReview) -> ListingReview {
+        guard !review.isWallArt else { return review }
+        return ListingReview(
+            listing: review.listing,
+            proposal: Self.wallArtProposal(review.proposal, listing: review.listing, extracted: extracted),
+            notes: review.notes + [ArtText.reviewLine], isWallArt: true)
     }
 
     /// The quote a typical wall art depth is proposed with.

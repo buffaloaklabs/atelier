@@ -270,10 +270,12 @@
             (playbook?.profiles ?? []).sorted { ($0.title, $0.id) < ($1.title, $1.id) }
         }
 
-        /// A style's title: the profile's, "No style" for none, or the ID when the playbook does not hold it.
+        /// A style's title: the profile's, "Your taste" for the owner's own (decision 1496), "No style" for
+        /// none, or the ID when the playbook does not hold it.
         func styleTitle(_ profileID: String?) -> String {
             guard let profileID else { return "No style" }
-            return designStyles.first { $0.id == profileID }?.title ?? profileID
+            return styleChoices.first { $0.id == profileID }.map { PieceStyleText.title(of: $0, starts: true) }
+                ?? profileID
         }
 
         /// Opens the Designer sheet with its defaults: the active layout's style checked, else No style; the first
@@ -328,7 +330,8 @@
         /// Starts the run the Designer sheet describes, closing the sheet. The run carries on when another room is
         /// selected; its layouts are added to the strip as they land, when their room is shown.
         func startDesign() async {
-            guard let sheet = designerSheet, sheet.missing(tally: callTally) == nil,
+            // Once a quit has begun no model call starts (decision 1505).
+            guard !isStoppingToQuit, let sheet = designerSheet, sheet.missing(tally: callTally) == nil,
                 designBlock(besides: .designer) == nil,
                 let designer, let openRoom
             else { return }
@@ -770,7 +773,7 @@
 
         /// Starts the critique the sheet describes, closing it.
         func startCritique() async {
-            guard let sheet = critiqueSheet, sheet.missing(tally: callTally) == nil,
+            guard !isStoppingToQuit, let sheet = critiqueSheet, sheet.missing(tally: callTally) == nil,
                 critiqueBlock(besides: .critique) == nil, let critic, let openRoom
             else { return }
             critiqueSheet = nil
@@ -872,21 +875,20 @@
             }
             if extractionTask != nil { return "A piece description is being read. Stop it and quit?" }
             if captureTask != nil { return "A capture is being processed into a model. Stop it and quit?" }
-            let generating = listingRows.contains { row in
+            var generating = false
+            // A retexture from a piece's sheet runs outside the import rows (decision 1494).
+            var retexturing = isRetexturingOpenModel
+            for row in listingRows {
                 switch row.phase {
-                case .generating, .retexturing: true
-                default: false
+                case .generating: generating = true
+                case .retexturing: retexturing = true
+                default: break
                 }
             }
-            if generating && isEditingAnyListingPhoto { return PhotoInstructionText.quitDuringBothLine }
-            if generating {
-                return
-                    "A model is being generated. Tripo finishes it and charges for it; Drawing Room downloads it the "
-                    + "next time you add this product, within 7 days. Quit anyway?"
-            }
-            if isEditingAnyListingPhoto {
-                return
-                    "Tripo is editing a photo and charges for it; Drawing Room does not download it later. Quit anyway?"
+            if let paid = PhotoInstructionText.quitLine(
+                generating: generating, retexturing: retexturing, editing: isEditingAnyListingPhoto)
+            {
+                return paid
             }
             if askTask != nil { return "A request to the designer is being read. Stop it and quit?" }
             if !listingTasks.isEmpty { return "A product page is being read. Stop it and quit?" }
@@ -897,7 +899,8 @@
 
         /// Stops the run and the extraction under way, waits for them (at most `bound`, about the longest a canceled
         /// call takes to end its CLIs), then ends every CLI left (`endChildProcesses`). The app always quits after it,
-        /// so from its start no paid generation, edit or retexture starts (`isStoppingToQuit`; decision 1341).
+        /// so from its start no paid generation, edit or retexture starts (`isStoppingToQuit`; decision 1341), and no
+        /// subscription call either (decision 1505).
         func stopEverything(bound: Duration = .seconds(12), endChildProcesses: @Sendable () async -> Void) async {
             quitStop = .stopping
             stopRun()
@@ -907,10 +910,22 @@
             let capture = captureTask
             capture?.cancel()
             // A page whose read is stopped here gives its place to none in line.
+            let unread = pageReadLine.waiting
             pageReadLine = GenerationLine()
+            // Those in line have no task to end them, so they end here as a stopped read does (decision 1484).
+            for id in unread {
+                let failure = ListingFailure.canceled
+                updateListingRow(id) {
+                    $0.phase = .failed(hint: ImportRowText.failureHint(failure), reason: failure.description)
+                }
+            }
+            stopAutoSizeReads()
             withdrawWaitingEdits()
             // A paid edit is canceled and waited for as a generation is, so its charge is counted (decision 1339).
-            let listings = Array(listingTasks.values) + listingPromptWork.values.compactMap(\.edit)
+            // So is a retexture from a piece's sheet, which no import holds (decision 1494).
+            let listings =
+                Array(listingTasks.values) + listingPromptWork.values.compactMap(\.edit)
+                + [retextureTask].compactMap { $0 }
             for task in listings { task.cancel() }
             let judging = stopStyleJudging()
             let asking = askTask

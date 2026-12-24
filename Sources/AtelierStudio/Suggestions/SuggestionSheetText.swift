@@ -54,7 +54,7 @@ public enum SuggestionSheetText {
     /// Under the title: the item's kind and size, and the style ranked under. "Sofa · 7′ 6½″ × 3′ 3½″ × 2′ 5½″ ·
     /// ranked for Japandi"; "… · no style" without one.
     public static func subtitle(item: PlacedItem, profile: DesignProfile?) -> String {
-        let style = profile.map { "ranked for \($0.title)" } ?? "no style"
+        let style = profile.map { "ranked for \(PieceStyleText.title(of: $0, starts: false))" } ?? "no style"
         return "\(ItemFactory.words(item.kind)) · \(SuggestionText.size(item.size)) · \(style)"
     }
 

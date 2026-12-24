@@ -58,6 +58,11 @@
             var phase: Phase = .asking
         }
 
+        /// Whether the retexture on screen, one from a piece's sheet, is with Tripo; an import's runs on its row.
+        var isRetexturingOpenModel: Bool {
+            if case .running? = retexture?.phase { true } else { false }
+        }
+
         /// Whether the placing step offers Retexture with Tripo…: the Mac's finish is shown and a retexturer is set.
         var canRetexturePlacing: Bool {
             guard listingServices?.retexturer != nil, let listing = captureSheet?.listing,

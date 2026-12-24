@@ -8,14 +8,15 @@ public enum SuggestionText {
     /// before Japandi changed; shares oak", "Not judged yet"; nil with no profile.
     public static func style(_ style: SuggestionStyle, profile: DesignProfile?) -> String? {
         guard let profile else { return nil }
+        let title = PieceStyleText.title(of: profile, starts: false)
         switch style {
-        case .typical: return "Typical of \(profile.title)"
-        case .compatible: return "Compatible with \(profile.title)"
-        case .off: return "Off \(profile.title)"
+        case .typical: return "Typical of \(title)"
+        case .compatible: return "Compatible with \(title)"
+        case .off: return "Off \(title)"
         case .fromMaterials(_, let shared):
             return shared.isEmpty
-                ? "Not judged for \(profile.title) yet"
-                : "Not judged for \(profile.title) yet; shares \(shared.joined(separator: ", "))"
+                ? "Not judged for \(title) yet"
+                : "Not judged for \(title) yet; shares \(shared.joined(separator: ", "))"
         case .unjudged: return "Not judged yet"
         case .noProfile: return nil
         }

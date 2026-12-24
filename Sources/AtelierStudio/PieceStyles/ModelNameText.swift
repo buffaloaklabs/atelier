@@ -28,6 +28,16 @@ public enum ModelNameText {
         return family + words.joined(separator: " ")
     }
 
+    /// `name` in a list with `names` (decision 1495): in words, followed by its vendor's prefix when another of them
+    /// reads the same, as "Claude Sonnet 5.5 (claude-api)".
+    public static func readable(_ name: String, among names: [String]) -> String {
+        let words = readable(name)
+        guard let prefix = name.split(separator: ":", maxSplits: 1).first, words != name,
+            names.contains(where: { $0 != name && readable($0) == words })
+        else { return words }
+        return "\(words) (\(prefix))"
+    }
+
     private static func isNumber(_ text: String) -> Bool {
         text.first?.isASCII == true && text.first?.isNumber == true
             && text.allSatisfy { $0.isASCII && ($0.isNumber || $0 == ".") }

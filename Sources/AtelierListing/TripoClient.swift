@@ -145,7 +145,7 @@
                 do throws(RequestFailure) {
                     answer = try await exchange(HTTPRequest(url: url), key: key)
                 } catch {
-                    guard error.isTransient else { throw error.error }
+                    guard error.isTransient else { throw Self.checkFailure(error.error) }
                 }
                 if let answer {
                     let state = try Self.state(in: answer)
@@ -167,18 +167,25 @@
             }
         }
 
+        /// `error` as a status check's: a refusal of the check is not one of the task, which Tripo accepted (decision
+        /// 1491).
+        private static func checkFailure(_ error: GenerationError) -> GenerationError {
+            if case .rejected(let code, let message) = error { return .checkFailed(code: code, message: message) }
+            return error
+        }
+
         /// What a status answer says of its task, which runs or has succeeded; one that ended otherwise, whose files
         /// are gone or that cannot be read throws.
         private static func state(in answer: [String: Any]) throws(GenerationError)
             -> (status: String, fraction: Double, data: [String: Any])
         {
             guard let data = answer["data"] as? [String: Any] else {
-                throw .rejected(
+                throw .checkFailed(
                     code: -1, message: "The task's status could not be read: Tripo's answer has no `data`.")
             }
             if data["files_expired"] as? Bool == true { throw .expired }
             guard let status = (data["status"] as? String)?.lowercased() else {
-                throw .rejected(
+                throw .checkFailed(
                     code: -1, message: "The task's status could not be read: Tripo's answer has no `data.status`.")
             }
             if ["failed", "cancelled", "canceled", "banned", "expired"].contains(status) {
@@ -205,8 +212,7 @@
                 throw .downloadFailed(error.localizedDescription)
             }
             do {
-                // The model's address is signed; the key is not sent with it.
-                try await transport.download(url, to: file, maximumBytes: Self.maximumModelBytes) { _ in }
+                try await downloadRetrying(url, to: file, maximumBytes: Self.maximumModelBytes)
             } catch {
                 if error == .canceled { throw .canceled }
                 throw .downloadFailed(error.description)
@@ -220,6 +226,28 @@
                 cost = detailedCost
             }
             return GeneratedModel(file: file, taskID: task.taskID, cost: cost, frontTurnDegrees: frontTurnDegrees)
+        }
+
+        /// How often a finished task's file is asked for in all, as long between tries as between status checks
+        /// (decisions 1421 and 1490).
+        static let downloadTries = 3
+
+        /// Downloads a finished task's file, trying again after a failure that may pass, `downloadTries` times in all.
+        /// Its address is signed, so the key is not sent with it.
+        func downloadRetrying(_ url: URL, to file: URL, maximumBytes: Int64) async throws(TransportError) {
+            for _ in 1..<Self.downloadTries {
+                do throws(TransportError) {
+                    return try await transport.download(url, to: file, maximumBytes: maximumBytes) { _ in }
+                } catch {
+                    guard Self.isTransient(error) else { throw error }
+                }
+                do {
+                    try await Task.sleep(for: pollInterval)
+                } catch {
+                    throw .canceled
+                }
+            }
+            try await transport.download(url, to: file, maximumBytes: maximumBytes) { _ in }
         }
 
         /// What Tripo says a finished task cost, its `cost_amount`; `nil` when it gives none, or one below zero.

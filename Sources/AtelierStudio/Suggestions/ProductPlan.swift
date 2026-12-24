@@ -127,13 +127,16 @@ public struct ProductPlanRow: Sendable, Identifiable {
     public var sizeUnknown: [SuggestionCandidate]
     /// Resize to Fit It (decision 1228): set on every `.noneWithinTolerance` row, nil on every other row.
     public var resize: ProductResizeCheck?
+    /// The pins of the row's items that have no effect now, in the items' order (decision 1487).
+    public var inactivePins: [InactivePin]
 
     public var id: String { itemIDs[0] }
     public var count: Int { itemIDs.count }
 
     public init(
         itemIDs: [String], kind: FurnitureKind, itemSize: ItemSize, content: Content,
-        sizeUnknown: [SuggestionCandidate] = [], resize: ProductResizeCheck? = nil
+        sizeUnknown: [SuggestionCandidate] = [], resize: ProductResizeCheck? = nil,
+        inactivePins: [InactivePin] = []
     ) {
         self.itemIDs = itemIDs
         self.kind = kind
@@ -141,6 +144,7 @@ public struct ProductPlanRow: Sendable, Identifiable {
         self.content = content
         self.sizeUnknown = sizeUnknown
         self.resize = resize
+        self.inactivePins = inactivePins
     }
 }
 
@@ -152,9 +156,10 @@ public struct ProductPlanTotal: Sendable, Equatable {
     public var proposed: Money
     /// The US dollar price of each placed piece the owner does not have yet, once per item (decision 1420).
     public var pieces: Money
-    /// Items, count-weighted, with no current US dollar price: another currency, no price, a missing piece, an expired
-    /// proposal.
+    /// Items, count-weighted, with no current price: no price, a missing piece, an expired proposal.
     public var unpricedItems: Int
+    /// Items, count-weighted, whose current price is in another currency, which is never converted (decision 1483).
+    public var otherCurrencyItems: Int
     /// Items, count-weighted, in gap rows.
     public var itemsWithoutProposal: Int
     /// Rows whose proposal is expired.
@@ -166,18 +171,54 @@ public struct ProductPlanTotal: Sendable, Equatable {
     public var excess: Money?
 
     public init(
-        amount: Money, proposed: Money, pieces: Money, unpricedItems: Int, itemsWithoutProposal: Int,
-        expiredProposals: Int, ownedItems: Int = 0, budget: Money?, excess: Money?
+        amount: Money, proposed: Money, pieces: Money, unpricedItems: Int, otherCurrencyItems: Int = 0,
+        itemsWithoutProposal: Int, expiredProposals: Int, ownedItems: Int = 0, budget: Money?, excess: Money?
     ) {
         self.amount = amount
         self.proposed = proposed
         self.pieces = pieces
         self.unpricedItems = unpricedItems
+        self.otherCurrencyItems = otherCurrencyItems
         self.itemsWithoutProposal = itemsWithoutProposal
         self.expiredProposals = expiredProposals
         self.ownedItems = ownedItems
         self.budget = budget
         self.excess = excess
+    }
+}
+
+/// A pin that has no effect in a plan, and why (decision 1487).
+public struct InactivePin: Sendable, Equatable {
+    public enum Reason: Sendable, Equatable {
+        /// Its source's terms, or its expiry, keep it from being shown.
+        case notShown
+        case dismissed
+        case offStyle
+        case overBudget
+        /// The item has a budget, and the product no US dollar price to hold against it.
+        case unpriced
+        case sizeUnknown
+        /// Another row's pin claimed it.
+        case pinnedElsewhere
+        /// The layout could not be checked with it, as one that fails a hard rule already.
+        case notChecked
+        case itemLocked
+        /// The row shares one product, and the pin of its earlier item comes first.
+        case behind(itemID: String)
+    }
+
+    /// The item it is pinned to.
+    public var itemID: String
+    public var productID: String
+    /// The product's name; `nil` when the product may not be shown or is no longer in the index.
+    public var name: String?
+    public var reason: Reason
+
+    public init(itemID: String, productID: String, name: String?, reason: Reason) {
+        self.itemID = itemID
+        self.productID = productID
+        self.name = name
+        self.reason = reason
     }
 }
 
