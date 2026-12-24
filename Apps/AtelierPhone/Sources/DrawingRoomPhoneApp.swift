@@ -23,7 +23,7 @@ struct DrawingRoomPhoneApp: App {
 }
 
 /// How the app starts. In the simulator, `--house <folder>` shows a house in a plain folder, with `--room <slug>` and
-/// `--look 3D` to open one, for screenshots of made-up houses.
+/// `--look 3D` to open one, for screenshots of made-up houses; `--missing <file name>` stands for a file still in iCloud.
 @MainActor
 enum PhoneLaunch {
     static func model() -> PhoneModel {
@@ -32,8 +32,9 @@ enum PhoneLaunch {
             if let folder = argument("--house") {
                 let defaults = UserDefaults(suiteName: "screenshots") ?? .standard
                 defaults.set(argument("--room"), forKey: "room")
-                let model = PhoneModel(
-                    source: FolderHouseSource(root: URL(filePath: folder)), defaults: defaults, sceneFolder: scenes)
+                let source = FolderHouseSource(root: URL(filePath: folder))
+                if let missing = argument("--missing") { source.unreachable = [missing] }
+                let model = PhoneModel(source: source, defaults: defaults, sceneFolder: scenes)
                 if let look = argument("--look").flatMap(PhoneModel.Look.init(rawValue:)) { model.show(look) }
                 return model
             }
