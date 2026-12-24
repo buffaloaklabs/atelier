@@ -414,6 +414,30 @@
             await model.waitForRun()
         }
 
+        /// Once a quit has begun, neither sheet's Start nor Read Description starts a call (decision 1505).
+        @Test func quittingStartsNoRunAndNoExtraction() async throws {
+            let designer = StandIn(["none": .layout("good")])
+            let model = await open(designer: designer, critic: StandInCriticUI(), extractor: GatedExtractor())
+            await model.stopEverything(endChildProcesses: {})
+            await start(model, styles: [nil])
+            #expect(model.designRun == nil)
+            await model.waitForRun()
+            #expect(designer.calls == 0)
+            model.dismissDesigner()
+            model.referenceVariant = "no-lamps"
+            model.openCritique()
+            model.critiqueSheet?.brief = "Movies."
+            await model.startCritique()
+            #expect(model.designRun == nil)
+            await model.waitForRun()
+            model.dismissCritique()
+            model.openNewPiece()
+            let reading = Task.immediate { await model.proposeFromDescription("A made-up sofa.", modelName: "made-up") }
+            #expect(model.pieceSheet?.isExtracting == false && model.extractionTask == nil)
+            reading.cancel()
+            model.extractionTask?.cancel()
+        }
+
         @Test func aStoppedExtractionIsNoLongerBeingRead() async throws {
             let extractor = GatedExtractor()
             let model = await open(extractor: extractor)

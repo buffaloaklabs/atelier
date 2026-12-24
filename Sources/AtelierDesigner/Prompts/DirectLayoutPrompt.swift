@@ -187,7 +187,8 @@ public enum DirectLayoutPrompt {
             if !note.typical.isEmpty { parts.append("typical of \(PromptFormat.list(note.typical))") }
             if !note.compatible.isEmpty { parts.append("compatible with \(PromptFormat.list(note.compatible))") }
             // The name is a product page's, quoted as data and cleaned again here (decision 1071).
-            return "- \(id): the person's \"\(QuotedName.clean(note.pieceName))\", \(parts.joined(separator: "; "))"
+            return
+                "- \(QuotedName.id(id)): the person's \"\(QuotedName.clean(note.pieceName))\", \(parts.joined(separator: "; "))"
         }
         guard !lines.isEmpty else { return nil }
         return PromptSection(
@@ -217,14 +218,16 @@ public enum DirectLayoutPrompt {
     static func keptLines(_ items: [PlacedItem], asksForZone: Bool = true) -> String {
         let lines = items.map { item in
             var line =
-                "- \(item.id): \(item.kind.rawValue) \"\(item.name)\", \(PromptFormat.number(item.size.width)) wide, "
+                "- \(QuotedName.id(item.id)): \(item.kind.rawValue) \"\(QuotedName.id(item.name))\", \(PromptFormat.number(item.size.width)) wide, "
                 + "\(PromptFormat.number(item.size.depth)) deep, \(PromptFormat.number(item.size.height)) high, center "
                 + "\(PromptFormat.point(item.position)), yaw \(String(format: "%.0f", item.yawDegrees)), mount "
                 + "\(item.mount.rawValue), elevation \(PromptFormat.meters(item.elevation)); footprint corners "
                 + PromptFormat.points(item.footprint.corners) + "; front edge from "
                 + "\(PromptFormat.point(item.footprint.frontEdge.a)) to \(PromptFormat.point(item.footprint.frontEdge.b))"
             if let zoneID = item.zoneID {
-                line += "; it belongs to zone \"\(zoneID)\"" + (asksForZone ? ", so include a zone with that ID" : "")
+                line +=
+                    "; it belongs to zone \"\(QuotedName.id(zoneID))\""
+                    + (asksForZone ? ", so include a zone with that ID" : "")
             }
             return line
         }

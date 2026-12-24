@@ -103,7 +103,7 @@
         /// already, as Judge Style's menu does (decision 1069). Each call goes through the judge, which counts it
         /// against the launch's budget and in the ledger.
         func startJudgeAllStyles(modelName: String) {
-            guard let question = judgeAllStylesQuestion, let judge = pieceStyleJudge,
+            guard !isStoppingToQuit, let question = judgeAllStylesQuestion, let judge = pieceStyleJudge,
                 judge.modelNames.contains(modelName)
             else { return }
             judgeAllStylesQuestion = nil

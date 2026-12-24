@@ -114,7 +114,7 @@
             model.surfaceImagePreparer = preparer
             newWallArtSheet(model)
             let older = Task { await model.setPieceSheetArt(from: .data(try bytes(photo), name: "older.png")) }
-            await Task.detached { preparer.waitUntilHeld() }.value
+            await preparer.waitUntilHeld()
             let poster = MadeUpArtwork.poster(size: (400, 500))
             await model.setPieceSheetArt(from: .data(try bytes(poster), name: "newer.png"))
             #expect(model.pieceSheet?.art?.candidates.first?.name == "newer")
@@ -188,8 +188,9 @@
             newWallArtSheet(model)
             let reader = ArtImageReader(preparer: ArtPassThroughPreparer(), coder: coder)
             let poster = MadeUpArtwork.poster(size: (400, 500))
-            let first = try reader.candidate(from: try photoSource()).get()
-            let second = try reader.candidate(from: .data(try bytes(poster), name: "poster.png"), pageIndex: 1).get()
+            let first = try await reader.candidate(from: try photoSource()).get()
+            let second = try await reader.candidate(from: .data(try bytes(poster), name: "poster.png"), pageIndex: 1)
+                .get()
             model.proposePieceSheetArt([first, second])
             #expect(model.pieceSheet?.art?.crop == first.finding.crop)
             model.choosePieceSheetArt(1)
@@ -458,23 +459,23 @@
         }
     }
 
-    /// `ArtPassThroughPreparer`, holding the source named `held` until released.
-    private final class GatedArtPreparer: SurfaceImagePreparing, @unchecked Sendable {
+    /// `ArtPassThroughPreparer`, holding the source named `held` until released, and no thread (decision 1507).
+    private struct GatedArtPreparer: SurfaceImagePreparing {
         private let held: String
-        private let holding = DispatchSemaphore(value: 0)
-        private let released = DispatchSemaphore(value: 0)
+        private let holding = StepGate()
+        private let released = StepGate()
 
         init(holding held: String) { self.held = held }
 
-        /// Blocks until the held source is being prepared; call it off the main actor.
-        func waitUntilHeld() { holding.wait() }
+        /// Returns once the held source is being prepared.
+        func waitUntilHeld() async { await holding.wait() }
 
-        func release() { released.signal() }
+        func release() { released.open() }
 
-        func prepare(_ source: SurfaceImageSource) throws(SurfaceImageError) -> PreparedSurfaceImage {
+        func prepare(_ source: SurfaceImageSource) async throws(SurfaceImageError) -> PreparedSurfaceImage {
             if source.displayName == held {
-                holding.signal()
-                released.wait()
+                holding.open()
+                await released.wait()
             }
             return try ArtPassThroughPreparer().prepare(source)
         }

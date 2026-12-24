@@ -285,7 +285,8 @@ extension GeneratedIntent {
     /// the call failed, the record is kept as it is and no solver runs. When the solver returns no layout, the result
     /// has no layout and its failure is `answer`, with a message giving the solver's reasons (the room's problem, the
     /// intent's problems, what was unplaced and which relations failed); `solverSeconds` is set whenever the solver
-    /// ran.
+    /// ran. Coverings or finishes that would make the best layout invalid are left out, with an issue at `/coverings` or
+    /// `/finishes`.
     public func solved(room: Room, options: SolverOptions = SolverOptions(), seed: UInt64 = 1) async -> SolvedIntent {
         var record = self.record
         func result(_ layout: Layout?, _ report: RuleReport?, dropped: [String]?) -> GeneratedLayout {
@@ -321,8 +322,20 @@ extension GeneratedIntent {
                 kind: .answer, message: "The solver placed no layout: \(Self.reasons(output, intent: intent))")
             return SolvedIntent(generated: result(nil, nil, dropped: nil), output: output)
         }
-        var finalLayout = convertedCoverings?.applying(to: best.layout) ?? best.layout
-        finalLayout = convertedFinishes?.applying(to: finalLayout) ?? finalLayout
+        var finalLayout = best.layout
+        // The proposals join a layout the solver has judged, so each is validated with it, as the direct path validates
+        // its whole answer. One that does not hold is left out, and the furniture kept (decision 1503).
+        func add(_ proposed: Layout?, at path: String) {
+            guard let proposed, proposed != finalLayout else { return }
+            do {
+                finalLayout = try proposed.validated(in: room)
+            } catch {
+                record.issues.append(
+                    ValidationIssue(path: path, problem: "The proposal was left out, since it is invalid: \(error)"))
+            }
+        }
+        add(convertedCoverings?.applying(to: finalLayout), at: "/coverings")
+        add(convertedFinishes?.applying(to: finalLayout), at: "/finishes")
         let report = RuleCatalog.standard.evaluate(room: room, layout: finalLayout, profile: profile)
         return SolvedIntent(generated: result(finalLayout, report, dropped: best.droppedItemIDs), output: output)
     }

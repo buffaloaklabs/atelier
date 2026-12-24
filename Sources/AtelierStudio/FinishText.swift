@@ -19,6 +19,11 @@ public enum FinishText {
         form.isDesigners ? designerNote : labNote
     }
 
+    /// The same under a covering's color (decision 1504).
+    public static func labNote(for form: CoveringForm) -> String {
+        form.isDesigners ? designerNote : labNote
+    }
+
     /// Under the photo entry.
     public static let photoNote =
         "A photo carries the room's light and the camera's white balance, so a white wall under warm bulbs "
@@ -27,7 +32,7 @@ public enum FinishText {
     /// After a proposed finish the designer suggested (decision 1271).
     public static let designerMark = "suggested by the designer"
 
-    /// Over a designer's finish in the sheet.
+    /// Over a designer's finish, or its covering's color, in the sheet.
     public static let designerNote = "The designer suggested this color. It was not measured."
 
     /// A kind in words: "Paint", "Wood".

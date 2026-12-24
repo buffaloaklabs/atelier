@@ -29,7 +29,8 @@ public struct RunInfo: Codable, Sendable, Equatable {
     /// `nil`, and absent from the file, for a run with no profile flag, which reads as `["none"]`.
     public var profiles: [String]?
     /// Whether the run's prompts ask for window coverings (`atelier eval run --coverings`); `nil`, and absent from
-    /// the file, when they do not.
+    /// the file, when they do not. A run derived from another carries this, `includeAppearance` and `includeFinishes`
+    /// as its source has them, a critiqued run's included, since its layouts were made with them (decision 1508).
     public var includeCoverings: Bool?
     /// Whether the critic of a critiqued run could add an item (`atelier eval critique --critic-adds`; decision 1217);
     /// `nil`, and absent from the file, when it could not.

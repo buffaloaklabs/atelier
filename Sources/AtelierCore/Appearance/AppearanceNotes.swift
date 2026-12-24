@@ -77,13 +77,13 @@ public struct AppearanceNotes: Sendable, Equatable {
             if let over = entry.over {
                 words += "; with a drapery over it: \(CoveringWords.words(over, color: .words))"
             }
-            return Line(group: .coverings, text: "- \(entry.openingID): \(words)\(mark(isProposed))")
+            return Line(group: .coverings, text: "- \(QuotedName.id(entry.openingID)): \(words)\(mark(isProposed))")
         }
         lines += keptPieces.sorted { $0.key < $1.key }.compactMap { itemID, piece in
             guard let finishes = piece.finishes, !finishes.isEmpty else { return nil }
             let name = CoveringWords.quoted(piece.name) ?? "piece"
             let parts = finishes.map(words).joined(separator: "; ")
-            return Line(group: .keptPieces, text: "- \(itemID), the person's \(name): \(parts).")
+            return Line(group: .keptPieces, text: "- \(QuotedName.id(itemID)), the person's \(name): \(parts).")
         }
         return AppearanceNotes(lines: lines)
     }
@@ -126,7 +126,8 @@ public struct AppearanceNotes: Sendable, Equatable {
             }
         }
         return groups.map { group in
-            let walls = group.wallIDs.count == room.walls.count ? "All walls" : WordList.and(group.wallIDs)
+            let walls =
+                group.wallIDs.count == room.walls.count ? "All walls" : WordList.and(group.wallIDs.map(QuotedName.id))
             return Line(group: .walls, text: "\(walls): \(group.words).")
         }
     }
@@ -163,11 +164,11 @@ public struct AppearanceNotes: Sendable, Equatable {
 
     /// "Base cabinets along wall-2 (baseCabinet-1 to baseCabinet-4)", or the ID of one alone.
     private static func name(of members: [FixedFeature], in room: Room) -> String {
-        guard members.count > 1 else { return members[0].id }
+        guard members.count > 1 else { return QuotedName.id(members[0].id) }
         let kind = members[0].kind.pluralWords
         let walls = CabinetRuns.wallIDs(of: members, in: room)
         return kind.prefix(1).uppercased() + kind.dropFirst() + (walls.isEmpty ? "" : " along \(WordList.and(walls))")
-            + " (\(FixedFeature.names(of: members.map(\.id))))"
+            + " (\(FixedFeature.names(of: members.map { QuotedName.id($0.id) })))"
     }
 
     /// A finish's kind, color, LRV and name, each only when it records one, then its image. An image covers the

@@ -87,7 +87,9 @@
         /// Reads `words` about the layout open now and resolves them into proposals, off the main actor, after the edits
         /// queued before it have landed. Nothing when `canAsk` is false.
         func ask(_ words: String) {
-            guard canAsk, let parser = editParser, let target = activeTarget, conversation.begin() else { return }
+            // Once a quit has begun no model call starts (decision 1505).
+            guard !isStoppingToQuit, canAsk, let parser = editParser, let target = activeTarget, conversation.begin()
+            else { return }
             let selected = selectedItemID
             let chosen = editParserSetting.chosenModel(among: parser.choices)
             // The field is off while the request is read, so it gives up the focus it is given back in `receive`.

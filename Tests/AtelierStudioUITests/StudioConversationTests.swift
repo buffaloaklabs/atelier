@@ -527,6 +527,17 @@
             #expect(model.quitQuestion == nil)
         }
 
+        /// Once a quit has begun, a request starts no call (decision 1505).
+        @Test func quittingStartsNoRequest() async throws {
+            let parser = StandInParser(.question("Never read"))
+            let model = await open(parser: parser)
+            await model.stopEverything(endChildProcesses: {})
+            model.ask("Move the made-up chair")
+            #expect(!model.conversation.isBusy)
+            await model.waitForAsking()
+            #expect(parser.requests.isEmpty && model.conversation.turns.isEmpty)
+        }
+
         /// While the request's field has focus, ⌘Z and Delete reach its text, never the plan (decision 670).
         @Test func theFieldTakesUndoAndDelete() async throws {
             let model = await open()

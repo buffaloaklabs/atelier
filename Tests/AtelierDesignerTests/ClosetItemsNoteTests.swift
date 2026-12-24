@@ -347,8 +347,8 @@ struct ClosetItemsNoteTests {
         #expect(outcome.chosen?.item("dresser-9") == layout.item("dresser-9"))
     }
 
-    /// Two dressers overlap in the closet, which repair alone would part: the critic never saw them, so its revision's
-    /// repair is refused instead, and each stays where it stood, unlocked.
+    /// Two dressers overlap in the closet, which repair alone would part: the critic never saw them, so each stays where
+    /// it stood, unlocked, and its revision of the room, which touches neither, is kept (decision 1502).
     @Test func aCritiquesRepairMovesNoClosetItem() async throws {
         let room = try PreparedRoom(Self.hall())
         let dressers = [1.0, 1.6].enumerated().map { index, z in
@@ -366,13 +366,41 @@ struct ClosetItemsNoteTests {
             candidates: [CritiqueCandidate(id: "a", layout: layout, profile: nil)], playbook: nil)
         let review = try #require(outcome.rounds.first?.reviews.first)
         #expect(review.applied == [0])
-        #expect(review.revisedLayout == nil && !review.revisionKept)
-        let rejection = try #require(review.repairRejection)
-        #expect(rejection.hasPrefix("In closet-1: "), "\(rejection)")
-        // Nobody locked them (decision 1476).
-        #expect(rejection.contains("leaves a closet's items where they stand"), "\(rejection)")
-        #expect(!rejection.contains("locked"), "\(rejection)")
-        #expect(outcome.candidates.first?.layout == layout)
+        #expect(review.repairRejection == nil && review.revisionKept)
+        let kept = try #require(outcome.candidates.first?.layout)
+        #expect(kept.items.map(\.id) == layout.items.map(\.id))
+        #expect(kept.item("dresser-1")?.position == Vec2(x: 3.1, z: 2.775))
+        for dresser in dressers { #expect(kept.item(dresser.id) == dresser) }
+        // The next review says so without naming what it is not shown.
+        let second = try #require(model.requests.dropFirst().first?.prompt)
+        #expect(second.contains("The revised layout was kept: the items shown pass every hard rule"))
+        #expect(!second.contains("closet-1"))
+    }
+
+    /// With a closet failing, a revision that breaks a hard rule in the room is still repaired there or refused: here
+    /// nothing may move, so it is refused for the room's own failure (decision 1502).
+    @Test func aFailingClosetExcusesNoFailureInTheRoom() async throws {
+        let room = try PreparedRoom(Self.hall())
+        let dressers = [1.0, 1.6].enumerated().map { index, z in
+            Self.dresser("dresser-\(index + 8)", at: Vec2(x: 7.895, z: z), yaw: 270)
+        }
+        let layout = try Self.layout([Self.roomDresser] + dressers, in: room.room)
+        let before = RuleCatalog.standard.evaluate(prepared: room, layout: layout)
+        #expect(!before.isValid)
+        #expect(ClosetItemsNote.isValidAsShown(before, revisedFrom: before, in: room.room))
+        var blocked = layout
+        // Across the way in, partly outside the room.
+        blocked.items[0].position = Vec2(x: 0.1, z: 1.5)
+        let after = RuleCatalog.standard.evaluate(prepared: room, layout: blocked)
+        #expect(!ClosetItemsNote.isValidAsShown(after, revisedFrom: before, in: room.room))
+        blocked.items[0].locked = true
+        let (result, whole) = ClosetItemsNote.repaired(
+            blocked, keeping: dressers, from: before, in: room, options: .standard, profile: nil)
+        #expect(whole == nil && result.rejection?.itemIDs.contains("dresser-1") == true)
+        // A closet that did not fail before is not excused either.
+        let sound = RuleCatalog.standard.evaluate(
+            prepared: room, layout: try Self.layout([Self.roomDresser], in: room.room))
+        #expect(!ClosetItemsNote.isValidAsShown(before, revisedFrom: sound, in: room.room))
     }
 
     /// A closet finding is known by the closet item it names, whatever its message says, and one naming no item by

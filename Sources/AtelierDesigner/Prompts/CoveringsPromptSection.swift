@@ -54,7 +54,7 @@ public enum CoveringsPromptSection {
                 if let over = entry.over {
                     words += "; with a drapery over it: \(CoveringWords.words(over, color: .hex))"
                 }
-                return "- \(entry.openingID): \(words)"
+                return "- \(QuotedName.id(entry.openingID)): \(words)"
             }
         }
         blocks.append(currentLines.joined(separator: "\n"))
@@ -122,7 +122,7 @@ public enum CoveringsPromptSection {
         case .closetDoor: kind = "glazed closet door"
         case .passage: kind = "passage"
         }
-        return "- \(opening.id): \(kind) on \(opening.wallID), "
+        return "- \(QuotedName.id(opening.id)): \(kind) on \(QuotedName.id(opening.wallID)), "
             + "width \(Length.feetAndInches(opening.width)), "
             + "height \(Length.feetAndInches(opening.height)), "
             + "sill \(Length.feetAndInches(opening.sillHeight))"

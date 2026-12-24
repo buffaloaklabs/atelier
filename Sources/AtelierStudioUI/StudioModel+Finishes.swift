@@ -325,7 +325,7 @@
             let library = surfaceImageLibrary
             return await Task.detached(priority: .userInitiated) { () -> Result<SurfaceImage, SurfaceImageError> in
                 do throws(SurfaceImageError) {
-                    return .success(try library.store(try preparer.prepare(source)))
+                    return .success(try library.store(try await preparer.prepare(source)))
                 } catch {
                     return .failure(error)
                 }

@@ -29,9 +29,10 @@ struct CritiquedRunTests {
     }
 
     private func critique(
-        _ harness: ProfileRunHarness, critic model: ScriptedLanguageModel, ledger: BudgetLedger? = nil
+        _ harness: ProfileRunHarness, critic model: ScriptedLanguageModel, ledger: BudgetLedger? = nil,
+        named name: String = "critiqued"
     ) async throws -> (outcomes: [CaseOutcome], store: EvalRunStore, ledger: BudgetLedger) {
-        let destination = try EvalRunStore.newRun(in: harness.directory, name: "critiqued")
+        let destination = try EvalRunStore.newRun(in: harness.directory, name: name)
         let ledger = ledger ?? BudgetLedger(url: harness.directory.appending(path: "critic-ledger.json"), cap: nil)
         let outcomes = try await CritiquedRun.make(
             from: harness.store, into: destination, fixtures: fixtures, playbook: try shippedPlaybook(),
@@ -133,6 +134,30 @@ struct CritiquedRunTests {
             contentsOf: store.casePromptURL(caseID: movieNights, digest: PromptRecord.digest(text)), encoding: .utf8)
         #expect(stored == text)
         #expect(text.contains(evalCase.brief.text))
+    }
+
+    /// A critiqued run carries what its source's designer was asked for, so it does not pool with one whose source was
+    /// asked for less, though their prompts agree (decision 1508).
+    @Test func aCritiquedRunCarriesItsSourcesSettings() async throws {
+        let harness = try await source(profiles: .ids(["japandi", nil]))
+        defer { try? FileManager.default.removeItem(at: harness.directory) }
+        let (_, plain, _) = try await critique(harness, critic: critic())
+        #expect(try plain.runInfo().includeCoverings == nil && plain.runInfo().includeAppearance == nil)
+        var info = try harness.store.runInfo()
+        info.includeCoverings = true
+        info.includeAppearance = true
+        info.includeFinishes = true
+        try harness.store.writeRunInfo(info)
+        let (_, asked, _) = try await critique(harness, critic: critic(), named: "critiqued-asked")
+        let written = try asked.runInfo()
+        #expect(written.includeCoverings == true)
+        #expect(written.includeAppearance == true && written.includeFinishes == true)
+        #expect {
+            try RunPooling.pool([plain, asked])
+        } throws: { error in
+            guard case RunPoolingError.settingsDiffer = error else { return false }
+            return true
+        }
     }
 
     @Test func aUsageLimitStopsTheRunAndRecordsTheRestAsNotRun() async throws {

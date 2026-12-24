@@ -10,11 +10,14 @@ public enum ItemFactory {
     }
 
     /// A new item of `kind` at `position`: the middle of `kind.typicalSize`, yaw 0, floor-mounted, unlocked,
-    /// `placedBy: .user`, ID `<kebab kind>-<n>` with the lowest free n (`coffee-table-2`), name the kind in words.
-    public static func item(kind: FurnitureKind, at position: Vec2, in layout: Layout) -> PlacedItem {
+    /// `placedBy: .user`, ID `<kebab kind>-<n>` with the lowest free n (`coffee-table-2`), name the kind in words. An ID
+    /// among `avoiding` is not free either (decision 1500).
+    public static func item(
+        kind: FurnitureKind, at position: Vec2, in layout: Layout, avoiding: Set<String> = []
+    ) -> PlacedItem {
         let size = kind.typicalSize
         let stem = kebab(kind)
-        let taken = Set(layout.items.map(\.id))
+        let taken = avoiding.union(layout.items.map(\.id))
         var number = 1
         while taken.contains("\(stem)-\(number)") { number += 1 }
         return PlacedItem(

@@ -72,6 +72,16 @@ public struct CoveringForm: Sendable, Equatable {
         colorForm = FinishForm(surface)
     }
 
+    /// Whether the form still holds a color the designer suggested, in the L*a*b* fields it opened in: one nobody
+    /// measured, as `FinishForm.isDesigners` says of a finish (decision 1504). A covering suggested with no color has
+    /// none.
+    public var isDesigners: Bool {
+        guard let original, original.source == .designer, let suggested = original.color, entry == .lab,
+            case .success(let entered) = colorForm.finish()
+        else { return false }
+        return entered.color == suggested
+    }
+
     private static func colorEntrySource(_ source: FinishSource) -> FinishSource {
         switch source {
         case .lab, .hex, .photo: source
