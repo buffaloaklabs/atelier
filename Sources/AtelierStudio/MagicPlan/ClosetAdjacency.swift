@@ -108,17 +108,19 @@ public enum ClosetAdjacency {
                 foundNoDoor: openingIDs.isEmpty)
         }
         // An overlap explains a door that finds no edge, so it is looked for first.
-        if let issue = issues.first(where: { $0.path.hasSuffix("/outline") }) {
+        let outlineIssue = issues.first { $0.path.hasSuffix("/outline") }
+        guard outlineIssue != nil || !openingIDs.isEmpty else { return .noOpening }
+        // Why it does not fit, and its ceiling when that is wrong too (decision 1473).
+        let ceilingIssue = issues.first { $0.path.hasSuffix("/ceilingHeight") }
+        let placeIssue = issues.first { !$0.path.hasSuffix("/ceilingHeight") }
+        let reasons = [
+            outlineIssue.map { "its outline \($0.problem)" } ?? placeIssue.map { "it \($0.problem)" },
+            ceilingIssue.map { "its ceiling height \($0.problem)" },
+        ].compactMap(\.self)
+        if !reasons.isEmpty {
             return .refused(
-                "\(other.name) cannot be a closet of \(parent.name): its outline \(issue.problem).",
+                "\(other.name) cannot be a closet of \(parent.name): \(reasons.joined(separator: "; and ")).",
                 foundNoDoor: openingIDs.isEmpty)
-        }
-        guard !openingIDs.isEmpty else { return .noOpening }
-        if let issue = issues.first {
-            let subject = issue.path.hasSuffix("/ceilingHeight") ? "its ceiling height" : "it"
-            return .refused(
-                "\(other.name) cannot be a closet of \(parent.name): \(subject) \(issue.problem).",
-                foundNoDoor: false)
         }
         return .closet(closet, gap: (gap * 10_000).rounded() / 10_000)
     }

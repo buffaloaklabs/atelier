@@ -20,6 +20,8 @@ struct FeatureUpdate {
     /// A proposal's ID to the ID of the old feature it is.
     var matches: [String: String] = [:]
     var finishesTaken: [String: String] = [:]
+    /// An added feature's ID to the room it came from and the finish it had there, in words.
+    var finishesKept: [String: String] = [:]
     var movedWithWall: [String: Double] = [:]
     var slidIn: [String: Double] = [:]
     var lowered: [String] = []
@@ -27,14 +29,16 @@ struct FeatureUpdate {
 
     /// The features of `old` updated from `reading`, whose proposals `shift` moves into the old frame, for `room`, the
     /// updated room with its outline, walls and ceiling settled. `facing` holds the variants with a focal point on each
-    /// feature, and `unread` the variants whose layout cannot be read.
+    /// feature, `unread` the variants whose layout cannot be read, and `moved` the finishes that objects new to the
+    /// room had in another room, by uid.
     ///
     /// When `rereading` the room's own plan (decision 1376) a proposal comes in only when `choices` names it, a feature
     /// already matched changes only when it is a `builtIn` that becomes the cabinet it is, which then takes the plan's
     /// place, size and height too, and nothing is taken out.
     static func make(
         old: Room, room: Room, reading: FeatureReading, shift: Vec2, usedIDs: Set<String>,
-        facing: [String: [String]], unread: [String], rereading: Bool = false, choices: RoomUpdateChoices
+        facing: [String: [String]], unread: [String], moved: [String: MovedFinish] = [:], rereading: Bool = false,
+        choices: RoomUpdateChoices
     ) -> FeatureUpdate {
         var update = FeatureUpdate(features: old.fixedFeatures, proposals: reading.proposals)
         var fitted = Set<String>()
@@ -58,6 +62,7 @@ struct FeatureUpdate {
                 of: old, claimed: Set(twins.values), reading: reading, facing: facing, unread: unread, choices: choices)
             update.keepInside(room, old: old)
         }
+        update.keepMovedFinishes(moved)
         update.takeRunFinishes(walls: room.walls)
         for index in update.features.indices { _ = fit(&update.features[index], under: room.openingLimit) }
         update.noteLowered(old: old, ceiling: room.ceilingHeight, fitted: fitted)
@@ -171,7 +176,7 @@ struct FeatureUpdate {
     /// Takes out each old feature no proposal is and whose uid no furniture of the found room has, unless the owner
     /// keeps it, a layout faces it, a layout that cannot be read may, or `choices.gone` leaves it; the others stay, each
     /// with why. One the owner keeps is theirs from then on: it loses its uid, so the next update does not ask again. A
-    /// reading with no proposal takes out nothing.
+    /// plan that was not read takes out nothing (`FeatureReading.isRead`).
     private mutating func settleUnmatched(
         of old: Room, claimed: Set<Int>, reading: FeatureReading, facing: [String: [String]], unread: [String],
         choices: RoomUpdateChoices
@@ -179,7 +184,7 @@ struct FeatureUpdate {
         var removed = Set<String>()
         let uids = Set(old.fixedFeatures.compactMap(\.sourceUID))
         for (index, feature) in old.fixedFeatures.enumerated() where !claimed.contains(index) {
-            guard let uid = feature.sourceUID, !reading.proposals.isEmpty else {
+            guard let uid = feature.sourceUID, reading.isRead else {
                 outcomes.append(.onlyInDrawingRoom(featureID: feature.id))
                 continue
             }
@@ -253,8 +258,22 @@ struct FeatureUpdate {
         matches = matches.filter { !ids.contains($0.value) }
     }
 
-    /// Gives each added feature the finishes that every other member of its kind in its run had before the update, when
-    /// they all have the same.
+    /// Gives each added feature the finishes it had in the room it was moved from, when it is still of that kind's
+    /// family (decision 1475). A counter's only where the kind has one.
+    private mutating func keepMovedFinishes(_ moved: [String: MovedFinish]) {
+        for case .added(let id, _) in outcomes {
+            guard let index = features.firstIndex(where: { $0.id == id }),
+                let finish = features[index].sourceUID.flatMap({ moved[$0] }),
+                features[index].kind.updateFamily.contains(finish.kind)
+            else { continue }
+            features[index].bodyFinish = finish.body
+            features[index].counterFinish = features[index].kind.takesCounter ? finish.counter : nil
+            finishesKept[id] = FinishText.finish(of: features[index]).map { "\(finish.room), \($0)" }
+        }
+    }
+
+    /// Gives each other added feature the finishes that every other member of its kind in its run had before the
+    /// update, when they all have the same.
     private mutating func takeRunFinishes(walls: [Wall]) {
         let added = Set(
             outcomes.compactMap { outcome -> String? in
@@ -262,7 +281,8 @@ struct FeatureUpdate {
             })
         guard !added.isEmpty else { return }
         let runs = CabinetRuns.find(among: features, walls: walls)
-        for index in features.indices where added.contains(features[index].id) {
+        for index in features.indices
+        where added.contains(features[index].id) && finishesKept[features[index].id] == nil {
             let feature = features[index]
             guard let run = runs.first(where: { $0.memberIDs.contains(feature.id) }) else { continue }
             let others = features.filter {

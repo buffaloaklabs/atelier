@@ -136,6 +136,28 @@ final class DesignJobTests: @unchecked Sendable {
         }
     }
 
+    /// The run holds a closet's item where it stands, and its rejection does not call it locked (decision 1476).
+    @Test(arguments: [false, true])
+    func aRejectionCallsAClosetsItemLockedOnlyWhenItIs(isLocked: Bool) async throws {
+        let store = try house.store(forRoom: "bedroom-closets")
+        var made = try fixtureCatalog.layout(room: "bedroom-closets", variant: "dresser-in-walk-in")
+        let index = try #require(made.items.firstIndex { $0.id == "dresser-2" })
+        // Partly through the closet's wall.
+        made.items[index].position = Vec2(x: 1.55, z: -1.35)
+        made.items[index].locked = isLocked
+        let date = date
+        let record = await DesignJob.run(
+            DesignRequest(
+                roomSlug: "bedroom-closets", briefText: "A quiet bedroom.", profileIDs: [nil],
+                modelName: "made-up:model", closetItems: [made.items[index]]),
+            room: try PreparedRoom(try store.room()), store: store, library: library,
+            designer: StandInDesigner(["none": .made(made)]), playbook: nil, profiles: [:],
+            now: { date }, timeZone: pacific, hooks: .init(), progress: { _ in })
+        let rejection = try #require(record.attempts.first?.repair?.rejection)
+        #expect(rejection.contains("is locked") == isLocked, "\(rejection)")
+        #expect(rejection.contains("leaves a closet's items where they stand") == !isLocked, "\(rejection)")
+    }
+
     @Test func repairFollowsTheStyle() async throws {
         // A rug turned 5° (within the snap tolerance) in a layout that fails a hard rule: under Eclectic Bohemian, which
         // allows rugs off the room's directions, repair leaves it turned; with no style, repair squares it.

@@ -1,7 +1,7 @@
 import AtelierCore
 import Foundation
 
-/// A row of the inspector's Built-ins group (decision 1377): the cabinets of one kind in one run, or one other finished
+/// A row of the inspector's Built-ins group (decision 1377): the cabinets of one kind in one run, or one other
 /// feature.
 public struct BuiltInRow: Sendable, Equatable, Identifiable {
     /// The run's ID and the kind, "run:baseCabinet-1/baseCabinet", or the feature's ID.
@@ -60,7 +60,8 @@ public struct FeatureFinishScope: Sendable, Equatable, Identifiable {
 /// The finishes of a room's built-in cabinets, by run and kind (decision 1377). Only the body's: nothing here reads or
 /// changes a counter's.
 public enum BuiltInFinishes {
-    /// One row per run and kind, in run order, then one per feature outside every run that has a `bodyFinish`.
+    /// One row per run and kind, in run order, then one per feature outside every run, with or without a `bodyFinish`,
+    /// so one that was cleared can be set again (decision 1472). A vent or an outlet has a row only with one.
     public static func rows(in room: Room) -> [BuiltInRow] {
         let runs = CabinetRuns.find(in: room)
         var rows: [BuiltInRow] = []
@@ -82,7 +83,10 @@ public enum BuiltInFinishes {
             }
         }
         let inRuns = Set(runs.flatMap(\.memberIDs))
-        rows += room.fixedFeatures.filter { !inRuns.contains($0.id) && $0.bodyFinish != nil }.map {
+        let others = room.fixedFeatures.filter { feature in
+            !inRuns.contains(feature.id) && (feature.bodyFinish != nil || ![.vent, .outlet].contains(feature.kind))
+        }
+        rows += others.map {
             BuiltInRow(id: $0.id, title: title(of: [$0], in: room), featureIDs: [$0.id], body: BuiltInRow.Finish([$0]))
         }
         return rows

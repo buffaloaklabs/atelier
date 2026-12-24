@@ -67,6 +67,32 @@ struct ClosetRepairTests {
         #expect(result.softScoreAfter == nil)
     }
 
+    /// Two dressers overlap in the closet: a repair that only holds them says so, and calls the ones the owner locked
+    /// locked, one of them or both (decision 1476).
+    @Test(arguments: [[], ["dresser-9"], ["dresser-9", "dresser-10"]])
+    func repairCallsOnlyTheOwnersItemsLocked(owners: [String]) throws {
+        let room = ClosetSamples.hallWithCloset()
+        let dressers = [Self.closetDresser("dresser-9", z: 1.0), Self.closetDresser("dresser-10", z: 1.6)].map {
+            var dresser = $0
+            dresser.locked = true
+            return dresser
+        }
+        var options = RepairOptions.standard
+        options.heldItemIDs = Set(dressers.map(\.id)).subtracting(owners)
+        let result = LayoutRepairer.repair(
+            ClosetSolving.layout(room, dressers), in: try PreparedRoom(room), options: options)
+        let rejection = try #require(result.rejection)
+        #expect(rejection.reason == .lockedItem && result.layout == nil)
+        if owners.isEmpty {
+            #expect(rejection.message.contains("this repair leaves a closet's items where they stand"))
+            #expect(!rejection.message.contains("locked"), "\(rejection.message)")
+        } else {
+            #expect(
+                rejection.message.contains("in the way, \(owners.joined(separator: ", ")), is locked;"),
+                "\(rejection.message)")
+        }
+    }
+
     /// A plant inside a locked bookshelf against the hall's east wall, beside the closet's one door: the only clearing
     /// move within repair's reach is through the wall into the empty closet, and repair refuses it.
     @Test func repairPutsNoRoomItemInAnEmptyCloset() throws {

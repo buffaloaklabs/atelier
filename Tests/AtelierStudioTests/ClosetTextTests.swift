@@ -32,6 +32,28 @@ struct ClosetTextTests {
                 == "The layout “good” would no longer fit the room, so the closet was not saved.")
     }
 
+    /// A closet both lower than its door and off its wall is said to be both, so correcting one is not a surprise
+    /// (decision 1473).
+    @Test func aRefusalNamesTheCeilingAndThePlace() throws {
+        let hall = ClosetSamples.hall()
+        func refusal(ceiling: Double, movedBy distance: Double) throws -> String {
+            var closet = ClosetSamples.hallCloset()
+            closet.ceilingHeight = ceiling
+            closet.outline = closet.outline.map { $0 + Vec2(x: distance, z: 0) }
+            let error = #expect(throws: RoomAnswerError.self) { try hall.answering(.addCloset(closet, door: nil)) }
+            return ClosetText.refusal(
+                try #require(error), of: closet, in: hall, otherwise: ClosetText.cannotBeAttached)
+        }
+        let tooLow = try refusal(ceiling: 1.5, movedBy: 0)
+        #expect(tooLow.hasPrefix("The ceiling has to be at least as high as the top of door-6"))
+        #expect(tooLow.hasSuffix("If the door's height is wrong, correct that instead."))
+        #expect(try refusal(ceiling: 2.44, movedBy: 2) == ClosetText.cannotBeAttached)
+        #expect(try refusal(ceiling: 1.5, movedBy: 2) == "\(tooLow) \(ClosetText.cannotBeAttached)")
+        #expect(
+            try refusal(ceiling: 90, movedBy: 2) == "\(ClosetText.ceilingTooHigh) \(ClosetText.cannotBeAttached)")
+        #expect(try refusal(ceiling: 90, movedBy: 0) == ClosetText.ceilingTooHigh)
+    }
+
     @Test func aProposalSaysWhatItIs() {
         let proposal = ClosetProposal(
             foundIndex: 3, closet: closet, recognized: true, ceilingUnconfirmed: false, gap: 0.12)
