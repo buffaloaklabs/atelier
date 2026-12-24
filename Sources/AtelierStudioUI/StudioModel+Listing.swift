@@ -385,7 +385,7 @@
             let width = review.proposal.width?.meters
             let height = review.proposal.height?.meters
             let ranked = await Task.detached(priority: .userInitiated) {
-                reader.candidates(files: files, width: width, height: height)
+                await reader.candidates(files: files, width: width, height: height)
             }.value
             return Array(ranked.prefix(Self.maximumArtCandidates))
         }
