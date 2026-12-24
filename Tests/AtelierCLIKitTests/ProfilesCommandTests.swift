@@ -1,5 +1,6 @@
 import ArgumentParser
 import AtelierCore
+import AtelierStudio
 import Foundation
 import Testing
 
@@ -84,7 +85,7 @@ struct ProfilesCommandTests {
             if let target = reading.target {
                 #expect(line.contains(ProfilesCommand.describe(target)), "\(line)")
                 #expect(line.contains(reading.inside == true ? "inside" : "outside") || reading.inside == nil)
-                if let miss = reading.miss { #expect(line.contains(String(format: "miss %.2f", miss)), "\(line)") }
+                if let miss = reading.miss { #expect(line.contains(StyleFitText.miss(miss)), "\(line)") }
             } else {
                 #expect(line.contains("no target"), "\(line)")
             }
@@ -93,6 +94,32 @@ struct ProfilesCommandTests {
         let json = try run(["fit", "living-rect", "good", "--profile", "japandi", "--json"])
         let decoded = try ContractCoding.decoder.decode([ProfileFit].self, from: Data(json.output.utf8))
         #expect(decoded == [fit])
+    }
+
+    /// A reading that misses its target by less than the numbers show says which side it is on, as the app does
+    /// (decisions 1486 and 1523).
+    @Test func aMissThatRoundsAwayIsStillSaid() throws {
+        func line(_ measure: TendencyMeasure, _ value: Double, minimum: Double?, maximum: Double?, miss: Double) throws
+            -> String
+        {
+            let reading = TendencyReading(
+                measure: measure, value: value, target: Tendency(measure: measure, minimum: minimum, maximum: maximum),
+                inside: false, miss: miss)
+            let table = ProfilesCommand.Fit.table(
+                ProfileFit(
+                    profileID: "japandi", readings: [reading], inside: 0, targeted: 1, share: 0, miss: miss),
+                profile: try shippedProfile("japandi"))
+            return try #require(table.split(separator: "\n").last.map(String.init))
+        }
+        let under = try line(.symmetry, 0.848, minimum: 0.85, maximum: nil, miss: 0.002)
+        #expect(under.hasSuffix("  just under 0.85  target at least 0.85  outside  miss under 0.01"), "\(under)")
+        let over = try line(.symmetry, 0.752, minimum: 0.45, maximum: 0.75, miss: 0.002)
+        #expect(over.hasSuffix("  just over 0.75  target 0.45 to 0.75  outside  miss under 0.01"), "\(over)")
+        let count = try line(.plants, 1.499, minimum: 1.5, maximum: nil, miss: 0.001)
+        #expect(count.hasSuffix("  just under 1.50  target at least 1.5  outside  miss under 0.01"), "\(count)")
+        // One the numbers tell apart is written as it was.
+        let plain = try line(.symmetry, 0.84, minimum: 0.85, maximum: nil, miss: 0.01)
+        #expect(plain.hasSuffix("  0.84  target at least 0.85  outside  miss 0.01"), "\(plain)")
     }
 
     @Test func fitWithNoProfilePrintsTheReadingsAlone() throws {
