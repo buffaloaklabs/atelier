@@ -65,7 +65,7 @@
             }.value
             switch result {
             case .success(let written):
-                houseName = written
+                adoptHouseName(written)
                 houseRenameError = nil
                 houseRename = nil
                 rememberRecentHouse()

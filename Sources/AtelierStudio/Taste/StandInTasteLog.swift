@@ -39,6 +39,16 @@ public final class StandInTasteLog: TasteRecording {
         state.withLock { $0.ratings.ratings[key] = entry }
     }
 
+    public func renameHouse(from old: String, to new: String, rooms: Set<String>) throws(TasteStoreError) {
+        state.withLock { state in
+            state.ratings.renameHouse(from: old, to: new, rooms: rooms)
+            for index in state.events.indices
+            where state.events[index].house == old && rooms.contains(state.events[index].room) {
+                state.events[index].house = new
+            }
+        }
+    }
+
     public func learned() throws(TasteStoreError) -> LearnedTargets {
         state.withLock { $0.learned }
     }

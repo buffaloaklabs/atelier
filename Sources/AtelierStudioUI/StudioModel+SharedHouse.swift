@@ -91,6 +91,11 @@
             // Another Mac's new rooms may come with its import records, which hold their floors (decision 900).
             reloadImports()
             reloadRooms()
+            // `house.json` holds the name too: another Mac may have renamed the house (decision 1481).
+            if let name = try? house.manifest().name, name != houseName {
+                adoptHouseName(name)
+                rememberRecentHouse()
+            }
             guard let selectedRoom, !rooms.contains(where: { $0.id == selectedRoom }) else { return }
             // Another Mac deleted the room shown.
             forgetRoom(selectedRoom)

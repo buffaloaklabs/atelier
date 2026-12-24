@@ -37,6 +37,10 @@ public protocol TasteRecording: Sendable {
     func ratings() throws(TasteStoreError) -> TasteRatings
     /// Sets the rating under `key`, or removes it with `nil`.
     func setRating(_ entry: TasteRatings.Entry?, forKey key: String) throws(TasteStoreError)
+    /// Moves the ratings and the log's events of `rooms`, by slug, from the house key `old` to `new`, for a renamed
+    /// house (decision 1481). Only the house's own rooms move, since two houses of one name share a key. Where `new`
+    /// has a rating already, the later of the two stays.
+    func renameHouse(from old: String, to new: String, rooms: Set<String>) throws(TasteStoreError)
     func learned() throws(TasteStoreError) -> LearnedTargets
     func writeLearned(_ targets: LearnedTargets) throws(TasteStoreError)
     /// Removes the log and the ratings, and the learned targets too when `includingLearned`. Otherwise the accepted

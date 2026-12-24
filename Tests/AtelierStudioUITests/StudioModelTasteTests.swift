@@ -710,6 +710,50 @@
             #expect(try otherLog.ratings().ratings[key("good", in: other)]?.note == "")
         }
 
+        // MARK: A renamed house (decision 1481)
+
+        /// The stars and the log follow the house to its new name, so nothing is recorded a second time.
+        @Test func aRenamedHouseKeepsItsRatingsAndItsLog() async throws {
+            try addResult(endedHoursAgo: 48)
+            let model = await open("good", taste: log)
+            await model.rate(4, note: "Made-up note")
+            #expect(names(log.appended) == ["kept", "rated"])
+            let before = key("good", in: model)
+            #expect(await model.renameHouse(to: "Elm Street"))
+            #expect(model.ratingState(variant: "good") == .current(stars: 4, note: "Made-up note"))
+            await model.waitForTasteWrites()
+            #expect(model.ratingState(variant: "good") == .current(stars: 4, note: "Made-up note"))
+            #expect(key("good", in: model) != before)
+            #expect(try Array(log.ratings().ratings.keys) == [key("good", in: model)])
+            #expect(log.appended.allSatisfy { $0.house == TasteHouseKey.of(houseName: "Elm Street") })
+            await model.sweepKeptResults()
+            #expect(names(log.appended) == ["kept", "rated"])
+        }
+
+        /// Another Mac's rename reaches this one's title and ratings, which are kept on each Mac.
+        @Test func aHouseRenamedOnAnotherMacKeepsItsRatings() async throws {
+            let model = await open("good", taste: log)
+            await model.rate(4)
+            try House.open(at: house.url).rename(to: "Elm Street")
+            model.houseChanged(.roomList)
+            await model.waitForHouseChanges()
+            await model.waitForTasteWrites()
+            #expect(model.houseName == "Elm Street")
+            #expect(model.ratingState(variant: "good") == .current(stars: 4, note: ""))
+            #expect(try Array(log.ratings().ratings.keys) == [key("good", in: model)])
+        }
+
+        /// A rename that cannot be written to the log is told, and the house is renamed all the same.
+        @Test func aRenameTheTasteLogRefusesStandsAndIsTold() async throws {
+            let model = await open("good", taste: log)
+            await model.rate(4)
+            model.taste = SlowTaste(log: log, failsRatings: true)
+            #expect(await model.renameHouse(to: "Elm Street"))
+            await model.waitForTasteWrites()
+            #expect(model.houseName == "Elm Street")
+            #expect(model.notice?.message.contains("the disk is full") == true)
+        }
+
         /// While the note has focus, the Edit menu goes to its text.
         @Test func theEditMenuGoesToTheNote() async throws {
             let model = await open("good", taste: log)
@@ -1206,6 +1250,10 @@
             func setRating(_ entry: TasteRatings.Entry?, forKey key: String) throws(TasteStoreError) {
                 if failsRatings { throw .unwritable(path: "/made-up/ratings.json", reason: "the disk is full") }
                 try log.setRating(entry, forKey: key)
+            }
+            func renameHouse(from old: String, to new: String, rooms: Set<String>) throws(TasteStoreError) {
+                if failsRatings { throw .unwritable(path: "/made-up/ratings.json", reason: "the disk is full") }
+                try log.renameHouse(from: old, to: new, rooms: rooms)
             }
             func learned() throws(TasteStoreError) -> LearnedTargets { try log.learned() }
             func writeLearned(_ targets: LearnedTargets) throws(TasteStoreError) { try log.writeLearned(targets) }

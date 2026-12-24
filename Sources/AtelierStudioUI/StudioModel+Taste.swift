@@ -567,6 +567,19 @@
             }
         }
 
+        /// The house is called `name` now, renamed here or on another Mac. Its ratings and its part of the log move to
+        /// the new name's key, behind every write queued under the old one (decision 1481).
+        func adoptHouseName(_ name: String) {
+            guard name != houseName else { return }
+            let old = TasteHouseKey.of(houseName: houseName)
+            let new = TasteHouseKey.of(houseName: name)
+            houseName = name
+            guard keepsRatings else { return }
+            let slugs = Set(rooms.map(\.id))
+            ratings.renameHouse(from: old, to: new, rooms: slugs)
+            changeRating { try $0.renameHouse(from: old, to: new, rooms: slugs) }
+        }
+
         /// Queues a reading of the ratings. A file that cannot be read shows none, and is told when a rating is set.
         func readRatings() {
             writeTaste { [weak self] taste in
