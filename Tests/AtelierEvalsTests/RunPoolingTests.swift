@@ -141,7 +141,34 @@ extension RunPoolingTests {
     }
 
     @Test func poolingRefusesMixedFinishesRuns() throws {
-        try Self.expectMixedRunsRefused(setting: "finishes") { $0.includeFinishes = true }
+        try Self.expectMixedRunsRefused(setting: "finishes") {
+            // As `EvalRunner` writes a run that asks for finishes.
+            $0.includeAppearance = true
+            $0.includeFinishes = true
+        }
+    }
+
+    /// A summary names what the designer was asked for besides furniture, one run's and pooled runs' alike, and a run
+    /// that asked for nothing more reads as before (decision 1508).
+    @Test func theSummaryNamesTheSettingsThatWereOn() {
+        func info(_ name: String, _ change: (inout RunInfo) -> Void = { _ in }) -> RunInfo {
+            var info = RunInfo(
+                name: name, startedAt: ScriptedRun.date, models: ["m"], cases: [], attachPlanImage: false)
+            change(&info)
+            return info
+        }
+        #expect(!EvalSummaryDocument.markdown(run: info("plain"), summaries: []).contains("Settings on"))
+        let coverings = EvalSummaryDocument.markdown(run: info("a") { $0.includeCoverings = true }, summaries: [])
+        #expect(coverings.contains("\n\nSettings on: window coverings.\n\n"), "\(coverings)")
+        let asked = ["a", "b"].map { name in
+            info(name) {
+                $0.includeAppearance = true
+                $0.includeFinishes = true
+            }
+        }
+        let pooled = EvalSummaryDocument.markdown(runs: asked, summaries: [])
+        #expect(
+            pooled.contains("\n\nSettings on: the room's appearance, wall and floor finishes.\n\n"), "\(pooled)")
     }
 
     private static func expectMixedRunsRefused(setting: String, turnOn: (inout RunInfo) -> Void) throws {
