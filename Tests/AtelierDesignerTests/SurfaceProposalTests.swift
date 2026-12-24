@@ -372,6 +372,32 @@ struct SurfaceProposalTests {
         }
     }
 
+    /// The intent path validates the solver's layout again with each proposal in it, as the direct path validates its
+    /// answer: one that does not hold is left out with an issue, and the furniture and the other are kept (decision 1503).
+    @Test func anInvalidProposalOnTheIntentPathIsLeftOut() async throws {
+        let office = try catalog.room("office-small")
+        let brief = DesignBrief(
+            text: "A quiet office.", roomType: .homeOffice, requiredZones: [], requiredKinds: [], keptItems: [])
+        var record = GenerationRecord(model: "scripted", path: "intent", startedAt: Date(), latencySeconds: 0)
+        record.rawJSON = Self.adding(
+            #""coverings": [{"openingID": "window-1", "type": "roller"}], "# + Self.finishesJSON,
+            to: ScriptedProposals.officeSmallIntent)
+        var generated = GeneratedIntent.recorded(record, room: office, brief: brief, coverings: true, finishes: true)
+        generated.convertedFinishes = ConvertedFinishes(
+            surfaces: RoomSurfaces(wallFinishes: [WallFinish(wallID: "wall-9", finish: Self.paint("#4F6B57"))]))
+        var options = SolverOptions()
+        options.evaluationBudget = 150
+        let solved = await generated.solved(room: office, options: options)
+        let layout = try #require(solved.generated.layout, "\(solved.generated.record.failure?.message ?? "")")
+        #expect(throws: Never.self) { try layout.validated(in: office) }
+        #expect(layout.proposedSurfaces == nil)
+        #expect(layout.proposedCoverings?.map(\.openingID) == ["window-1"])
+        #expect(!layout.items.isEmpty)
+        let issue = try #require(solved.generated.record.issues.first { $0.path == "/finishes" })
+        #expect(issue.problem.contains("wall-9"), "\(issue.problem)")
+        #expect(solved.generated.record.failure == nil)
+    }
+
     private func expectProposal(in layout: Layout, room: Room, coverings: Bool) throws {
         #expect(layout.schemaVersion == 9)
         #expect(throws: Never.self) { try layout.validated(in: room) }
