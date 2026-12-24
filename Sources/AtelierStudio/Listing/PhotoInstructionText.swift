@@ -17,6 +17,9 @@ public enum PhotoInstructionText {
     /// Shown when no model read the instruction, so the largest part was kept.
     public static let noModelLine =
         "No model read the instruction. The largest part was kept; click parts to change it."
+    /// Shown when a model read the instruction and named no part of the photo, so the largest is kept (decision 1492).
+    public static let noPartNamedLine =
+        "The model named no part to keep. The largest part was kept; click parts to change it."
     /// Shown when the instruction asks a cut-out to remove something in front of the product.
     public static let cannotCutOutLine = "Cutting out can't remove something that covers the product."
     /// Shown when Vision finds nothing in the photo.

@@ -319,7 +319,9 @@ final class ListingJobPromptTests {
         let photo = try index(of: "a-1600.jpg", in: offer)
         let prepared = try await job.prepare(photo: photo, instruction: "Keep the sofa", modelName: "stand-in")
         #expect(prepared.kept == [2])
-        #expect(prepared.notes.contains(PhotoInstructionText.noModelLine))
+        // A model did read it, and named no part (decision 1492).
+        #expect(prepared.notes.contains(PhotoInstructionText.noPartNamedLine))
+        #expect(!prepared.notes.contains(PhotoInstructionText.noModelLine))
         #expect(prepared.input.instructionModel == nil)
         #expect(prepared.input.instruction == "Keep the sofa")
     }
