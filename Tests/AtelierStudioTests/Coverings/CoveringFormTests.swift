@@ -144,6 +144,29 @@ struct CoveringFormTests {
         #expect(changedDesigner.source == .lab && changedDesigner.material == "cotton")
     }
 
+    /// A Nix reading is not offered under a color the designer suggested, until another is entered (decision 1504).
+    @Test func aDesignersCoveringSaysItsColorWasNotMeasured() {
+        let suggested = WindowCovering(
+            type: .drapery, material: "linen", color: LabColor(l: 91, a: 1, b: 6), source: .designer)
+        var form = CoveringForm(suggested)
+        #expect(FinishText.labNote(for: form) == FinishText.designerNote)
+        form.material = "cotton"
+        #expect(FinishText.labNote(for: form) == FinishText.designerNote)
+        form.l = "80"
+        #expect(FinishText.labNote(for: form) == FinishText.labNote)
+        form = CoveringForm(suggested)
+        form.entry = .hex
+        #expect(!form.isDesigners)
+        // Nothing to call suggested: a covering with no color, a person's and a new one.
+        var plain = suggested
+        plain.color = nil
+        var typed = suggested
+        typed.source = .lab
+        for covering in [plain, typed, nil] {
+            #expect(FinishText.labNote(for: CoveringForm(covering)) == FinishText.labNote)
+        }
+    }
+
     @Test func reopeningCoveringRoundTrips() throws {
         let full = WindowCovering(
             type: .drapery,
