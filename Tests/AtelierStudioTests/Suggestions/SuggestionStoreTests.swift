@@ -92,7 +92,7 @@ struct SuggestionStoreTests {
         try store.appendJudgment(Self.judgment("p2"))
         let reading = try store.readJudgments()
         #expect(reading.latest.keys.sorted() == ["p1", "p2"])
-        #expect(reading.skippedLines == 1)
+        #expect(reading.skippedLines == [UnreadableLine(number: 2, reason: "not valid JSON")])
         #expect(try store.judgments().keys.sorted() == ["p1", "p2"])
     }
 
@@ -104,7 +104,37 @@ struct SuggestionStoreTests {
         try store.appendJudgment(Self.judgment("p1"))
         let reading = try store.readJudgments()
         #expect(reading.latest.keys.sorted() == ["p1"])
-        #expect(reading.skippedLines == 1)
+        #expect(reading.skippedLines == [UnreadableLine(number: 1, reason: "no 'judgment'")])
+    }
+
+    /// Each skipped line is told by its number, empty lines counted, and by a field of its own, never by what it holds
+    /// (decision 1522).
+    @Test func aSkippedLineSaysWhereAndWhyButNotWhatItHolds() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        try store.appendJudgment(Self.judgment("p1"))
+        let whole = try #require(
+            try String(contentsOf: store.judgmentsFile, encoding: .utf8).split(separator: "\n").first)
+        var fields = try #require(try JSONSerialization.jsonObject(with: Data(whole.utf8)) as? [String: Any])
+        func line(_ change: (inout [String: Any]) -> Void) throws -> String {
+            var changed = fields
+            change(&changed)
+            return String(decoding: try JSONSerialization.data(withJSONObject: changed), as: UTF8.self)
+        }
+        fields["productID"] = "made-up-secret"
+        let lines = [
+            String(whole), "", "[\"made-up-secret\"]", try line { $0["date"] = "made-up-secret" },
+            try line { $0["profileVersions"] = ["made-up-secret": "made-up-secret"] }, try line { $0["model"] = nil },
+            String(whole), "{\"productID\":\"made-up-secret",
+        ]
+        try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: store.judgmentsFile)
+        #expect(
+            try store.readJudgments().skippedLines == [
+                UnreadableLine(number: 3, reason: "not a JSON object"),
+                UnreadableLine(number: 4, reason: "a 'date' that can't be read"),
+                UnreadableLine(number: 5, reason: "a 'profileVersions' that can't be read"),
+                UnreadableLine(number: 6, reason: "no 'model'"),
+                UnreadableLine(number: 8, reason: "not valid JSON"),
+            ])
     }
 
     /// A newer version after a torn line is still refused: skipping never hides a newer build's file.
@@ -136,7 +166,7 @@ struct SuggestionStoreTests {
         }
         #expect(failures.withLock { $0 }.isEmpty)
         let reading = try store.readJudgments()
-        #expect(reading.skippedLines == 0)
+        #expect(reading.skippedLines.isEmpty)
         #expect(reading.latest.count == writers * each)
     }
 
@@ -159,7 +189,7 @@ struct SuggestionStoreTests {
         #expect(flock(other, LOCK_UN) == 0)
         try await appending.value
         let reading = try store.readJudgments()
-        #expect(reading.skippedLines == 0)
+        #expect(reading.skippedLines.isEmpty)
         #expect(reading.latest.keys.sorted() == ["other", "p1", "p2"])
     }
 
