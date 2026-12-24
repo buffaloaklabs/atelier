@@ -205,8 +205,7 @@
                 throw .downloadFailed(error.localizedDescription)
             }
             do {
-                // The model's address is signed; the key is not sent with it.
-                try await transport.download(url, to: file, maximumBytes: Self.maximumModelBytes) { _ in }
+                try await downloadRetrying(url, to: file, maximumBytes: Self.maximumModelBytes)
             } catch {
                 if error == .canceled { throw .canceled }
                 throw .downloadFailed(error.description)
@@ -220,6 +219,28 @@
                 cost = detailedCost
             }
             return GeneratedModel(file: file, taskID: task.taskID, cost: cost, frontTurnDegrees: frontTurnDegrees)
+        }
+
+        /// How often a finished task's file is asked for in all, as long between tries as between status checks
+        /// (decisions 1421 and 1490).
+        static let downloadTries = 3
+
+        /// Downloads a finished task's file, trying again after a failure that may pass, `downloadTries` times in all.
+        /// Its address is signed, so the key is not sent with it.
+        func downloadRetrying(_ url: URL, to file: URL, maximumBytes: Int64) async throws(TransportError) {
+            for _ in 1..<Self.downloadTries {
+                do throws(TransportError) {
+                    return try await transport.download(url, to: file, maximumBytes: maximumBytes) { _ in }
+                } catch {
+                    guard Self.isTransient(error) else { throw error }
+                }
+                do {
+                    try await Task.sleep(for: pollInterval)
+                } catch {
+                    throw .canceled
+                }
+            }
+            try await transport.download(url, to: file, maximumBytes: maximumBytes) { _ in }
         }
 
         /// What Tripo says a finished task cost, its `cost_amount`; `nil` when it gives none, or one below zero.
