@@ -53,6 +53,7 @@
             // To the owner it is "your taste" wherever the app names a layout's style (decision 1496).
             #expect(model.activeStyleName == "Your taste")
             #expect(model.styleTitle("owner") == "Your taste" && model.styleTitle(nil) == "No style")
+            #expect(model.styleTag("owner") == "your taste" && model.styleTag("japandi") == "japandi")
             #expect(model.fitProfile?.id == "owner")
             // Of the pieces' styles it is "your taste" (decision 1399), while prompts read the profile's own title.
             #expect(model.styleTitles["owner"] == "your taste")

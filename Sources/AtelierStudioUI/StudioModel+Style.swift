@@ -29,6 +29,15 @@
                 ?? StudioModel.unknownStyleName(id)
         }
 
+        /// A layout's style where only its short ID fits, under the strip and in Compare All: the ID, but "your taste"
+        /// for the owner's own profile, whose ID says nothing to them (decision 1496).
+        func styleTag(_ profileID: String) -> String {
+            guard let profile = styleChoices.first(where: { $0.id == profileID }), profile.kind == .personal else {
+                return profileID
+            }
+            return PieceStyleText.title(of: profile, starts: false)
+        }
+
         /// "made-up-style (unknown)".
         nonisolated static func unknownStyleName(_ id: String) -> String {
             "\(id) (unknown)"

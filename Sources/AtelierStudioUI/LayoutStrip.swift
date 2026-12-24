@@ -56,7 +56,8 @@
                             let productsCard =
                                 model.stripHoldsProducts ? model.productsCard(forVariant: variant.id) : nil
                             LayoutCard(
-                                width: cardWidth, variant: variant, thumbnail: model.thumbnails[variant.id],
+                                width: cardWidth, variant: variant, styleTag: variant.profileID.map(model.styleTag),
+                                thumbnail: model.thumbnails[variant.id],
                                 isActive: variant.id == model.activeVariant,
                                 isReference: variant.id == model.referenceVariant, products: productsCard?.products,
                                 openProducts: { if let productsCard { model.openCardProducts(productsCard.id) } }
@@ -129,6 +130,8 @@
     struct LayoutCard: View {
         let width: CGFloat
         let variant: StudioModel.VariantEntry
+        /// The layout's style as `StudioModel.styleTag` shows it; `nil` for none.
+        var styleTag: String?
         let thumbnail: PlanScene?
         let isActive: Bool
         let isReference: Bool
@@ -182,8 +185,8 @@
                             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(colors.hard, lineWidth: 1))
                             .fixedSize()
                     }
-                    if let profile = variant.profileID {
-                        Text(profile)
+                    if let styleTag {
+                        Text(styleTag)
                             .font(.system(size: 11))
                             .foregroundStyle(colors.secondaryText)
                             .lineLimit(1)

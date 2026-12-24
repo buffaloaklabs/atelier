@@ -115,7 +115,7 @@
                     }
                     Spacer(minLength: 4)
                     if let column {
-                        Text(column.profileID ?? "no profile")
+                        Text(column.profileID.map(model.styleTag) ?? "no profile")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -273,7 +273,7 @@
                         .truncationMode(.middle)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Text(column.profileID ?? "no profile")
+                Text(column.profileID.map(model.styleTag) ?? "no profile")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
