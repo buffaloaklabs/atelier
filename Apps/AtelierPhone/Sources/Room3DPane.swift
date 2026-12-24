@@ -106,20 +106,24 @@ struct Room3DPane: View {
                     "The Room Can’t Be Drawn", systemImage: "exclamationmark.triangle", description: Text(problem))
             } else if shown == nil {
                 message("Drawing the room…")
+            } else if shown?.awaitsModels == true {
+                message("Some furniture is shown as boxes until its models arrive from iCloud.", isWorking: false)
             }
         }
     }
 
     /// Over the scene already drawn, a pill at the bottom; before the first, the middle of the view.
-    private func message(_ words: String) -> some View {
+    private func message(_ words: String, isWorking: Bool = true) -> some View {
         HStack(spacing: 10) {
-            ProgressView()
+            if isWorking { ProgressView() }
             Text(words).font(.callout).monospacedDigit()
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(.regularMaterial, in: .capsule)
+        .background(.regularMaterial, in: .rect(cornerRadius: 20))
+        .accessibilityElement(children: .combine)
         .frame(maxHeight: .infinity, alignment: shown == nil ? .center : .bottom)
+        .padding(.horizontal, 16)
         .padding(.bottom, 12)
         .allowsHitTesting(false)
     }

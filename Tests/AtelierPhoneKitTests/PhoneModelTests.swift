@@ -186,10 +186,12 @@ struct PhoneModelTests {
         await model.settle()
         #expect(source.fetched.contains { $0.lastPathComponent == file.lastPathComponent })
         #expect(model.scene?.notes.contains { $0.contains("has not arrived from iCloud") } == true)
+        #expect(model.scene?.awaitsModels == true)
         source.unreachable = []
         model.show(.room3D)
         await model.settle()
         #expect(model.scene?.notes.contains { $0.contains("has not arrived") } == false)
+        #expect(model.scene?.awaitsModels == false)
     }
 
     /// A piece's model keeps its name when the Mac replaces it, so only the file's version tells.
@@ -268,6 +270,7 @@ struct PhoneModelTests {
         await model.settle()
         #expect(model.scene3D == .ready)
         #expect(model.scene?.notes.contains { $0.contains("pieces have not arrived") } == true)
+        #expect(model.scene?.awaitsModels == true)
         #expect(!source.fetched.contains(file))
         source.unreachable = []
         source.onChange?()
