@@ -181,7 +181,7 @@
         /// Runs the pass over piece `id` off the main actor, drawing a model-only piece with `ModelPreview`.
         @discardableResult
         private func startJudging(_ id: String, modelName: String, rejudge: Bool) -> Task<Void, Never>? {
-            guard let judge = pieceStyleJudge, !judgingPieceIDs.contains(id) else { return nil }
+            guard !isStoppingToQuit, let judge = pieceStyleJudge, !judgingPieceIDs.contains(id) else { return nil }
             judgingPieceIDs.insert(id)
             pieceStyleNotes[id] = nil
             let pass = PieceStyleJudgingPass(

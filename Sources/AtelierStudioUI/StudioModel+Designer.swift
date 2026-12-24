@@ -328,7 +328,8 @@
         /// Starts the run the Designer sheet describes, closing the sheet. The run carries on when another room is
         /// selected; its layouts are added to the strip as they land, when their room is shown.
         func startDesign() async {
-            guard let sheet = designerSheet, sheet.missing(tally: callTally) == nil,
+            // Once a quit has begun no model call starts (decision 1505).
+            guard !isStoppingToQuit, let sheet = designerSheet, sheet.missing(tally: callTally) == nil,
                 designBlock(besides: .designer) == nil,
                 let designer, let openRoom
             else { return }
@@ -770,7 +771,7 @@
 
         /// Starts the critique the sheet describes, closing it.
         func startCritique() async {
-            guard let sheet = critiqueSheet, sheet.missing(tally: callTally) == nil,
+            guard !isStoppingToQuit, let sheet = critiqueSheet, sheet.missing(tally: callTally) == nil,
                 critiqueBlock(besides: .critique) == nil, let critic, let openRoom
             else { return }
             critiqueSheet = nil
@@ -897,7 +898,8 @@
 
         /// Stops the run and the extraction under way, waits for them (at most `bound`, about the longest a canceled
         /// call takes to end its CLIs), then ends every CLI left (`endChildProcesses`). The app always quits after it,
-        /// so from its start no paid generation, edit or retexture starts (`isStoppingToQuit`; decision 1341).
+        /// so from its start no paid generation, edit or retexture starts (`isStoppingToQuit`; decision 1341), and no
+        /// subscription call either (decision 1505).
         func stopEverything(bound: Duration = .seconds(12), endChildProcesses: @Sendable () async -> Void) async {
             quitStop = .stopping
             stopRun()
