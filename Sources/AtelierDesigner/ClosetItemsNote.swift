@@ -22,7 +22,7 @@ public enum ClosetItemsNote {
     /// The kinds are `FurnitureTable`'s, written as words.
     public static func note(for items: [PlacedItem]) -> String? {
         guard !items.isEmpty else { return nil }
-        let names = items.map { "\($0.id) (\(words($0.kind)))" }
+        let names = items.map { "\(QuotedName.id($0.id)) (\(words($0.kind)))" }
         return "Also in this room's closets, not shown: \(names.joined(separator: ", "))."
     }
 

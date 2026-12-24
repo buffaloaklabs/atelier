@@ -66,7 +66,8 @@ public enum AppearancePromptSection {
         ]
         blocks.append(
             (["Walls (lengths in feet and inches):"]
-                + room.walls.map { "- \($0.id): \(Length.feetAndInches($0.length)) long" }).joined(separator: "\n"))
+                + room.walls.map { "- \(QuotedName.id($0.id)): \(Length.feetAndInches($0.length)) long" }).joined(
+                    separator: "\n"))
         if let profile = selection?.profile {
             let lines = CoveringsPromptSection.paletteAndMaterials(of: profile)
             if !lines.isEmpty {
