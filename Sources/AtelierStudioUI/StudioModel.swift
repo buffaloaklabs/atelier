@@ -452,6 +452,12 @@
         @ObservationIgnored var improver: Improver = { room, layout, profile in
             LayoutImprover.improve(prepared: room, layout: layout, profile: profile, options: .standard)
         }
+        /// The repair Repair… runs: `LayoutRepairer.repair`. Asynchronous, so a test's stand-in can hold it until an edit
+        /// has landed without blocking a thread (decision 1506).
+        typealias Repairer = @Sendable (PreparedRoom, Layout, DesignProfile?, RepairOptions) async -> RepairResult
+        @ObservationIgnored var repairer: Repairer = { room, layout, profile, options in
+            LayoutRepairer.repair(layout, in: room, options: options, profile: profile)
+        }
         /// The variant and layout the repair proposal was made for.
         @ObservationIgnored private var repairBasis: (key: String, layout: Layout)?
 
@@ -2026,8 +2032,9 @@
                 extraYaws: profile?.allowsAngledFurniture == true)
             isRepairing = true
             repairProposal = nil
+            let repairer = self.repairer
             let result = await Task.detached(priority: .userInitiated) {
-                LayoutRepairer.repair(layout, in: room, options: options, profile: profile)
+                await repairer(room, layout, profile, options)
             }.value
             isRepairing = false
             guard StudioModel.key(self.selectedRoom ?? "", self.activeVariant ?? "") == key else { return }
