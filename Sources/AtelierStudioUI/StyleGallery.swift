@@ -26,7 +26,8 @@
                             ForEach(model.styleChoices, id: \.id) { profile in
                                 Divider()
                                 StyleGalleryRow(
-                                    model: model, title: profile.title, profileID: profile.id,
+                                    model: model, title: PieceStyleText.title(of: profile, starts: true),
+                                    profileID: profile.id,
                                     fitLine: model.galleryFitLine(for: profile.id),
                                     selection: model.galleryPhotos(for: profile.id)
                                 )

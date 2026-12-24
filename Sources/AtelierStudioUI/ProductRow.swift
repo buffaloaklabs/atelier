@@ -311,7 +311,8 @@
                 .help(
                     state.awaitsPlan
                         ? ProductPlanText.awaitsPlan
-                        : state.profile.map { "Hide this product for \($0.title)" } ?? "Hide this product")
+                        : state.profile.map { "Hide this product for \(PieceStyleText.title(of: $0, starts: false))" }
+                            ?? "Hide this product")
         }
     }
 

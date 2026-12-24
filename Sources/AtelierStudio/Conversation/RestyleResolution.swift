@@ -24,7 +24,7 @@ enum RestyleResolution {
         }
 
         var operations = [setProfile]
-        var titles = [ConversationText.restyleTitle(profile.title)]
+        var titles = [ConversationText.restyleTitle(PieceStyleText.title(of: profile, starts: false))]
         var notes: [String] = []
         var used = Set(base.items.compactMap(\.pieceID))
         for item in base.items where !item.locked {
@@ -79,7 +79,9 @@ enum RestyleResolution {
             }
         }
         guard !proposals.isEmpty else {
-            let words = (alreadyStyled ? [ConversationText.alreadyStyled(profile.title)] : []) + notes
+            let words =
+                (alreadyStyled
+                    ? [ConversationText.alreadyStyled(PieceStyleText.title(of: profile, starts: false))] : []) + notes
             return .refusal(words.joined(separator: " "))
         }
         proposals[proposals.count - 1].notes += notes

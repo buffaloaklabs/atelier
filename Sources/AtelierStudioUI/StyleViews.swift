@@ -5,8 +5,8 @@
 
     /// The style choices, shared by the inspector's picker and the Layout menu's Style submenu: None, then the
     /// playbook's profiles by title, and the layout's own style when it is none of them (the owner's personal profile
-    /// by its title, or an ID the playbook does not hold, marked unknown). Choosing one is one undoable "Change Style"
-    /// (decision 285).
+    /// as "Your taste", or an ID the playbook does not hold, marked unknown). Choosing one is one undoable "Change
+    /// Style" (decision 285).
     struct StyleChoices: View {
         @Bindable var model: StudioModel
 
@@ -15,7 +15,8 @@
             Divider()
             ForEach(model.styleChoices, id: \.id) { profile in
                 // The style the placed pieces are closest to is marked (decision 1066).
-                Text(profile.id == model.closestStyleID ? "\(profile.title) — closest to your pieces" : profile.title)
+                let title = PieceStyleText.title(of: profile, starts: true)
+                Text(profile.id == model.closestStyleID ? "\(title) — closest to your pieces" : title)
                     .tag(Optional(profile.id))
             }
             if let id = model.activeStyleID, !model.styleChoices.contains(where: { $0.id == id }) {
@@ -99,8 +100,10 @@
                             }
                             let deferrals = model.session?.profile == nil ? [] : model.deferralLines
                             if !deferrals.isEmpty {
-                                SectionHeading("DEFERRED TO \(profile.title.uppercased())")
-                                    .padding(.top, 4)
+                                SectionHeading(
+                                    "DEFERRED TO \(PieceStyleText.title(of: profile, starts: false).uppercased())"
+                                )
+                                .padding(.top, 4)
                                 ForEach(deferrals, id: \.self) { line in
                                     Text(line)
                                         .font(.caption)
@@ -126,7 +129,7 @@
                 Picker("Fit to", selection: $model.fitProfileID) {
                     Text("Choose…").tag(String?.none)
                     ForEach(model.styleChoices, id: \.id) { profile in
-                        Text(profile.title).tag(Optional(profile.id))
+                        Text(PieceStyleText.title(of: profile, starts: true)).tag(Optional(profile.id))
                     }
                 }
                 .labelsHidden()

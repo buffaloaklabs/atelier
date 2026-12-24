@@ -25,6 +25,27 @@ struct SuggestionTextTests {
         #expect(SuggestionText.why(candidate, profile: profile) == "Typical of Made-Up japandi · oak, linen · low")
     }
 
+    /// Under the owner's personal profile the words speak to the owner (decision 1496).
+    @Test func thePersonalProfileIsYourTaste() throws {
+        var profile = SuggestionMatcherTests.profile(heightBias: .low)
+        profile.kind = .personal
+        profile.title = "The owner's taste"
+        for (style, words) in [
+            (SuggestionStyle.typical, "Typical of your taste"), (.compatible, "Compatible with your taste"),
+            (.off, "Off your taste"),
+        ] {
+            #expect(SuggestionText.style(style, profile: profile) == words)
+        }
+        let item = try #require(
+            try FixtureCatalog().layout(room: "living-rect", variant: "good").items.first { $0.id == "sofa-1" })
+        #expect(SuggestionSheetText.subtitle(item: item, profile: profile).hasSuffix("ranked for your taste"))
+        let covering = WindowCovering(
+            type: .drapery, material: "made-up felt", color: nil, source: .lab)
+        #expect(
+            CoveringStyleNote.evaluate(covering: covering, profile: profile).sentence
+                == "Made-up felt is not one of your taste's materials")
+    }
+
     @Test func whyNamesTheOwnedMaker() {
         let candidate = Self.candidate(
             SuggestionMatcherTests.product("a"), style: .compatible, materials: [], taste: ["harbor-sofa"])

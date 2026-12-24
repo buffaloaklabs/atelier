@@ -157,7 +157,9 @@
 
         private func notInterested(_ product: SuggestionProduct) -> some View {
             Button("Not Interested") { model.dismissSuggestion(product.id) }
-                .help(state.profile.map { "Hide this product for \($0.title)" } ?? "Hide this product")
+                .help(
+                    state.profile.map { "Hide this product for \(PieceStyleText.title(of: $0, starts: false))" }
+                        ?? "Hide this product")
         }
 
         // MARK: Size unknown (decisions 980 to 982)

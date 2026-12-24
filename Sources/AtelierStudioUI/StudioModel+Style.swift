@@ -20,11 +20,13 @@
             session?.layout.provenance.profileID
         }
 
-        /// The active layout's style for people: the profile's title, "None", or the ID with "(unknown)" when the
+        /// The active layout's style for people: the profile's title, "Your taste" for the owner's own
+        /// (decision 1496), "None", or the ID with "(unknown)" when the
         /// playbook does not hold it, in which case the layout is judged as none.
         var activeStyleName: String {
             guard let id = activeStyleID else { return "None" }
-            return session?.profile?.title ?? StudioModel.unknownStyleName(id)
+            return session?.profile.map { PieceStyleText.title(of: $0, starts: true) }
+                ?? StudioModel.unknownStyleName(id)
         }
 
         /// "made-up-style (unknown)".

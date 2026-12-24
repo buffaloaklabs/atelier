@@ -270,10 +270,12 @@
             (playbook?.profiles ?? []).sorted { ($0.title, $0.id) < ($1.title, $1.id) }
         }
 
-        /// A style's title: the profile's, "No style" for none, or the ID when the playbook does not hold it.
+        /// A style's title: the profile's, "Your taste" for the owner's own (decision 1496), "No style" for
+        /// none, or the ID when the playbook does not hold it.
         func styleTitle(_ profileID: String?) -> String {
             guard let profileID else { return "No style" }
-            return designStyles.first { $0.id == profileID }?.title ?? profileID
+            return styleChoices.first { $0.id == profileID }.map { PieceStyleText.title(of: $0, starts: true) }
+                ?? profileID
         }
 
         /// Opens the Designer sheet with its defaults: the active layout's style checked, else No style; the first
