@@ -598,7 +598,7 @@ edit *ARGS:
     "$executable" edit "$@"
 
 # Run `atelier eval` with the given arguments from a release build, without the signed CLI (so not `pcc`): the intent
-# path's solves run about twenty times slower in a debug build, so its solver times are only comparable in release.
+# path's solves take about a third longer in a debug build, so its solver times are only comparable in release.
 # Each argument reaches it as given, spaces and all. `ATELIER_PLAYBOOK_DIR` defaults to the repo's `Playbook/`, as in
 # `eval`.
 [positional-arguments]

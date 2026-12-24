@@ -144,14 +144,14 @@ public struct EvalRunner: Sendable {
     /// Whether the run designs under profiles: every outcome then carries its profile and its fit.
     var runsProfiles: Bool { profileIDs != [nil] }
 
-    /// The line a command prints before an intent-path run in a debug build, whose solves run about twenty times slower
-    /// than a release build's, so their `solverSeconds` are not comparable with anything; `nil` in a release build.
+    /// The line a command prints before an intent-path run in a debug build, whose solves take about a third longer
+    /// than a release build's (decision 1524), so their `solverSeconds` are not comparable with anything; `nil` in a release build.
     /// `instead` is how to run the same command in release, such as `` `swift run --configuration release atelier
     /// design …` ``.
     public static func debugSolverWarning(instead: String) -> String? {
         #if DEBUG
-            "Warning: this is a debug build, which solves about twenty times slower than a release build, so the "
-                + "solver times it records are not comparable. Run the intent path from a release build: \(instead)."
+            "Warning: this is a debug build, whose solves take about a third longer than a release build's, "
+                + "so the solver times it records are not comparable. Run the intent path from a release build: \(instead)."
         #else
             nil
         #endif

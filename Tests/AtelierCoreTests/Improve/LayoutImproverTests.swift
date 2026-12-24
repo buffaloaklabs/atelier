@@ -5,8 +5,8 @@ import Testing
 
 /// `LayoutImprover` on the made-up `living-rect` layouts with failing soft findings (decision 271).
 ///
-/// A debug build evaluates about twenty times slower than a release build, so `just test` runs one small search; the
-/// rest run in the release stage of `just solver-targets` (`LayoutImproverReleaseTests`).
+/// To keep `just test` short it runs one small search; the rest run in the release stage of `just solver-targets`
+/// (`LayoutImproverReleaseTests`).
 struct LayoutImproverTests {
     static let small = ImproveOptions(seed: 7, evaluationBudget: 150, workers: 1)
 

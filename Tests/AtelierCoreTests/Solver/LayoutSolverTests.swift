@@ -5,10 +5,10 @@ import Testing
 
 /// What the solver tests solve, and what each solve returned.
 ///
-/// A debug build is about twenty times slower than a release build, too slow to solve all sixteen intents with the
-/// default options inside `just test`. So in a debug build the property tests solve three intents in small rooms with
-/// small options, and in a release build (`just solver-targets`) all sixteen with the default options, where
-/// `solvesEveryFixtureIntent` also checks the targets.
+/// Solving all sixteen intents with the default options is too long for `just test`, though a debug build's solves take
+/// only about a third longer than a release build's (decision 1524). So in a debug build the property tests solve three
+/// intents in small rooms with small options, and in a release build (`just solver-targets`) all sixteen with the
+/// default options, where `solvesEveryFixtureIntent` also checks the targets.
 enum SolverFixtures {
     static let isOptimized: Bool = {
         #if DEBUG
