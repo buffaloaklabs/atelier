@@ -18,7 +18,8 @@ public enum ProductPlanText {
     /// The total, in whole dollars when it is whole: "$6,240", "$1,899.50".
     public static func total(_ total: ProductPlanTotal) -> String { money(total.amount) }
 
-    /// What the total leaves out: items the owner has already, unpriced items, items without a proposal, expired proposals; empty when nothing.
+    /// What the total leaves out: items the owner has already, items priced in another currency, unpriced items, items
+    /// without a proposal, expired proposals; empty when nothing.
     public static func totalNotes(_ total: ProductPlanTotal) -> [String] {
         var notes: [String] = []
         if total.ownedItems > 0 {
@@ -26,6 +27,12 @@ public enum ProductPlanText {
                 total.ownedItems == 1
                     ? "1 item you own is left out of the total."
                     : "\(total.ownedItems) items you own are left out of the total.")
+        }
+        if total.otherCurrencyItems > 0 {
+            notes.append(
+                total.otherCurrencyItems == 1
+                    ? "1 item is priced in another currency and is left out of the total."
+                    : "\(total.otherCurrencyItems) items are priced in another currency and are left out of the total.")
         }
         if total.unpricedItems > 0 {
             notes.append(
@@ -94,6 +101,25 @@ public enum ProductPlanText {
             if expired > 0 { reasons.append("\(expired) expired") }
             return "Every product of this kind is hidden: \(reasons.joined(separator: ", "))."
         }
+    }
+
+    /// Why a pin has no effect: "The pinned Harbor Sofa isn't used now: it is over the budget for sofa-1." (decision
+    /// 1487). A product that may not be shown is not named.
+    public static func inactivePin(_ pin: InactivePin) -> String {
+        let reason =
+            switch pin.reason {
+            case .notShown: "its catalog does not show it"
+            case .dismissed: "you marked it Not Interested"
+            case .offStyle: "it is off the layout's style"
+            case .overBudget: "it is over the budget for \(pin.itemID)"
+            case .unpriced: "it has no price in US dollars, and \(pin.itemID) has a budget"
+            case .sizeUnknown: "its size is not known yet"
+            case .pinnedElsewhere: "it is pinned for another item"
+            case .notChecked: "the layout could not be checked with it"
+            case .itemLocked: "\(pin.itemID) is locked"
+            case .behind(let itemID): "the pin on \(itemID) comes first"
+            }
+        return "The pinned \(pin.name ?? "product") isn't used now: \(reason)."
     }
 
     /// "× 2" for a row of several items; nil for one.

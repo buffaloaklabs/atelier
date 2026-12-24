@@ -105,10 +105,14 @@ extension SuggestionStore {
         return (items, file.roomBudgets[layout.key])
     }
 
-    /// Removes the room budgets whose key `isGone`; the file is written only when it holds one.
-    func removeRoomBudgets(where isGone: (String) -> Bool) throws(SuggestionStoreError) {
-        guard try readBudgets().roomBudgets.keys.contains(where: isGone) else { return }
+    /// Removes the room budget of `layout`, a `SuggestionLayoutKey.key`, and every budget whose key starts with
+    /// `prefix`, an item's or a layout's; the file is written only when it holds one.
+    func removeBudgets(layout: String?, under prefix: String) throws(SuggestionStoreError) {
+        func isGone(_ key: String) -> Bool { key == layout || key.hasPrefix(prefix) }
+        let file = try readBudgets()
+        guard file.budgets.keys.contains(where: isGone) || file.roomBudgets.keys.contains(where: isGone) else { return }
         try updateBudgets(checking: nil) { file in
+            file.budgets = file.budgets.filter { !isGone($0.key) }
             file.roomBudgets = file.roomBudgets.filter { !isGone($0.key) }
         }
     }

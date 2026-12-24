@@ -135,6 +135,43 @@ public struct TasteLog: TasteRecording {
         }
     }
 
+    // MARK: - A renamed house
+
+    /// The ratings are written first, then the log, each whole, and neither when it holds nothing of the house. Every
+    /// other byte of the log stays, the lines this build cannot read among them.
+    public func renameHouse(from old: String, to new: String, rooms: Set<String>) throws(TasteStoreError) {
+        guard old != new, !rooms.isEmpty else { return }
+        try writing { () throws(TasteStoreError) in
+            let before = try ratingsLocked()
+            var ratings = before
+            ratings.renameHouse(from: old, to: new, rooms: rooms)
+            if ratings != before { try replace(ratingsFile, with: ratings) }
+            guard let data = try contents(of: choicesFile) else { return }
+            let lines = data.split(separator: 0x0A, omittingEmptySubsequences: false).map { line in
+                Self.renamed(Data(line), from: old, to: new, rooms: rooms)
+            }
+            let renamed = Data(lines.joined(separator: [0x0A]))
+            if renamed != data { try replace(choicesFile, withData: renamed) }
+        }
+    }
+
+    private struct PlaceOnly: Decodable {
+        var house: String
+        var room: String
+    }
+
+    /// `line` with its house key `old` replaced, when it is of one of `rooms`; any other line as it is. A key is hex
+    /// digits, and a quote inside a note is escaped, so the pair is found in the line's bytes only as the field itself.
+    private static func renamed(_ line: Data, from old: String, to new: String, rooms: Set<String>) -> Data {
+        guard let field = line.range(of: Data(#""house":"\#(old)""#.utf8)),
+            let place = try? JSONDecoder().decode(PlaceOnly.self, from: line), place.house == old,
+            rooms.contains(place.room)
+        else { return line }
+        var line = line
+        line.replaceSubrange(field, with: Data(#""house":"\#(new)""#.utf8))
+        return line
+    }
+
     // MARK: - The learned targets
 
     public func learned() throws(TasteStoreError) -> LearnedTargets {
@@ -255,8 +292,6 @@ public struct TasteLog: TasteRecording {
         if let version, version > current { throw .newer(path: file.path) }
     }
 
-    /// Writes `value` whole over `file` as `ProjectStore` writes its files: to a hidden temporary file beside it, flushed,
-    /// renamed over it, and the directory flushed so the rename survives a crash. Only the owner can read it, as the log.
     private func replace(_ file: URL, with value: some Encodable) throws(TasteStoreError) {
         let data: Data
         do {
@@ -264,6 +299,12 @@ public struct TasteLog: TasteRecording {
         } catch {
             throw .unwritable(path: file.path, reason: error.localizedDescription)
         }
+        try replace(file, withData: data)
+    }
+
+    /// Writes `data` whole over `file` as `ProjectStore` writes its files: to a hidden temporary file beside it, flushed,
+    /// renamed over it, and the directory flushed so the rename survives a crash. Only the owner can read it, as the log.
+    private func replace(_ file: URL, withData data: Data) throws(TasteStoreError) {
         func failure(_ code: Int32) -> TasteStoreError {
             .unwritable(path: file.path, reason: String(cString: strerror(code)))
         }

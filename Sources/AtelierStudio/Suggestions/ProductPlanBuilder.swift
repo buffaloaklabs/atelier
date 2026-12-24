@@ -58,8 +58,12 @@ public enum ProductPlanBuilder {
             case .held:
                 taken.insert(pin.productID)
                 works[index].rank(taken: taken, checks: checks)
-            case .stale: stalePins[pin.itemID] = pin.productID
-            case .dormant: dormantPins[pin.itemID] = pin.productID
+            case .stale:
+                stalePins[pin.itemID] = pin.productID
+                works[index].pinIsStale = true
+            case .dormant(let reason):
+                dormantPins[pin.itemID] = pin.productID
+                works[index].dormant = reason
             }
         }
         for index in works.indices where works[index].chosen == nil {
@@ -82,6 +86,7 @@ public enum ProductPlanBuilder {
         var proposed = Decimal(0)
         var pieces = Decimal(0)
         var unpriced = 0
+        var otherCurrency = 0
         var withoutProposal = 0
         var expired = 0
         var owned = 0
@@ -90,8 +95,12 @@ public enum ProductPlanBuilder {
             case .piece(_, let piece):
                 if piece?.status == .owned {
                     owned += row.count
-                } else if let price = piece?.price, price.currency == "USD" {
-                    pieces += price.amount * Decimal(row.count)
+                } else if let price = piece?.price {
+                    if price.currency == "USD" {
+                        pieces += price.amount * Decimal(row.count)
+                    } else {
+                        otherCurrency += row.count
+                    }
                 } else {
                     unpriced += row.count
                 }
@@ -101,6 +110,8 @@ public enum ProductPlanBuilder {
                     unpriced += row.count
                 } else if let price = proposal.chosen.product.usdPrice {
                     proposed += price.amount * Decimal(row.count)
+                } else if proposal.chosen.product.latestPrice != nil {
+                    otherCurrency += row.count
                 } else {
                     unpriced += row.count
                 }
@@ -116,7 +127,8 @@ public enum ProductPlanBuilder {
         return ProductPlanTotal(
             amount: Money(amount: amount, currency: "USD"), proposed: Money(amount: proposed, currency: "USD"),
             pieces: Money(amount: pieces, currency: "USD"), unpricedItems: unpriced,
-            itemsWithoutProposal: withoutProposal, expiredProposals: expired, ownedItems: owned, budget: budget,
+            otherCurrencyItems: otherCurrency, itemsWithoutProposal: withoutProposal, expiredProposals: expired,
+            ownedItems: owned, budget: budget,
             excess: excess)
     }
 }
@@ -162,6 +174,10 @@ private struct GroupWork {
 
     var chosen: SuggestionCandidate?
     var isPinned = false
+    /// Why the group's pin has no effect, once it was found dormant.
+    var dormant: InactivePin.Reason?
+    /// Whether the group's pin is to be deleted, after which a later item's pin is read.
+    var pinIsStale = false
     var alternates: [SuggestionCandidate] = []
     /// Fit checks made, the pin's included.
     var checked = 0
@@ -197,7 +213,7 @@ private struct GroupWork {
         /// To be deleted: the product is no longer in the index, or is listed, sized and does not fit the items.
         case stale
         /// Kept for when the product qualifies again.
-        case dormant
+        case dormant(InactivePin.Reason)
     }
 
     /// Whether the pinned product holds: listed among the group's candidates, not another group's, and fitting every
@@ -206,17 +222,17 @@ private struct GroupWork {
         _ productID: String, taken: Set<String>, products: [SuggestionProduct], checks: PlanChecks
     ) -> PinClaim {
         let input = checks.input
-        guard !taken.contains(productID) else { return .dormant }
+        guard !taken.contains(productID) else { return .dormant(.pinnedElsewhere) }
         guard let candidate = list.candidates.first(where: { $0.product.id == productID }) else {
             guard let product = products.first(where: { $0.id == productID }) else {
                 let isIndexed =
                     input.indexedIDs?.contains(productID) ?? input.products.contains { $0.id == productID }
-                return isIndexed ? .dormant : .stale
+                return isIndexed ? .dormant(.notShown) : .stale
             }
             // Outside the item's tolerances with a size known is a misfit; hidden for any other reason may pass.
             let outside = SuggestionMatcher.nearestOutsideTolerance(
                 query, products: [product], judgments: input.judgments, pageSizes: input.pageSizes)
-            return outside == nil ? .dormant : .stale
+            return outside == nil ? .dormant(hiddenReason(product, input: input)) : .stale
         }
         switch check(candidate, checks: checks) {
         case .fits(let fitted):
@@ -224,7 +240,41 @@ private struct GroupWork {
             isPinned = true
             return .held
         case .misfit: return .stale
-        case .undecided: return .dormant
+        case .undecided: return .dormant(.notChecked)
+        }
+    }
+
+    /// Which of the matcher's filters keeps `product` out of the group's candidates: its count for that product alone.
+    private func hiddenReason(_ product: SuggestionProduct, input: ProductPlanInput) -> InactivePin.Reason {
+        let hidden = SuggestionMatcher.candidates(
+            query, products: [product], judgments: input.judgments, pageSizes: input.pageSizes
+        ).hidden
+        if hidden.dismissed > 0 { return .dismissed }
+        if hidden.offStyle > 0 { return .offStyle }
+        if hidden.overBudget > 0 { return .overBudget }
+        if hidden.unpriced > 0 { return .unpriced }
+        return .sizeUnknown
+    }
+
+    /// The pins of the group's items that have no effect, for the row to say so: a locked item's, the group's own when
+    /// it is dormant, and those of its later items. A stale pin is left out, since it is deleted.
+    private func inactivePins(input: ProductPlanInput, products: [SuggestionProduct]) -> [InactivePin] {
+        group.itemIDs.compactMap { itemID in
+            guard let productID = input.pins[itemID] else { return nil }
+            let reason: InactivePin.Reason
+            if locked {
+                reason = .itemLocked
+            } else if pinIsStale {
+                return nil
+            } else if let pin, pin.itemID != itemID {
+                reason = .behind(itemID: pin.itemID)
+            } else if let dormant {
+                reason = dormant
+            } else {
+                return nil
+            }
+            return InactivePin(
+                itemID: itemID, productID: productID, name: products.first { $0.id == productID }?.name, reason: reason)
         }
     }
 
@@ -323,7 +373,7 @@ private struct GroupWork {
         }
         return ProductPlanRow(
             itemIDs: group.itemIDs, kind: group.kind, itemSize: first.size, content: content,
-            sizeUnknown: list.sizeUnknown, resize: resize)
+            sizeUnknown: list.sizeUnknown, resize: resize, inactivePins: inactivePins(input: input, products: products))
     }
 
     /// The first that holds: nothing of the kind, a locked item, nothing checked fits, every product of the size

@@ -908,7 +908,16 @@
             let capture = captureTask
             capture?.cancel()
             // A page whose read is stopped here gives its place to none in line.
+            let unread = pageReadLine.waiting
             pageReadLine = GenerationLine()
+            // Those in line have no task to end them, so they end here as a stopped read does (decision 1484).
+            for id in unread {
+                let failure = ListingFailure.canceled
+                updateListingRow(id) {
+                    $0.phase = .failed(hint: ImportRowText.failureHint(failure), reason: failure.description)
+                }
+            }
+            stopAutoSizeReads()
             withdrawWaitingEdits()
             // A paid edit is canceled and waited for as a generation is, so its charge is counted (decision 1339).
             // So is a retexture from a piece's sheet, which no import holds (decision 1494).

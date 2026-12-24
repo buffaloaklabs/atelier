@@ -887,6 +887,8 @@
         /// Whether the rating's note has focus. It is apart from `isEditingText`, which the selected item's fields
         /// clear as focus leaves them, so moving between the two never reads as no text being edited.
         var isEditingNote = false
+        /// The rating note typed and not yet saved, with the layout it is for, so a quit can save it (decision 1482).
+        @ObservationIgnored var ratingNoteDraft: (layout: String, text: String)?
 
         // MARK: Designer runs (`StudioModel+Designer`)
 

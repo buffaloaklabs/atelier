@@ -1459,6 +1459,44 @@
             #expect(!model.listingRows.contains { $0.phase == .waitingToRead || $0.phase == .reading })
         }
 
+        /// Unpin beside a pin that has no effect clears that item's pin and no other's (decision 1487).
+        @Test func anInactivePinIsClearedAlone() async throws {
+            let (model, store, _) = try await openGood()
+            let plan = try await enter(model)
+            let pair = try #require(plan.rows.first { $0.count > 1 })
+            let product = try #require(proposal(model, pair.id)?.chosen.product.id)
+            for id in pair.itemIDs { try store.setPin(product, for: key(id), keepingItems: Set(pair.itemIDs)) }
+            model.leaveProducts()
+            _ = try await enter(model)
+            #expect(row(model, pair.id)?.inactivePins.map(\.itemID) == Array(pair.itemIDs.dropFirst()))
+            model.unpinProduct(item: pair.itemIDs[1], row: pair.id)
+            await model.waitForProductPlan()
+            #expect(try store.pins(for: layoutKey)[pair.itemIDs[1]] == nil)
+            #expect(try store.pins(for: layoutKey)[pair.id] == product)
+            #expect(proposal(model, pair.id)?.isPinned == true)
+        }
+
+        /// A confirmed close stops the pages being read and those in line alike: none is left waiting for a turn that
+        /// never comes, should the window live on (decision 1484).
+        @Test func aConfirmedCloseEndsTheRowsWaitingToRead() async throws {
+            let loader = StudioAutoSizeReadTests.PermitPageLoader(
+                try StudioAutoSizeReadTests.page("product-group"), permits: 0)
+            let (model, _) = try await openForReads(loader, transport: Self.readNetwork(), automatic: false)
+            _ = try await enter(model)
+            let asked = model.importAllRows
+            model.importAllProducts(asked)
+            try await until { loader.waitingCount == 3 }
+            #expect(model.listingRows.contains { $0.phase == .waitingToRead })
+            await model.stopEverything(endChildProcesses: {})
+            #expect(model.listingRows.count == asked.count)
+            #expect(
+                model.listingRows.allSatisfy { if case .failed = $0.phase { true } else { false } },
+                "\(model.listingRows.map(\.phase))")
+            #expect(loader.asked.count == 3)
+            // They count as ended, so each may be imported again.
+            #expect(model.importAllCount == asked.count)
+        }
+
         // MARK: Clicks that cross (decision 982)
 
         /// A loader whose loads ignore a cancellation, as a slow page may, and end only when a test ends them.

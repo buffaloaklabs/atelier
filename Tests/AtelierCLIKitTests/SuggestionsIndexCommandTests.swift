@@ -93,6 +93,45 @@
             #expect(transport.requests.isEmpty)
         }
 
+        /// Passes started together find the same crashed pass, and one of them counts it (decision 1480).
+        @Test func aCrashedPassIsCountedOnceByPassesStartedTogether() async throws {
+            let data = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let store = SuggestionStore(dataDirectory: data)
+            let ledgerFile = data.appending(path: "evals/ledger.json")
+            let crashed = 12
+            for _ in 0..<crashed {
+                let log = try SuggestionPassLog.create(in: store, source: "made-up", date: Date())
+                try log.write(
+                    SuggestionPassInfo(
+                        source: "made-up", judgeModel: "pcc", kindModel: nil, promptHash: "h", startedAt: Date()))
+                try log.append(
+                    SuggestionCallLine(
+                        id: UUID(), phase: .started, productID: "p", role: .judge, model: "pcc", startedAt: Date()))
+            }
+            let environment = BakeoffCommandSupport.environment(
+                data: data,
+                resolveModel: { name in
+                    ModelDescriptor(name: name, billing: .privateCloudCompute, concurrency: 1) {
+                        ScriptedLanguageModel { _ in .text("") }
+                    }
+                })
+            try await CommandEnvironment.$current.withValue(environment) {
+                try await withThrowingTaskGroup(of: Void.self) { group in
+                    for _ in 0..<4 {
+                        group.addTask {
+                            try await SuggestionsCommand.summarizeCrashedPasses(
+                                store, ledger: BudgetLedger(url: ledgerFile, cap: nil),
+                                console: CapturedConsole().console)
+                        }
+                    }
+                    try await group.waitForAll()
+                }
+            }
+            #expect(try await BudgetLedger(url: ledgerFile, cap: nil).privateCloudComputeCallsUsed == crashed)
+            #expect(SuggestionPassLog.unsummarized(in: store).isEmpty)
+        }
+
         @Test func indexJudgesTheMadeUpFeed() async throws {
             let data = try Self.dataDirectory()
             defer { try? FileManager.default.removeItem(at: data) }

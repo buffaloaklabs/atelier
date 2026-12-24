@@ -70,6 +70,19 @@ public struct TasteRatings: Codable, Sendable, Equatable {
         ratings = [:]
     }
 
+    /// Moves the entries of `rooms` from the house key `old` to `new`; where both have one, the later stays.
+    public mutating func renameHouse(from old: String, to new: String, rooms: Set<String>) {
+        guard old != new else { return }
+        for (key, entry) in ratings {
+            let parts = key.split(separator: "/", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 3, parts[0] == old, rooms.contains(parts[1]) else { continue }
+            ratings[key] = nil
+            let moved = Self.key(house: new, room: parts[1], variant: parts[2])
+            if let there = ratings[moved], there.ratedAt > entry.ratedAt { continue }
+            ratings[moved] = entry
+        }
+    }
+
     /// "<house>/<room>/<variant>", from the house's key (`TasteHouseKey`), the room's slug and the variant's name.
     public static func key(house: String, room: String, variant: String) -> String {
         "\(house)/\(room)/\(variant)"

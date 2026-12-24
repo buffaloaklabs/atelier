@@ -87,11 +87,14 @@ struct ProductPinsTests {
         for layout in layouts {
             try store.setPin("MU-0001", for: layout.item("sofa-1"), keepingItems: ["sofa-1"])
             try store.setRoomBudget(budget, for: layout)
+            try store.setBudget(budget, for: layout.item("sofa-1"))
         }
         func kept() throws -> [Bool] {
             try layouts.map { layout in
                 let pinned = try !store.pins(for: layout).isEmpty
                 #expect(try (store.roomBudget(for: layout) != nil) == pinned)
+                // An item's own budget goes with its layout too (decision 1485).
+                #expect(try (store.budget(for: layout.item("sofa-1")) != nil) == pinned)
                 return pinned
             }
         }

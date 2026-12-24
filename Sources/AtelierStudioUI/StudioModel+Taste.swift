@@ -371,14 +371,26 @@
 
         /// Whether a quit has something of the owner's taste to wait for.
         var hasTasteToWrite: Bool {
-            taste != nil && (tasteState.handEdits != nil || tasteState.pendingWrites > 0 || queuedCommitCount > 0)
+            taste != nil
+                && (tasteState.handEdits != nil || tasteState.pendingWrites > 0 || queuedCommitCount > 0
+                    || hasUnsavedRatingNote)
+        }
+
+        /// Whether a note is typed that differs from the one its rating has.
+        private var hasUnsavedRatingNote: Bool {
+            guard let draft = ratingNoteDraft, let shown = ratings.ratings[ratingKey(ofLayout: draft.layout)] else {
+                return false
+            }
+            return shown.note != TasteRatings.Entry.note(from: draft.text)
         }
 
         /// `endHandEditSession()` for a quit, given up after `bound`, so a slow disk does not hold the app open. A
-        /// sweep under way stops at its next result, and what it did not reach stays due.
+        /// sweep under way stops at its next result, and what it did not reach stays due. A rating's note still being
+        /// typed is saved first (decision 1482).
         func finishTaste(bound: Duration = .seconds(2)) async {
             tasteState.sweepGeneration += 1
             guard hasTasteToWrite else { return }
+            if let draft = ratingNoteDraft { saveRatingNote(draft.text, ofLayout: draft.layout) }
             // Not a task group, which would wait for the writes however long they take (decision 381).
             let (ended, signal) = AsyncStream.makeStream(of: Void.self)
             Task {
@@ -565,6 +577,19 @@
                 await self.ratingsRead(try? taste.ratings(), endsChange: true)
                 try result.get()
             }
+        }
+
+        /// The house is called `name` now, renamed here or on another Mac. Its ratings and its part of the log move to
+        /// the new name's key, behind every write queued under the old one (decision 1481).
+        func adoptHouseName(_ name: String) {
+            guard name != houseName else { return }
+            let old = TasteHouseKey.of(houseName: houseName)
+            let new = TasteHouseKey.of(houseName: name)
+            houseName = name
+            guard keepsRatings else { return }
+            let slugs = Set(rooms.map(\.id))
+            ratings.renameHouse(from: old, to: new, rooms: slugs)
+            changeRating { try $0.renameHouse(from: old, to: new, rooms: slugs) }
         }
 
         /// Queues a reading of the ratings. A file that cannot be read shows none, and is told when a rating is set.
