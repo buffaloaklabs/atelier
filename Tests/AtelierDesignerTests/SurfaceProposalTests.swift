@@ -223,6 +223,21 @@ struct SurfaceProposalTests {
 
     // MARK: Prompts and schemas
 
+    /// The schemas a call asking for coverings alone sends, held to digests: they are part of a recorded run's prompt, so
+    /// a change here changes the prompt.
+    @Test func theCoveringsOnlySchemasArePinned() {
+        let schemas = [
+            "direct": DirectLayoutPrompt.schemaText(coverings: true, finishes: false),
+            "intent": IntentPrompt.schemaText(coverings: true, finishes: false),
+        ]
+        let digests = schemas.mapValues { SHA256Digest.hex(of: Data($0.utf8)) }
+        #expect(
+            digests == [
+                "direct": "a23da8ae0ed9116ca7dfd07e8623da6644c0ce2b8dd36d91cecaa3bf2a453fe8",
+                "intent": "36ff50c74a1a0419faad36620e49ddd69d2cde08c60b3bdb7f57e75f31c4161f",
+            ])
+    }
+
     @Test func theUnaskedSchemasAreUnchanged() throws {
         for coverings in [false, true] {
             #expect(
