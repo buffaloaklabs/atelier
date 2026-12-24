@@ -1543,6 +1543,38 @@
             #expect(editor.submissions.isEmpty && setup.model.photoEditLine.running.isEmpty)
         }
 
+        /// This Is Wall Art, with an edit still waiting: the edit is not sent, and the import says so (decision 1493).
+        @Test func takingAnImportAsWallArtDropsItsWaitingEdit() async throws {
+            let editor = finishing()
+            let setup = try await readyToEdit(editor)
+            let other = takeThePlace(setup)
+            setup.model.editListingPhoto()
+            setup.model.takeListingAsWallArt()
+            #expect(setup.model.notice?.message == PhotoInstructionText.editNotSentLine)
+            await setup.model.waitForListing()
+            setup.model.leaveEditLine(other)
+            #expect(editor.submissions.isEmpty && setup.spending.reservations == 0)
+            #expect(setup.model.listingRow(setup.id)?.review?.isWallArt == true)
+        }
+
+        /// An edit already sent goes on, and is there when Look for a Model Instead brings the offer back.
+        @Test func anEditOutlivesItsImportTakenAsWallArt() async throws {
+            let editor = HeldEditor(inner: finishing())
+            let setup = try await readyToEdit(editor)
+            setup.model.editListingPhoto()
+            try await waitUntil { editor.inner.submissions.count == 1 }
+            setup.model.takeListingAsWallArt()
+            await setup.model.waitForListing()
+            editor.open()
+            await setup.model.waitForListingPrompt(setup.id)
+            #expect(setup.model.notice?.message == PhotoInstructionText.editReturnLine)
+            setup.model.openListingRow(setup.id)
+            setup.model.lookForModelInstead()
+            await setup.model.waitForListing()
+            #expect(try ready(setup.model).input.method == .edit)
+            #expect(monthShown(setup) == "$0.05" && setup.spending.reservations == 1)
+        }
+
         /// Use the Original, on an edit still waiting, takes it out of line for nothing.
         @Test func useTheOriginalTakesAWaitingEditOutOfLine() async throws {
             let editor = finishing()

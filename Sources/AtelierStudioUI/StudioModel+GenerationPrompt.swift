@@ -640,6 +640,9 @@
                 updateListingRow(id) {
                     $0.phase = $0.phase.withMonthToDate(monthToDate)
                     $0.readyPhase = $0.readyPhase?.withMonthToDate(monthToDate)
+                    if let before = $0.offerBeforeArt {
+                        $0.offerBeforeArt?.phase = before.phase.withMonthToDate(monthToDate)
+                    }
                 }
             }
             listingPromptWork[id]?.edit = nil
@@ -652,8 +655,9 @@
                 switch result {
                 case .success:
                     if case .offer = row.phase { return }
-                    // Past the offer the sheet has nowhere to say it, but the piece sheet may go back to the offer.
-                    let returns = if case .offer? = row.readyPhase { true } else { false }
+                    // Past the offer the sheet has nowhere to say it, but the piece sheet, or Look for a Model Instead
+                    // on an offer taken as wall art, may go back to the offer.
+                    let returns = if case .offer? = row.readyPhase { true } else { row.offerBeforeArt != nil }
                     showChargeNotice(
                         returns ? PhotoInstructionText.editReturnLine : PhotoInstructionText.editUnusedLine, in: id)
                 case .failure(let error):
