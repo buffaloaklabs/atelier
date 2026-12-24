@@ -409,6 +409,28 @@ struct CabinetUpdateTests {
         }
     }
 
+    /// The room has other furniture still, so the plan was read and the cabinet is gone from it (decision 1471).
+    @Test func theLastFixedObjectGoneFromThePlanIsRemoved() throws {
+        let sofa = SyntheticMagicPlanExport.FurnitureSpec.plain(
+            "sofa", width: 2, depth: 0.9, height: 0.85, at: Vec2(x: 2, z: 1), uid: "mu-sofa")
+        let setup = try kitchen(before: [base("mu-1", x: 2, depth: 4)], after: [sofa])
+        #expect(setup.reading.proposals.isEmpty)
+        let removed = plan(setup)
+        #expect(removed.features == [.removed(featureID: "baseCabinet-1")])
+        #expect(removed.room.fixedFeatures.isEmpty)
+        let kept = plan(setup, removals: ["baseCabinet-1": false])
+        #expect(kept.features == [.keptThoughGone(featureID: "baseCabinet-1", namedBy: [])])
+        #expect(plan(setup, gone: .leave).features == [.leftThoughGone(featureID: "baseCabinet-1")])
+    }
+
+    /// A plan with no furniture anywhere may have been exported without it.
+    @Test func aPlanWithNoFurnitureAtAllRemovesNothing() throws {
+        let setup = try kitchen(before: [base("mu-1", x: 2, depth: 4)], after: [])
+        let plan = plan(setup)
+        #expect(plan.features == [.onlyInDrawingRoom(featureID: "baseCabinet-1")])
+        #expect(plan.room.fixedFeatures == setup.old.fixedFeatures)
+    }
+
     @Test func aHandAddedFeatureStays() throws {
         var setup = try setUp()
         let index = try setup.index(UID.gone)

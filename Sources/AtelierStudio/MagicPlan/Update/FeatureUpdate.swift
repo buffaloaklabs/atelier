@@ -171,7 +171,7 @@ struct FeatureUpdate {
     /// Takes out each old feature no proposal is and whose uid no furniture of the found room has, unless the owner
     /// keeps it, a layout faces it, a layout that cannot be read may, or `choices.gone` leaves it; the others stay, each
     /// with why. One the owner keeps is theirs from then on: it loses its uid, so the next update does not ask again. A
-    /// reading with no proposal takes out nothing.
+    /// plan that was not read takes out nothing (`FeatureReading.isRead`).
     private mutating func settleUnmatched(
         of old: Room, claimed: Set<Int>, reading: FeatureReading, facing: [String: [String]], unread: [String],
         choices: RoomUpdateChoices
@@ -179,7 +179,7 @@ struct FeatureUpdate {
         var removed = Set<String>()
         let uids = Set(old.fixedFeatures.compactMap(\.sourceUID))
         for (index, feature) in old.fixedFeatures.enumerated() where !claimed.contains(index) {
-            guard let uid = feature.sourceUID, !reading.proposals.isEmpty else {
+            guard let uid = feature.sourceUID, reading.isRead else {
                 outcomes.append(.onlyInDrawingRoom(featureID: feature.id))
                 continue
             }

@@ -153,6 +153,9 @@ public struct FeatureReading: Sendable, Equatable {
     /// The uid of every furniture element in the room, its instance's and its own alike, whether or not it became a
     /// proposal. A feature whose `sourceUID` is not among them is gone from the plan. Empty when the room was not read.
     public var furnitureUIDs: Set<String> = []
+    /// Whether the plan has the room and furniture in it, in any room: only then is an object the room's own lacks gone
+    /// from it (decision 1471). A plan without any may have been exported so.
+    public var isRead = false
 
     public static let none = FeatureReading(proposals: [], wallMounted: 0)
 
@@ -285,7 +288,11 @@ public struct FeatureReading: Sendable, Equatable {
         guard let (floor, room) = named.first(where: { $0.1.uid == found.sourceUID }) ?? named.first else {
             return .none
         }
-        return read(floor: floor, room: room, found: found, names: names)
+        var reading = read(floor: floor, room: room, found: found, names: names)
+        reading.isRead = file.floors.contains { floor in
+            !floor.furniture.isEmpty || floor.rooms.contains { !$0.furniture.isEmpty }
+        }
+        return reading
     }
 
     /// `room`, in the frame of the room the features were read for, with the placed proposals `chosen` names as
