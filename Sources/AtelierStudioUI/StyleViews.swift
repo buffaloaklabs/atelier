@@ -201,7 +201,7 @@
                 Capsule().fill(colors.soft).frame(width: max(3, 40 * min(max(miss, 0), 1)))
             }
             .frame(width: 40, height: 5)
-            .accessibilityLabel("miss \(String(format: "%.2f", miss))")
+            .accessibilityLabel(StyleFitText.miss(miss))
         }
     }
 #endif
