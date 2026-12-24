@@ -1601,6 +1601,45 @@
             #expect(setup.model.isEditWaiting(in: second) && setup.model.quitQuestion == nil)
         }
 
+        /// Once a quit has begun, choosing a photo that needs an instruction asks no model for one (decision 1505).
+        @Test func quittingStartsNoInstructionReading() async throws {
+            let setup = try await offered()
+            await setup.model.stopEverything(endChildProcesses: {})
+            await chooseBusy(setup)
+            #expect(setup.instructor.calls == 0)
+            #expect(setup.model.listingInstruction(for: setup.id) == Self.template)
+        }
+
+        /// A reading that waits for another to end is not made once a quit has begun (decision 1505).
+        @Test func quittingWhileAReadingWaitsStartsNone() async throws {
+            let setup = try await offered(isGated: true, bothBusy: true)
+            try await waitUntil { setup.instructor.calls == 1 }
+            // The second photo's call waits for the first's to end.
+            setup.model.selectListingPhoto(Self.busyPhoto)
+            try await waitUntil { setup.model.listingInstruction(for: setup.id) == Self.template }
+            await setup.gate.open()
+            setup.model.quitStop = .stopping
+            await setup.model.waitForListingPrompt(setup.id)
+            #expect(setup.instructor.calls == 1)
+        }
+
+        /// Once a quit has begun, neither Prepare Photo nor a click on a part prepares anything (decision 1505).
+        @Test func quittingStartsNoPreparation() async throws {
+            let setup = try await offered()
+            await chooseBusy(setup)
+            // The owner's own words are read by the model as the photo is prepared.
+            setup.model.setListingInstruction("Keep the chair")
+            let calls = setup.instructor.calls
+            await setup.model.stopEverything(endChildProcesses: {})
+            guard case .prepare = setup.model.listingOfferButton else {
+                Issue.record("expected Prepare Photo, got \(setup.model.listingOfferButton)")
+                return
+            }
+            setup.model.prepareListingPhoto()
+            await setup.model.waitForListingPrompt(setup.id)
+            #expect(setup.model.currentListingPreparation == nil && setup.instructor.calls == calls)
+        }
+
         /// While a request to the designer is read too, the question names the edit's charge, and the quit stops the
         /// request and starts no waiting edit (decisions 1214 and 1341).
         @Test func quittingWhileARequestIsReadStartsNoWaitingEdit() async throws {
