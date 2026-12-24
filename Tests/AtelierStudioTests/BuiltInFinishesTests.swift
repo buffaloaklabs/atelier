@@ -87,8 +87,21 @@ struct BuiltInFinishesTests {
                     id: "fireplace-1", title: "Fireplace · fireplace-1", featureIDs: ["fireplace-1"], body: .one(sage)))
     }
 
-    @Test func anUnfinishedFireplaceGetsNone() {
-        #expect(BuiltInFinishes.rows(in: withFireplace(nil)) == BuiltInFinishes.rows(in: room))
+    /// So a finish that was cleared can be set again (decision 1472).
+    @Test func anUnfinishedFireplaceKeepsItsRow() throws {
+        let row = try #require(BuiltInFinishes.rows(in: withFireplace(nil)).last)
+        #expect(row.title == "Fireplace · fireplace-1" && row.featureIDs == ["fireplace-1"])
+        #expect(row.body == .notSet && FinishText.builtIns(row.body) == "Not set")
+    }
+
+    /// Nobody finishes a vent or an outlet, so one has a row only when it holds a finish already.
+    @Test(arguments: [FixedFeature.Kind.vent, .outlet])
+    func aVentOrOutletHasARowOnlyWithAFinish(kind: FixedFeature.Kind) {
+        var room = withFireplace(nil)
+        room.fixedFeatures[room.fixedFeatures.count - 1].kind = kind
+        #expect(BuiltInFinishes.rows(in: room) == BuiltInFinishes.rows(in: self.room))
+        room.fixedFeatures[room.fixedFeatures.count - 1].bodyFinish = sage
+        #expect(BuiltInFinishes.rows(in: room).last?.featureIDs == ["fireplace-1"])
     }
 
     @Test func theScopesRunNarrowToWideAndSkipEqualSets() throws {
