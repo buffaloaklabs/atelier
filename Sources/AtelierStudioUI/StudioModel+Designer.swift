@@ -872,21 +872,20 @@
             }
             if extractionTask != nil { return "A piece description is being read. Stop it and quit?" }
             if captureTask != nil { return "A capture is being processed into a model. Stop it and quit?" }
-            let generating = listingRows.contains { row in
+            var generating = false
+            // A retexture from a piece's sheet runs outside the import rows (decision 1494).
+            var retexturing = isRetexturingOpenModel
+            for row in listingRows {
                 switch row.phase {
-                case .generating, .retexturing: true
-                default: false
+                case .generating: generating = true
+                case .retexturing: retexturing = true
+                default: break
                 }
             }
-            if generating && isEditingAnyListingPhoto { return PhotoInstructionText.quitDuringBothLine }
-            if generating {
-                return
-                    "A model is being generated. Tripo finishes it and charges for it; Drawing Room downloads it the "
-                    + "next time you add this product, within 7 days. Quit anyway?"
-            }
-            if isEditingAnyListingPhoto {
-                return
-                    "Tripo is editing a photo and charges for it; Drawing Room does not download it later. Quit anyway?"
+            if let paid = PhotoInstructionText.quitLine(
+                generating: generating, retexturing: retexturing, editing: isEditingAnyListingPhoto)
+            {
+                return paid
             }
             if askTask != nil { return "A request to the designer is being read. Stop it and quit?" }
             if !listingTasks.isEmpty { return "A product page is being read. Stop it and quit?" }
@@ -910,7 +909,10 @@
             pageReadLine = GenerationLine()
             withdrawWaitingEdits()
             // A paid edit is canceled and waited for as a generation is, so its charge is counted (decision 1339).
-            let listings = Array(listingTasks.values) + listingPromptWork.values.compactMap(\.edit)
+            // So is a retexture from a piece's sheet, which no import holds (decision 1494).
+            let listings =
+                Array(listingTasks.values) + listingPromptWork.values.compactMap(\.edit)
+                + [retextureTask].compactMap { $0 }
             for task in listings { task.cancel() }
             let judging = stopStyleJudging()
             let asking = askTask
