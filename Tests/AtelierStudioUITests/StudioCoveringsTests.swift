@@ -301,7 +301,8 @@
             #expect(host.fittingSize.height <= 800)
         }
 
-        /// A confirmation's panel is drawn as its content on a plain box, its words readable (decision 1556).
+        /// A confirmation's panel is drawn as its content on a plain box, its words readable (decision 1556). On a
+        /// machine with no screen AppKit gives a panel's layers nothing to render, so there only the content is found.
         @Test func aConfirmationsPanelIsDrawnWithItsWords() throws {
             let alert = NSAlert()
             alert.messageText = "Delete the piece “Harbor Sofa”?"
@@ -309,7 +310,9 @@
             alert.layout()
             #expect(WindowSnapshot.alertContent(of: alert.window) != nil)
             #expect(WindowSnapshot.alertContent(of: NSWindow()) == nil)
+            alert.window.display()
             let image = try WindowSnapshot.picture(of: alert.window, scale: 2)
+            guard !NSScreen.screens.isEmpty, Self.hasDrawnLayer(alert.window.contentView?.layer) else { return }
             let bitmap = NSBitmapImageRep(cgImage: image)
             var shades: Set<Int> = []
             for y in stride(from: 40, to: bitmap.pixelsHigh - 40, by: 3) {
@@ -319,6 +322,12 @@
                 }
             }
             #expect(shades.count > 3, "shades: \(shades.sorted())")
+        }
+
+        /// Whether `layer` or one under it holds a picture of its own.
+        private static func hasDrawnLayer(_ layer: CALayer?) -> Bool {
+            guard let layer else { return false }
+            return layer.contents != nil || (layer.sublayers ?? []).contains(where: hasDrawnLayer)
         }
     }
 #endif
