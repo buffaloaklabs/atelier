@@ -24,6 +24,8 @@
             case discarded
             /// Its product's import was started; the words that say what comes next.
             case importing(String)
+            /// Its layout, or its room, was deleted.
+            case layoutDeleted
         }
 
         /// Whether the window has the pane: only with a parser.
@@ -176,12 +178,19 @@
             return RequestBasis(
                 request: EditParseRequest(
                     room: session.room, layout: layout, selectedItemID: selectedItemID, profiles: profiles,
-                    housePieces: pieces, turns: conversation.recentTurns(), words: words),
+                    housePieces: pieces, turns: recentTurns(about: target), words: words),
                 context: EditResolverContext(
                     room: session.room, layout: layout, report: session.report, roomSlug: target.room,
                     variant: target.variant, profile: profile(for: layout), profiles: profiles, pieces: pieces,
                     now: designClock()),
                 suggestions: suggestions)
+        }
+
+        /// The turns a request about `target` carries: those asked about it, since another layout's or room's name items
+        /// it may lack (decision 1650).
+        private func recentTurns(about target: CommitTarget) -> [ConversationTurn] {
+            let targets = conversationTargets
+            return conversation.recentTurns { targets[$0.id] == target }
         }
 
         private func nextSeed(for scope: AlternativeScope) -> UInt64 {
@@ -352,6 +361,29 @@
         func discard(_ proposal: EditProposal) {
             guard settledProposals[proposal.id] == nil else { return }
             settle(proposal, as: .discarded)
+        }
+
+        /// The layout `variant` of the room `slug` was deleted, or, with none named, the room: its open proposals say so,
+        /// since they can no longer be shown or kept (decision 1651).
+        func settleProposals(ofRoom slug: String, variant: String? = nil) {
+            for turn in conversation.turns {
+                guard let target = conversationTargets[turn.id], target.room == slug,
+                    variant == nil || target.variant == variant, case .proposals(let proposals) = turn.answer
+                else { continue }
+                for proposal in proposals where settledProposals[proposal.id] == nil {
+                    settle(proposal, as: .layoutDeleted)
+                }
+            }
+        }
+
+        /// Settles the proposals of each layout the room `slug` no longer lists, which another Mac deleted; none when the
+        /// room's manifest cannot be read.
+        func settleProposalsOfDeletedLayouts(inRoom slug: String) {
+            let asked = Set(conversationTargets.values.filter { $0.room == slug }.map(\.variant))
+            guard !asked.isEmpty, let names = try? house.store(forRoom: slug).manifest().variants.map(\.name) else {
+                return
+            }
+            for gone in asked where !names.contains(gone) { settleProposals(ofRoom: slug, variant: gone) }
         }
 
         private func settle(_ proposal: EditProposal, as state: ProposalState) {

@@ -16,7 +16,8 @@
                     // The thumbnail Suggest… showed, through the same policy and loader, held in memory only (decision
                     // 1032); the check that it was saved sits on its corner.
                     SuggestionThumbnail(
-                        cache: model.savedSuggestionThumbnails, request: saved.thumbnail, name: saved.name
+                        cache: model.savedSuggestionThumbnails, request: saved.thumbnail, name: saved.name,
+                        credits: saved.source.flatMap { model.suggestionCredit(forSource: $0) }.map { [$0] } ?? []
                     )
                     .overlay(alignment: .bottomTrailing) {
                         Image(systemName: "checkmark.circle.fill")
@@ -24,6 +25,7 @@
                             .foregroundStyle(.white, colors.done)
                             .font(.system(size: 14))
                             .offset(x: 4, y: 4)
+                            .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }
                     VStack(alignment: .leading, spacing: 3) {

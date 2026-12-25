@@ -77,8 +77,10 @@
                     ? room.id == model.annotation?.slug : room.id == model.selectedRoom,
                 isRunning: model.designRun.map { $0.roomSlug == room.id && !$0.isFinished } ?? false
             )
-            .contentShape(Rectangle())
-            .onTapGesture {
+            .rowButton(
+                isSelected: model.mode == .importing
+                    ? room.id == model.annotation?.slug : room.id == model.selectedRoom
+            ) {
                 if room.id != model.selectedRoom || model.mode == .importing { model.selectRoom(room.id) }
             }
             .contextMenu {
@@ -188,10 +190,7 @@
             .padding(.horizontal, 8)
             .frame(minHeight: 44)
             .background(
-                RoundedRectangle(cornerRadius: 7).fill(isSelected ? colors.selection : Color.clear)
-            )
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
+                RoundedRectangle(cornerRadius: 7).fill(isSelected ? colors.selection : Color.clear))
         }
     }
 

@@ -38,7 +38,7 @@
         /// A photo for a wall art piece: read off the main actor by `ArtImageReader`, its crop proposed; a failure sets
         /// `imageProblem` in the file's words.
         func setPieceSheetArt(from source: SurfaceImageSource) async {
-            guard var asked = pieceSheet, !asked.isStoringArt else { return }
+            guard var asked = pieceSheet, !asked.isSaving else { return }
             let sheet = asked.id
             // Only the latest photo entered is kept: an older one read more slowly is dropped when it lands.
             let request = UUID()
@@ -83,7 +83,7 @@
         /// Opens the crop on `candidates`, best first, the first chosen with its finding's crop. The piece takes the
         /// first photo's name when it has none; its size is never changed.
         func proposePieceSheetArt(_ candidates: [ArtCandidate]) {
-            guard var state = pieceSheet, let first = candidates.first, !state.isStoringArt else { return }
+            guard var state = pieceSheet, let first = candidates.first, !state.isSaving else { return }
             state.art = ArtCropState(candidates: candidates, chosen: 0, crop: first.finding.crop)
             state.imageProblem = nil
             state.saveProblem = nil
@@ -97,7 +97,7 @@
         /// Another candidate, with its own finding's crop.
         func choosePieceSheetArt(_ index: Int) {
             guard var state = pieceSheet, var art = state.art, art.candidates.indices.contains(index),
-                index != art.chosen, !state.isStoringArt
+                index != art.chosen, !state.isSaving
             else { return }
             art.chosen = index
             art.crop = art.candidates[index].finding.crop
@@ -109,7 +109,7 @@
         /// The crop dragged by hand, held inside the photo and at least `TileCropGeometry.minimumSide` pixels on each
         /// side, so a crop that would keep nothing is never stored as the whole photo without a word.
         func dragPieceSheetArtCrop(_ crop: SurfaceTile.PixelRect) {
-            guard var state = pieceSheet, var art = state.art, !state.isStoringArt else { return }
+            guard var state = pieceSheet, var art = state.art, !state.isSaving else { return }
             let prepared = art.candidates[art.chosen].prepared
             art.crop = Self.held(crop, width: prepared.pixelWidth, height: prepared.pixelHeight)
             state.art = art
@@ -119,7 +119,7 @@
 
         /// Takes the photo off the sheet; nothing was stored.
         func removePieceSheetArt() {
-            guard var state = pieceSheet, state.art != nil, !state.isStoringArt else { return }
+            guard var state = pieceSheet, state.art != nil, !state.isSaving else { return }
             state.art = nil
             state.imageProblem = nil
             state.saveProblem = nil
@@ -141,21 +141,21 @@
         // MARK: Saving
 
         /// With `art` set: crops and stores it (`ArtImageReader.cropped`, then `SurfaceImageLibrary.store`) off the
-        /// main actor, sets `surfaceImage`, clears `art`, then `savePiece()`. A storing failure sets `imageProblem` and
-        /// saves nothing. Without `art`: `savePiece()`. A form that does not validate stores nothing either, and says
-        /// so as `savePiece()` does.
+        /// main actor, sets `surfaceImage`, clears `art`, then `savePieceForm()`. A storing failure sets `imageProblem` and
+        /// saves nothing. Without `art`: `savePieceForm()`. A form that does not validate stores nothing either, and
+        /// says so as `savePiece()` does.
         func savePieceSheet() async {
-            guard var state = pieceSheet, !state.isAttaching, !state.isStoringArt else { return }
+            guard var state = pieceSheet, !state.isAttaching, !state.isSaving else { return }
             guard let art = state.art else {
-                try? savePiece()
+                await savePieceForm()
                 return
             }
             guard case .success = state.form.validated() else {
-                try? savePiece()
+                await savePieceForm()
                 return
             }
             let sheet = state.id
-            state.isStoringArt = true
+            state.isSaving = true
             state.saveProblem = nil
             pieceSheet = state
             let reader = ArtImageReader(preparer: surfaceImagePreparer, coder: swatchCoder)
@@ -175,7 +175,7 @@
                 }
             }.value
             guard var current = pieceSheet, current.id == sheet else { return }
-            current.isStoringArt = false
+            current.isSaving = false
             switch result {
             case .success(let image):
                 current.surfaceImage = image
@@ -183,10 +183,31 @@
                 current.imageProblem = nil
                 pieceSheet = current
                 clearPieceSheetArtImages()
-                try? savePiece()
+                await savePieceForm()
             case .failure(let error):
                 current.imageProblem = error.description
                 pieceSheet = current
+            }
+        }
+
+        /// `savePiece()`, and after a change of kind once more with where the piece stands now, read from every layout
+        /// of the house off the main actor, after the edits queued have landed (decision 1539).
+        private func savePieceForm() async {
+            do {
+                try savePiece()
+            } catch PieceSheetSaveRefusal.kindChanged {
+                guard let sheet = pieceSheet?.id, let id = pieceSheet?.pieceID else { return }
+                pieceSheet?.isSaving = true
+                pieceSheet?.saveProblem = nil
+                await waitForQueuedCommits()
+                let house = house
+                let read = placementReader
+                let placements = await Task.detached(priority: .userInitiated) { read(house)[id] ?? [] }.value
+                guard pieceSheet?.id == sheet else { return }
+                pieceSheet?.isSaving = false
+                try? savePiece(placements: placements)
+            } catch {
+                // `savePiece()` said why in the sheet.
             }
         }
 

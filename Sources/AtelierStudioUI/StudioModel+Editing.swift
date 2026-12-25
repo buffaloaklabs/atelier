@@ -677,10 +677,11 @@
         /// turn (decision 1398), whether or not it is still selected, so a yaw typed before another item was clicked
         /// lands on the item it was typed for. Returns `false`, posting a notice, when the layout lacks the item, the
         /// text is not a number or the item is wall-mounted; `true` when the edit was sent, the applier then posting
-        /// any refusal (a locked item), or when the item already has that yaw, which commits nothing.
+        /// any refusal (a locked item), or when the item already has that yaw, which commits nothing. `target` is the
+        /// layout it was typed in, since the next one opened may hold an item of the same ID; `nil` is the one shown.
         @discardableResult
-        func setYaw(_ text: String, forItem id: String) async -> Bool {
-            guard let session, let item = session.layout.item(id) else { return false }
+        func setYaw(_ text: String, forItem id: String, in target: CommitTarget? = nil) async -> Bool {
+            guard let session = openedSession(of: target), let item = session.layout.item(id) else { return false }
             guard item.mount != .wall else {
                 notice = Self.wallItemTurnNotice
                 return false
@@ -690,7 +691,7 @@
                 return false
             }
             guard abs(Angle.normalized(yaw - item.yawDegrees + 180) - 180) > 1e-9 else { return true }
-            await apply(.rotate(itemID: id, yawDegrees: yaw))
+            await apply(.rotate(itemID: id, yawDegrees: yaw), to: target)
             return true
         }
 
@@ -723,9 +724,21 @@
             })
         }
 
+        /// Locks or unlocks the selection. Several items are one step, "Lock 3 items", of those whose lock it changes
+        /// in the layout as it stands when the commit runs; with none, nothing is written (decision 1535).
         func setSelectedLocked(_ locked: Bool) async {
-            guard let id = selectedItemID, session?.layout.item(id) != nil else { return }
-            await apply(locked ? .lock(itemID: id) : .unlock(itemID: id))
+            if let id = selectedItemID {
+                guard session?.layout.item(id) != nil else { return }
+                await apply(locked ? .lock(itemID: id) : .unlock(itemID: id))
+                return
+            }
+            let ids = selection.itemIDs
+            guard ids.count > 1 else { return }
+            await apply(computingGroup: { session in
+                let operations = GroupMove.operations(locking: locked, ids, in: session.layout)
+                guard !operations.isEmpty else { return nil }
+                return (operations, GroupMove.stepName(locked ? "Lock" : "Unlock", count: operations.count))
+            })
         }
 
         /// Whether Delete removes the selection: an item is selected in the edited layout, no inspector text field has
@@ -813,10 +826,24 @@
             }
         }
 
-        /// Gives the selection a new size from text typed in feet and inches (`Length.parse`); `nil` or empty keeps a
-        /// dimension. Text that is not a length changes nothing and says so.
+        /// The session of `target`, or of the layout shown when it is `nil`.
+        private func openedSession(of target: CommitTarget?) -> EditSession? {
+            target.map { sessions[StudioModel.key($0.room, $0.variant)] } ?? session
+        }
+
+        /// Gives the selection a new size; `resize(_:width:depth:height:in:)` with the selected item.
         func resizeSelected(width: String?, depth: String?, height: String?) async {
-            guard let session, let id = selectedItemID, let item = session.layout.item(id) else { return }
+            guard let id = selectedItemID else { return }
+            await resize(id, width: width, depth: depth, height: height)
+        }
+
+        /// Gives the item `id` a new size from text typed in feet and inches (`Length.parse`), whether or not it is
+        /// still selected, in the layout `target` it was typed in or the one shown (decision 1644); `nil` or empty keeps
+        /// a dimension. Text that is not a length changes nothing and says so.
+        func resize(
+            _ id: String, width: String?, depth: String?, height: String?, in target: CommitTarget? = nil
+        ) async {
+            guard let session = openedSession(of: target), let item = session.layout.item(id) else { return }
             var typed: [Double?] = []
             for text in [width, depth, height] {
                 guard let text, !text.trimmingCharacters(in: .whitespaces).isEmpty else {
@@ -837,13 +864,14 @@
                 height: newHeight ?? item.size.height)
             guard wanted != item.size else { return }
             // The dimensions typed, over the item's size as it stands when the commit runs.
-            await apply(computing: { session in
-                guard let current = session.layout.item(id)?.size else { return nil }
-                let size = ItemSize(
-                    width: newWidth ?? current.width, depth: newDepth ?? current.depth,
-                    height: newHeight ?? current.height)
-                return .resize(itemID: id, size: size)
-            })
+            await apply(
+                computing: { session in
+                    guard let current = session.layout.item(id)?.size else { return nil }
+                    let size = ItemSize(
+                        width: newWidth ?? current.width, depth: newDepth ?? current.depth,
+                        height: newHeight ?? current.height)
+                    return .resize(itemID: id, size: size)
+                }, to: target)
         }
 
         /// Adds a new floor item of `kind` (`ItemFactory`) at the room outline's centroid and selects it.
@@ -867,6 +895,8 @@
                 return
             }
             guard canChangeStyle, pieceSheet == nil, piecePicker == nil, !showsStyleGallery else { return }
+            // The click it waits for is on the plan (decision 1643).
+            hideRoom3D()
             pendingMountedKind = kind
         }
 

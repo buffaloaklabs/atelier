@@ -33,8 +33,8 @@ final class HouseChangesTests {
         #expect(try classify("living-rect.atelier/designs/new-one.json") == .room(slug: "living-rect"))
         // A package the house does not list is offered for Add Back.
         #expect(try classify("put-back.atelier") == .roomList)
-        // Things the window does not read.
-        #expect(try classify("living-rect.atelier/history.jsonl") == nil)
+        // The history alone, which the History group reads (decision 1527), and never a layout with it.
+        #expect(try classify("living-rect.atelier/history.jsonl") == .history(slug: "living-rect"))
         // The piece catalog is read again too (decision 757).
         #expect(try classify("pieces/catalog.json") == .pieces)
         #expect(HouseChange.classify(directory.appending(path: "elsewhere.json"), in: house.url, rooms: []) == nil)

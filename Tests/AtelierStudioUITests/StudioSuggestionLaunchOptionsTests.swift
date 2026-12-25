@@ -73,6 +73,15 @@
             #expect(options.suggestReadSize == "MU-0102")
         }
 
+        @Test func theLargerPhotoNeedsTheSheet() throws {
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--suggest-photo", "without --suggest")) {
+                try StudioLaunchOptions.parse(["app"] + house + script + room + ["--suggest-photo"])
+            }
+            let options = try StudioLaunchOptions.parse(
+                ["app"] + house + script + room + ["--suggest", "sofa-1", "--suggest-photo"])
+            #expect(options.suggestPhoto)
+        }
+
         /// `--suggest-auto-read` reads on its own over the listing script's made-up robots.txt and page alone (decision
         /// 1132).
         @Test func autoReadNeedsSuggestAndTheListingScript() throws {

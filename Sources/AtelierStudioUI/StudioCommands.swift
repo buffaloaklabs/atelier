@@ -116,6 +116,13 @@
                 cameraCommand("Zoom In", .zoomIn, "+", .command)
                 cameraCommand("Zoom Out", .zoomOut, "-", .command)
                 cameraCommand("Reset View", .reset, "0", .command)
+                // The sidebar's rooms by keyboard, as ⌘] and ⌘[ choose a layout (decision 1646).
+                Button("Next Room") { launch.model?.selectAdjacentRoom(1) }
+                    .keyboardShortcut("]", modifiers: [.control, .command])
+                    .disabled(launch.model?.canChooseRoom != true)
+                Button("Previous Room") { launch.model?.selectAdjacentRoom(-1) }
+                    .keyboardShortcut("[", modifiers: [.control, .command])
+                    .disabled(launch.model?.canChooseRoom != true)
             }
             // The pasteboard group, so Delete is one item: the system's own Delete would stand beside it. Cut, Copy,
             // Paste and Select All are always on and go down the key window's responder chain, so they reach the text
@@ -309,7 +316,8 @@
         }
     }
 
-    /// The Designer menu: Designer… (⇧⌘D, since ⌥⌘D hides the Dock; decision 1704), Critique Layouts… (⌥⌘C), Stop Run (⌘.) and Model Calls… (decision 376).
+    /// The Designer menu: Designer… (⇧⌘D, since ⌥⌘D hides the Dock; decision 1704), Critique Layouts… (⌥⌘C), Stop Run
+    /// (⌘.), Show Last Critique (decision 1645) and Model Calls… (decision 376).
     struct DesignerMenu: View {
         @Bindable var model: StudioModel
 
@@ -327,7 +335,9 @@
             Button("Stop Run") { model.stopRun() }
                 .keyboardShortcut(".", modifiers: .command)
                 .disabled(model.designRun.map { $0.isFinished } ?? true)
-            Divider()
+            // The card's Show Review, while the run is held (decision 1645).
+            Button("Show Last Critique") { model.showCritiqueResult() }
+                .disabled(!model.canShowCritiqueResult)
             Button("Model Calls…") { model.showsModelCalls = true }
                 .disabled(!model.canShowModelCalls)
         }

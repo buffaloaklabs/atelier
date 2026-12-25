@@ -177,6 +177,43 @@ struct ProjectStoreTests {
         #expect(throws: ProjectStoreError.unknownVariant(name: "nope")) { try store.removeVariant(named: "nope") }
     }
 
+    /// The active variant goes with another made active in the same write, or not at all (decision 1640).
+    @Test func removeVariantHandsTheActiveOneOver() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        let added = try store.addVariant(named: "Cozy", copying: "main")
+        #expect(throws: ProjectStoreError.unknownVariant(name: "nope")) {
+            try store.removeVariant(named: "main", activating: "nope")
+        }
+        #expect(throws: ProjectStoreError.activeVariant(name: "main")) {
+            try store.removeVariant(named: "main", activating: "main")
+        }
+        #expect(try store.manifest().variants.count == 2)
+        try store.removeVariant(named: "main", activating: "Cozy")
+        #expect(try store.manifest().variants.map(\.name) == ["Cozy"])
+        #expect(try store.manifest().activeVariant == "Cozy")
+        #expect(FileManager.default.fileExists(atPath: package.appendingPathComponent(added.file).path))
+        // One that is not active leaves the active one alone.
+        try store.addVariant(named: "Third", copying: "Cozy")
+        try store.addVariant(named: "Fourth", copying: "Cozy")
+        try store.removeVariant(named: "Third", activating: "Fourth")
+        #expect(try store.manifest().activeVariant == "Cozy")
+    }
+
+    /// Recording the layout shown again writes nothing, so another Mac is told of nothing (decision 1641).
+    @Test func makingTheActiveVariantActiveWritesNothing() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        let file = package.appendingPathComponent("project.json")
+        let old = Date(timeIntervalSince1970: 1_000_000)
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: file.path)
+        try store.setActiveVariant("main")
+        let date = try FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date
+        #expect(date == old)
+    }
+
     /// The manifest forbids an only variant that is not active, so `lastVariant` needs a hand-edited manifest.
     @Test func removeVariantRefusesTheOnlyVariantOfAHandEditedManifest() throws {
         let (directory, package) = try scratch()
@@ -256,6 +293,23 @@ struct ProjectStoreTests {
         let other: RoomType = original == .bedroom ? .homeOffice : .bedroom
         try ProjectStore(url: package, coordinator: ManifestRefused()).setRoomType(other, expecting: original)
         #expect(try store.room().roomType == other)
+        #expect(try store.manifest() == before)
+    }
+
+    /// So is a layout (decision 1566); a new variant the manifest cannot list is still refused.
+    @Test func aLayoutWhoseManifestCannotBeDatedIsStillASave() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        try store.save(layout: Samples.layout, variant: "main")
+        let before = try store.manifest()
+        var layout = Samples.layout
+        layout.name = "Another made-up name"
+        let refusing = ProjectStore(url: package, coordinator: ManifestRefused())
+        try refusing.save(layout: layout, variant: "main")
+        #expect(try store.layout(variant: "main").name == layout.name)
+        #expect(try store.manifest() == before)
+        #expect(throws: ProjectStoreError.self) { try refusing.save(layout: layout, variant: "another") }
         #expect(try store.manifest() == before)
     }
 

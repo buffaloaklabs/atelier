@@ -3,19 +3,22 @@ import Foundation
 import Synchronization
 
 /// What changed in the house's folder, as the window acts on it (decision 754): the room list (`house.json`), one
-/// room's own files (`room.json`, `project.json`, anything else in its package but its layouts), or one variant's
-/// layout.
+/// room's own files (`room.json`, `project.json`, anything else in its package but its layouts and history), one
+/// variant's layout, or one room's history.
 public enum HouseChange: Sendable, Hashable {
     case roomList
     /// The piece catalog: `pieces/catalog.json` or a model under `pieces/models/` (decision 757).
     case pieces
     case room(slug: String)
     case variant(slug: String, variant: String)
+    /// A room's `history.jsonl`, which the inspector's History group reads (decision 1527). No layout is read again for
+    /// it.
+    case history(slug: String)
 
     /// The change a changed file at `path` makes, in the house at `house` whose listed rooms are `rooms`; `nil` for a
-    /// file nothing reads: a conflict copy (decision 752), a hidden temporary file or lock, the history (which only
-    /// grows, and which the window does not show), and anything outside the house's rooms and `house.json`. A
-    /// package the house does not list counts as the room list, which offers it for Add Back. A layout file is named
+    /// file nothing reads: a conflict copy (decision 752), a hidden temporary file or lock, and anything outside
+    /// the house's rooms and `house.json`. A package the house does not list counts as the room list, which offers it for
+    /// Add Back. A layout file is named
     /// by the variant its room's manifest gives it; one the manifest does not name yet is a change to the room.
     public static func classify(_ path: URL, in house: URL, rooms: [HouseRoom]) -> HouseChange? {
         let base = house.standardizedFileURL.resolvingSymlinksInPath().pathComponents
@@ -50,7 +53,7 @@ public enum HouseChange: Sendable, Hashable {
         {
             return nil
         }
-        if relative == [package, "history.jsonl"] { return nil }
+        if relative == [package, "history.jsonl"] { return .history(slug: slug) }
         if relative.count == 3, relative[1] == "designs" {
             let file = "designs/\(name)"
             let manifest = try? ProjectStore(url: room.url).manifest()

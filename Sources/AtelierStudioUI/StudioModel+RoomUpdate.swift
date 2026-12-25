@@ -196,6 +196,8 @@
             let house = house
             let library = importLibrary
             roomUpdateTask = Task { [weak self] in
+                // The review holds the room's active layout, and an update made on another is refused.
+                await self?.waitForActiveLayoutRecord()
                 let result = await Task.detached(priority: .userInitiated) {
                     () -> Result<RoomUpdateReview, BuiltInsFinderError> in
                     guard case .found(let recordID, let index, let how) = state.source else {
