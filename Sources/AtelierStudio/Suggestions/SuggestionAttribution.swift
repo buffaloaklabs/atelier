@@ -11,13 +11,28 @@ public enum SuggestionAttribution {
         for product: SuggestionProduct, registry: SourceRegistry, now: Date, includeExpired: Bool
     ) -> [String] {
         var credits: [String] = []
-        for entry in [product.shownEntry, product.sources.first].compactMap({ $0 }) {
+        for entry in shownEntries(of: product) {
             guard let terms = registry.source(id: entry.source)?.terms, terms.showableInStudio,
                 let credit = terms.attribution, !credits.contains(credit)
             else { continue }
             credits.append(credit)
         }
         return credits
+    }
+
+    /// The entries whose data a row of `product` shows: the size, price and page's, then the name and photo's when it is
+    /// another.
+    public static func shownEntries(of product: SuggestionProduct) -> [ProductSourceRef] {
+        guard let shown = product.shownEntry, let first = product.sources.first else { return [] }
+        return shown == first ? [shown] : [shown, first]
+    }
+
+    /// `credits` as one line of text, `nil` when there are none.
+    static func creditLine(
+        for product: SuggestionProduct, registry: SourceRegistry, now: Date, includeExpired: Bool
+    ) -> String? {
+        let credits = credits(for: product, registry: registry, now: now, includeExpired: includeExpired)
+        return credits.isEmpty ? nil : credits.joined(separator: " · ")
     }
 
     /// The footer's credits for a list of products: each distinct credit once, in order of first appearance.

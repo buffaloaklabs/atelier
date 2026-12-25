@@ -33,7 +33,7 @@ public struct ShoppingList: Sendable, Equatable {
         public var priceSeen: Date?
         /// The product's `pageURL` or the piece's `productURL`; never an affiliate link.
         public var page: String?
-        /// The first of the source's credits (`SuggestionAttribution.credits`).
+        /// The credits of the sources whose data the line shows (`SuggestionAttribution.credits`), joined with ` · `.
         public var credit: String?
         /// Why a line still to find has no proposal, in `ProductPlanText.gap`'s words; nil on every other line.
         public var note: String?
@@ -106,9 +106,9 @@ public struct ShoppingList: Sendable, Equatable {
                     hiddenItems += row.count
                     continue
                 }
-                let credit = SuggestionAttribution.credits(
+                let credit = SuggestionAttribution.creditLine(
                     for: product, registry: registry, now: now, includeExpired: true
-                ).first
+                )
                 let sighting = product.latestPrice
                 lines.append(
                     Line(
@@ -123,9 +123,9 @@ public struct ShoppingList: Sendable, Equatable {
                 var note = ProductPlanText.gap(gap, row: row)
                 // The nearest product is named, so its source is credited beside it, as a proposal's is.
                 if case .noneWithinTolerance(let nearest) = gap,
-                    let credit = SuggestionAttribution.credits(
+                    let credit = SuggestionAttribution.creditLine(
                         for: nearest.product, registry: registry, now: now, includeExpired: true
-                    ).first
+                    )
                 {
                     note += " \(credit)"
                 }

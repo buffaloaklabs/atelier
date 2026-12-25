@@ -58,6 +58,49 @@
             #expect(text.components(separatedBy: "Affiliate link:").count == 2, "only the one that has one: \(text)")
         }
 
+        /// A row with one source's name and another's size prints both sources' credits (decision 1586), in the list and
+        /// among the products whose size is unknown.
+        @Test func bothSourcesOfARowAreCredited() async throws {
+            let data = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let store = SuggestionStore(dataDirectory: data)
+            for (source, credit) in [("example-first", "First Example Co."), ("example-second", "Second Example Co.")] {
+                let folder = store.sourceFolder(source)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try Data((SuggestionsExpiryTests.header(source: source, attribution: credit) + "\n").utf8)
+                    .write(to: folder.appending(path: "2026-12-01.catalog.jsonl"))
+            }
+            func product(_ id: String, sizes: [ProductSize?]) -> SuggestionProduct {
+                let entries = [
+                    ProductSourceRef(source: "example-first", itemID: id),
+                    ProductSourceRef(source: "example-second", itemID: id),
+                ]
+                let pages = entries.map { "https://\($0.source).example.com/\(id)" }
+                var product = SuggestionProduct(
+                    id: id, sources: entries, identifiers: [], name: "Made-Up \(id)", maker: nil, category: nil,
+                    kindReading: .kind(.sofa), size: sizes[1], prices: [], pageURL: pages[1], photoURL: nil)
+                product.variants = entries.indices.map {
+                    ProductVariant(
+                        entry: entries[$0], name: product.name, size: sizes[$0], price: nil, pageURL: pages[$0])
+                }
+                return product
+            }
+            let near = ProductSize(width: 2.1, depth: 0.9, height: 0.8, readFrom: .fields)
+            let far = ProductSize(width: 3.4, depth: 0.9, height: 0.8, readFrom: .fields)
+            try store.write(products: [
+                product("near-sofa", sizes: [far, near]), product("bare-sofa", sizes: [nil, nil]),
+            ])
+            let text = try await Self.run(
+                ["for", "living-rect", "good", "sofa-1", "--include-size-unknown", "--include-unpriced"], data: data
+            ).outputText
+            let lines = text.split(separator: "\n").map(String.init)
+            for name in ["Made-Up near-sofa", "Made-Up bare-sofa"] {
+                let start = try #require(lines.firstIndex { $0.hasSuffix(name) }, "\(text)")
+                let row = lines[(start + 1)...].prefix { $0.hasPrefix("   ") }
+                #expect(row.filter { $0.hasSuffix("Example Co.") }.count == 2, "\(text)")
+            }
+        }
+
         /// The daybed has no size in the feed and the grand lounge sofa's is held out: counted, and listed apart when
         /// asked (decision 980).
         @Test func sizeUnknownIsCountedAndListedApartWhenAsked() async throws {
