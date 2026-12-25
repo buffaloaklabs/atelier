@@ -82,6 +82,13 @@ struct HistoryTextTests {
         #expect(words(.glazed(openingID: "door-1", glazed: false)) == ["Marked door-1 as having no glass"])
         #expect(words(.removeCloset(closetID: "closet-1")) == ["Removed closet-1"])
         #expect(
+            words(.removeFixedFeatures(featureIDs: ["island-1", "baseCabinet-2"], sourceUIDs: [:]))
+                == ["Removed island-1 and baseCabinet-2"])
+        let island = FixedFeature(
+            id: "island-1", kind: .island,
+            footprint: OrientedBox(center: .zero, width: 1, depth: 1, yawDegrees: 0), height: 0.9, blocksFloor: true)
+        #expect(words(.setFixedFeatures([island])) == ["Set the place and size of island-1"])
+        #expect(
             words(.confirmOpening(openingID: "window-1", offset: 1.23, width: 0.9)) == ["Confirmed window-1"])
         #expect(
             words(.addWayIn(kind: .door, wallID: "wall-2", offset: 1, width: 0.9, height: 2)) == [

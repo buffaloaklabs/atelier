@@ -195,7 +195,7 @@ struct DesignerFinishTests {
     @Test func aSetSurfacesLineWithADesignerFinishIsNineteen() throws {
         #expect(HistoryEntry.designerFinishSchemaVersion == 19)
         // The newest a line is written at; the numbers below it are not contiguous (none is 15).
-        #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.designerFinishSchemaVersion)
+        #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.fixedFeatureEditsSchemaVersion)
         let tiled = RoomSurfaces(
             floor: SurfaceFinish(kind: .wood, source: .image, image: Samples.wallImage), walls: Self.designed)
         for surfaces in Self.everyPlace + [tiled] {

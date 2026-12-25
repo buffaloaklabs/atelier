@@ -676,7 +676,7 @@
 
         private func start(_ form: AddRoomForm) -> Double { form.room.ceilingHeight }
 
-        /// Another import corrects no cabinet, so its row does not ask for one; any other feature's words stay.
+        /// A built-in is changed in the room (decision 1730); a vent or an outlet has no row there.
         @Test func theChecklistSaysWhatConfirmDoesForACabinet() {
             func note(_ kind: FixedFeature.Kind) -> String {
                 ConfirmEditor.note(
@@ -688,9 +688,8 @@
             for kind in FixedFeature.Kind.allCases {
                 #expect(
                     note(kind)
-                        == (kind.isCabinetry
-                            ? "Its height and place can't be changed here yet. Confirm keeps them through later updates."
-                            : "To correct it, capture or import the room again."))
+                        == ([FixedFeature.Kind.vent, .outlet].contains(kind)
+                            ? "To correct it, capture or import the room again." : BuiltInText.confirmNote))
             }
         }
     }

@@ -1,0 +1,176 @@
+import AtelierCore
+import Foundation
+
+/// Every word of the built-in sheet and of its rows in the inspector that a person reads (decisions 1730 to 1733).
+/// Lengths are in feet and inches.
+public enum BuiltInText {
+    // MARK: The inspector
+
+    public static let addTitle = "Add a Built-In…"
+    public static let addHelp =
+        "Add a cabinet, an island, shelves or something else built into the room. This can't be undone, but it can be "
+        + "removed."
+    public static let changeHelp = "Change its size or place, or remove it."
+
+    /// What VoiceOver calls a row's two buttons: "Change Base cabinets · wall-1 · 4" and "Finish of Island · island-1".
+    public static func changeLabel(_ row: String) -> String { "Change \(row)" }
+    public static func finishLabel(_ row: String) -> String { "Finish of \(row)" }
+
+    // MARK: The sheet
+
+    /// "Add a Built-In" for none, "Change baseCabinet-2" for one, "Change 4 Built-Ins" for several.
+    public static func sheetTitle(changing featureIDs: [String]) -> String {
+        switch featureIDs.count {
+        case 0: "Add a Built-In"
+        case 1: "Change \(featureIDs[0])"
+        default: "Change \(featureIDs.count) Built-Ins"
+        }
+    }
+
+    /// The kind as a menu names it: "Base cabinet".
+    public static func kind(_ kind: FixedFeature.Kind) -> String {
+        let words = FeatureProposalGroups.words(for: kind, count: 1)
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
+    /// One of a row's features: "Only baseCabinet-2 (2′ 0″ wide)", or "baseCabinet-2" for a row of one.
+    static func choice(_ feature: FixedFeature, among count: Int) -> String {
+        count == 1
+            ? feature.id : "Only \(feature.id) (\(Length.feetAndInches(feature.footprint.width)) wide)"
+    }
+
+    public static let noWall = "Not against a wall"
+    /// "wall-2 · 13′ 9½″".
+    public static func wall(_ wall: Wall) -> String {
+        "\(wall.id) · \(Length.feetAndInches(wall.length))"
+    }
+    /// The field of how far a built-in on no wall is from `wallID`.
+    public static func fromWall(_ wallID: String) -> String { "From \(wallID)" }
+    public static let nearSideNote = "Measured to its nearest side. The walls are marked on the plan."
+    public static let several = "Several"
+    public static let severalNote =
+        "A field left as Several keeps each one's own. To change a width, choose one built-in above."
+    public static let severalWallsNote = "These don't stand along one wall, so move them one at a time."
+    /// Why the menu of what to change is off.
+    public static let finishFirst = "Save or cancel this change before you choose another."
+    public static let checking = "Checking the room's layouts…"
+
+    // MARK: Before saving
+
+    /// "The layout “good” would then fail a hard rule. Nothing in it is moved. Open it and use Repair."
+    public static func fails(_ layouts: [String]) -> String? {
+        guard !layouts.isEmpty else { return nil }
+        let names = RoomUpdateText.list(layouts.map { "“\($0)”" })
+        return "\(layouts.count == 1 ? "The layout" : "The layouts") \(names) would then fail a hard rule. Nothing in "
+            + "\(layouts.count == 1 ? "it" : "them") is moved. Open \(layouts.count == 1 ? "it" : "each one") and use "
+            + "Repair."
+    }
+
+    /// The Save button once a layout is named.
+    public static let saveAnyway = "Save Anyway"
+
+    /// "This overlaps baseCabinet-3 and wallCabinet-3."
+    static func overlaps(_ featureIDs: [String]) -> String {
+        "This overlaps \(RoomUpdateText.list(featureIDs))."
+    }
+
+    /// "A wall cabinet has no top to finish, so the top's White Oak goes when you save."
+    static func losesTop(_ kind: FixedFeature.Kind, _ finish: SurfaceFinish) -> String {
+        let words = FeatureProposalGroups.aWords(for: kind)
+        return "\(words.prefix(1).uppercased() + words.dropFirst()) has no top to finish, so the top's "
+            + "\(FinishText.name(finish)) goes when you save."
+    }
+
+    // MARK: Removing
+
+    public static func removeTitle(_ count: Int) -> String {
+        count == 1 ? "Remove…" : "Remove \(count)…"
+    }
+
+    /// "Remove baseCabinet-2 from the room?", "Remove 4 built-ins from the room?"
+    public static func removeQuestion(_ featureIDs: [String]) -> String {
+        "Remove \(featureIDs.count == 1 ? featureIDs[0] : "\(featureIDs.count) built-ins") from the room?"
+    }
+
+    /// What goes with them: "It goes from all 3 of the room's layouts, with its finish, Hale Navy. You can't undo this. Find
+    /// Built-Ins in Its Plan… can bring it back, without its finish."
+    public static func removeNote(_ features: [FixedFeature], layoutCount: Int) -> String {
+        let isOne = features.count == 1
+        var finishes: [String] = []
+        for finish in features.compactMap({ FinishText.finish(of: $0) }) where !finishes.contains(finish) {
+            finishes.append(finish)
+        }
+        var note = isOne ? "It goes from " : "They go from "
+        note += layoutCount == 1 ? "the room's layout" : "all \(layoutCount) of the room's layouts"
+        if !finishes.isEmpty {
+            note +=
+                ", with \(isOne ? "its" : "their") finish\(finishes.count == 1 ? "" : "es"), "
+                + "\(finishes.joined(separator: "; "))"
+        }
+        note += ". You can't undo this."
+        if features.contains(where: { $0.sourceUID != nil }) {
+            note += " Find Built-Ins in Its Plan… can bring back what came from MagicPlan"
+            note += finishes.isEmpty ? "." : ", without its finish."
+        }
+        return note
+    }
+
+    /// Why Remove is off: "The layout “good” has its focal point here, so this can't be removed."
+    public static func faced(by layouts: [String]) -> String? {
+        guard !layouts.isEmpty else { return nil }
+        let names = RoomUpdateText.list(layouts.map { "“\($0)”" })
+        return layouts.count == 1
+            ? "The layout \(names) has its focal point here, so this can't be removed."
+            : "The layouts \(names) have their focal points here, so this can't be removed."
+    }
+
+    // MARK: Why it cannot be saved
+
+    /// "Enter the depth as a length, such as 2′ 0″."
+    static func enterLength(_ field: String) -> String { ClosetText.enterLength(field) }
+
+    static let wallIsGone = "The wall it stands on is no longer in this room. Choose another."
+
+    /// "baseCabinet-2 doesn't fit on wall-2, which is 12′ 0″ long."
+    static func runsPast(_ wall: Wall, _ id: String?) -> String {
+        "\(id ?? "It") doesn't fit there on \(wall.id), which is \(Length.feetAndInches(wall.length)) long."
+    }
+
+    static func outsideRoom(_ id: String?) -> String { "\(id ?? "It") would reach outside the room." }
+
+    static func aboveCeiling(_ id: String?, limit: Double) -> String {
+        "\(id ?? "It") would reach above the ceiling, which is \(Length.feetAndInches(limit)) high."
+    }
+
+    static func belowFloor(_ id: String?) -> String { "\(id ?? "It") would reach below the floor." }
+
+    /// Why the room refused it: the answer's own words, unless they are validation's, which name a path in the room's file
+    /// and give meters.
+    public static func refusal(_ error: RoomAnswerError) -> String {
+        guard case .invalid(let issues) = error else { return error.description }
+        if issues.contains(where: { $0.path.hasSuffix("/yawDegrees") }) {
+            return "A fireplace has to face into the room. Turn it, or stand it against a wall."
+        }
+        return cannotBeSaved
+    }
+
+    public static let cannotBeSaved = "It doesn't fit the room this way. Check its lengths and its place."
+
+    /// "The layout “good” would no longer fit the room, so nothing was saved."
+    public static func layoutNoLongerFits(_ variant: String) -> String {
+        "The layout “\(variant)” would no longer fit the room, so nothing was saved."
+    }
+
+    /// The layouts changed after the sheet had checked them.
+    public static let layoutsChanged = "Nothing was saved yet. Look at the layouts named here first."
+    public static let changedElsewhere =
+        "The room changed while you were editing, so nothing was saved. Look it over and save again."
+    public static let cannotReachRoom = ClosetText.cannotReachRoom
+    public static let savedWithoutHistory = "The change was saved, but its history line may be missing."
+    public static let editBeingSaved = "An edit is still being saved. Try again in a moment."
+
+    /// What the checklist says of a built-in to confirm.
+    public static let confirmNote =
+        "Confirm keeps its size and place through later updates. If they are wrong, confirm it, then use Change… under "
+        + "Built-ins in the room."
+}

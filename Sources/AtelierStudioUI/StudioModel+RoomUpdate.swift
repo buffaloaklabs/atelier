@@ -151,6 +151,12 @@
             choose { $0.removals[id] = removed == shown ? nil : removed }
         }
 
+        /// Makes the feature `id`, gone from the plan, the owner's, so no later plan asks about it, or leaves the question
+        /// open again, and reads the review again (decision 1727).
+        func setRoomUpdateKeeps(_ id: String, _ isKept: Bool) {
+            choose { $0.removals[id] = isKept ? false : nil }
+        }
+
         /// Keeps the owner's old `value` over MagicPlan's, or not, and reads the review again.
         func setRoomUpdateKeepsOld(_ value: UnconfirmedValue, _ keepsOld: Bool) {
             guard roomUpdate != nil else { return }

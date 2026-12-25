@@ -825,6 +825,41 @@
             }
         }
 
+        /// `--built-in-sheet` (decision 1734).
+        @Test func builtInSheetNeedsTheFixtureHouseAndABuiltInOfTheRoom() throws {
+            let fixture = ["app", "--fixture-house", "/tmp/h", "--room", "dining-cabinets", "--built-in-sheet"]
+            let room = try fixtureCatalog.room("dining-cabinets")
+            for (text, action) in [
+                ("add", BuiltInSheetLaunch.Action.add(.baseCabinet)), ("add@island", .add(.island)),
+                ("baseCabinet-2", .change("baseCabinet-2", .feature)),
+                ("baseCabinet-1@run", .change("baseCabinet-1", .run)),
+            ] {
+                let options = try StudioLaunchOptions.parse(fixture + [text])
+                #expect(options.builtInSheet?.action == action)
+                try options.checkFeatures(in: room)
+            }
+            for bad in ["", "add@", "add@sofa", "island-1@allCabinetry", "island-1@wide"] {
+                #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--built-in-sheet", bad)) {
+                    try StudioLaunchOptions.parse(fixture + [bad])
+                }
+            }
+            for missing in ["baseCabinet-9", "island-1@run"] {
+                #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--built-in-sheet", missing)) {
+                    try StudioLaunchOptions.parse(fixture + [missing]).checkFeatures(in: room)
+                }
+            }
+            for (arguments, other) in [
+                (["app", "--room", "dining-cabinets", "--built-in-sheet"], "without --fixture-house"),
+                (["app", "--fixture-house", "/tmp/h", "--built-in-sheet"], "without --room"),
+                (["app", "--closet-sheet", "add"] + fixture.dropFirst(), "--closet-sheet"),
+                (["app", "--finish-sheet", "floor"] + fixture.dropFirst(), "--finish-sheet"),
+            ] {
+                #expect(throws: StudioLaunchOptions.ParseError.self, "\(other)") {
+                    try StudioLaunchOptions.parse(arguments + ["add"])
+                }
+            }
+        }
+
         /// `--closet-sheet` beside the built-ins' options: one sheet to a launch, and a finish saved before it opens.
         @Test func closetSheetAndTheBuiltInsOptions() throws {
             let start = [

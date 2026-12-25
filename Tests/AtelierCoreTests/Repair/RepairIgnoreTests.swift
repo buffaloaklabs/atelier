@@ -159,9 +159,10 @@ struct RepairIgnoreTests {
         #expect(try !losses(layout).contains(ignore.identity.ruleID))
     }
 
-    /// A coffee table 0.302 m from its sofa scores just above 0 for its gap, which the owner ignores. A 12 mm move
-    /// that takes it off the locked table behind it leaves the gap at 0.290 m: a score of 0, and a finding still inside
-    /// the ignore's tolerance, so the move is taken (decision 1661). Without the ignore it is refused.
+    /// A coffee table 0.508 m from its sofa scores just above 0 for its gap, which the owner ignores. A 12 mm move
+    /// that takes it off the locked table in front of it leaves the gap at 0.520 m: a score of 0, and a finding still
+    /// inside the ignore's tolerance, so the move is taken (decision 1661). Without the ignore it is refused. The gap is
+    /// at its far limit, since at the near one the sofa cannot be reached, which is a hard failure of its own.
     @Test func anIgnoredFindingMayDriftToZeroWithinItsTolerance() throws {
         typealias R = RepairFixtures
         let room = try R.prepared("living-rect")
@@ -172,10 +173,10 @@ struct RepairIgnoreTests {
                     "sofa-1", .sofa, width: 2.2, depth: 0.95, height: 0.85, x: 1.8, z: 4.405, yaw: 180, locked: true,
                     zoneID: "seating"),
                 R.item(
-                    "coffee-table-1", .coffeeTable, width: 1.1, depth: 0.6, height: 0.42, x: 1.8, z: 3.328,
+                    "coffee-table-1", .coffeeTable, width: 1.1, depth: 0.6, height: 0.42, x: 1.8, z: 3.122,
                     zoneID: "seating"),
                 R.item(
-                    "side-table-1", .sideTable, width: 0.45, depth: 0.45, height: 0.55, x: 1.8, z: 2.823, locked: true,
+                    "side-table-1", .sideTable, width: 0.3, depth: 0.3, height: 0.55, x: 2.25, z: 3.552, locked: true,
                     zoneID: "seating"),
             ], zones: [Zone(id: "seating", purpose: .conversation)])
         let ignore = try IgnoredReportTests.ignore("coffeeTableGap", in: room, layout)
@@ -190,7 +191,7 @@ struct RepairIgnoreTests {
             let failures = RepairFailure.all(in: RuleCatalog.standard.evaluate(prepared: room, layout: layout))
             #expect(failures.count == 1, "\(failures)")
             var table = layout.items[index]
-            table.position.z += 0.012
+            table.position.z -= 0.012
             let candidate = RepairCandidate(
                 items: [(index, table)], itemsMoved: 1, displacement: 0.012, rotation: 0, order: [index], reasons: [:])
             return session.judge(for: try #require(failures.first), counts: RepairFailure.counts(failures))(

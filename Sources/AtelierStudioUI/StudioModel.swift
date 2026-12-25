@@ -603,6 +603,8 @@
         var closetAttachRequest: ClosetAttachRequest?
         /// Add a Closet… or Change…, over the open room or the checklist's (decision 1440); `nil` when its sheet is down.
         var closetSheet: ClosetSheetState?
+        /// Add a Built-In… or a built-in's Change… (decision 1733); `nil` when its sheet is down.
+        var builtInSheet: BuiltInSheetState?
         /// The room update under review, its sheet up (decision 1048).
         var roomUpdate: RoomUpdateSheetState?
         /// Why each room has no stored plan to find built-ins in, by its slug (decision 1376), as last read.
@@ -1250,6 +1252,7 @@
             closeFinishSheet()
             closeCoveringSheet()
             closeClosetSheet()
+            closeBuiltInSheet()
             // Compare All follows the room: its table is built again for the room selected.
             let comparing = mode == .compareAll
             if comparing { leaveCompareAll() }
@@ -1286,6 +1289,7 @@
             closeFinishSheet()
             closeCoveringSheet()
             closeClosetSheet()
+            closeBuiltInSheet()
             if mode == .compareAll { leaveCompareAll() }
             if mode == .products { leaveProducts() }
             openRoom = nil
@@ -1371,7 +1375,7 @@
         /// closet's sheet is up.
         func selectAdjacentVariant(_ offset: Int) {
             guard variants.count > 1, !isDragging, mode == .edit, !showsStyleGallery, finishSheet == nil,
-                coveringSheet == nil, closetAttachRequest == nil, closetSheet == nil
+                coveringSheet == nil, closetAttachRequest == nil, closetSheet == nil, builtInSheet == nil
             else { return }
             let names = variants.map(\.id)
             guard let active = activeVariant, let index = names.firstIndex(of: active) else {
@@ -2155,6 +2159,7 @@
             session != nil && !isRepairing && repairProposal == nil && !isImproving && improvementProposal == nil
                 && !isDragging && mode == .edit && !showsStyleGallery && sendState == nil && !isFindingRoom
                 && finishSheet == nil && coveringSheet == nil && closetAttachRequest == nil && closetSheet == nil
+                && builtInSheet == nil
         }
 
         /// Whether Improve may start, on the same terms as `canRepair`.

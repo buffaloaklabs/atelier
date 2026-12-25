@@ -19,6 +19,10 @@ struct FeatureUpdate {
     var outcomes: [RoomUpdatePlan.FeatureOutcome] = []
     /// What each removal's box shows with no choice made of it, by the feature's ID.
     var removalDefaults: [String: Bool] = [:]
+    /// Why a proposal's box starts unchecked and `--accept-features` leaves it out, by the proposal's ID.
+    var unchecked: [String: RoomUpdatePlan.FeatureOutcome.UncheckedReason] = [:]
+    /// The proposals that ask nothing: each is a feature of the owner's that MagicPlan has not changed.
+    var settled = Set<String>()
     /// A proposal's ID to the ID of the old feature it is.
     var matches: [String: String] = [:]
     var finishesTaken: [String: String] = [:]
@@ -32,18 +36,25 @@ struct FeatureUpdate {
     /// The features of `old` updated from `reading`, whose proposals `shift` moves into the old frame, for `room`, the
     /// updated room with its outline, walls and ceiling settled. `facing` holds the variants with a focal point on each
     /// feature, `unread` the variants whose layout cannot be read, and `moved` the finishes that objects new to the
-    /// room had in another room, by uid.
+    /// room had in another room, by uid. `earlier` holds the proposals of the plan the room last came from, by uid and in
+    /// the old frame, `nil` when there is none to read, and `history` what the room's history says of its features.
     ///
     /// When `rereading` the room's own plan (decision 1376) a proposal comes in only when `choices` names it, a feature
     /// already matched changes only when it is a `builtIn` that becomes the cabinet it is, which then takes the plan's
     /// place, size and height too, and nothing is taken out.
     static func make(
         old: Room, room: Room, reading: FeatureReading, shift: Vec2, usedIDs: Set<String>,
-        facing: [String: [String]], unread: [String], moved: [String: MovedFinish] = [:], rereading: Bool = false,
+        facing: [String: [String]], unread: [String], moved: [String: MovedFinish] = [:],
+        earlier: [String: FeatureProposal]? = nil, history: FeatureHistory = .none, rereading: Bool = false,
         choices: RoomUpdateChoices
     ) -> FeatureUpdate {
         var update = FeatureUpdate(features: old.fixedFeatures, proposals: reading.proposals)
         var fitted = Set<String>()
+        let read = reading.proposals.map { proposal in
+            var proposal = proposal
+            proposal.feature.footprint.center = proposal.feature.footprint.center + shift
+            return proposal
+        }
         for index in update.proposals.indices {
             update.proposals[index].feature.footprint.center = update.proposals[index].feature.footprint.center + shift
             hang(&update.proposals[index].feature, under: room.ceilingHeight)
@@ -52,6 +63,28 @@ struct FeatureUpdate {
             }
         }
         let twins = twins(of: update.proposals, among: old.fixedFeatures, inPlan: reading.furnitureUIDs)
+        for (index, proposal) in update.proposals.enumerated() where proposal.placement == .placed {
+            guard let twin = twins[index].map({ old.fixedFeatures[$0] }) else {
+                update.unchecked[proposal.id] = whyUnchecked(proposal.feature, newTo: old, history: history)
+                continue
+            }
+            let isKept = history.builtInByHand.contains(twin.id) && becomes(proposal.feature, twin)
+            guard !rereading, twin.origin == .annotated, let uid = twin.sourceUID, uid == proposal.feature.sourceUID
+            else {
+                if isKept { update.unchecked[proposal.id] = .yourKind }
+                continue
+            }
+            let was = earlier?[uid]
+            if isSame(proposal.feature, twin) || was.map({ isUnchanged(read[index], since: $0) }) == true {
+                if isKept {
+                    update.unchecked[proposal.id] = .yourKind
+                } else if !becomes(proposal.feature, twin) {
+                    update.settled.insert(proposal.id)
+                }
+            } else {
+                update.unchecked[proposal.id] = was == nil ? .yoursWithNoEarlierPlan : .yoursAndMoved
+            }
+        }
         update.bringIn(
             twins: twins, numbers: FeatureNumbers(room: old, usedIDs: usedIDs.union(room.openings.map(\.id))),
             inPlan: reading.furnitureUIDs, rereading: rereading, choices: choices)
@@ -61,7 +94,8 @@ struct FeatureUpdate {
             }
         } else {
             update.settleUnmatched(
-                of: old, claimed: Set(twins.values), reading: reading, facing: facing, unread: unread, choices: choices)
+                of: old, claimed: Set(twins.values), reading: reading, facing: facing, unread: unread,
+                removedUIDs: history.removedUIDs, choices: choices)
             update.keepInside(room, old: old)
         }
         update.keepMovedFinishes(moved)
@@ -117,6 +151,45 @@ struct FeatureUpdate {
         return hangs(proposal) == hangs(old)
     }
 
+    // MARK: The owner's changes (decisions 1726 and 1727)
+
+    /// Why `proposal`, an object the room does not have, starts unchecked: the owner took it out, or may have, or it
+    /// stands where one they added does.
+    private static func whyUnchecked(
+        _ proposal: FixedFeature, newTo old: Room, history: FeatureHistory
+    ) -> RoomUpdatePlan.FeatureOutcome.UncheckedReason? {
+        if proposal.sourceUID.map(history.removedUIDs.contains) == true { return .removedByHand }
+        let added = old.fixedFeatures.first { feature in
+            feature.origin == .annotated && feature.sourceUID == nil
+                && min(feature.top, proposal.top) - max(feature.bottom, proposal.bottom) > 0.01
+                && feature.footprint.shape.overlaps(proposal.footprint.shape, tolerance: 0.01)
+        }
+        if let added { return .overlaps(featureID: added.id) }
+        return history.hasUnreadLines ? .historyUnread : nil
+    }
+
+    /// Whether `proposal` and `feature` have the same place and size, within `RoomUpdatePlan.unchanged`.
+    private static func isSame(_ proposal: FixedFeature, _ feature: FixedFeature) -> Bool {
+        hasSameFootprint(proposal, feature) && abs(proposal.height - feature.height) <= RoomUpdatePlan.unchanged
+            && abs(proposal.bottom - feature.bottom) <= RoomUpdatePlan.unchanged
+    }
+
+    /// Whether MagicPlan has `proposal` where the earlier plan had it and as large. A height the plan does not give is
+    /// Drawing Room's own and says nothing.
+    private static func isUnchanged(_ proposal: FeatureProposal, since earlier: FeatureProposal) -> Bool {
+        earlier.placement != .noPosition && hasSameFootprint(proposal.feature, earlier.feature)
+            && (!proposal.heightFromFile || !earlier.heightFromFile
+                || abs(proposal.feature.height - earlier.feature.height) <= RoomUpdatePlan.unchanged)
+    }
+
+    private static func hasSameFootprint(_ a: FixedFeature, _ b: FixedFeature) -> Bool {
+        let (a, b) = (a.footprint, b.footprint)
+        let turn = abs(Angle.normalized(a.yawDegrees - b.yawDegrees))
+        return a.center.distance(to: b.center) <= RoomUpdatePlan.unchanged
+            && abs(a.width - b.width) <= RoomUpdatePlan.unchanged
+            && abs(a.depth - b.depth) <= RoomUpdatePlan.unchanged && min(turn, 360 - turn) <= 1
+    }
+
     // MARK: Outcomes
 
     /// Adds each accepted proposal or gives its place to the old feature it is.
@@ -128,9 +201,14 @@ struct FeatureUpdate {
         for (index, proposal) in proposals.enumerated() {
             let twin = twins[index]
             if let twin { matches[proposal.id] = features[twin].id }
+            if settled.contains(proposal.id), let twin {
+                outcomes.append(.keptAsYours(featureID: features[twin].id))
+                continue
+            }
             let isOffered = !rereading || twin.map { Self.becomes(proposal.feature, features[$0]) } ?? true
             guard proposal.placement == .placed, isOffered,
-                choices.features[proposal.id] ?? (!rereading && proposal.isCheckedByDefault)
+                choices.features[proposal.id]
+                    ?? (!rereading && proposal.isCheckedByDefault && unchecked[proposal.id] == nil)
             else {
                 outcomes.append(.notBroughtIn(proposal: proposal.id))
                 continue
@@ -138,7 +216,10 @@ struct FeatureUpdate {
             accepted.insert(proposal.id)
             if let twin {
                 let distance = features[twin].footprint.center.distance(to: proposal.feature.footprint.center)
-                features[twin] = Self.updated(features[twin], from: proposal.feature, inPlan: uids)
+                let why = unchecked[proposal.id]
+                features[twin] = Self.updated(
+                    features[twin], from: proposal.feature, inPlan: uids,
+                    takingPlace: why == .yoursAndMoved || why == .yoursWithNoEarlierPlan)
                 outcomes.append(.moved(featureID: features[twin].id, proposal: proposal.id, by: distance))
             } else {
                 let feature = numbers.named(proposal.feature)
@@ -155,18 +236,24 @@ struct FeatureUpdate {
     }
 
     /// `old` as `proposal` gives it, in an update and a rereading alike: the plan's footprint, height, level and origin,
-    /// with the old ID and finishes. One the owner confirmed keeps all of those and takes only a kind and a uid (decision
-    /// 1055).
+    /// with the old ID and finishes. One the owner confirmed or changed keeps all of those and takes only a kind and a
+    /// uid (decision 1055), unless they chose MagicPlan's (`takesPlace`), which gives it MagicPlan's kind too where its
+    /// finishes allow (decision 1726).
     private static func updated(
-        _ old: FixedFeature, from proposal: FixedFeature, inPlan uids: Set<String>
+        _ old: FixedFeature, from proposal: FixedFeature, inPlan uids: Set<String>, takingPlace takesPlace: Bool
     ) -> FixedFeature {
         var feature = old
-        if becomes(proposal, feature) { feature.kind = proposal.kind }
+        if becomes(proposal, feature)
+            || takesPlace && proposal.kind.updateFamily.contains(feature.kind)
+                && (feature.counterFinish == nil || proposal.kind.takesCounter)
+        {
+            feature.kind = proposal.kind
+        }
         // A uid gone from the plan names nothing any more.
         if feature.sourceUID.map({ !uids.contains($0) }) ?? true {
             feature.sourceUID = proposal.sourceUID ?? feature.sourceUID
         }
-        guard feature.origin != .annotated else { return feature }
+        guard feature.origin != .annotated || takesPlace else { return feature }
         feature.footprint = proposal.footprint
         feature.height = proposal.height
         feature.blocksFloor = proposal.blocksFloor
@@ -177,14 +264,16 @@ struct FeatureUpdate {
 
     /// Takes out each old feature no proposal is and whose uid no furniture of the found room has, unless the owner
     /// keeps it, a layout faces it, a layout that cannot be read may, or `choices.gone` leaves it; the others stay, each
-    /// with why. One the owner keeps is theirs from then on: it loses its uid, so the next update does not ask again. A
-    /// plan that was not read takes out nothing (`FeatureReading.isRead`).
+    /// with why. One the owner keeps is theirs from then on: it loses its uid, so the next update does not ask again. One
+    /// they confirmed or changed stays, uid and all, until they choose (decision 1727). `removedUIDs` are the objects
+    /// they took out by hand, which are no other's redrawing. A plan that was not read takes out nothing
+    /// (`FeatureReading.isRead`).
     private mutating func settleUnmatched(
         of old: Room, claimed: Set<Int>, reading: FeatureReading, facing: [String: [String]], unread: [String],
-        choices: RoomUpdateChoices
+        removedUIDs: Set<String>, choices: RoomUpdateChoices
     ) {
         var removed = Set<String>()
-        let uids = Set(old.fixedFeatures.compactMap(\.sourceUID))
+        let uids = Set(old.fixedFeatures.compactMap(\.sourceUID)).union(removedUIDs)
         for (index, feature) in old.fixedFeatures.enumerated() where !claimed.contains(index) {
             guard let uid = feature.sourceUID, reading.isRead else {
                 outcomes.append(.onlyInDrawingRoom(featureID: feature.id))
@@ -198,12 +287,15 @@ struct FeatureUpdate {
             } else if !unread.isEmpty {
                 outcomes.append(.keptUnread(featureID: feature.id, unread: unread))
             } else {
+                let isYours = feature.origin == .annotated
                 let isRedrawn = choices.gone == .removeUnlessRedrawn && mayBeRedrawn(feature, knownUIDs: uids)
-                // With `.leave` there is no box to have a default.
-                if choices.gone != .leave { removalDefaults[feature.id] = !isRedrawn }
+                // With `.leave` there is no box to have a default, but for one the owner changed.
+                if isYours || choices.gone != .leave { removalDefaults[feature.id] = !isYours && !isRedrawn }
                 if choices.removals[feature.id] == false {
                     outcomes.append(.keptThoughGone(featureID: feature.id, namedBy: []))
                     features[index].sourceUID = nil
+                } else if choices.removals[feature.id] == nil, isYours {
+                    outcomes.append(.goneButYours(featureID: feature.id))
                 } else if choices.removals[feature.id] == nil, choices.gone == .leave {
                     outcomes.append(.leftThoughGone(featureID: feature.id))
                 } else if choices.removals[feature.id] == nil, isRedrawn {
@@ -219,7 +311,7 @@ struct FeatureUpdate {
 
     /// Whether a proposal left out may be `feature`, gone from the plan, drawn again: one new to the room, whose
     /// `updateFamily` has its kind, placed by the plan or not. One the plan cannot place has no match, so its uid, among
-    /// `uids`, those of the room's features before the update, says whether the room has it.
+    /// `uids`, those of the room's features before the update and of those taken out by hand, says whether it is known.
     private func mayBeRedrawn(_ feature: FixedFeature, knownUIDs uids: Set<String>) -> Bool {
         proposals.contains { proposal in
             matches[proposal.id] == nil && !accepted.contains(proposal.id)
@@ -229,8 +321,10 @@ struct FeatureUpdate {
     }
 
     /// Brings each feature the new outline no longer holds back inside: one the plan places takes the plan's footprint,
-    /// brought in or not and confirmed or not, since its wall moved; any other is slid in when it is at most
-    /// `FeatureDefaults.wallSnap` outside; and one farther out is dropped and named.
+    /// brought in or not, since its wall moved; any other is slid in when it is at most `FeatureDefaults.wallSnap`
+    /// outside; and one farther out is dropped and named. One the owner confirmed or changed is slid first and takes the
+    /// plan's footprint only when no slide will do, so a wall that comes in a little does not undo their move (decision
+    /// 1727).
     private mutating func keepInside(_ room: Room, old: Room) {
         func isInside(_ box: OrientedBox) -> Bool { FeatureReading.slide(box, into: room, upTo: 0) != nil }
         let placed = Dictionary(
@@ -239,13 +333,18 @@ struct FeatureUpdate {
         for index in features.indices {
             let id = features[index].id
             guard let before = old.fixedFeature(id), !isInside(before.footprint) else { continue }
-            if let footprint = placed[id], isInside(footprint) {
-                features[index].footprint = footprint
-                movedWithWall[id] = before.footprint.center.distance(to: footprint.center)
-            } else if let by = FeatureReading.slide(before.footprint, into: room, upTo: FeatureDefaults.wallSnap) {
+            let plans = placed[id].flatMap { isInside($0) ? $0 : nil }
+            let isYours = features[index].origin == .annotated
+            let slide =
+                plans == nil || isYours
+                ? FeatureReading.slide(before.footprint, into: room, upTo: FeatureDefaults.wallSnap) : nil
+            if let slide {
                 features[index].footprint = before.footprint
-                features[index].footprint.center = before.footprint.center + by
-                slidIn[id] = by.length
+                features[index].footprint.center = before.footprint.center + slide
+                slidIn[id] = slide.length
+            } else if let plans {
+                features[index].footprint = plans
+                movedWithWall[id] = before.footprint.center.distance(to: plans.center)
             }
         }
         let outside = features.filter { !isInside($0.footprint) }

@@ -767,7 +767,7 @@
                 || pendingVariantDeletion != nil || pendingRoomDeletion != nil
                 || products?.importAllAsked != nil
                 || quickLookURL != nil || finishSheet != nil || coveringSheet != nil || roomUpdate != nil
-                || closetAttachRequest != nil || closetSheet != nil || addRoomForm != nil
+                || closetAttachRequest != nil || closetSheet != nil || builtInSheet != nil || addRoomForm != nil
         }
 
         /// Whether the Edit menu's Undo, Redo and Delete act on the layout: the studio's window is key (no sheet, not

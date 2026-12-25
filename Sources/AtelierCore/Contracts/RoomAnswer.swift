@@ -6,7 +6,8 @@ import Foundation
 /// The room's type is not among them: it keeps its own path (`setRoomType`, decisions 287 and 290). No answer moves a
 /// wall: the only geometric answers add a door or passage where the room has none and correct an inferred opening's
 /// offset and width, or an opening's sill and height. `door` may change a door, closet door or passage into another of
-/// the three (decision 862), keeping its ID.
+/// the three (decision 862), keeping its ID. `setFixedFeatures` and `removeFixedFeatures` add, change and take out what
+/// is built into the room (decision 1725).
 public enum RoomAnswer: Codable, Sendable, Equatable {
     /// `openingID` must name a door or passage.
     case mainEntry(openingID: String)
@@ -59,6 +60,17 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
     /// the two may not both be `keep`; otherwise no feature changes. A feature's `origin` stays as it was. Not a gap.
     /// No ⌘Z: a finish is undone by answering again.
     case featureFinishes(featureIDs: [String], body: FinishChange, counter: FinishChange)
+    /// Adds each feature whose ID the room does not have, and gives each other one its new kind, place and size (decision
+    /// 1725). A feature the room has takes `kind`, `footprint`, `height`, `elevation` and `blocksFloor`, and keeps its
+    /// own `sourceUID` and finishes whatever this one holds, but for a counter's finish when the new kind takes none. A
+    /// new one keeps the ID it carries, which the caller chooses (`FeatureNumbers`), and its finishes, and has no
+    /// `sourceUID`. Each becomes `annotated`. An empty set, an ID named twice and a set that changes nothing are refused.
+    /// Not a gap. No ⌘Z: a change is undone by answering again.
+    case setFixedFeatures([FixedFeature])
+    /// Takes the features out of the room (decision 1725); an ID the room does not have refuses the whole answer.
+    /// `sourceUIDs` holds the source's own ID of each that has one, by the feature's ID, so an update from a newer plan
+    /// knows what the person took out. Nothing in the room reads it. Not a gap.
+    case removeFixedFeatures(featureIDs: [String], sourceUIDs: [String: String])
 
     /// The door height `addWayIn` offers: 6′ 8″, a standard door, not a rule threshold (decision 351).
     public static let standardDoorHeight = 2.032
@@ -68,12 +80,13 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case type, openingID, kind, swing, wallID, offset, width, height, featureID, sillHeight, surfaces, coverings
         case glazed, sourceUIDs, closet, door, closetID, featureIDs, body, counter
+        case features
     }
 
     enum Tag: String, Codable, CaseIterable {
         case mainEntry, door, addWayIn, confirmWall, confirmOpening, confirmFixedFeature, measurement, ceilingHeight
         case ceilingPeak, surfaces, coverings, glazed, sourceUIDs, addCloset, setCloset, removeCloset
-        case featureFinishes
+        case featureFinishes, setFixedFeatures, removeFixedFeatures
     }
 
     public init(from decoder: any Decoder) throws {
@@ -124,6 +137,12 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
                 featureIDs: try container.decode([String].self, forKey: .featureIDs),
                 body: try container.decode(FinishChange.self, forKey: .body),
                 counter: try container.decode(FinishChange.self, forKey: .counter))
+        case .setFixedFeatures:
+            self = .setFixedFeatures(try container.decode([FixedFeature].self, forKey: .features))
+        case .removeFixedFeatures:
+            self = .removeFixedFeatures(
+                featureIDs: try container.decode([String].self, forKey: .featureIDs),
+                sourceUIDs: try container.decode([String: String].self, forKey: .sourceUIDs))
         }
     }
 
@@ -195,6 +214,13 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
             try container.encode(featureIDs, forKey: .featureIDs)
             try container.encode(body, forKey: .body)
             try container.encode(counter, forKey: .counter)
+        case .setFixedFeatures(let features):
+            try container.encode(Tag.setFixedFeatures, forKey: .type)
+            try container.encode(features, forKey: .features)
+        case .removeFixedFeatures(let featureIDs, let sourceUIDs):
+            try container.encode(Tag.removeFixedFeatures, forKey: .type)
+            try container.encode(featureIDs, forKey: .featureIDs)
+            try container.encode(sourceUIDs, forKey: .sourceUIDs)
         }
     }
 }
@@ -229,9 +255,12 @@ public enum RoomAnswerError: Error, Sendable, Equatable, CustomStringConvertible
     case badSourceUID(String)
     /// `addCloset` gives a closet the source's ID of a closet the room already has (decision 1312).
     case closetAlreadyAttached(sourceUID: String, closetID: String)
-    /// `featureFinishes` names no feature (decision 1364).
+    /// `featureFinishes`, `setFixedFeatures` or `removeFixedFeatures` names no feature (decisions 1364 and 1725).
     case emptyFeatureSet
-    /// `featureFinishes` keeps both finishes (decision 1364).
+    /// `setFixedFeatures` or `removeFixedFeatures` names a feature twice (decision 1725).
+    case featureNamedTwice(String)
+    /// `featureFinishes` keeps both finishes (decision 1364), or `setFixedFeatures` gives every feature the kind, place
+    /// and size it has (decision 1725).
     case noChange
     /// The answered room does not validate (an added or corrected opening runs past its wall or overlaps another).
     case invalid([ValidationIssue])
@@ -267,9 +296,11 @@ public enum RoomAnswerError: Error, Sendable, Equatable, CustomStringConvertible
         case .closetAlreadyAttached(_, let closetID):
             "This closet is already attached to the room as \(closetID)."
         case .emptyFeatureSet:
-            "Choose at least one fixed feature to finish."
+            "Choose at least one fixed feature."
+        case .featureNamedTwice(let id):
+            "The answer names \(id) twice."
         case .noChange:
-            "The answer changes neither the body's finish nor the counter's."
+            "The answer changes nothing."
         case .invalid(let issues):
             "The answer leaves the room invalid: "
                 + issues.map(\.description).joined(separator: "; ")
@@ -282,7 +313,8 @@ extension Room {
     /// `kind` and `swing` (clearing the swing of a passage) and keeps its ID; `confirm…` sets `origin` and, for an opening, a given offset and width; `measurement` sets a
     /// given sill and height; `addWayIn` appends an opening from the floor (`sillHeight` 0); each of those makes the
     /// element `annotated`. `mainEntry` sets the room's field; `ceilingHeight` sets the room's height and its walls'
-    /// heights and nothing else. `featureFinishes` sets the named features' finishes and leaves their `origin`.
+    /// heights and nothing else. `featureFinishes` sets the named features' finishes and leaves their `origin`;
+    /// `setFixedFeatures` and `removeFixedFeatures` change the features they name and no other.
     /// No vertex, wall end or other element changes.
     ///
     /// The closet an `addCloset` or `setCloset` adds or changes must be at least as high as its openings
@@ -501,8 +533,41 @@ extension Room {
                 room.fixedFeatures[index].counterFinish = counter.applied(to: feature.counterFinish)
             }
             room.schemaVersion = room.lowestSchemaVersion
+        case .setFixedFeatures(let features):
+            try Self.checkNamed(features.map(\.id))
+            var changes = false
+            for var feature in features {
+                feature.origin = .annotated
+                guard let index = fixedFeatures.firstIndex(where: { $0.id == feature.id }) else {
+                    feature.sourceUID = nil
+                    room.fixedFeatures.append(feature)
+                    changes = true
+                    continue
+                }
+                let stored = fixedFeatures[index]
+                feature.sourceUID = stored.sourceUID
+                feature.bodyFinish = stored.bodyFinish
+                feature.counterFinish = feature.kind.takesCounter ? stored.counterFinish : nil
+                room.fixedFeatures[index] = feature
+                feature.origin = stored.origin
+                if feature != stored { changes = true }
+            }
+            guard changes else { throw .noChange }
+            room.schemaVersion = room.lowestSchemaVersion
+        case .removeFixedFeatures(let featureIDs, _):
+            try Self.checkNamed(featureIDs)
+            for id in featureIDs where fixedFeature(id) == nil { throw .unknownElement(id) }
+            room.fixedFeatures.removeAll { featureIDs.contains($0.id) }
+            room.schemaVersion = room.lowestSchemaVersion
         }
         return room
+    }
+
+    /// Refuses a set of features that is empty or names one twice (decision 1725).
+    private static func checkNamed(_ featureIDs: [String]) throws(RoomAnswerError) {
+        guard !featureIDs.isEmpty else { throw .emptyFeatureSet }
+        var seen = Set<String>()
+        for id in featureIDs where !seen.insert(id).inserted { throw .featureNamedTwice(id) }
     }
 
     /// Makes each named `door` a closet door, keeping its ID and swing, for a closet answer (decision 1312). Every name

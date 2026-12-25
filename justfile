@@ -547,6 +547,13 @@ mac-app-shots:
         shot dining-cabinets-finish-sheet --fixture-house "$house" --room dining-cabinets --layout good --finish-sheet built-ins@baseCabinet-1
         shot dining-cabinets-finish-sheet-mixed --fixture-house "$house" --room dining-cabinets --layout good --finish-sheet built-ins@baseCabinet-1@run
         shot dining-cabinets-two-tone --fixture-house "$house" --room dining-cabinets --layout good --built-in-finish wallCabinet-1=#f2efe6
+        # The built-in sheet (decision 1734): one cabinet, an island placed from two walls, a whole run at once, a new
+        # cabinet where one fits, and a new island in the way of the layout's chairs, which the sheet names.
+        shot dining-cabinets-change --fixture-house "$house" --room dining-cabinets --layout good --built-in-sheet baseCabinet-2
+        shot dining-cabinets-change-island --fixture-house "$house" --room dining-cabinets --layout good --built-in-sheet island-1
+        shot dining-cabinets-change-run --fixture-house "$house" --room dining-cabinets --layout good --built-in-sheet baseCabinet-1@run
+        shot dining-cabinets-add --fixture-house "$house" --room dining-cabinets --layout good --built-in-sheet add
+        shot dining-cabinets-add-island --fixture-house "$house" --room dining-cabinets --layout good --built-in-sheet add@island
         shot dining-cabinets-3d --fixture-house "$house" --room dining-cabinets --layout good --show-3d
         # A plan's cabinets by run: in the Add sheet, in Find Built-Ins' review of a room added without them, and in an
         # update's review, one of the run's three boxes checked and a cabinet gone from the plan checked for removal.

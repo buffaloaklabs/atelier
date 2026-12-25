@@ -80,6 +80,10 @@
         /// `--closet-sheet <closet-id>` or `add[@<opening-id|wall-id>]`: open the closet sheet at launch, to change that
         /// closet or to add one there (decision 1441). Needs `--fixture-house` and `--room`.
         var closetSheet: ClosetSheetLaunch?
+        /// `--built-in-sheet <feature-id>[@kindInRun|@run]` or `add[@<kind>]`: open the built-in sheet at launch, to
+        /// change that built-in, its kind in its run or its run, or to add one (decision 1734). Needs `--fixture-house`
+        /// and `--room`.
+        var builtInSheet: BuiltInSheetLaunch?
         /// `--covering-catalog <folder>`: read covering catalogs from this folder in place of the standard one.
         var coveringCatalog: URL?
         /// `--house-board <folder>`: read the house project's window board (`windows.json`, `choices.json`) from this
@@ -594,11 +598,18 @@
             }
         }
 
-        /// Refuses a built-in `--finish-sheet` or `--built-in-finish` names that `room`, the room opened, does not have,
-        /// that has no row in the Built-ins group, or that has no such scope (decision 1378).
+        /// Refuses a built-in `--finish-sheet`, `--built-in-sheet` or `--built-in-finish` names that `room`, the room
+        /// opened, does not have, that has no row in the Built-ins group, or that has no such scope (decision 1378).
         func checkFeatures(in room: Room) throws(ParseError) {
             for launch in builtInFinishes where room.fixedFeature(launch.featureID) == nil {
                 throw .invalidValue("--built-in-finish", launch.text)
+            }
+            if let sheet = builtInSheet, case .change(let id, let reach) = sheet.action {
+                let hasRow = BuiltInFinishes.rows(in: room).contains { $0.featureIDs.contains(id) }
+                let scopes = BuiltInFinishes.scopes(for: id, in: room)
+                guard hasRow, scopes.contains(where: { $0.reach == reach }) else {
+                    throw .invalidValue("--built-in-sheet", sheet.text)
+                }
             }
             guard let sheet = finishSheet, let id = sheet.featureID else { return }
             let hasRow = BuiltInFinishes.rows(in: room).contains { $0.featureIDs.contains(id) }
@@ -970,6 +981,10 @@
                     let text = try value(for: argument)
                     guard let sheet = ClosetSheetLaunch(text) else { throw .invalidValue(argument, text) }
                     options.closetSheet = sheet
+                case "--built-in-sheet":
+                    let text = try value(for: argument)
+                    guard let sheet = BuiltInSheetLaunch(text) else { throw .invalidValue(argument, text) }
+                    options.builtInSheet = sheet
                 case "--covering-catalog": options.coveringCatalog = try fileURL(for: argument)
                 case "--house-board": options.houseBoard = try fileURL(for: argument)
                 case "--rule": options.rule = try value(for: argument)
@@ -1246,6 +1261,7 @@
             try options.checkSuggestionOptions()
             try options.checkConversationOptions()
             try options.checkClosetSheetOption()
+            try options.checkBuiltInSheetOption()
             return options
         }
     }

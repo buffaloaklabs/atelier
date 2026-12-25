@@ -378,22 +378,29 @@
     }
 
     /// The Room section's Built-ins group (decision 1377): what the bodies of each run's cabinets are finished in, by
-    /// kind, and of each other feature but a bare vent or outlet. Nothing in a room with none.
+    /// kind, and of each other feature but a bare vent or outlet, each with Change… for its size and place, then Add a
+    /// Built-In… (decision 1733).
     struct BuiltInRows: View {
         let model: StudioModel
         let room: Room
         @Environment(\.studioColors) private var colors
 
         var body: some View {
-            let rows = BuiltInFinishes.rows(in: room)
-            if !rows.isEmpty {
-                RoomSubheader(title: "Built-ins", colors: colors)
-                ForEach(rows) { row in
-                    FinishRow(
-                        title: row.title, chip: FinishRow.chip(row.body, size: 12), text: FinishText.builtIns(row.body),
-                        note: FinishRow.note(row.body), enabled: model.canChangeFinishes
-                    ) { model.openBuiltInFinishSheet(row: row) }
-                }
+            RoomSubheader(title: "Built-ins", colors: colors)
+            ForEach(BuiltInFinishes.rows(in: room)) { row in
+                FinishRow(
+                    title: row.title, chip: FinishRow.chip(row.body, size: 12), text: FinishText.builtIns(row.body),
+                    note: FinishRow.note(row.body), enabled: model.canChangeFinishes,
+                    edit: FinishRow.Edit(isEnabled: model.canEditBuiltIns) {
+                        model.openBuiltInSheet(changing: row.featureIDs)
+                    }
+                ) { model.openBuiltInFinishSheet(row: row) }
+            }
+            InspectorRow(title: "", showsDivider: true) {
+                Button(BuiltInText.addTitle) { model.openBuiltInSheet() }
+                    .controlSize(.small)
+                    .disabled(!model.canEditBuiltIns)
+                    .help(BuiltInText.addHelp)
             }
         }
     }
@@ -431,17 +438,26 @@
         /// 1387).
         let note: String?
         let enabled: Bool
+        /// A built-in's Change…, for its size and place; the finish's own button then says Finish…, beside the finish.
+        let edit: Edit?
         let change: () -> Void
         @Environment(\.studioColors) private var colors
 
+        struct Edit {
+            var isEnabled: Bool
+            var open: () -> Void
+        }
+
         init(
-            title: String, chip: FinishChip, text: String, note: String?, enabled: Bool, change: @escaping () -> Void
+            title: String, chip: FinishChip, text: String, note: String?, enabled: Bool, edit: Edit? = nil,
+            change: @escaping () -> Void
         ) {
             self.title = title
             self.chip = chip
             self.text = text
             self.note = note
             self.enabled = enabled
+            self.edit = edit
             self.change = change
         }
 
@@ -480,9 +496,17 @@
                             .font(.callout)
                             .foregroundStyle(colors.secondaryText)
                         Spacer(minLength: 6)
-                        Button("Change…", action: change)
-                            .controlSize(.small)
-                            .disabled(!enabled)
+                        if let edit {
+                            Button("Change…", action: edit.open)
+                                .controlSize(.small)
+                                .disabled(!edit.isEnabled)
+                                .help(BuiltInText.changeHelp)
+                                .accessibilityLabel(BuiltInText.changeLabel(title))
+                        } else {
+                            Button("Change…", action: change)
+                                .controlSize(.small)
+                                .disabled(!enabled)
+                        }
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         chip
@@ -495,11 +519,19 @@
                             .font(.callout)
                             .foregroundStyle(colors.text)
                             .fixedSize(horizontal: false, vertical: true)
+                        if edit != nil {
+                            Spacer(minLength: 6)
+                            Button("Finish…", action: change)
+                                .controlSize(.small)
+                                .disabled(!enabled)
+                                .accessibilityLabel(BuiltInText.finishLabel(title))
+                        }
                     }
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .accessibilityElement(children: .combine)
+                // Two buttons each keep a name and a press of their own.
+                .accessibilityElement(children: edit == nil ? .combine : .contain)
             }
         }
     }

@@ -202,6 +202,7 @@
         /// sheet (decisions 398, 767, 888 and 1440).
         var canOpenNewPiece: Bool {
             pieceSheet == nil && sendState == nil && finishSheet == nil && coveringSheet == nil && closetSheet == nil
+                && builtInSheet == nil
         }
 
         func openNewPiece() {

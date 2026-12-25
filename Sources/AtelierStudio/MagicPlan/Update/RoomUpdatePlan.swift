@@ -156,13 +156,43 @@ public struct RoomUpdatePlan: Sendable {
         /// The plan still has it but cannot place it, so it is kept: `placement` is its proposal's, `nil` when it is no
         /// longer read as a fixed object.
         case keptUnplaced(featureID: String, placement: FeatureProposal.Placement?)
+        /// The owner confirmed or changed it, and the plan has it as it was: it keeps the owner's place and size, with
+        /// nothing to ask (decision 1726).
+        case keptAsYours(featureID: String)
+        /// It is gone from the plan, the owner confirmed or changed it, and it stays with its uid until they choose
+        /// (decision 1727).
+        case goneButYours(featureID: String)
+
+        /// Why a proposal's box starts unchecked, and why `--accept-features` leaves it out (decisions 1726 to 1728).
+        public enum UncheckedReason: Sendable, Equatable {
+            /// The owner took it out of the room by hand.
+            case removedByHand
+            /// It is new to the room, and a line of the room's history that cannot be read may say it was taken out.
+            case historyUnread
+            /// It would stand in the one the owner added by hand.
+            case overlaps(featureID: String)
+            /// It is one the owner confirmed or changed, and MagicPlan has moved or resized it since the earlier plan.
+            case yoursAndMoved
+            /// The same, with no earlier plan to say whether MagicPlan did.
+            case yoursWithNoEarlierPlan
+            /// The owner set it to a built-in, and MagicPlan has a cabinet of a kind.
+            case yourKind
+
+            /// Whether it chooses between what the owner has and what MagicPlan has, as `--take-magicplan` does.
+            public var isYours: Bool {
+                switch self {
+                case .yoursAndMoved, .yoursWithNoEarlierPlan, .yourKind: true
+                case .removedByHand, .historyUnread, .overlaps: false
+                }
+            }
+        }
 
         /// The room's feature it is about; `nil` for a proposal left out.
         public var featureID: String? {
             switch self {
             case .added(let id, _), .moved(let id, _, _), .onlyInDrawingRoom(let id), .removed(let id),
                 .keptThoughGone(let id, _), .keptUnread(let id, _), .leftThoughGone(let id),
-                .perhapsRedrawn(let id), .keptUnplaced(let id, _):
+                .perhapsRedrawn(let id), .keptUnplaced(let id, _), .keptAsYours(let id), .goneButYours(let id):
                 id
             case .notBroughtIn: nil
             }
@@ -238,6 +268,10 @@ public struct RoomUpdatePlan: Sendable {
     /// What the box that takes a feature gone from the plan out shows with no choice made of its removal and every other
     /// choice as it is, by the feature's ID (decision 1579).
     public var featureRemovalDefaults: [String: Bool] = [:]
+    /// Why each proposal that does starts unchecked, by its ID (decisions 1726 to 1728).
+    public var uncheckedFeatures: [String: FeatureOutcome.UncheckedReason] = [:]
+    /// The proposals with nothing to choose: each is a feature of the owner's that MagicPlan has not changed.
+    public var settledFeatures: Set<String> = []
     /// Each placed proposal that is a feature the room already has, to that feature's ID, brought in or not.
     public var matchedFeatures: [String: String]
     /// An added feature's ID to the finish it took from its run, in words (decision 1375).
@@ -336,13 +370,16 @@ public struct RoomUpdatePlan: Sendable {
     /// references and its earlier rooms have used, which no new element takes (decision 1054), `closets`, what the plan
     /// and the records say of the room's closets, `closetContents`, the items standing in each, `facing`, the variants
     /// with a focal point on each feature, by its ID, `unread`, the variants whose layout cannot be read,
-    /// `movedFinishes`, what objects new to the room had in another room, by uid, and the owner's `choices`.
+    /// `movedFinishes`, what objects new to the room had in another room, by uid, `earlierFeatures`, the fixed objects of
+    /// the plan of that import, by uid in the house room's frame, `featureHistory`, what the room's history says of its
+    /// features, and the owner's `choices`.
     static func make(
         old: Room, oldUnconfirmed: [UnconfirmedValue], previous previousImport: PreviousImport? = nil,
         found: FoundRoom,
         reading: FeatureReading, match: RoomUpdateMatch, usedIDs: Set<String> = [],
         closets closetReading: ClosetReading = .none, closetContents: ClosetContents = [:],
         facing: [String: [String]] = [:], unread: [String] = [], movedFinishes: [String: MovedFinish] = [:],
+        earlierFeatures: [String: FeatureProposal]? = nil, featureHistory: FeatureHistory = .none,
         choices: RoomUpdateChoices = .defaults
     ) -> RoomUpdatePlan {
         let correspondence = RoomCorrespondence.make(old: old, new: found.room, usedIDs: usedIDs)
@@ -623,7 +660,7 @@ public struct RoomUpdatePlan: Sendable {
         let features = FeatureUpdate.make(
             old: old, room: room, reading: reading, shift: correspondence.shift,
             usedIDs: usedIDs.union((room.closets ?? []).map(\.id)), facing: facing, unread: unread,
-            moved: movedFinishes, choices: choices)
+            moved: movedFinishes, earlier: earlierFeatures, history: featureHistory, choices: choices)
         room.fixedFeatures = features.features
         dropped += features.dropped
 
@@ -650,7 +687,8 @@ public struct RoomUpdatePlan: Sendable {
             match: match, correspondence: correspondence, before: old, room: normalized, issues: issues,
             walls: wallChanges(old: old, correspondence: correspondence), ceiling: ceiling, openings: openingChanges,
             proposals: features.proposals, accepted: features.accepted, features: features.outcomes,
-            featureRemovalDefaults: features.removalDefaults,
+            featureRemovalDefaults: features.removalDefaults, uncheckedFeatures: features.unchecked,
+            settledFeatures: features.settled,
             matchedFeatures: features.matches, finishesTaken: features.finishesTaken,
             finishesKept: features.finishesKept,
             movedWithWall: features.movedWithWall, slidIn: features.slidIn, lowered: features.lowered,
@@ -670,12 +708,13 @@ public struct RoomUpdatePlan: Sendable {
     /// room that plan made, only says how the plan's frame lies on the room's (decision 1376).
     static func rereading(
         old: Room, found: FoundRoom, reading: FeatureReading, match: RoomUpdateMatch, usedIDs: Set<String>,
-        pending: (proposals: MagicPlanProposals, unconfirmed: [UnconfirmedValue]), choices: RoomUpdateChoices
+        pending: (proposals: MagicPlanProposals, unconfirmed: [UnconfirmedValue]),
+        featureHistory: FeatureHistory = .none, choices: RoomUpdateChoices
     ) -> RoomUpdatePlan {
         let frame = RoomCorrespondence.make(old: old, new: found.room, usedIDs: usedIDs)
         let features = FeatureUpdate.make(
             old: old, room: old, reading: reading, shift: frame.shift, usedIDs: usedIDs, facing: [:], unread: [],
-            rereading: true, choices: choices)
+            history: featureHistory, rereading: true, choices: choices)
         var room = old
         var issues: [ValidationIssue] = []
         if features.features != old.fixedFeatures {
@@ -688,8 +727,9 @@ public struct RoomUpdatePlan: Sendable {
         return RoomUpdatePlan(
             match: match, correspondence: same, before: old, room: room, issues: issues, walls: [], ceiling: nil,
             openings: [], proposals: features.proposals, accepted: features.accepted, features: features.outcomes,
-            matchedFeatures: features.matches, finishesTaken: features.finishesTaken, movedWithWall: [:], slidIn: [:],
-            lowered: features.lowered, wallMounted: reading.wallMounted, otherObjects: reading.others, conflicts: [],
+            uncheckedFeatures: features.unchecked, matchedFeatures: features.matches,
+            finishesTaken: features.finishesTaken, movedWithWall: [:], slidIn: [:], lowered: features.lowered,
+            wallMounted: reading.wallMounted, otherObjects: reading.others, conflicts: [],
             carried: [], dropped: [], finishesCarried: [], finishesDropped: [], unconfirmed: pending.unconfirmed,
             magicPlanProposals: pending.proposals,
             openingAgreement: OpeningAgreement.of(old: old, correspondence: same), isRereading: true)

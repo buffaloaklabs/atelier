@@ -26,12 +26,13 @@ public enum SpokenText {
     /// `text` with each length written in signs, as `Length.feetAndInches` and `Length.inches` write it, put in words,
     /// and `×` as "by": "2′ 4″ × 0′ 5½″" becomes "2 feet 4 inches by 5 and a half inches".
     public static func lengths(in text: String) -> String {
-        text.replacing(#/(−?)(?:(\d+)′ )?(\d*)(½?)″/#) { match in
+        // Not `\d`, which takes "½" for a digit and left "5½" unread.
+        text.replacing(#/(−?)(?:([0-9]+)′ )?([0-9]*)(½?)″/#) { match in
             let feet = match.output.2.flatMap { Int($0) } ?? 0
             let sign = match.output.1.isEmpty ? "" : "minus "
             return sign + words(feet: feet, inches: Int(match.output.3) ?? 0, half: !match.output.4.isEmpty)
         }
-        .replacing(#/(\d+)′/#) { words(feet: Int($0.output.1) ?? 0, inches: 0, half: false) }
+        .replacing(#/([0-9]+)′/#) { words(feet: Int($0.output.1) ?? 0, inches: 0, half: false) }
         .replacing(" × ", with: " by ")
     }
 
