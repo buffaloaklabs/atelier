@@ -45,6 +45,7 @@
         /// (decision 1641).
         @Test func twoMacsShowingDifferentLayoutsLeaveEachOtherAlone() async throws {
             let model = try await openLivingRect()
+            model.recordsActiveLayout = true
             model.activeLayoutDelay = .milliseconds(1)
             await model.apply(.rotate(itemID: "armchair-1", yawDegrees: 45))
             try otherMac().setActiveVariant("no-lamps")
@@ -70,6 +71,7 @@
         /// The room left is told of by the watcher when its layout is recorded: its undo stays.
         @Test func recordingTheLayoutOfARoomLeftKeepsItsUndo() async throws {
             let model = try await openLivingRect()
+            model.recordsActiveLayout = true
             model.selectVariant("no-lamps")
             await model.apply(.rotate(itemID: "armchair-1", yawDegrees: 45))
             model.selectRoom("bedroom-rect")

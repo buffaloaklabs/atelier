@@ -14,7 +14,7 @@
         /// as when the room is read again for another Mac's change, was not chosen anew, so it is not recorded over the
         /// one the other Mac shows.
         func activeLayoutShown() {
-            guard let target = activeTarget, target != chosenLayout else { return }
+            guard recordsActiveLayout, let target = activeTarget, target != chosenLayout else { return }
             chosenLayout = target
             unrecordedLayout = target
             activeLayoutTimer?.cancel()

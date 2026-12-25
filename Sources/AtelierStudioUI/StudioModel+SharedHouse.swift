@@ -90,7 +90,13 @@
         private func roomListChanged() {
             // Another Mac's new rooms may come with its import records, which hold their floors (decision 900).
             reloadImports()
+            let listed = rooms.map(\.id)
             reloadRooms()
+            for gone in listed where !rooms.contains(where: { $0.id == gone }) {
+                // As this Mac's own deletion does (decisions 1649 and 1651).
+                settleProposals(ofRoom: gone)
+                designBriefs[gone] = nil
+            }
             // `house.json` holds the name too: another Mac may have renamed the house (decision 1481).
             if let name = try? house.manifest().name, name != houseName {
                 adoptHouseName(name)
@@ -112,7 +118,12 @@
         private func roomFilesChanged(_ slug: String) -> Bool {
             refreshConflictCopies(of: slug)
             guard slug == selectedRoom, let openRoom, mode != .importing else {
-                if !sessionsStand(ofRoom: slug) { forgetSessions(ofRoom: slug) }
+                settleProposalsOfDeletedLayouts(inRoom: slug)
+                if sessionsStand(ofRoom: slug) {
+                    cardLayoutChanged(room: slug)
+                } else {
+                    forgetSessions(ofRoom: slug)
+                }
                 reloadRooms()
                 return false
             }
@@ -122,10 +133,7 @@
             let roomSame = room == openRoom.room.room
             let namesSame = variants.isEmpty || names == Set(variants.map(\.id))
             guard !(roomSame && namesSame) else { return false }
-            // The proposals of a layout the other Mac deleted (decision 1651).
-            if let names {
-                for gone in variants where !names.contains(gone.id) { settleProposals(ofRoom: slug, variant: gone.id) }
-            }
+            settleProposalsOfDeletedLayouts(inRoom: slug)
             forgetSessions(ofRoom: slug)
             selectRoom(slug)
             reloadRooms()

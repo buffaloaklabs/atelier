@@ -63,6 +63,17 @@ struct SizeFieldEntryTests {
         #expect(entry.text(.width) == Length.feetAndInches(sofa.width))
     }
 
+    /// The field may set its text once more as editing ends, after Return sent it.
+    @Test func theSameTextSetAgainIsNotTyping() {
+        var entry = filled(sofa)
+        entry.edited(.width, "6′", item: "sofa-1")
+        #expect(entry.take([.width])?.width == "6′")
+        entry.edited(.width, "6′", item: "sofa-1")
+        #expect(entry.take([.width]) == nil)
+        entry.fill(chair)
+        #expect(entry.text(.width) == Length.feetAndInches(chair.width))
+    }
+
     @Test func anotherItemsSizeFillsTheFields() {
         var entry = filled(sofa)
         entry.edited(.width, "6′", item: "sofa-1")

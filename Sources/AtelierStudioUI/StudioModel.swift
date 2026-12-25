@@ -343,6 +343,9 @@
 
         // MARK: The active layout (`StudioModel+ActiveLayout`, decision 1641)
 
+        /// Whether the layout shown is recorded at all: off until the app says the launch is the owner's own, so no
+        /// screenshot or scripted launch writes the house (`StudioServices.recordsActiveLayout`).
+        @ObservationIgnored var recordsActiveLayout = false
         /// The layout last shown.
         @ObservationIgnored var chosenLayout: CommitTarget?
         /// The layout shown and not yet recorded as its room's active one.

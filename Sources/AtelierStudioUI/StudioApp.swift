@@ -59,6 +59,9 @@
         /// Where the owner's choices are recorded (decision 1246): `TasteLog` over the data directory, from
         /// `AtelierStudioModels`; `nil` records nothing.
         public var taste: (any TasteRecording)?
+        /// Whether the window records the layout shown as its room's active one (decision 1641): only in a launch that
+        /// `StudioApp.recordsTaste(arguments:)` takes for the owner's own, since it writes the house.
+        var recordsActiveLayout = false
 
         public init(
             pieceExtractor: (any PieceExtracting)? = nil, designer: (any DesignCalling)? = nil,
@@ -122,10 +125,11 @@
         /// given store, set before any scene reads them, so a scripted launch never reaches the Keychain (decision 451).
         /// Neither a scripted nor a screenshot launch collects Send to Drawing Room's live inbox, so neither moves the
         /// owner's waiting products into a made-up data directory (decision 502). Only a launch the owner acts in alone
-        /// keeps the taste log (`recordsTaste(arguments:)`).
+        /// keeps the taste log or records the layout shown in the house (`recordsTaste(arguments:)`).
         static func servicesForLaunch(_ services: StudioServices, arguments: [String]) -> StudioServices {
             var services = services
             if !recordsTaste(arguments: arguments) { services.taste = nil }
+            services.recordsActiveLayout = recordsTaste(arguments: arguments)
             // A screenshot launch never reads the owner's Keychain either: Settings shows no key (the review's M11).
             let scripted = arguments.contains("--listing-script") || arguments.contains("--listing-rows")
             guard
@@ -157,7 +161,8 @@
             "--reduce-transparency",
         ]
 
-        /// Whether a launch records in the taste log (decision 1246): only on the owner's own house, with no option
+        /// Whether a launch records in the taste log (decision 1246), and the layout shown as its room's active one
+        /// (decision 1641): only on the owner's own house, with no option
         /// that takes a screenshot, opens made-up data or edits by itself. An option added later records nothing until
         /// it is listed.
         nonisolated static func recordsTaste(arguments: [String]) -> Bool {
@@ -1376,6 +1381,7 @@
                 house: house, playbook: try? loaded?.get(), pieceExtractor: services.pieceExtractor,
                 designer: services.designer, critic: services.critic, calls: services.calls)
             model.taste = services.taste
+            model.recordsActiveLayout = services.recordsActiveLayout
             model.tasteProvider = { StudioLaunch.taste() }
             model.playbookLoader = { StudioPlaybook.load(environment: environment) }
             if let now = options.now {

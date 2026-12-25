@@ -75,6 +75,8 @@
             var id: String { profileID ?? "none" }
         }
 
+        /// The room it was opened over, whose brief it is.
+        var roomSlug: String
         var brief: String
         var styles: [Style]
         var modelName: String
@@ -114,7 +116,9 @@
         }
 
         /// What keeps Start off, in words; `nil` when the run may start.
-        func missing(tally: Result<CallTally, CallTallyError>?) -> String? {
+        func missing(tally: Result<CallTally, CallTallyError>?, openRoom: String?) -> String? {
+            // Another Mac deleted it, and the window shows another room.
+            if openRoom != roomSlug { return "The room this was opened for is no longer open." }
             if brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Write a brief first." }
             if checkedProfileIDs.isEmpty { return "Check at least one style." }
             if modelName.isEmpty { return "Choose a model." }
@@ -301,7 +305,8 @@
                 return kept
             }
             designerSheet = DesignerSheetState(
-                brief: designBriefs[openRoomSlug] ?? "", styles: styles, modelName: modelChoices.first?.name ?? "",
+                roomSlug: openRoomSlug, brief: designBriefs[openRoomSlug] ?? "", styles: styles,
+                modelName: modelChoices.first?.name ?? "",
                 keepsLockedPieces: !locked.isEmpty,
                 lockedItems: locked, closetItems: split.closets.flatMap(\.items), layoutName: activeVariant,
                 considerAppearance: considersAppearance)
@@ -333,17 +338,18 @@
 
         /// Keeps the sheet's brief for the next time it opens over the room, until the app quits (decision 1649).
         private func keepBrief() {
-            guard let designerSheet, let slug = openRoom?.slug else { return }
-            designBriefs[slug] = designerSheet.brief
+            guard let designerSheet, rooms.contains(where: { $0.id == designerSheet.roomSlug }) else { return }
+            designBriefs[designerSheet.roomSlug] = designerSheet.brief
         }
 
         /// Starts the run the Designer sheet describes, closing the sheet. The run carries on when another room is
         /// selected; its layouts are added to the strip as they land, when their room is shown.
         func startDesign() async {
             // Once a quit has begun no model call starts (decision 1505).
-            guard !isStoppingToQuit, let sheet = designerSheet, sheet.missing(tally: callTally) == nil,
+            guard !isStoppingToQuit, let sheet = designerSheet,
+                sheet.missing(tally: callTally, openRoom: openRoom?.slug) == nil,
                 designBlock(besides: .designer) == nil,
-                let designer, let openRoom
+                let designer, let openRoom, openRoom.slug == sheet.roomSlug
             else { return }
             keepBrief()
             designerSheet = nil

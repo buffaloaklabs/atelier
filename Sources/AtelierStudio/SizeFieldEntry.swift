@@ -46,8 +46,10 @@ public struct SizeFieldEntry: Sendable, Equatable {
         }
     }
 
-    /// The field's text changed to `text` while `item` was shown.
+    /// The field's text changed to `text` while `item` was shown. The text it already holds is no change: a field may
+    /// set it again as editing ends, after it was sent.
     public mutating func edited(_ dimension: Dimension, _ text: String, item: String) {
+        guard text != texts[dimension.rawValue] else { return }
         texts[dimension.rawValue] = text
         entries[dimension.rawValue].edited(text, item: item)
     }

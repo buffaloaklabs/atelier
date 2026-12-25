@@ -205,6 +205,27 @@
             #expect(!model.canKeep(proposal))
         }
 
+        /// Another Mac's deletion settles them too: of a layout of a room not on screen, and of a room.
+        @Test(arguments: [true, false]) func aDeletionOnAnotherMacSaysSo(ofTheRoom: Bool) async throws {
+            let model = await open()
+            let watcher = StandInHouseWatcher()
+            model.watchHouse(with: watcher)
+            let proposal = try #require(try await proposals(Self.nudge, of: model).first)
+            model.selectRoom("bedroom-rect")
+            await model.waitForVariants()
+            if ofTheRoom {
+                _ = try model.house.removeRoom(
+                    "living-rect", trash: StandInTrash(folder: try temporaryDirectory().appending(path: "Trash")))
+                watcher.post(.roomList)
+            } else {
+                try model.house.store(forRoom: "living-rect").removeVariant(named: "good", activating: "no-lamps")
+                watcher.post(.room(slug: "living-rect"))
+            }
+            await Task.yield()
+            await model.waitForHouseChanges()
+            #expect(model.proposalState(proposal) == .layoutDeleted)
+        }
+
         @Test func aDeletedRoomsProposalSaysSo() async throws {
             let model = await open()
             let proposal = try #require(try await proposals(Self.nudge, of: model).first)

@@ -265,9 +265,11 @@
                 model.designerSheet?.styles[index].isChecked = index < 2
             }
             #expect(model.designerSheet?.checkedProfileIDs.count == 2)
-            #expect(model.designerSheet?.missing(tally: model.callTally)?.contains("1 more model call") == true)
+            #expect(
+                model.designerSheet?.missing(tally: model.callTally, openRoom: "living-rect")?.contains(
+                    "1 more model call") == true)
             model.designerSheet?.styles[0].isChecked = false
-            #expect(model.designerSheet?.missing(tally: model.callTally) == nil)
+            #expect(model.designerSheet?.missing(tally: model.callTally, openRoom: "living-rect") == nil)
         }
 
         @Test func critiqueDefaultsToThePinnedLayouts() async throws {
@@ -308,6 +310,27 @@
             #expect(model.designRun?.cards.first?.stage == .chose("no-lamps-critic-20261205-1432"))
             model.showCritiqueResult()
             #expect(model.showsCritiqueResult)
+        }
+
+        /// Another Mac deletes the room while the sheet is up: its brief is not the next room's, and Start is off.
+        @Test func aSheetOverARoomDeletedElsewhereKeepsNothing() async throws {
+            let model = await open(designer: StandIn(["none": .layout("good")]))
+            let watcher = StandInHouseWatcher()
+            model.watchHouse(with: watcher)
+            model.openDesigner()
+            await model.refreshTally()
+            model.designerSheet?.brief = "Movies at night."
+            _ = try model.house.removeRoom(
+                "living-rect", trash: StandInTrash(folder: try temporaryDirectory().appending(path: "Trash")))
+            watcher.post(.roomList)
+            await Task.yield()
+            await model.waitForHouseChanges()
+            let next = try #require(model.selectedRoom)
+            #expect(next != "living-rect")
+            await model.startDesign()
+            #expect(model.designRun == nil)
+            model.dismissDesigner()
+            #expect(model.designBriefs.isEmpty)
         }
 
         /// A finished critique's review opens from the card's button and Designer > Show Last Critique, while its card is
@@ -919,6 +942,25 @@
             await model.waitForVariants()
             await post([.room(slug: "living-rect")], to: model, watcher)
             #expect(model.cardProductsTask == nil)
+        }
+
+        /// None of the room's layouts is open, so no session tells that its walls changed.
+        @Test func aCardFollowsAnotherMacsChangeToARoomNeverOpened() async throws {
+            let watcher = StandInHouseWatcher()
+            let model = try await savedRun()
+            model.watchHouse(with: watcher)
+            model.selectRoom("bedroom-rect")
+            await model.waitForVariants()
+            model.forgetSessions(ofRoom: "living-rect")
+            await model.waitForCardProducts()
+            let store = try house.store(forRoom: "living-rect")
+            var room = try store.room()
+            room.ceilingHeight += 0.25
+            let checks = countChecks(model)
+            try ContractCoding.encoder.encode(room).write(to: store.url.appending(path: "room.json"))
+            await post([.room(slug: "living-rect")], to: model, watcher)
+            await model.waitForCardProducts()
+            #expect(Set(checks.value) == [room.ceilingHeight])
         }
 
         /// The catalogs and the house's pieces are in every line, so a change of either builds them again.

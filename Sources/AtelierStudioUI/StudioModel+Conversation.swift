@@ -376,6 +376,16 @@
             }
         }
 
+        /// Settles the proposals of each layout the room `slug` no longer lists, which another Mac deleted; none when the
+        /// room's manifest cannot be read.
+        func settleProposalsOfDeletedLayouts(inRoom slug: String) {
+            let asked = Set(conversationTargets.values.filter { $0.room == slug }.map(\.variant))
+            guard !asked.isEmpty, let names = try? house.store(forRoom: slug).manifest().variants.map(\.name) else {
+                return
+            }
+            for gone in asked where !names.contains(gone) { settleProposals(ofRoom: slug, variant: gone) }
+        }
+
         private func settle(_ proposal: EditProposal, as state: ProposalState) {
             settledProposals[proposal.id] = state
             hide(proposal)

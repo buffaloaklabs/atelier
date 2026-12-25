@@ -18,6 +18,7 @@
 
         private func open(_ variant: String = "good") async -> StudioModel {
             let model = StudioModel(house: house, playbook: nil)
+            model.recordsActiveLayout = true
             model.selectRoom("living-rect")
             await model.waitForVariants()
             if variant != "good" { model.selectVariant(variant) }
@@ -69,6 +70,32 @@
             }
             #expect(try manifest().activeVariant == "good")
             #expect(model.unrecordedLayout?.variant == "no-lamps")
+        }
+
+        /// A launch that is not the owner's own, such as a screenshot of their house, writes nothing in it.
+        @Test func aLaunchThatRecordsNothingLeavesTheHouseAlone() async throws {
+            let model = StudioModel(house: house, playbook: nil)
+            model.activeLayoutDelay = .milliseconds(1)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            model.selectVariant("no-lamps")
+            #expect(model.unrecordedLayout == nil && model.activeLayoutTimer == nil)
+            model.recordActiveLayoutBeforeQuitting()
+            model.selectRoom("bedroom-rect")
+            await model.waitForActiveLayoutRecord()
+            #expect(try manifest().activeVariant == "good")
+        }
+
+        @Test func onlyTheOwnersOwnLaunchRecords() {
+            func records(_ arguments: [String]) -> Bool {
+                StudioApp.servicesForLaunch(StudioServices(), arguments: ["app"] + arguments).recordsActiveLayout
+            }
+            #expect(!StudioServices().recordsActiveLayout)
+            #expect(records([]))
+            #expect(records(["--house", "/tmp/h", "--room", "living-rect"]))
+            #expect(!records(["--house", "/tmp/h", "--room", "living-rect", "--screenshot", "/tmp/a.png"]))
+            #expect(!records(["--house", "/tmp/h", "--move", "sofa-1@1,1"]))
+            #expect(!records(["--fixture-house", "/tmp/h"]))
         }
 
         @Test func theImportModeRecordsTheLayoutLeft() async throws {

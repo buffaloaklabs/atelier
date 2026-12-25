@@ -98,7 +98,7 @@
                     Spacer()
                     Button("Cancel", role: .cancel) { model.dismissDesigner() }
                         .keyboardShortcut(.cancelAction)
-                    let missing = sheet.missing(tally: model.callTally)
+                    let missing = sheet.missing(tally: model.callTally, openRoom: model.openRoom?.slug)
                     Button("Start") {
                         rememberedModel = sheet.modelName
                         Task { await model.startDesign() }
