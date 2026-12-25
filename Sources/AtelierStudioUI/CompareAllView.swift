@@ -107,8 +107,8 @@
         }
     }
 
-    /// Compare All's words.
-    enum CompareText {
+    /// A run's line above the table, and a column's header as VoiceOver reads it.
+    extension CompareText {
         /// "Critic · call 2 of at most 7", or for a designer run "Designer · 1 of 4 styles done".
         static func run(_ run: DesignRunState, now: Date) -> String {
             switch run.kind {
