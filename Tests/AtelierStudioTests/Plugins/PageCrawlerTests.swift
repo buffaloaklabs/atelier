@@ -164,6 +164,28 @@ struct RobotsRulesTests {
         #expect(!RobotsRules.refuseAll.allows("/x"))
         #expect(!RobotsRules(parsing: "User-agent: a\nUser-agent: *\nDisallow: /\n# c").allows("/x"))
     }
+
+    /// Two spellings of one path are one path (RFC 9309, 2.2.2; decision 1591).
+    @Test(arguments: [
+        ("/caf\u{E9}/", "https://shop.example.com/caf%C3%A9/x", false),
+        ("/caf%c3%a9/", "https://shop.example.com/caf%C3%A9/x", false),
+        ("/%7Emade/", "https://shop.example.com/~made/x", false),
+        ("/~made/", "https://shop.example.com/%7Emade/x", false),
+        ("/private/", "https://shop.example.com/p/../private/x", false),
+        ("/private/", "https://shop.example.com/p/%2E%2E/private/x", false),
+        ("/private/", "https://shop.example.com/./private/x", false),
+        ("/a%2Fb", "https://shop.example.com/a%2fb", false),
+        ("/a%2Fb", "https://shop.example.com/a/b", true),
+        ("/x%2Ay", "https://shop.example.com/x*y", false),
+        ("/x%2Ay", "https://shop.example.com/x-and-y", true),
+        ("/*.json$", "https://shop.example.com/p/a.json", false),
+        ("/*.json$", "https://shop.example.com/p/a.json?v=1", true),
+        ("/private/", "https://shop.example.com/p?next=/../private/", true),
+    ]) func aPathIsMatchedHoweverItIsEscaped(rule: String, address: String, allowed: Bool) throws {
+        let rules = RobotsRules(parsing: "User-agent: *\nDisallow: \(rule)\n")
+        let url = try #require(URL(string: address))
+        #expect(rules.allows(RobotsRules.path(of: url)) == allowed)
+    }
 }
 
 @Suite("PageCrawler")
@@ -413,5 +435,45 @@ struct PageCrawlerTests {
         let rig = try PluginRunnerTests.Rig(transport: transport, manifest: Self.manifest())
         defer { rig.clean() }
         await #expect(throws: PluginRunError.self) { _ = try await rig.runner().run("example-feed") }
+    }
+
+    // MARK: Redirects and robots.txt (decision 1588)
+
+    @Test func aRedirectToAPathRobotsForbidsIsNotFollowed() async throws {
+        let hidden = "https://shop.example.com/private/chair"
+        let rig = try PluginRunnerTests.Rig(
+            transport: Self.stubs([
+                "https://shop.example.com/robots.txt": .body(Data("User-agent: *\nDisallow: /private/\n".utf8)),
+                Self.page("chair"): .body(Data(), status: 302, headers: ["Location": "/private/chair"]),
+                hidden: .body(Data(PageFixtures.html(PageFixtures.group).utf8)),
+            ]), manifest: Self.manifest())
+        defer { rig.clean() }
+        let summary = try await rig.runner().run("example-feed")
+        #expect(!rig.transport.requests.map(\.url.absoluteString).contains(hidden))
+        // Skipped as a page robots.txt forbids is, which leaves the crawl complete.
+        #expect(summary.products == 1 && summary.complete, "\(summary.problems)")
+        #expect(summary.problems.contains { $0.contains("robots.txt does not allow") })
+    }
+
+    @Test func aRedirectToAnotherHostReadsThatHostsRobotsFirst() async throws {
+        let target = "https://img.example.com/p/chair"
+        for (status, body, allowed) in [
+            (200, "User-agent: *\nDisallow: /p/\n", false), (404, "", true), (503, "", false),
+        ] {
+            let rig = try PluginRunnerTests.Rig(
+                transport: Self.stubs([
+                    "https://img.example.com/robots.txt": .body(Data(body.utf8), status: status),
+                    Self.page("chair"): .body(Data(), status: 301, headers: ["Location": target]),
+                    target: .body(Data(PageFixtures.html(PageFixtures.group).utf8)),
+                ]), manifest: Self.manifest())
+            defer { rig.clean() }
+            let summary = try await rig.runner().run("example-feed")
+            let requested = rig.transport.requests.map(\.url.absoluteString)
+            #expect(requested.contains("https://img.example.com/robots.txt"), "\(status)")
+            #expect(requested.contains(target) == allowed, "\(status)")
+            #expect(summary.products == (allowed ? 2 : 1), "\(status)")
+            // A robots.txt that cannot be read leaves the page unread, so the crawl is incomplete.
+            #expect(summary.complete == (status != 503), "\(status) \(summary.problems)")
+        }
     }
 }

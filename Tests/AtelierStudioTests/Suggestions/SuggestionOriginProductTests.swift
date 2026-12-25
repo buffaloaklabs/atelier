@@ -58,6 +58,11 @@ struct SuggestionOriginProductTests {
         #expect(
             SuggestionOrigin.words(origin, registry: registry, timeZone: zone)
                 == "From example-credit, terms 2026-12-01, fetched Dec 11. Example Co.")
+        var named = registry
+        named.names = ["example-credit": "Example Credit"]
+        #expect(
+            SuggestionOrigin.words(origin, registry: named, timeZone: zone)
+                == "From Example Credit, terms 2026-12-01, fetched Dec 11. Example Co.")
         let gone = SuggestionOrigin(source: "example-gone")
         #expect(
             SuggestionOrigin.words(gone, registry: registry, timeZone: zone)

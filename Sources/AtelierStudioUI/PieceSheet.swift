@@ -60,6 +60,9 @@
                                 }
                             }
                             .frame(width: 300)
+                            // The points around it keep a field's border and focus ring from being cut off.
+                            .padding(.vertical, 2)
+                            .padding(.leading, 2)
                         }
                         .scrollBounceBehavior(.basedOnSize)
                         .onAppear { if state.art != nil { reader.scrollTo(Self.imageAreaID, anchor: .bottom) } }
@@ -67,7 +70,7 @@
                             if chosen != nil { reader.scrollTo(Self.imageAreaID, anchor: .bottom) }
                         }
                     }
-                    .frame(width: 314)
+                    .frame(width: 316)
                 }
                 if let id = state.pieceID, let piece = model.pieces.first(where: { $0.id == id }),
                     let words = model.suggestionOriginWords(of: piece)
@@ -93,10 +96,10 @@
                     Button("Cancel", role: .cancel) { model.dismissPieceSheet() }
                         .keyboardShortcut(.cancelAction)
                         // Not while Save stores the crop, which would leave its file unnamed (decision 1198).
-                        .disabled(state.isStoringArt)
+                        .disabled(state.isSaving)
                     Button("Save") { Task { await model.savePieceSheet() } }
                         .keyboardShortcut(.defaultAction)
-                        .disabled(!problems.isEmpty || state.isExtracting || state.isAttaching || state.isStoringArt)
+                        .disabled(!problems.isEmpty || state.isExtracting || state.isAttaching || state.isSaving)
                 }
             }
             .padding(20)
@@ -113,7 +116,7 @@
                 SectionHeading("IMAGE")
                 if let art = state.art {
                     // A wall art photo's crop, stored on Save (decision 1198).
-                    ArtCropView(model: model, art: art, isEnabled: !state.isAttaching && !state.isStoringArt)
+                    ArtCropView(model: model, art: art, isEnabled: !state.isAttaching && !state.isSaving)
                     if let problem = state.imageProblem {
                         Text(problem).font(.caption).foregroundStyle(colors.hard)
                             .fixedSize(horizontal: false, vertical: true)
@@ -133,7 +136,7 @@
                         model.surfaceImageCache.image(for: $0, in: model.surfaceImageLibrary)
                     },
                     problem: state.imageProblem ?? model.surfaceImageProblem(state.surfaceImage),
-                    isEnabled: !state.isAttaching,
+                    isEnabled: !state.isAttaching && !state.isSaving,
                     onSource: { source in Task { await model.setPieceSheetImage(from: source) } },
                     onTurn: { model.turnPieceSheetImage() },
                     onRemove: { model.removePieceSheetImage() })
@@ -361,7 +364,7 @@
                             .foregroundStyle(isTargeted ? colors.accent : Color.secondary.opacity(0.5))
                     )
                     .dropDestination(for: URL.self) { urls, _ in
-                        guard let url = urls.first else { return false }
+                        guard let url = urls.first, !state.isSaving else { return false }
                         Task { await model.attachModel(from: url, to: id) }
                         return true
                     } isTargeted: {
@@ -677,6 +680,14 @@
         static let gainedModelMeanwhile =
             "This piece was given a model while its sheet was open. Save again to replace that model with this one, "
             + "or Cancel to keep it."
+
+        /// Why Save stopped for a piece whose `fields` were changed while its sheet was open, to other values than the
+        /// sheet's (decision 1564).
+        static func changedMeanwhile(_ fields: [String]) -> String {
+            let names = fields.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
+            return "This piece's \(names) \(fields.count == 1 ? "was" : "were") changed while its sheet was open. Save "
+                + "again to use what the sheet has, or Cancel to keep the change."
+        }
 
         /// What a piece whose model did not attach says until one does (decision 835).
         static func attachProblem(_ reason: String) -> String {

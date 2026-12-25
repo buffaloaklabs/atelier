@@ -2,6 +2,7 @@
     import AtelierCore
     import AtelierUSD
     import Foundation
+    import Synchronization
     import Testing
 
     @testable import AtelierStudio
@@ -36,6 +37,12 @@
                 catalogURL: directory.appending(path: "catalog"))
             let model = StudioModel(house: house, playbook: nil)
             model.listingServices = scripted.services
+            guard let entry = try await openPlacing(model) else { return nil }
+            return (model, scripted, entry)
+        }
+
+        /// Imports the page and opens its placing step with the fabric and legs baked, as a new piece.
+        private func openPlacing(_ model: StudioModel) async throws -> CatalogEntry? {
             let id = try #require(model.startListing(url: Self.url))
             await model.waitForListing()
             guard case .review(_, let search?)? = model.listingRow(id)?.phase, let entry = search.entry,
@@ -53,9 +60,9 @@
                 $0.review?.listing.swatches = [photo]
             }
             model.openListingRow(id)
-            model.continueToPlacing()
+            model.continueToPlacing(asNewPiece: true)
             await model.waitForCapture()
-            return (model, scripted, entry)
+            return entry
         }
 
         /// Confirms the placing step's retexture, which runs on the import's row with the sheet down, then opens the
@@ -128,18 +135,22 @@
             // Read back from the file, so its date is to the millisecond.
             #expect(piece.retexture?.requestID == comparison.record.requestID)
             #expect(piece.retexture?.prompt == comparison.record.prompt && piece.finishes == nil)
+            // Saved, it need not be downloaded again (decision 1610).
+            #expect(scripted.services.catalog.pendingGenerations(now: Date()).isEmpty)
             #expect(try Data(contentsOf: original) == bytes)
         }
 
-        /// Keep Drawing Room's drops the retexture and leaves the finish as it was.
+        /// Keep Drawing Room's gives up the retexture, its pending record too, and leaves the finish as it was.
         @Test func keepingDrawingRoomsLeavesTheFinish() async throws {
-            guard let (model, _, _) = try await finishedPlacing() else { return }
+            guard let (model, scripted, _) = try await finishedPlacing() else { return }
             let before = try #require(model.captureSheet?.listing)
             model.retexturePlacingModel()
             await model.waitForRetexture()
             try await confirmInBackground(model)
-            model.dismissRetexture()
+            #expect(scripted.services.catalog.pendingGenerations(now: Date()).count == 1)
+            model.declineRetexture()
             #expect(model.retexture == nil && model.captureSheet?.listing == before)
+            #expect(scripted.services.catalog.pendingGenerations(now: Date()).isEmpty)
         }
 
         /// Once a quit has begun, a press on the price starts nothing (decision 1341).
@@ -236,6 +247,154 @@
             #expect(!model.canRetexturePiece(piece.id) || saved.retexture != nil)
         }
 
+        // MARK: A paid result is never lost (decision 1610)
+
+        /// The saved piece's sheet, its retexture offered.
+        private func offerForSavedPiece(_ model: StudioModel, _ entry: CatalogEntry) async throws -> RetextureOffer? {
+            let piece = try #require(model.pieces.first { $0.catalogEntryID == entry.id })
+            if model.pieceSheet == nil { model.openPiece(piece.id) }
+            model.retexturePiece(piece.id)
+            await model.waitForRetexture()
+            guard case .offering(let offer)? = model.retexture?.phase else {
+                Issue.record("expected an offer, got \(String(describing: model.retexture?.phase))")
+                return nil
+            }
+            return offer
+        }
+
+        /// Canceled while its model is prepared, a piece's retexture is downloaded by the next try without paying again,
+        /// and its folder goes only once the preparation is done with it.
+        @Test func cancelingDuringPreparationKeepsThePaidModel() async throws {
+            guard let (model, scripted, entry) = try await finishedPlacing() else { return }
+            try await save(model)
+            let retexturer = try #require(scripted.services.retexturer as? StandInRetexturer)
+            let preparer = GatedPreparer(base: scripted.services.preparer)
+            model.listingServices?.preparer = preparer
+            _ = try await offerForSavedPiece(model, entry)
+            let folder = try #require(model.retexture?.workFolder)
+            model.confirmRetexture()
+            await preparer.started.wait()
+            let task = try #require(model.retextureTask)
+            model.dismissRetexture()
+            #expect(FileManager.default.fileExists(atPath: folder.path))
+            preparer.released.open()
+            await task.value
+            await model.waitForRetexture()
+            #expect(!FileManager.default.fileExists(atPath: folder.path))
+            #expect(preparer.foundItsFile)
+            let offer = try #require(try await offerForSavedPiece(model, entry))
+            #expect(offer.earlier?.canRetry == true)
+            model.confirmRetexture()
+            await model.waitForRetexture()
+            guard case .comparing? = model.retexture?.phase else {
+                Issue.record("expected the comparison")
+                return
+            }
+            #expect(retexturer.submitCount == 1 && scripted.spending.settled.count == 1)
+        }
+
+        /// A mirror that fails leaves the paid model to be downloaded again.
+        @Test func aFailedMirrorKeepsThePaidModel() async throws {
+            guard let (model, scripted, entry) = try await finishedPlacing() else { return }
+            try await save(model)
+            var piece = try #require(model.pieces.first { $0.catalogEntryID == entry.id })
+            piece.mirrored = true
+            try model.pieceCatalog.update(piece)
+            model.reloadPieces(readingPlacements: false)
+            model.listingServices?.finisher = FailingFinisher()
+            _ = try await offerForSavedPiece(model, entry)
+            model.confirmRetexture()
+            await model.waitForRetexture()
+            guard case .failed(let reason)? = model.retexture?.phase else {
+                Issue.record("expected the mirror to fail")
+                return
+            }
+            #expect(reason.contains("could not be mirrored"))
+            model.dismissRetexture()
+            let offer = try #require(try await offerForSavedPiece(model, entry))
+            #expect(offer.earlier?.canRetry == true && scripted.spending.settled.count == 1)
+        }
+
+        /// Close, which Escape presses, leaves the comparison and keeps what was paid for: only Keep Drawing Room's
+        /// gives it up.
+        @Test func closingTheComparisonKeepsThePaidModel() async throws {
+            guard let (model, scripted, entry) = try await finishedPlacing() else { return }
+            try await save(model)
+            _ = try await offerForSavedPiece(model, entry)
+            model.confirmRetexture()
+            await model.waitForRetexture()
+            guard case .comparing? = model.retexture?.phase else {
+                Issue.record("expected the comparison")
+                return
+            }
+            model.dismissRetexture()
+            await model.waitForRetexture()
+            let offer = try #require(try await offerForSavedPiece(model, entry))
+            #expect(offer.earlier?.canRetry == true && scripted.spending.reservations == 1)
+        }
+
+        /// The app quits with an import's comparison waiting: a later launch downloads the result again.
+        @Test func quittingAtTheComparisonLosesNothing() async throws {
+            guard let (model, scripted, entry) = try await finishedPlacing() else { return }
+            model.retexturePlacingModel()
+            await model.waitForRetexture()
+            let prompt = try #require(model.retexture?.prompt)
+            model.confirmRetexture()
+            await model.waitForListing()
+            await model.stopEverything(endChildProcesses: {})
+            let job = RetextureJob(
+                entry: entry, prompt: prompt, services: scripted.services,
+                workFolder: directory.appending(path: "relaunch"))
+            #expect(try await job.offer().earlier?.canRetry == true)
+        }
+
+        /// An import stopped while its retexture is prepared says it was charged, and the next try downloads it.
+        @Test func stoppingARowDuringPreparationKeepsThePaidModel() async throws {
+            guard let (model, scripted, entry) = try await finishedPlacing() else { return }
+            let preparer = GatedPreparer(base: scripted.services.preparer)
+            model.listingServices?.preparer = preparer
+            model.retexturePlacingModel()
+            await model.waitForRetexture()
+            let row = try #require(model.captureSheet?.returnTo?.listingRowID)
+            model.confirmRetexture()
+            await preparer.started.wait()
+            model.stopListingRow(row)
+            preparer.released.open()
+            await model.waitForListing()
+            #expect(model.listingRow(row) == nil)
+            let pending = try scripted.services.catalog.pendingRetextures(of: entry.id, now: Date())
+            #expect(pending.map(\.canRetry) == [true])
+            #expect(model.notice?.message.contains("the next time you retexture this piece") == true)
+        }
+
+        /// While an import retextures an entry, the piece's sheet is told so: not that an answer was lost, and nothing
+        /// to discard or pay for again (decision 1616).
+        @Test func aRetextureUnderWayInAnImportIsNotOfferedAgain() async throws {
+            guard let (model, scripted, entry) = try await finishedPlacing() else { return }
+            try await save(model)
+            let retexturer = GatedRetexturer(base: try #require(scripted.services.retexturer as? StandInRetexturer))
+            model.listingServices?.retexturer = retexturer
+            guard try await openPlacing(model) != nil else { return }
+            model.captureSheet?.listing?.kind = .armchair
+            model.retexturePlacingModel()
+            await model.waitForRetexture()
+            model.confirmRetexture()
+            await retexturer.started.wait()
+            let piece = try #require(model.pieces.first { $0.catalogEntryID == entry.id })
+            model.openPiece(piece.id)
+            model.retexturePiece(piece.id)
+            await model.waitForRetexture()
+            if case .failed(let reason)? = model.retexture?.phase {
+                #expect(reason.contains("another import"))
+            } else {
+                Issue.record("expected to be told of the other, got \(String(describing: model.retexture?.phase))")
+            }
+            model.dismissRetexture()
+            retexturer.released.open()
+            await model.waitForListing()
+            #expect(retexturer.base.submitCount == 1 && scripted.spending.reservations == 1)
+        }
+
         /// Without a retexturer nothing is offered.
         @Test func noRetexturerOffersNothing() async throws {
             guard let (model, scripted, _) = try await finishedPlacing() else { return }
@@ -243,6 +402,66 @@
             services.retexturer = nil
             model.listingServices = services
             #expect(!model.canRetexturePlacing)
+        }
+    }
+
+    /// Prepares only once released, whatever happens to the task meanwhile, and fails when its file is gone, as the live
+    /// one does.
+    private final class GatedPreparer: ModelPreparing {
+        let started = StepGate()
+        let released = StepGate()
+        private let base: any ModelPreparing
+        private let found = Mutex(false)
+
+        init(base: any ModelPreparing) { self.base = base }
+
+        var foundItsFile: Bool { found.withLock { $0 } }
+
+        func prepare(_ links: [PageModelLink], workFolder: URL, progress: @escaping @Sendable (String) -> Void)
+            async throws(ModelPreparationError) -> PreparedPageModel
+        {
+            try await base.prepare(links, workFolder: workFolder, progress: progress)
+        }
+
+        func prepare(file: URL, workFolder: URL) async throws(ModelPreparationError) -> PreparedModelFile {
+            started.open()
+            await Task.detached { [released] in await released.wait() }.value
+            guard FileManager.default.fileExists(atPath: file.path) else {
+                throw .noUsableModel(["The made-up file is gone."])
+            }
+            found.withLock { $0 = true }
+            return try await base.prepare(file: file, workFolder: workFolder)
+        }
+    }
+
+    /// Sends its task only once released.
+    private final class GatedRetexturer: ModelRetexturing {
+        let started = StepGate()
+        let released = StepGate()
+        let base: StandInRetexturer
+
+        init(base: StandInRetexturer) { self.base = base }
+
+        var service: String { base.service }
+        func estimate(_ quality: GenerationOptions.TextureQuality) -> Money { base.estimate(quality) }
+        func checkUpload(_ model: URL) async throws(GenerationError) { try await base.checkUpload(model) }
+        func submit(_ request: RetextureRequest) async throws(GenerationError) -> SubmittedGeneration {
+            started.open()
+            await released.wait()
+            return try await base.submit(request)
+        }
+        func waitForRetexture(
+            _ task: SubmittedGeneration, into folder: URL, progress: @escaping @Sendable (GenerationProgress) -> Void
+        ) async throws(GenerationError) -> GeneratedModel {
+            try await base.waitForRetexture(task, into: folder, progress: progress)
+        }
+    }
+
+    private struct FailingFinisher: ModelFinishing {
+        func finish(working: URL, full: URL?, request: FinishRequest, workFolder: URL)
+            async throws(ModelFinishError) -> FinishedModel
+        {
+            throw .failed("a made-up reason")
         }
     }
 #endif

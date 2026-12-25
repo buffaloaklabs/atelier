@@ -104,6 +104,17 @@ struct FinishTextTests {
         #expect(FinishText.chip(floor) == "Wood · White oak · tiled")
         #expect(FinishText.walls(RoomSurfaces(walls: floor), wallCount: 4) == "Wood · White oak · tiled")
         #expect(FinishText.proposed(floor, room: nil) == "Wood · White oak · tiled")
+        // A pattern repeated over paint is wallpaper on the walls, and never said to be paint (decision 1752).
+        var pattern = SurfaceFinish(kind: .paint, name: "Made-up Fern", source: .lab, image: image)
+        #expect(
+            FinishText.walls(RoomSurfaces(walls: pattern), wallCount: 4) == "Wallpaper · Made-up Fern · tiled")
+        #expect(
+            FinishText.proposedWalls(RoomSurfaces(walls: pattern), room: nil, wallCount: 4)
+                == "Wallpaper · Made-up Fern · tiled")
+        #expect(FinishText.chip(pattern) == "Made-up Fern · tiled")
+        pattern.name = nil
+        #expect(FinishText.chip(pattern) == "Pattern · tiled")
+        #expect(FinishText.chip(pattern, onWalls: true) == "Wallpaper · tiled")
     }
 
     @Test func aFloorImageReadsImageAsWallsDo() {
@@ -132,5 +143,11 @@ struct FinishTextTests {
         #expect(FinishText.usualColorNote(nil) == nil)
         let colored = SurfaceFinish(kind: .wood, color: LabColor(l: 45, a: 9, b: 20), source: .lab)
         #expect(FinishText.usualColorNote(colored) == nil)
+    }
+
+    /// An empty Name on the floor's sheet suggests a floor, never a paint (decision 1556).
+    @Test func aFloorsNameSuggestsAFloor() {
+        #expect(FinishText.namePrompt(for: .wall) == "Chantilly Lace")
+        #expect(FinishText.namePrompt(for: .floor) == "Natural Oak")
     }
 }

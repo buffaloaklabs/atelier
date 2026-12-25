@@ -198,7 +198,9 @@ public struct ProjectStore: Sendable {
         try save(layout: layout, variant: variant, check: .some(expected))
     }
 
-    /// `check` is `nil` for an unchecked save, else the layout expected on disk (itself `nil` for none).
+    /// `check` is `nil` for an unchecked save, else the layout expected on disk (itself `nil` for none). For a variant
+    /// the manifest lists already, a manifest that cannot be written after the layout keeps its earlier `modifiedAt`,
+    /// and the save succeeds (decision 1566); a new variant's is an error, since nothing lists it.
     private func save(layout: Layout, variant: String, check: Layout??) throws(ProjectStoreError) {
         // The room is read inside the lock, so a save racing `replaceRoom` never validates against the room being
         // replaced (decision 352).
@@ -218,9 +220,12 @@ public struct ProjectStore: Sendable {
                 }
             }
             let info: VariantInfo
+            let isListed: Bool
             if let existing = manifest.variants.first(where: { $0.name == variant }) {
                 info = existing
+                isListed = true
             } else {
+                isListed = false
                 info = VariantInfo(
                     name: variant, file: fileName(for: variant, in: manifest), createdAt: ProjectStore.now())
                 manifest.variants.append(info)
@@ -234,7 +239,12 @@ public struct ProjectStore: Sendable {
             }
             try write(valid, to: file)
             manifest.modifiedAt = ProjectStore.now()
-            try write(manifest, to: ProjectStore.manifestFile)
+            do throws(ProjectStoreError) {
+                try write(manifest, to: ProjectStore.manifestFile)
+            } catch {
+                // The layout is saved by now, so a date that cannot be written is not reported (decision 1566).
+                guard isListed else { throw error }
+            }
         }
     }
 
@@ -633,10 +643,12 @@ public struct ProjectStore: Sendable {
         }
     }
 
+    /// Makes the variant named `name` the active one; writes nothing when it is already.
     public func setActiveVariant(_ name: String) throws(ProjectStoreError) {
         try withManifestLock { () throws(ProjectStoreError) in
             var manifest = try manifest()
             _ = try variantInfo(name, in: manifest)
+            guard manifest.activeVariant != name else { return }
             manifest.activeVariant = name
             manifest.modifiedAt = ProjectStore.now()
             try write(manifest, to: ProjectStore.manifestFile)
@@ -647,12 +659,17 @@ public struct ProjectStore: Sendable {
     /// then deletes its file, so a crash between the two leaves a file no manifest lists, never a listed file that is
     /// missing. A file that cannot be deleted once the manifest is written is left the same way, and the removal
     /// succeeds. Refuses an unknown name, the active variant, the only variant, and a variant whose file another
-    /// variant also names. History lines naming it stay.
-    public func removeVariant(named name: String) throws(ProjectStoreError) {
+    /// variant also names. History lines naming it stay. With `successor`, another of the variants, the active variant
+    /// is removed too and `successor` made active in the same write (decision 1640).
+    public func removeVariant(named name: String, activating successor: String? = nil) throws(ProjectStoreError) {
         try withManifestLock { () throws(ProjectStoreError) in
             var manifest = try manifest()
             let info = try variantInfo(name, in: manifest)
-            guard manifest.activeVariant != name else { throw .activeVariant(name: name) }
+            if manifest.activeVariant == name {
+                guard let successor, successor != name else { throw .activeVariant(name: name) }
+                _ = try variantInfo(successor, in: manifest)
+                manifest.activeVariant = successor
+            }
             guard manifest.variants.count > 1 else { throw .lastVariant(name: name) }
             let file = try checkedFile(info)
             if let other = manifest.variants.first(where: { $0.name != name && $0.file == info.file }) {
@@ -755,6 +772,47 @@ public struct ProjectStore: Sendable {
     /// anywhere else is an error, and so is a `history.jsonl` that is not a regular file or cannot be read. The file is
     /// never followed through a symbolic link.
     public func readHistory() throws(ProjectStoreError) -> (entries: [HistoryEntry], droppedFragment: Bool) {
+        let (lines, dropped) = try historyLines()
+        var entries: [HistoryEntry] = []
+        for (index, line) in lines.enumerated() where !line.isEmpty {
+            entries.append(try historyEntry(line, number: index + 1))
+        }
+        return (entries, dropped)
+    }
+
+    /// Reads the history from its newest line back, one line at a time, until `visit` returns `false` or the first line
+    /// is reached (decision 1525). For showing the history, where one bad line must not hide the rest: a line that does
+    /// not decode is handed over as `newer` or `unreadable` in place of throwing. A line is decoded only when its turn
+    /// comes, so a visitor that stops early pays for the lines it saw. A trailing fragment without its newline is
+    /// skipped. `number` is the line's, from 1 at the top of the file, which stays the same as the file grows. Throws as
+    /// `readHistory()` does when the file itself cannot be read.
+    public func visitHistoryFromNewest(
+        _ visit: (_ number: Int, _ line: HistoryLine) -> Bool
+    ) throws(ProjectStoreError) {
+        let lines = try historyLines().lines
+        for index in lines.indices.reversed() where !lines[index].isEmpty {
+            let line: HistoryLine
+            do throws(ProjectStoreError) {
+                line = .entry(try historyEntry(lines[index], number: index + 1))
+            } catch .newerSchemaVersion {
+                line = .newer
+            } catch {
+                line = .unreadable
+            }
+            guard visit(index + 1, line) else { return }
+        }
+    }
+
+    /// Line `number` of the history, decoded.
+    private func historyEntry(_ line: Data, number: Int) throws(ProjectStoreError) -> HistoryEntry {
+        try decode(
+            HistoryEntry.self, from: Data(line), file: "\(ProjectStore.historyFile) line \(number)",
+            supported: HistoryEntry.currentSchemaVersion)
+    }
+
+    /// The history's lines as they are in the file, the empty ones included so an index gives a line's number, and
+    /// whether a trailing fragment was left out.
+    private func historyLines() throws(ProjectStoreError) -> (lines: [Data], droppedFragment: Bool) {
         let target = path(ProjectStore.historyFile)
         func failure(_ code: Int32) -> ProjectStoreError {
             .unreadable(file: ProjectStore.historyFile, reason: String(cString: strerror(code)))
@@ -789,14 +847,7 @@ public struct ProjectStore: Sendable {
             if !last.isEmpty { dropped = true }
             lines.removeLast()
         }
-        var entries: [HistoryEntry] = []
-        for (index, line) in lines.enumerated() where !line.isEmpty {
-            let name = "\(ProjectStore.historyFile) line \(index + 1)"
-            entries.append(
-                try decode(
-                    HistoryEntry.self, from: Data(line), file: name, supported: HistoryEntry.currentSchemaVersion))
-        }
-        return (entries, dropped)
+        return (lines, dropped)
     }
 
     /// The offset just past the last newline in the file's first `size` bytes, or 0 when it has none. Reads the last
@@ -1115,6 +1166,15 @@ struct RoomUpdateFaults: Sendable {
 /// POSIX `write(2)`, which `ProjectStore.write(_:to:)` would otherwise shadow.
 private func posixWrite(_ descriptor: Int32, _ bytes: UnsafeRawPointer?, _ count: Int) -> Int {
     write(descriptor, bytes, count)
+}
+
+/// One line of `history.jsonl` as `ProjectStore.visitHistoryFromNewest(_:)` hands it over (decision 1525).
+public enum HistoryLine: Sendable, Equatable {
+    case entry(HistoryEntry)
+    /// Written by a newer version of Drawing Room, at a schema version this build does not read.
+    case newer
+    /// Not a history line this build can decode.
+    case unreadable
 }
 
 /// The system calls behind a history append and read. `system` is the real thing; tests put in calls that write

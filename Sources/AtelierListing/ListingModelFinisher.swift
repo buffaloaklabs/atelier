@@ -17,7 +17,7 @@
             // (decision 551).
             let cancellation = FinishCancellation()
             let outcome = await withTaskCancellationHandler {
-                await Task.detached(priority: .userInitiated) {
+                await Task.detached(executorPreference: USDWork.executor, priority: .userInitiated) {
                     Self.finish(
                         working: working, full: full, request: request, workFolder: workFolder,
                         cancellation: cancellation)

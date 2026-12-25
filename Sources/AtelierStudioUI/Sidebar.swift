@@ -77,8 +77,10 @@
                     ? room.id == model.annotation?.slug : room.id == model.selectedRoom,
                 isRunning: model.designRun.map { $0.roomSlug == room.id && !$0.isFinished } ?? false
             )
-            .contentShape(Rectangle())
-            .onTapGesture {
+            .rowButton(
+                isSelected: model.mode == .importing
+                    ? room.id == model.annotation?.slug : room.id == model.selectedRoom
+            ) {
                 if room.id != model.selectedRoom || model.mode == .importing { model.selectRoom(room.id) }
             }
             .contextMenu {
@@ -159,9 +161,11 @@
                 .foregroundStyle(isSelected ? colors.selectionText : colors.text)
                 Spacer()
                 if isRunning {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .tint(StudioColors.color(marks.secondaryText))
+                    // The system's spinner takes no color, and its gray does not show on the selected row's fill.
+                    Image(systemName: "progress.indicator")
+                        .symbolEffect(.variableColor.iterative.hideInactiveLayers.nonReversing)
+                        .foregroundStyle(isSelected ? colors.selectionText : colors.text)
+                        .accessibilityLabel("Working")
                         .help("A designer or critique run of this room is under way")
                 }
                 if let problem = room.problem {
@@ -186,6 +190,8 @@
                 }
             }
             .padding(.horizontal, 8)
+            // Room around a name of two lines; a name of one line keeps the row's 44 points.
+            .padding(.vertical, 5)
             .frame(minHeight: 44)
             .background(
                 RoundedRectangle(cornerRadius: 7).fill(isSelected ? colors.selection : Color.clear))

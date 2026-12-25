@@ -103,6 +103,7 @@
             .background { KeyWindowObserver(model: model) }
             // A sheet over an import shrinks into its row as it goes down (decision 701).
             .background { ImportShrinkInstaller(model: model) }
+            .announcesNews(of: model)
             .navigationTitle(model.windowTitle)
             .navigationSubtitle(model.windowSubtitle ?? "")
             .sheet(isPresented: repairPresented) {
@@ -204,6 +205,12 @@
                     if let state = model.closetSheet { ClosetSheet(model: model, state: state) }
                 }
             }
+            // Add a Built-In… and a built-in's Change… (decision 1733).
+            .background {
+                Color.clear.sheet(isPresented: builtInSheetPresented) {
+                    if let state = model.builtInSheet { BuiltInSheet(model: model, state: state) }
+                }
+            }
             // Delete Room…'s confirmation, from a room's row or the File menu (decision 722).
             .background {
                 Color.clear.modifier(RoomDeletionDialog(model: model))
@@ -248,6 +255,10 @@
 
         private var closetSheetPresented: Binding<Bool> {
             Binding(get: { model.closetSheet != nil }, set: { if !$0 { model.closeClosetSheet() } })
+        }
+
+        private var builtInSheetPresented: Binding<Bool> {
+            Binding(get: { model.builtInSheet != nil }, set: { if !$0 { model.closeBuiltInSheet() } })
         }
 
         private var coveringSheetPresented: Binding<Bool> {

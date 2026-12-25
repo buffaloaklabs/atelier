@@ -275,4 +275,31 @@ struct ProgramPassTests {
         #expect(PluginRefresh.pauseBetweenRuns(requestsPerSecond: 4) == .seconds(1))
         #expect(PluginRefresh.pauseBetweenRuns(requestsPerSecond: 0.5) == .seconds(2))
     }
+
+    /// The purge deletes a source's catalog files, which hold a pass's products so far, so the pass starts over
+    /// (decision 1589).
+    @Test func aPurgeThatDeletesThePassesProductsForgetsItsCursor() async throws {
+        let reads = ReadLog()
+        let rig = try await ProgramRig(
+            host: StandInProgramHost(
+                script: Self.script(products: ["OLD-1"], cursor: nil, complete: true, reads: reads)))
+        defer { rig.clean() }
+        let folder = rig.store.sourceFolder("example-program")
+        _ = try await rig.runner().run("example-program")
+        _ = try CatalogIndexer.index(
+            "example-program", store: rig.store, registry: SourceRegistry.loadInstalled(store: rig.store),
+            now: rig.clock.now)
+        rig.clock.advance(60 * 86_400)
+        let partial = StandInProgramHost(
+            script: Self.script(products: ["EX-1"], cursor: "page=2", complete: false, reads: reads))
+        _ = try await rig.runner(host: partial).run("example-program")
+        #expect(ProgramPassState.exists(in: folder))
+        _ = try rig.store.purgeExpired(now: rig.clock.now, registry: SourceRegistry.loadInstalled(store: rig.store))
+        #expect(SourceRegistry.newestCatalogFile(in: folder) == nil)
+        rig.clock.advance(60)
+        let next = StandInProgramHost(
+            script: Self.script(products: ["EX-2"], cursor: nil, complete: true, reads: reads))
+        _ = try await rig.runner(host: next).run("example-program")
+        #expect(reads.all.last?.contains("\"state\":null") == true)
+    }
 }

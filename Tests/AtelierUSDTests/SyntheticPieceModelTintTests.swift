@@ -6,6 +6,7 @@
     @testable import AtelierUSD
 
     /// The made-up tint a script's stand-in finisher paints (decision 547): only the parts named change color.
+    @Suite(.usesUSD)
     struct SyntheticPieceModelTintTests {
         private static func colors(_ url: URL, in folder: URL) throws -> [SIMD3<Double>] {
             let root = try ModelConverter.extract(url, into: folder.appending(path: UUID().uuidString))

@@ -70,6 +70,8 @@ public struct PieceModelCheck: Sendable, Equatable {
     static func measure(modelAt url: URL) throws(PieceModelError) -> (
         min: SIMD3<Double>, max: SIMD3<Double>, bounds: ItemSize, zUp: Bool, root: USDLayer.Path, usedFirstRoot: Bool
     ) {
+        USDWork.begin()
+        defer { USDWork.end() }
         let outside = outsideReferences(of: url)
         if !outside.isEmpty { throw .referencesOutside(outside) }
         let stage: USDStage
@@ -139,9 +141,12 @@ public struct PieceModelCheck: Sendable, Equatable {
     /// Every asset path in the model's layers that leads outside the model's own folder (a plain layer file) or
     /// package (a USDZ): an absolute path, a URL, a `..`, or a relative path whose file resolves through a symbolic
     /// link to somewhere else. Read from the layers themselves (sublayers, references and payloads, also inside
-    /// variants, and asset-valued attributes), following relative layers inside, so nothing outside is ever opened.
+    /// variants, asset-valued attributes with their time samples, and metadata, value clips included), following
+    /// relative layers inside, so nothing outside is ever opened.
     /// The packager would copy such a file into an exported USDZ (decision 315).
     public static func outsideReferences(of url: URL) -> [String] {
+        USDWork.begin()
+        defer { USDWork.end() }
         let folder = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path
         let isPackage = url.pathExtension.lowercased() == "usdz"
         var outside: [String] = []
@@ -176,8 +181,10 @@ public struct PieceModelCheck: Sendable, Equatable {
         return Array(Set(outside)).sorted()
     }
 
-    /// The asset paths a layer names: its sublayers, and for every prim spec (variants included) its references,
-    /// payloads and asset-valued attributes.
+    /// The asset paths a layer names: its sublayers, the references and payloads of every prim spec (variants
+    /// included), and every asset path in a value of any spec: an attribute's default and time samples, and the
+    /// metadata of the layer, its prims and its properties, such as `assetInfo`, `customData` and value clips
+    /// (decision 1538).
     private static func assetPaths(in layer: USDLayer) -> [String] {
         var paths = layer.subLayerPaths.map(\.authoredPath)
         var specs = layer.prim(at: .absoluteRoot)?.children ?? []
@@ -191,25 +198,43 @@ public struct PieceModelCheck: Sendable, Equatable {
             }
             paths += (spec.references ?? []).compactMap(\.assetPath)
             paths += (spec.payloads ?? []).compactMap(\.assetPath)
-            for attribute in spec.attributes {
-                let path = spec.path.appending(property: attribute.name)
-                guard let value = layer.field(at: path, name: USDToken("default")) else { continue }
-                if let asset = value.value(as: USDLayer.AssetPath.self) {
-                    paths.append(asset.authoredPath)
-                } else {
-                    // An array of asset paths has no typed reader; its text form writes each as `@path@`.
-                    paths += assetTexts(in: String(describing: value))
+        }
+        // The layer's own metadata is the absolute root's; variants and properties are visited too.
+        layer.traverse(at: .absoluteRoot) { path in
+            for name in layer.fields(at: path) {
+                guard let value = layer.field(at: path, name: name) else { continue }
+                paths += assetPaths(in: value, isClips: name == USDToken("clips"))
+            }
+            for time in layer.timeSamples(at: path) {
+                // Samples that are not asset paths, such as animated points, end at the first.
+                guard let value = layer.timeSample(at: path, time: time), value.typeName.contains("AssetPath") else {
+                    break
                 }
+                paths += assetPaths(in: value)
             }
         }
         return paths
     }
 
-    /// Every `@path@` in a value's text form.
+    /// The asset paths in one value: itself, an array's or a dictionary's. Only these are looked at, so a string that
+    /// holds an `@` names nothing and a mesh's points are not written out as text.
+    private static func assetPaths(in value: USDValue, isClips: Bool = false) -> [String] {
+        if let asset = value.value(as: USDLayer.AssetPath.self) { return [asset.authoredPath] }
+        let type = value.typeName
+        guard type.contains("AssetPath") || type == "VtDictionary" else { return [] }
+        let text = String(describing: value)
+        var paths = assetTexts(in: text)
+        // A clip set may name its files by a pattern, which is a string: `'templateAssetPath': clips/clip.###.usda`.
+        if isClips {
+            paths += text.matches(of: /'templateAssetPath': (.*?)(?=, '|})/).map { String($0.output.1) }
+        }
+        return paths
+    }
+
+    /// Every `@path@` in the text form of an array or a dictionary, which have no typed reader. A path stands alone
+    /// between the marks of its container, so an `@` within a string or a file's name does not end or begin one.
     private static func assetTexts(in text: String) -> [String] {
-        let parts = text.split(separator: "@", omittingEmptySubsequences: false)
-        guard parts.count >= 3 else { return [] }
-        return stride(from: 1, to: parts.count - 1, by: 2).map { String(parts[$0]) }
+        text.matches(of: /(?:: |\[|, )@(.*?)@(?=, |\]|}|\)|$)/).map { String($0.output.1) }
     }
 
     // MARK: Transforms

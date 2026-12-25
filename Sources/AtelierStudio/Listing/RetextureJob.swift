@@ -34,12 +34,18 @@ public struct RetexturedModel: Sendable, Equatable {
     /// The turn that brings the model's front to +z: the original's, since the service keeps the frame it was sent.
     public var frontTurnDegrees: Double
     public var record: RetextureRecord
+    /// The pending record, which stays in the catalog until the owner keeps or gives up the result, since the work
+    /// folder holds the only copy (decision 1610): `ProductCatalogStoring.forgetPending(_:)` then removes it.
+    public var pending: PendingGeneration
 
-    public init(working: URL, full: URL?, frontTurnDegrees: Double, record: RetextureRecord) {
+    public init(
+        working: URL, full: URL?, frontTurnDegrees: Double, record: RetextureRecord, pending: PendingGeneration
+    ) {
         self.working = working
         self.full = full
         self.frontTurnDegrees = frontTurnDegrees
         self.record = record
+        self.pending = pending
     }
 }
 
@@ -110,7 +116,7 @@ public actor RetextureJob {
         let request = RetextureRequest(model: original, prompt: offer.prompt, quality: offer.quality)
         // A model that cannot be sent is refused before any money is reserved (decision 605).
         do throws(GenerationError) {
-            try retexturer.checkUpload(original)
+            try await retexturer.checkUpload(original)
         } catch {
             throw .modelUnusable(error.description)
         }
@@ -142,14 +148,18 @@ public actor RetextureJob {
 
     /// Gives up an earlier retexture the owner discards, as `ListingJob.discardPending` does a generation: its
     /// reservation, unless already settled with the task's cost, is settled at the estimate, since the service may
-    /// have charged it, and its record is removed (decision 600).
-    public func discard(_ pending: PendingGeneration) async {
-        if pending.settled != true, let id = pending.ledgerReservationID, let spending = services.spending {
+    /// have charged it, and its record is removed (decision 600). A record no longer in the catalog was settled when it
+    /// was removed, and is refused: `false` (decision 1613).
+    @discardableResult
+    public func discard(_ pending: PendingGeneration) async -> Bool {
+        guard let stored = services.catalog.storedPending(taskID: pending.taskID) else { return false }
+        if !stored.isCostSettled, let id = stored.ledgerReservationID, let spending = services.spending {
             await spending.settle(
-                SpendingReservation(id: id, service: pending.service, estimate: pending.estimate),
-                cost: pending.estimate)
+                SpendingReservation(id: id, service: stored.service, estimate: stored.estimate),
+                cost: stored.estimate)
         }
-        try? services.catalog.removePending(taskID: pending.taskID)
+        try? services.catalog.removePending(taskID: stored.taskID)
+        return true
     }
 
     /// Why an earlier retexture cannot be downloaded.
@@ -158,16 +168,18 @@ public actor RetextureJob {
             return "Tripo's answer to an earlier retexture with these words was lost, so it cannot be found; it was "
                 + "counted as charged (\(pending.estimate.words))."
         }
-        return "An earlier retexture with these words was charged (\(pending.estimate.words)) and downloaded, but its "
-            + "model could not be used."
+        return "An earlier retexture with these words was charged "
+            + "(\((pending.chargedCost ?? pending.estimate).words)) and downloaded, but its model could not be used."
     }
 
-    /// Waits for a submitted retexture, settles its cost by the record's reservation, prepares its model and removes
-    /// the record.
+    /// Waits for a submitted retexture, settles its cost by the record's reservation, once, and prepares its model. The
+    /// record stays, its cost on it, until the owner keeps or gives up the result (decision 1610). Canceled at any
+    /// point, `.canceledAfterCharge`, and the next try downloads it again.
     private func finish(
-        _ pending: PendingGeneration, retexturer: any ModelRetexturing,
+        _ given: PendingGeneration, retexturer: any ModelRetexturing,
         progress: @escaping @Sendable (GenerationProgress) -> Void
     ) async throws(ListingFailure) -> RetexturedModel {
+        var pending = services.catalog.storedPending(taskID: given.taskID) ?? given
         let reservation = pending.ledgerReservationID.map {
             SpendingReservation(id: $0, service: pending.service, estimate: pending.estimate)
         }
@@ -180,12 +192,12 @@ public actor RetextureJob {
             switch error {
             case .canceled: throw .canceledAfterCharge
             case .ended:
-                if let reservation, let spending = services.spending {
+                if !pending.isCostSettled, let reservation, let spending = services.spending {
                     await spending.settle(reservation, cost: Money(amount: 0, currency: "USD"))
                 }
                 try? services.catalog.removePending(taskID: pending.taskID)
             case .expired:
-                if let reservation, let spending = services.spending {
+                if !pending.isCostSettled, let reservation, let spending = services.spending {
                     await spending.settle(reservation, cost: pending.estimate)
                 }
                 try? services.catalog.removePending(taskID: pending.taskID)
@@ -193,30 +205,35 @@ public actor RetextureJob {
             }
             throw .generation(error)
         }
-        if pending.settled != true, let reservation, let spending = services.spending {
-            await spending.settle(reservation, cost: model.cost)
+        if !pending.isCostSettled {
+            if let reservation, let spending = services.spending {
+                await spending.settle(reservation, cost: model.cost)
+            }
+            pending.chargedCost = model.cost
+            try? services.catalog.addPending(pending)
         }
+        if Task.isCancelled { throw .canceledAfterCharge }
         let prepared: PreparedModelFile
         do {
             prepared = try await services.preparer.prepare(
                 file: model.file, workFolder: workFolder.appending(path: "retexture-levels-\(pending.taskID)"))
         } catch {
+            // Canceled, the failure says nothing about the model.
+            if Task.isCancelled { throw .canceledAfterCharge }
             // Paid and downloaded but unusable: the record stays, marked settled, so trying again charges nothing more.
-            var settledRecord = pending
-            settledRecord.settled = true
-            try? services.catalog.addPending(settledRecord)
+            pending.settled = true
+            try? services.catalog.addPending(pending)
             throw .modelUnusable(error.description)
         }
-        try? services.catalog.removePending(taskID: pending.taskID)
-        if let id = pending.ledgerReservationID {
-            try? services.catalog.removePending(taskID: "unconfirmed-\(id.uuidString.lowercased())")
-        }
+        if Task.isCancelled { throw .canceledAfterCharge }
         let record = RetextureRecord(
-            service: retexturer.service, requestID: pending.taskID, cost: model.cost, at: now(),
+            service: retexturer.service, requestID: pending.taskID,
+            cost: pending.chargedCost ?? model.cost, at: now(),
             prompt: pending.prompt ?? prompt.text, imageURL: prompt.imageSource,
             imageRole: prompt.imageRole.map { $0 == .view ? .view : .style })
         return RetexturedModel(
             working: prepared.working, full: prepared.full,
-            frontTurnDegrees: Angle.normalized(entry.frontTurnDegrees + model.frontTurnDegrees), record: record)
+            frontTurnDegrees: Angle.normalized(entry.frontTurnDegrees + model.frontTurnDegrees), record: record,
+            pending: pending)
     }
 }

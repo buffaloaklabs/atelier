@@ -2,11 +2,14 @@ import AtelierCore
 import Foundation
 
 /// Reads the product pages a feed or a sitemap lists, for the JSON-LD they carry (decision 943). Every request,
-/// `robots.txt` included, goes through the one policed transport, so the declared hosts, the pace, the size and time
+/// `robots.txt` included, goes through the run's policed transports, which share one pace, so the declared hosts, the pace, the size and time
 /// caps apply; a page request carries no header of the feed, so no secret reaches a page. A crawl cut short, or with a
 /// page that could not be read, is never complete.
 struct PageCrawler {
     let transport: any HTTPTransport
+    /// Fetches the pages: `transport`'s policy, and each redirect's target held to `robots` too (decision 1588).
+    let pageTransport: any HTTPTransport
+    let robots: CrawlRobots
     let manifest: PluginManifest
     let feed: PluginFeed
     let pages: PluginPages
@@ -49,7 +52,6 @@ struct PageCrawler {
             queue = pagesOfIndex
         }
 
-        var robots: [String: RobotsRules] = [:]
         var index = 0
         while index < queue.count {
             let stub = queue[index]
@@ -70,17 +72,15 @@ struct PageCrawler {
                 state.unreadPages += 1
                 continue
             }
-            let host = HostNames.normalized(url.host ?? "")
-            if robots[host] == nil {
-                robots[host] = await fetchRobots(for: url, state: &state)
-                // The robots request counted; the page may now be over the limit.
-                guard state.canRequest(now: now()) else {
-                    complete = false
-                    state.note("The crawl reached its limit with \(queue.count - index + 1) pages unread.")
-                    break
-                }
+            let allowed = await robots.allows(url)
+            await countRobots(state: &state)
+            // A robots.txt request counts; the page may now be over the limit.
+            guard state.canRequest(now: now()) else {
+                complete = false
+                state.note("The crawl reached its limit with \(queue.count - index + 1) pages unread.")
+                break
             }
-            if robots[host]?.allows(RobotsRules.path(of: url)) == false {
+            if !allowed {
                 state.note("robots.txt does not allow a page; skipped.")
                 continue
             }
@@ -100,13 +100,15 @@ struct PageCrawler {
         let maxRecords: Int
         let started: Date
         var requests = 0
+        /// The `robots.txt` requests among the crawl's, as `CrawlRobots` counts them.
+        var robotsRequests = 0
         /// Pages and `robots.txt` files that could not be read, and pages that lost a product they once had.
         var unreadPages = 0
         var suppressed = 0
         var seen: Set<String> = []
 
         func canRequest(now: Date) -> Bool {
-            requests < maxPages && now.timeIntervalSince(started) <= PluginCeilings.maxRunSeconds
+            requests + robotsRequests < maxPages && now.timeIntervalSince(started) <= PluginCeilings.maxRunSeconds
         }
 
         mutating func note(_ text: String) {
@@ -125,28 +127,51 @@ struct PageCrawler {
 
     // MARK: Requests
 
+    /// Counts the `robots.txt` requests made since the last call and notes each that could not be read.
+    private func countRobots(state: inout State) async {
+        state.robotsRequests = await robots.requests
+        for trouble in await robots.takeTroubles() {
+            state.note(redactor.redact(trouble))
+            state.unreadPages += 1
+        }
+    }
+
+    private enum PageReading {
+        case response(HTTPResponse)
+        case failed
+        /// It redirects to an address `robots.txt` does not allow, and is skipped as such a page is.
+        case disallowed
+    }
+
+    private func getPage(_ url: URL, state: inout State) async -> PageReading {
+        state.requests += 1
+        do {
+            let response = try await pageTransport.data(
+                for: HTTPRequest(url: url, maximumBytes: limits.maxBytes, timeoutSeconds: limits.timeoutSeconds))
+            await countRobots(state: &state)
+            return .response(response)
+        } catch {
+            await countRobots(state: &state)
+            if await robots.takeRefusedRedirect() {
+                state.note("robots.txt does not allow the address a page redirects to; skipped.")
+                return .disallowed
+            }
+            state.note("A page could not be fetched: \(redactor.redact(error.description))")
+            state.unreadPages += 1
+            return .failed
+        }
+    }
+
     private func get(_ url: URL, state: inout State) async -> HTTPResponse? {
         state.requests += 1
         do {
             return try await transport.data(
                 for: HTTPRequest(url: url, maximumBytes: limits.maxBytes, timeoutSeconds: limits.timeoutSeconds))
         } catch {
-            state.note("A page could not be fetched: \(redactor.redact(error.description))")
+            state.note("A sitemap could not be fetched: \(redactor.redact(error.description))")
             state.unreadPages += 1
             return nil
         }
-    }
-
-    /// The `robots.txt` of `page`'s host: missing means everything is allowed, and any other trouble means nothing is.
-    private func fetchRobots(for page: URL, state: inout State) async -> RobotsRules {
-        guard let url = RobotsRules.address(for: page) else { return .refuseAll }
-        guard let response = await get(url, state: &state) else { return .refuseAll }
-        guard let rules = RobotsRules.reading(status: response.status, body: response.body) else {
-            state.note("robots.txt answered with status \(response.status), so no page of its host is read.")
-            state.unreadPages += 1
-            return .refuseAll
-        }
-        return rules
     }
 
     private enum SitemapReading {
@@ -183,7 +208,11 @@ struct PageCrawler {
     }
 
     private func read(_ stub: CatalogProduct, url: URL, state: inout State) async {
-        guard let response = await get(url, state: &state) else {
+        let response: HTTPResponse
+        switch await getPage(url, state: &state) {
+        case .response(let answered): response = answered
+        case .disallowed: return
+        case .failed:
             state.countInvalid()
             return
         }

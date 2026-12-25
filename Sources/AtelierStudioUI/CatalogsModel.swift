@@ -60,6 +60,8 @@
         private(set) var update: UpdateState?
         /// The plugin whose removal waits for the owner's yes.
         private(set) var removal: PluginSummary?
+        /// The plugin being removed now (decision 1592).
+        private(set) var removing: String?
         /// What a removal deleted, said once after it.
         private(set) var removed: String?
         /// A tightening that would delete stored data, waiting for the owner's yes (decision 997).
@@ -73,6 +75,7 @@
         private var updateTask: Task<Void, Never>?
         private var task: Task<Void, Never>?
         private var runTasks: [String: Task<Void, Never>] = [:]
+        private var removalTask: Task<Void, Never>?
         private var tighteningTask: Task<Void, Never>?
         private var reloadTask: Task<Void, Never>?
         private var reloadGeneration = 0
@@ -133,6 +136,7 @@
             await task?.value
             await updateTask?.value
             for run in Array(runTasks.values) { await run.value }
+            await removalTask?.value
             await tighteningTask?.value
             // A reading overtaken by a later one is dropped, so wait until the newest has landed.
             while let current = reloadTask {
@@ -233,6 +237,7 @@
             cancelUpdate()
             guard let row = rows.first(where: { $0.id == id }) else { return }
             let name = row.name
+            guard removing != id else { return }
             guard !running.contains(id) else {
                 update = UpdateState(
                     id: id, name: name, phase: .failed("\(name) is running; update it when the run ends."))
@@ -378,7 +383,7 @@
 
         /// Fetches the plugin's feed under the host's policy and writes its catalog snapshot, off the main actor.
         func run(_ id: String) {
-            guard !running.contains(id), removal?.id != id, update?.id != id else { return }
+            guard !isBusy(id), removal?.id != id, update?.id != id else { return }
             guard let services else {
                 runResults[id] = "This build cannot fetch a feed."
                 return
@@ -587,13 +592,17 @@
                 problem = "Wait for the run to finish before removing it."
                 return
             }
+            // One removal at a time, and the one under way is not asked about again.
+            guard removing == nil else { return }
             removal = rows.first { $0.id == id }
         }
 
         func cancelRemove() { removal = nil }
 
         /// The owner's yes: deletes the plugin's products, photos, judgments, catalog files, secrets, settings, copy and
-        /// acceptance; pieces imported from its suggestions keep their data.
+        /// acceptance; pieces imported from its suggestions keep their data. The work runs off the main actor, since it
+        /// reads and rewrites the whole index and may wait for another writer's lock; the row reads "Removing…" and
+        /// starts nothing until it ends (decision 1592).
         func confirmRemove() {
             guard let row = removal else { return }
             guard let secrets = services?.secrets else {
@@ -603,15 +612,30 @@
             }
             removal = nil
             problem = nil
-            do throws(PluginRunError) {
-                let summary = try PluginRemoval(store: suggestions, plugins: store, secrets: secrets).remove(row.id)
-                removed = "Removed \(row.name): \(summary.removalWords)."
-                runResults[row.id] = nil
-            } catch {
-                problem = "\(error.description) Removing again finishes the job."
+            removing = row.id
+            let work = PluginRemoval(store: suggestions, plugins: store, secrets: secrets)
+            let id = row.id
+            removalTask = Task { [weak self] in
+                let result = await Task.detached(priority: .userInitiated) {
+                    () -> Result<SourcePurgeSummary, PluginRunError> in
+                    do throws(PluginRunError) { return .success(try work.remove(id)) } catch { return .failure(error) }
+                }.value
+                guard let self else { return }
+                switch result {
+                case .success(let summary):
+                    self.removed = "Removed \(row.name): \(summary.removalWords)."
+                    self.runResults[id] = nil
+                case .failure(let error):
+                    self.problem = "\(error.description) Removing again finishes the job."
+                }
+                self.removing = nil
+                self.removalTask = nil
+                self.reload()
             }
-            reload()
         }
+
+        /// Whether plugin `id` is busy, running or being removed, so its row starts nothing else.
+        func isBusy(_ id: String) -> Bool { running.contains(id) || removing == id }
 
         /// What the removal dialog says: what goes and what stays.
         /// The tightening question's words (decision 997).

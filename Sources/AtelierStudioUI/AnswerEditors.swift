@@ -469,12 +469,11 @@
         let note: String
         let confirm: @MainActor () async -> Void
 
-        /// What to do about a fixed feature that is not right. Importing the room again corrects no cabinet: an update
-        /// offers it, and leaves it once it is confirmed (decision 1375).
+        /// What to do about a fixed feature that is not right: a vent or an outlet has no row to change it by (decision
+        /// 1730).
         static func note(for feature: FixedFeature?) -> String {
-            feature?.kind.isCabinetry == true
-                ? "Its height and place can't be changed here yet. Confirm keeps them through later updates."
-                : "To correct it, capture or import the room again."
+            feature == nil || feature?.kind == .vent || feature?.kind == .outlet
+                ? "To correct it, capture or import the room again." : BuiltInText.confirmNote
         }
 
         var body: some View {

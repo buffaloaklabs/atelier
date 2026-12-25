@@ -57,15 +57,12 @@
                                 .overlay(alignment: .bottomLeading) {
                                     // The other hand's photo: the model is mirrored after generating (decision 543).
                                     if offer.isMirroredAfter(index) {
-                                        Label(
-                                            "Mirrored after",
-                                            systemImage:
-                                                "arrow.left.and.right.righttriangle.left.righttriangle.right"
-                                        )
-                                        .font(.caption2).labelStyle(.titleAndIcon)
-                                        .padding(.horizontal, 4).padding(.vertical, 2)
-                                        .background(.thinMaterial, in: Capsule())
-                                        .padding(4)
+                                        // Without an icon, which would wrap it.
+                                        Text("Mirrored after")
+                                            .font(.caption2).lineLimit(1)
+                                            .padding(.horizontal, 4).padding(.vertical, 2)
+                                            .background(.thinMaterial, in: Capsule())
+                                            .padding(4)
                                     }
                                 }
                             Text(offer.line(at: index) ?? " ")
@@ -77,10 +74,8 @@
                     }
                     .buttonStyle(.plain)
                     .help(help(index))
-                    .accessibilityLabel(
-                        "\(offer.isOwnPhoto(index) ? "Your photo" : "Photo") \(index + 1)"
-                            + (index == selected ? ", chosen" : "")
-                    )
+                    .accessibilityLabel(offer.spokenLabel(at: index))
+                    .accessibilityAddTraits(index == selected ? .isSelected : [])
                     .id(index)
                 }
             }

@@ -45,6 +45,45 @@ struct ProductDimensionsTests {
         #expect(run.width == nil && run.depth == nil && run.height == nil)
     }
 
+    /// Feet and inches together are one length in a run too (decision 1612).
+    @Test(arguments: [
+        "7'6\"W x 3'2\"D x 2'10\"H", "7' 6\" W x 3' 2\" D x 2' 10\" H", "7 ft 6 in W x 3 ft 2 in D x 2 ft 10 in H",
+        "W 7'6\" x D 3'2\" x H 2'10\"", "Width: 7'-6\" x Depth: 3'-2\" x Height: 2'-10\"",
+    ])
+    func feetAndInchesAreOneLengthInARun(_ text: String) throws {
+        for found in [ProductDimensions.overall(text), ProductDimensions.described(text)] {
+            #expect(abs(try #require(found.width) - 2.286) < 1e-6, "\(text)")
+            #expect(abs(try #require(found.depth) - 0.9652) < 1e-6, "\(text)")
+            #expect(abs(try #require(found.height) - 0.8636) < 1e-6, "\(text)")
+        }
+    }
+
+    /// Feet alone, and feet beside another length, are read as before.
+    @Test func feetAloneAreStillFeet() throws {
+        let feet = ProductDimensions.overall("7'W x 3'D x 30\"H")
+        #expect(abs(try #require(feet.width) - 2.1336) < 1e-6)
+        #expect(abs(try #require(feet.depth) - 0.9144) < 1e-6)
+        #expect(abs(try #require(feet.height) - 0.762) < 1e-6)
+        let mixed = ProductDimensions.described("7 ft wide, 38 in deep")
+        #expect(abs(try #require(mixed.width) - 2.1336) < 1e-6)
+        #expect(abs(try #require(mixed.depth) - 0.9652) < 1e-6)
+    }
+
+    /// A comma before three digits groups thousands of millimeters; before meters it is a decimal mark, since no
+    /// page gives thousands of those (decision 1612).
+    @Test func aThousandsCommaIsNotCut() throws {
+        for text in ["1,200 mm W x 800 mm D x 750 mm H", "W 1,200 x D 800 x H 750 mm"] {
+            let found = ProductDimensions.overall(text)
+            #expect(found.width == 1.2 && found.depth == 0.8 && found.height == 0.75, "\(text)")
+        }
+        #expect(ProductDimensions.described("1,200 mm wide, 800 mm deep").width == 1.2)
+        #expect(ProductDimensions.length("1,250 m") == 1.25)
+        #expect(ProductDimensions.length("0,535 m") == 0.535)
+        // Ten meters, longer than any product read, not a centimeter.
+        #expect(ProductDimensions.length("1,005 cm") == nil)
+        #expect(ProductDimensions.length("45,5 cm").map { abs($0 - 0.455) < 1e-9 } == true)
+    }
+
     @Test func refusesOverSixMeters() {
         #expect(ProductDimensions.length("7 m") == nil)
         #expect(ProductDimensions.length("300\"") == nil)
@@ -60,6 +99,10 @@ struct ProductDimensionsLineFormTests {
         #expect(ProductDimensions.labeledLength("Width (cm): 210") == "210 cm W")
         #expect(ProductDimensions.labeledLength("Depth: 38\"") == "38 in D")
         #expect(ProductDimensions.labeledLength("38\" D") == "38 in D")
+        // A note of what the size was taken with is passed over; the seat's stays the seat's (decision 1611).
+        #expect(ProductDimensions.labeledLength("Width (with 2 arms): 30\"") == "30 in W")
+        #expect(ProductDimensions.labeledLength("Height (with back cushions) (in): 34") == "34 in H")
+        #expect(ProductDimensions.labeledLength("Seat height (with cushion): 18\"") == nil)
         // A part's length, another measure, no unit or a whole run are not one labeled length.
         #expect(ProductDimensions.labeledLength("Seat Height (in): 18") == nil)
         #expect(ProductDimensions.labeledLength("Weight (lbs): 300.5") == nil)

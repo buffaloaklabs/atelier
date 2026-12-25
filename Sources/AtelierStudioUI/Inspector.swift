@@ -5,10 +5,10 @@
     import SwiftUI
 
     /// The right-hand panel (decision 414), on the palette's inspector color: the score card with its ring, counts and,
-    /// when invalid, the first hard failure in words with Repair; the style and the room in one card; the notice; the
-    /// findings as cards, changed first after an edit, the passing ones folded and the ignored ones in a group of their
-    /// own (decision 1413); the style fit (decision 286); the
-    /// selected item; and Add Item.
+    /// when invalid, the first hard failure in words with Repair; the notice; the selected item or items (decision 1740);
+    /// the style and the room in one card; the findings as cards, changed first after an edit, the passing ones folded
+    /// and the ignored ones in a group of their own (decision 1413); the style fit (decision 286); the layout's history,
+    /// collapsed (decision 1527); and Add Item.
     struct Inspector: View {
         @Bindable var model: StudioModel
         @State private var showsPassing = false
@@ -25,6 +25,26 @@
                                 // The proposal beside the layout (decision 1214).
                                 if let proposal = model.shownProposal {
                                     ProposalSection(model: model, proposal: proposal)
+                                }
+                                if let notice = model.notice {
+                                    NoticeView(notice: notice, model: model)
+                                }
+                                // Above the style and the room, whose rows would push it out of sight (decision 1740).
+                                if let id = model.selectedItemID, let item = model.displayedLayout?.item(id) {
+                                    SelectedItemView(model: model, item: item)
+                                        .id(Self.selectedSectionID)
+                                        .onAppear {
+                                            // `--show-selected`: the section in view for a screenshot (decision 1398).
+                                            if model.inspectorShowsSelection {
+                                                proxy.scrollTo(Self.selectedSectionID, anchor: .bottom)
+                                            }
+                                        }
+                                } else if let layout = model.displayedLayout,
+                                    case let ids = model.selection.itemIDs.filter({ layout.item($0) != nil }),
+                                    ids.count > 1
+                                {
+                                    // The count shown is the count checked: the selected items the layout holds.
+                                    SelectionSummaryView(model: model, layout: layout, ids: ids)
                                 }
                                 Card(padding: 0) {
                                     VStack(spacing: 0) {
@@ -44,28 +64,11 @@
                                         RoomSection(model: model)
                                     }
                                 }
-                                if let notice = model.notice {
-                                    NoticeView(notice: notice, model: model)
-                                }
                                 findings(report)
                                     .id(InspectorSection.findings)
                                 StyleFitSection(model: model)
-                                if let id = model.selectedItemID, let item = model.displayedLayout?.item(id) {
-                                    SelectedItemView(model: model, item: item)
-                                        .id(Self.selectedSectionID)
-                                        .onAppear {
-                                            // `--show-selected`: the section in view for a screenshot (decision 1398).
-                                            if model.inspectorShowsSelection {
-                                                proxy.scrollTo(Self.selectedSectionID, anchor: .bottom)
-                                            }
-                                        }
-                                } else if let layout = model.displayedLayout,
-                                    case let ids = model.selection.itemIDs.filter({ layout.item($0) != nil }),
-                                    ids.count > 1
-                                {
-                                    // The count shown is the count checked: the selected items the layout holds.
-                                    SelectionSummaryView(model: model, layout: layout, ids: ids)
-                                }
+                                HistorySection(model: model)
+                                    .id(InspectorSection.history)
                             }
                             .padding(14)
                         }
@@ -73,6 +76,7 @@
                             switch target {
                             case .findings: proxy.scrollTo(InspectorSection.findings, anchor: .top)
                             case .ignored: proxy.scrollTo(InspectorSection.ignored, anchor: .bottom)
+                            case .history: proxy.scrollTo(InspectorSection.history, anchor: .bottom)
                             case nil: break
                             }
                         }
@@ -374,22 +378,29 @@
     }
 
     /// The Room section's Built-ins group (decision 1377): what the bodies of each run's cabinets are finished in, by
-    /// kind, and of each other feature but a bare vent or outlet. Nothing in a room with none.
+    /// kind, and of each other feature but a bare vent or outlet, each with Change… for its size and place, then Add a
+    /// Built-In… (decision 1733).
     struct BuiltInRows: View {
         let model: StudioModel
         let room: Room
         @Environment(\.studioColors) private var colors
 
         var body: some View {
-            let rows = BuiltInFinishes.rows(in: room)
-            if !rows.isEmpty {
-                RoomSubheader(title: "Built-ins", colors: colors)
-                ForEach(rows) { row in
-                    FinishRow(
-                        title: row.title, chip: FinishRow.chip(row.body, size: 12), text: FinishText.builtIns(row.body),
-                        note: FinishRow.note(row.body), enabled: model.canChangeFinishes
-                    ) { model.openBuiltInFinishSheet(row: row) }
-                }
+            RoomSubheader(title: "Built-ins", colors: colors)
+            ForEach(BuiltInFinishes.rows(in: room)) { row in
+                FinishRow(
+                    title: row.title, chip: FinishRow.chip(row.body, size: 12), text: FinishText.builtIns(row.body),
+                    note: FinishRow.note(row.body), enabled: model.canChangeFinishes,
+                    edit: FinishRow.Edit(isEnabled: model.canEditBuiltIns) {
+                        model.openBuiltInSheet(changing: row.featureIDs)
+                    }
+                ) { model.openBuiltInFinishSheet(row: row) }
+            }
+            InspectorRow(title: "", showsDivider: true) {
+                Button(BuiltInText.addTitle) { model.openBuiltInSheet() }
+                    .controlSize(.small)
+                    .disabled(!model.canEditBuiltIns)
+                    .help(BuiltInText.addHelp)
             }
         }
     }
@@ -427,17 +438,26 @@
         /// 1387).
         let note: String?
         let enabled: Bool
+        /// A built-in's Change…, for its size and place; the finish's own button then says Finish…, beside the finish.
+        let edit: Edit?
         let change: () -> Void
         @Environment(\.studioColors) private var colors
 
+        struct Edit {
+            var isEnabled: Bool
+            var open: () -> Void
+        }
+
         init(
-            title: String, chip: FinishChip, text: String, note: String?, enabled: Bool, change: @escaping () -> Void
+            title: String, chip: FinishChip, text: String, note: String?, enabled: Bool, edit: Edit? = nil,
+            change: @escaping () -> Void
         ) {
             self.title = title
             self.chip = chip
             self.text = text
             self.note = note
             self.enabled = enabled
+            self.edit = edit
             self.change = change
         }
 
@@ -476,9 +496,17 @@
                             .font(.callout)
                             .foregroundStyle(colors.secondaryText)
                         Spacer(minLength: 6)
-                        Button("Change…", action: change)
-                            .controlSize(.small)
-                            .disabled(!enabled)
+                        if let edit {
+                            Button("Change…", action: edit.open)
+                                .controlSize(.small)
+                                .disabled(!edit.isEnabled)
+                                .help(BuiltInText.changeHelp)
+                                .accessibilityLabel(BuiltInText.changeLabel(title))
+                        } else {
+                            Button("Change…", action: change)
+                                .controlSize(.small)
+                                .disabled(!enabled)
+                        }
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         chip
@@ -491,11 +519,19 @@
                             .font(.callout)
                             .foregroundStyle(colors.text)
                             .fixedSize(horizontal: false, vertical: true)
+                        if edit != nil {
+                            Spacer(minLength: 6)
+                            Button("Finish…", action: change)
+                                .controlSize(.small)
+                                .disabled(!enabled)
+                                .accessibilityLabel(BuiltInText.finishLabel(title))
+                        }
                     }
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .accessibilityElement(children: .combine)
+                // Two buttons each keep a name and a press of their own.
+                .accessibilityElement(children: edit == nil ? .combine : .contain)
             }
         }
     }
@@ -513,7 +549,7 @@
                         .font(.caption)
                         .fixedSize(horizontal: false, vertical: true)
                     if notice.offersReload {
-                        Button("Open Again") { model.reloadActiveVariant() }
+                        Button("Open Again") { model.openAgain(notice) }
                             .controlSize(.small)
                     }
                     if let file = notice.revealedFile {
@@ -530,14 +566,16 @@
                 .buttonStyle(.borderless)
                 .controlSize(.small)
                 .help("Dismiss")
+                .accessibilityLabel("Dismiss")
             }
             .padding(8)
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
         }
     }
 
-    /// Several items selected: how many, which, how many stay put, and Remove; one item's fields are not shown, and
-    /// the single-item commands are off (decision 620). `ids` are the selected items the layout drawn holds.
+    /// Several items selected: how many, which, how many stay put, Lock, Unlock and Remove; one item's fields are not
+    /// shown, and the other single-item commands are off (decisions 620 and 1535). `ids` are the selected items
+    /// the layout drawn holds.
     struct SelectionSummaryView: View {
         @Bindable var model: StudioModel
         let layout: AtelierCore.Layout
@@ -572,6 +610,19 @@
                         Text(InspectorText.selectionHint).font(.callout).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                         HStack {
+                            // Both, each on while it would change an item, so a selection of locked and unlocked items
+                            // goes either way in one click.
+                            Button("Lock", systemImage: "lock") { Task { await model.setSelectedLocked(true) } }
+                                .disabled(GroupMove.operations(locking: true, ids, in: layout).isEmpty)
+                                .help("Lock the selected items: drags, turns and repair leave them alone")
+                            Button("Unlock", systemImage: "lock.open") {
+                                Task { await model.setSelectedLocked(false) }
+                            }
+                            .disabled(GroupMove.operations(locking: false, ids, in: layout).isEmpty)
+                            .help("Unlock the selected items")
+                        }
+                        // On a line of its own: the panel cuts "Unlock" short with all three on one.
+                        HStack {
                             Spacer()
                             Button("Remove", role: .destructive) { Task { await model.removeSelected() } }
                                 .disabled(!model.canRemoveSelection)
@@ -590,9 +641,10 @@
         @Bindable var model: StudioModel
         @Environment(\.studioColors) private var colors
         let item: PlacedItem
-        @State private var width = ""
-        @State private var depth = ""
-        @State private var height = ""
+        /// The size fields' texts and which item a typed one is for (`SizeFieldEntry`; decision 1644).
+        @State private var size = SizeFieldEntry()
+        /// The layout the size or yaw being typed is for: another one opened may hold an item of the same ID.
+        @State private var typedIn: StudioModel.CommitTarget?
         @State private var yaw = ""
         /// Which item the typed yaw is for (`YawFieldEntry`), so leaving a field showing a rounded yaw ("22.5" for
         /// 22.53°) commits nothing, typing "22.5" over it does, and the yaw never lands on an item clicked meanwhile.
@@ -613,22 +665,36 @@
                 }
             }
             .onAppear(perform: fill)
-            .onChange(of: item.size) { fill() }
+            .onChange(of: item.size) { size.fill(item.size) }
             .onChange(of: item.id) {
-                // A yaw typed for the item selected before lands on it, before the field shows the new item's.
+                // A size or yaw typed for the item selected before lands on it, before the fields show the new item's.
+                submitSize()
                 submitYaw()
                 fill()
             }
-            .onChange(of: yaw) { yawEntry.edited(yaw, item: item.id) }
+            // Another layout opened: what was typed lands in the one it was typed in, before the fields show this one's.
+            .onChange(of: model.activeTarget) {
+                submitSize()
+                submitYaw()
+                fill()
+            }
+            .onChange(of: yaw) {
+                noteLayout()
+                yawEntry.edited(yaw, item: item.id)
+            }
             .onChange(of: item.yawDegrees) { fillYaw() }
             // While a size or yaw field has focus, the Edit menu's Undo and Redo go to its text (decision 259).
             .onChange(of: focusedField) { old, new in
                 model.isEditingText = new != nil
                 if old == Self.yawFieldID, new != Self.yawFieldID { submitYaw() }
+                if let left = SizeFieldEntry.Dimension.allCases.first(where: { Self.label($0) == old }), new != old {
+                    submitSize([left])
+                }
             }
             .onDisappear {
                 model.isEditingText = false
-                // Clicking empty floor clears the selection: a yaw typed still lands.
+                // Clicking empty floor clears the selection: a size or yaw typed still lands.
+                submitSize()
                 submitYaw()
             }
         }
@@ -649,13 +715,14 @@
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 4) {
                     GridRow {
                         Text("Size").foregroundStyle(.secondary)
-                        HStack(spacing: 4) {
-                            field($width, "Width")
-                            Text("×").foregroundStyle(.secondary)
-                            field($depth, "Depth")
-                            Text("×").foregroundStyle(.secondary)
-                            field($height, "Height")
-                        }
+                    }
+                    // Under its label, the section's whole width: beside it, a field cut "2′ 11½″" short.
+                    HStack(spacing: 4) {
+                        field(.width)
+                        Text("×").foregroundStyle(.secondary)
+                        field(.depth)
+                        Text("×").foregroundStyle(.secondary)
+                        field(.height)
                     }
                     GridRow {
                         Text("Position").foregroundStyle(.secondary)
@@ -710,22 +777,44 @@
             }
         }
 
-        private func field(_ text: Binding<String>, _ label: String) -> some View {
-            TextField(label, text: text)
+        private static func label(_ dimension: SizeFieldEntry.Dimension) -> String {
+            switch dimension {
+            case .width: "Width"
+            case .depth: "Depth"
+            case .height: "Height"
+            }
+        }
+
+        private func field(_ dimension: SizeFieldEntry.Dimension) -> some View {
+            let label = Self.label(dimension)
+            let text = Binding(
+                get: { size.text(dimension) },
+                set: { typed in
+                    noteLayout()
+                    size.edited(dimension, typed, item: item.id)
+                })
+            return TextField(label, text: text)
                 .textFieldStyle(.roundedBorder)
                 .controlSize(.small)
                 .monospacedDigit()
                 .frame(minWidth: 52)
                 .focused($focusedField, equals: label)
-                .onSubmit(submit)
+                .onSubmit { submitSize() }
+                .disabled(item.locked)
                 .help("\(label) in feet and inches, such as 6′ 6″")
         }
 
         private func fill() {
-            width = Length.feetAndInches(item.size.width)
-            depth = Length.feetAndInches(item.size.depth)
-            height = Length.feetAndInches(item.size.height)
+            size.fill(item.size)
             fillYaw()
+        }
+
+        /// Remembers the layout typing began in, while nothing typed waits to be sent.
+        private func noteLayout() {
+            guard yawEntry.typedFor == nil, !SizeFieldEntry.Dimension.allCases.contains(where: size.isTyped) else {
+                return
+            }
+            typedIn = model.activeTarget
         }
 
         private static let yawFieldID = "Yaw"
@@ -747,26 +836,30 @@
         private func submitYaw() {
             guard let submission = yawEntry.take(yaw) else { return }
             let (id, text) = (submission.itemID, submission.text)
+            let target = typedIn
             Task {
-                await model.setYaw(text, forItem: id)
+                await model.setYaw(text, forItem: id, in: target)
                 if model.selectedItemID == id, let current = model.session?.layout.item(id)?.yawDegrees {
                     show(current)
                 }
             }
         }
 
-        /// Sends the fields that changed; a field left as shown keeps that dimension exactly.
-        private func submit() {
-            let shown = (
-                Length.feetAndInches(item.size.width), Length.feetAndInches(item.size.depth),
-                Length.feetAndInches(item.size.height)
-            )
-            let changed = (
-                width == shown.0 ? nil : width, depth == shown.1 ? nil : depth, height == shown.2 ? nil : height
-            )
+        /// Sends the sizes typed in `dimensions` since the fields were filled to the item they were typed for, never the
+        /// one selected by then, once. The fields then show that item's size as it stands, if it is still selected, so
+        /// text that is not a length, or a refused edit, puts it back.
+        private func submitSize(_ dimensions: [SizeFieldEntry.Dimension] = SizeFieldEntry.Dimension.allCases) {
+            guard let typed = size.take(dimensions) else {
+                size.fill(item.size)
+                return
+            }
+            let target = typedIn
             Task {
-                await model.resizeSelected(width: changed.0, depth: changed.1, height: changed.2)
-                fill()
+                await model.resize(
+                    typed.itemID, width: typed.width, depth: typed.depth, height: typed.height, in: target)
+                if model.selectedItemID == typed.itemID, let current = model.session?.layout.item(typed.itemID)?.size {
+                    size.fill(current)
+                }
             }
         }
 

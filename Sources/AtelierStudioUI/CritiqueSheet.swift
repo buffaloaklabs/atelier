@@ -240,9 +240,9 @@
         /// The label of a failed review's message, which can quote the critic's answer.
         static let callsMessageLabel = "The call's message"
 
-        /// "Failed: answer": the failure's kind alone, Core's; its message is shown apart (decision 386).
+        /// "Failed: unusable answer": the failure's kind alone, Core's; its message is shown apart (decision 386).
         static func failureLine(_ failure: DesignFailure) -> String {
-            "Failed: \(failure.kind.rawValue)"
+            "Failed: \(failure.summary)"
         }
         static let footnote = "The critic's words are its own; any figure in them was not measured."
 

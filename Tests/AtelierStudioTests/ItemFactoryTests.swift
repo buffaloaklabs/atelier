@@ -129,4 +129,13 @@ struct ItemFactoryTests {
         #expect(Set(ItemFactory.mountedKinds) == [.tv, .tableLamp, .wallLamp, .ceilingLight, .wallArt, .mirror])
         #expect(Set(ItemFactory.mountedKinds).isDisjoint(with: ItemFactory.addableKinds))
     }
+
+    /// "TV" keeps its capitals, at the head of a group and inside a sentence (decision 1556).
+    @Test func aKindInWordsKeepsTVInCapitals() {
+        #expect(ItemFactory.words(.tvStand) == "TV stand")
+        #expect(ItemFactory.words(.tv) == "TV")
+        #expect(ItemFactory.words(.coffeeTable) == "Coffee table")
+        #expect(ItemFactory.sentenceWords(.tvStand) == "TV stand")
+        #expect(ItemFactory.sentenceWords(.coffeeTable) == "coffee table")
+    }
 }

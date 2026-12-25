@@ -170,7 +170,7 @@ struct FeatureFinishAnswerTests {
 
     @Test func itsHistoryLineIsWrittenAtTheFeatureFinishesVersion() throws {
         #expect(HistoryEntry.featureFinishesSchemaVersion == 18)
-        #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.designerFinishSchemaVersion)
+        #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.fixedFeatureEditsSchemaVersion)
         #expect(HistoryEntry.featureFinishesSchemaVersion < HistoryEntry.currentSchemaVersion)
         for answer in [
             Self.finish(["island-1"], body: .clear), Self.finish(["island-1"], counter: .set(Self.stone)),

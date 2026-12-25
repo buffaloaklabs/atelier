@@ -69,6 +69,14 @@
                 pieces: pieces, imageArrivals: room3DImageArrivals)
         }
 
+        /// Whether the view has a newer scene to come: an export is under way, or its file is not on screen yet, which can
+        /// take a while when other USD work holds the turn (decision 1720).
+        var isDrawingRoom3D: Bool {
+            if room3D.isGenerating { return true }
+            guard let file = room3D.scene?.file, room3D.failure == nil else { return false }
+            return file != room3DDrawnFile
+        }
+
         /// Whether the toolbar's toggle may show the 3D view: a layout is open in the edit mode.
         var canShowRoom3D: Bool {
             mode == .edit && session != nil
@@ -82,6 +90,8 @@
         /// Shows the 3D view and exports the room at once.
         func showRoom3D() {
             guard !showsRoom3D, canShowRoom3D else { return }
+            // An item waiting for a click on the plan is given up with the plan (decision 1643).
+            cancelAdding()
             showsRoom3D = true
             scheduleRoom3D(after: nil)
         }
@@ -192,7 +202,7 @@
             let room = input.room
             let layout = input.layout
             let writer = room3DWriter
-            let (plan, result) = await Task.detached {
+            let (plan, result) = await Task.detached(executorPreference: USDWork.executor) {
                 // Off the main actor, since it looks for each model's and image's file, and from the pieces the studio
                 // holds, so the catalog is not read again (decision 1605).
                 let plan = VisionExport.plan(

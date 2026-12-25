@@ -226,6 +226,44 @@
             #expect(locked.items.count == before.items.count)
         }
 
+        /// Decision 1535: one step for the items whose lock changes, one undo, one line per item sharing a time.
+        @Test func lockingAndUnlockingTheSelectionIsOneStep() async throws {
+            let model = try await openLivingRect()
+            await model.apply(.lock(itemID: "plant-1"))
+            model.selection = ItemSelection(["armchair-1", "side-table-1", "plant-1"])
+            let lines = try history().count
+            await model.setSelectedLocked(true)
+            let locked = try #require(model.session?.layout)
+            for id in ["armchair-1", "side-table-1", "plant-1"] { #expect(locked.item(id)?.locked == true) }
+            // What rests on a locked item is not locked with it.
+            #expect(locked.item("table-lamp-1")?.locked == false)
+            #expect(model.session?.undoName == "Lock 2 items")
+            #expect(model.selection.count == 3)
+            let added = try history().dropFirst(lines)
+            #expect(added.count == 2)
+            #expect(Set(added.map(\.timestamp)).count == 1)
+            await model.undo()
+            #expect(model.session?.layout.item("armchair-1")?.locked == false)
+            #expect(model.session?.layout.item("side-table-1")?.locked == false)
+            #expect(model.session?.layout.item("plant-1")?.locked == true)
+            await model.redo()
+            await model.setSelectedLocked(false)
+            #expect(model.session?.undoName == "Unlock 3 items")
+            #expect(model.session?.layout.items.contains { $0.locked } == false)
+        }
+
+        @Test func lockingASelectionAlreadyLockedWritesNothing() async throws {
+            let model = try await openLivingRect()
+            model.selection = ItemSelection(["armchair-1", "side-table-1"])
+            await model.setSelectedLocked(true)
+            let lines = try history().count
+            let name = model.session?.undoName
+            await model.setSelectedLocked(true)
+            #expect(try history().count == lines)
+            #expect(model.session?.undoName == name)
+            #expect(model.notice == nil)
+        }
+
         @Test func singleItemCommandsAreOffForSeveral() async throws {
             let model = try await openLivingRect()
             let before = try #require(model.session?.layout)
@@ -233,7 +271,6 @@
             await model.rotateSelected(counterclockwise: true)
             await model.rotateSelected(counterclockwise: false, byFineStep: true)
             #expect(!(await model.setSelectedYaw("45")))
-            await model.setSelectedLocked(true)
             await model.resizeSelected(width: "3′", depth: nil, height: nil)
             #expect(model.session?.layout == before)
             #expect(try history().isEmpty)

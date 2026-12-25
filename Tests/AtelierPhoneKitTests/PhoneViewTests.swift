@@ -144,16 +144,33 @@ struct PhoneViewTests {
             layout: try catalog.layout(room: "living-rect", variant: "good"), pieces: [])
         let count = open.layout.items.count
         let box = open.room.outlinePolygon.boundingBox
-        let size = "\(OpenRoom.spoken(box.max.x - box.min.x)) by \(OpenRoom.spoken(box.max.z - box.min.z))"
+        let size = "\(SpokenText.length(box.max.x - box.min.x)) by \(SpokenText.length(box.max.z - box.min.z))"
         #expect(count > 1)
         #expect(open.spokenSummary == "\(size), \(count) pieces of furniture")
         open.layout.items = [open.layout.items[0]]
         #expect(open.spokenSummary == "\(size), 1 piece of furniture")
         open.layout.items = []
         #expect(open.spokenSummary == "\(size), no furniture")
-        #expect(OpenRoom.spoken(12.5 * 0.3048) == "12 feet 6 inches")
-        #expect(OpenRoom.spoken(3.0479) == "10 feet")
-        #expect(OpenRoom.spoken(13 * 0.0254) == "1 foot 1 inch")
+        #expect(SpokenText.length(12.5 * 0.3048) == "12 feet 6 inches")
+        #expect(SpokenText.length(3.0479) == "10 feet")
+        #expect(SpokenText.length(13 * 0.0254) == "1 foot 1 inch")
+    }
+
+    @Test func aStepZoomsAboutTheMiddleAndTurnsTheRoom() throws {
+        var zoom = PlanZoom()
+        let size = CGSize(width: 400, height: 600)
+        zoom.step(closer: true, in: size)
+        #expect(zoom.zoom == PlanZoom.stepScale && zoom.pan == .zero)
+        zoom.step(closer: false, in: size)
+        #expect(abs(zoom.zoom - 1) < 1e-9)
+        var camera = OrbitCamera(framing: try FixtureCatalog().room("living-rect"), aspect: 1)
+        let start = camera
+        camera.step(right: true)
+        var dragged = start
+        dragged.orbit(x: 10, y: 0)
+        #expect((camera.yaw < start.yaw) == (dragged.yaw < start.yaw))
+        camera.step(right: false)
+        #expect(abs(camera.yaw - start.yaw) < 1e-9)
     }
 
     @Test func aPlanFillsAPhonesView() throws {
@@ -168,6 +185,16 @@ struct PhoneViewTests {
         #expect(region.maxX - region.minX > 100)
         // A view not laid out yet builds a plan at the plain size rather than failing.
         #expect(DrawnPlan(open, in: .zero)?.scene.textScale == 1)
+        // A larger text size in iOS draws the labels larger where they fit, as in an empty room, up to twice the usual
+        // size (decision 1713).
+        var empty = open
+        empty.layout.items = []
+        func textScale(_ labelPoints: Double) throws -> Double {
+            try #require(DrawnPlan(empty, in: CGSize(width: 390, height: 640), labelPoints: labelPoints))
+                .scene.textScale
+        }
+        #expect(try textScale(22) > textScale(11))
+        #expect(try textScale(60) == textScale(22))
     }
 
     /// A plan for a size the view has left stops before its next build (decision 1633).

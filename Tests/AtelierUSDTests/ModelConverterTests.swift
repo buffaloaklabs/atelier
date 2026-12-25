@@ -5,7 +5,7 @@ import Testing
 @testable import AtelierUSD
 
 /// GLB and USDZ through Apple's USD tools, over made-up models (decision 437).
-@Suite(.serialized)
+@Suite(.serialized, .usesUSD)
 struct ModelConverterTests {
     @Test func convertsATexturedGLB() throws {
         let folder = try temporaryDirectory()

@@ -40,7 +40,13 @@ extension StyleJudgmentWire {
     /// The judgment in Drawing Room's terms, checked against `profiles` (their IDs, in order) and `materialWords`. A
     /// missing, unknown or repeated profile, an unknown kind or an unknown verdict, weight, legs or ornament is a
     /// problem, an `answer` failure; a material outside `materialWords` is dropped and counted.
-    func converted(profiles: [String], materialWords: [String]) -> Result<StyleJudgment, StyleJudgeProblem> {
+    ///
+    /// `optional` are the profiles whose verdict the answer may leave out, the personal one: the schema cannot require
+    /// each listed style, and the other verdicts are good without it. The judgment then holds no verdict for it, which
+    /// reads as not judged (decision 1594).
+    func converted(
+        profiles: [String], optional: Set<String> = [], materialWords: [String]
+    ) -> Result<StyleJudgment, StyleJudgeProblem> {
         var verdicts: [String: StyleVerdict] = [:]
         let known = Set(profiles)
         for entry in self.verdicts {
@@ -51,7 +57,9 @@ extension StyleJudgmentWire {
             }
             verdicts[entry.profileID] = verdict
         }
-        if let missing = profiles.first(where: { verdicts[$0] == nil }) { return .failure(.missingProfile(missing)) }
+        if let missing = profiles.first(where: { verdicts[$0] == nil && !optional.contains($0) }) {
+            return .failure(.missingProfile(missing))
+        }
         let notFurniture = kind == StyleJudgment.notFurnitureWord
         let furnitureKind = FurnitureKind(rawValue: kind)
         guard notFurniture || furnitureKind != nil else { return .failure(.unknownWord(field: "kind", word: kind)) }

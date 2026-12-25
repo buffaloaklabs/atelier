@@ -33,7 +33,7 @@
             case solving
             case repairing
             case saved(isValid: Bool, score: Double)
-            case failed(String)
+            case failed(DesignFailure)
             case refused(String)
             case canceled
             case critic(call: Int, ofAtMost: Int)
@@ -60,6 +60,9 @@
         var recordID: String?
         /// A critique's summary, once it ends.
         var critique: CritiqueSummary?
+
+        /// Whether the run is a critique that ended with a review to show.
+        var hasReview: Bool { kind == .critique && isFinished && critique != nil }
     }
 
     /// The Designer sheet's choices (decision 376).
@@ -72,6 +75,8 @@
             var id: String { profileID ?? "none" }
         }
 
+        /// The room it was opened over, whose brief it is.
+        var roomSlug: String
         var brief: String
         var styles: [Style]
         var modelName: String
@@ -111,7 +116,9 @@
         }
 
         /// What keeps Start off, in words; `nil` when the run may start.
-        func missing(tally: Result<CallTally, CallTallyError>?) -> String? {
+        func missing(tally: Result<CallTally, CallTallyError>?, openRoom: String?) -> String? {
+            // Another Mac deleted it, and the window shows another room.
+            if openRoom != roomSlug { return "The room this was opened for is no longer open." }
             if brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Write a brief first." }
             if checkedProfileIDs.isEmpty { return "Check at least one style." }
             if modelName.isEmpty { return "Choose a model." }
@@ -244,7 +251,7 @@
                 return "Close the Repair or Improve sheet first."
             }
             if pieceSheet != nil || piecePicker != nil || showsStyleGallery || finishSheet != nil
-                || coveringSheet != nil || closetAttachRequest != nil || closetSheet != nil
+                || coveringSheet != nil || closetAttachRequest != nil || closetSheet != nil || builtInSheet != nil
             {
                 return "Close the open sheet first."
             }
@@ -283,7 +290,7 @@
         /// window coverings suggested; the room's appearance considered as the last run was, and no finishes suggested
         /// (decision 1272). Reads the tally again.
         func openDesigner() {
-            guard canDesign, let session, let activeVariant else { return }
+            guard canDesign, let session, let activeVariant, let openRoomSlug = openRoom?.slug else { return }
             let active = session.layout.provenance.profileID
             let offered = designStyles
             let checkedID = offered.contains { $0.id == active } ? active : nil
@@ -298,7 +305,8 @@
                 return kept
             }
             designerSheet = DesignerSheetState(
-                brief: "", styles: styles, modelName: modelChoices.first?.name ?? "",
+                roomSlug: openRoomSlug, brief: designBriefs[openRoomSlug] ?? "", styles: styles,
+                modelName: modelChoices.first?.name ?? "",
                 keepsLockedPieces: !locked.isEmpty,
                 lockedItems: locked, closetItems: split.closets.flatMap(\.items), layoutName: activeVariant,
                 considerAppearance: considersAppearance)
@@ -324,17 +332,32 @@
         }
 
         func dismissDesigner() {
+            keepBrief()
             designerSheet = nil
+        }
+
+        /// Keeps the sheet's brief for the next time it opens over the room, until the app quits (decision 1649).
+        private func keepBrief() {
+            guard let designerSheet, rooms.contains(where: { $0.id == designerSheet.roomSlug }) else { return }
+            designBriefs[designerSheet.roomSlug] = designerSheet.brief
         }
 
         /// Starts the run the Designer sheet describes, closing the sheet. The run carries on when another room is
         /// selected; its layouts are added to the strip as they land, when their room is shown.
         func startDesign() async {
             // Once a quit has begun no model call starts (decision 1505).
-            guard !isStoppingToQuit, let sheet = designerSheet, sheet.missing(tally: callTally) == nil,
+            guard !isStoppingToQuit, let sheet = designerSheet,
+                sheet.missing(tally: callTally, openRoom: openRoom?.slug) == nil,
                 designBlock(besides: .designer) == nil,
-                let designer, let openRoom
+                let designer, let openRoom, openRoom.slug == sheet.roomSlug
             else { return }
+            // Another Mac's deletion of the room waits for the sheet to close (decision 756), so it is looked for here:
+            // no call is made for a room that is gone.
+            guard (try? house.store(forRoom: openRoom.slug)) != nil else {
+                dismissDesigner()
+                return
+            }
+            keepBrief()
             designerSheet = nil
             rememberConsidersAppearance(sheet.considerAppearance)
             let kept = sheet.keepsLockedPieces ? sheet.lockedItems : []
@@ -398,10 +421,13 @@
             case .repairing(let index): set(index, .repairing)
             case .saved(let index, let variant, let isValid, let score):
                 set(index, .saved(isValid: isValid, score: score), variant: variant)
-                if let slug = designRun?.roomSlug { await addSavedVariant(variant, room: slug) }
+                if let slug = designRun?.roomSlug {
+                    await addSavedVariant(variant, room: slug)
+                    await addToComparison(variant, room: slug)
+                }
                 queueCardProducts(index, variant: variant)
             case .failed(let index, let failure):
-                set(index, .failed("\(failure.kind.rawValue) — \(failure.message)"))
+                set(index, .failed(failure))
             case .refused(let index, let words): set(index, .refused(words))
             case .canceled(let index): set(index, .canceled)
             case .recordNotSaved(let words):
@@ -693,15 +719,26 @@
             return variants.first { carrying.contains($0.id) }.map { .variant($0.id) }
         }
 
-        /// Where the strip scrolls while a run holds it or its cards carry products: when the run ends or the sidebar
-        /// shows or hides (decision 1235); `nil` for the active layout.
+        /// Where the strip scrolls while a run holds it or its cards carry products: when the run ends (decision
+        /// 1235); `nil` with nothing to scroll to, and the strip stays where it is (decision 1750).
         var stripRunAnchor: StripItem? { runStripAnchor ?? cardProductsAnchor }
 
         /// Where the strip scrolls when its number of layouts goes from `old` to `new`: the run, as decision 389 has
         /// it, else, when a layout was added to a strip already filled, the cards that carry their products (decision
         /// 1235); `nil` for the active layout, as when a room is opened and the strip fills from empty.
         func stripAnchor(countFrom old: Int, to new: Int) -> StripItem? {
-            runStripAnchor ?? (old > 0 && new > old ? cardProductsAnchor : nil)
+            runStripAnchor ?? (old > 0 && new > old ? newResultsAnchor ?? cardProductsAnchor : nil)
+        }
+
+        /// The first layout of a finished run whose results are the strip's last layouts: where the strip goes when the
+        /// run's last layout is listed as the run ends, once `runStripAnchor` has let go (decision 1750).
+        private var newResultsAnchor: StripItem? {
+            guard let run = designRun, run.isFinished, run.roomSlug == selectedRoom, let last = variants.last else {
+                return nil
+            }
+            let made = Set(run.cards.compactMap(\.variant))
+            guard made.contains(last.id) else { return nil }
+            return variants.first { made.contains($0.id) }.map { .variant($0.id) }
         }
 
         /// Whether the strip is taller for the cards' products. During a drag it stays as it was when the drag began,
@@ -848,7 +885,10 @@
             case .progress(.call(let number, let atMost)): set(.critic(call: number, ofAtMost: atMost))
             case .saved(let variant, _, _):
                 set(.chose(variant), variant: variant)
-                if let slug = designRun?.roomSlug { await addSavedVariant(variant, room: slug) }
+                if let slug = designRun?.roomSlug {
+                    await addSavedVariant(variant, room: slug)
+                    await addToComparison(variant, room: slug)
+                }
             case .choseNothing(let why): set(.choseNothing(why))
             case .canceled: set(.canceled)
             case .recordNotSaved(let words):
@@ -857,11 +897,23 @@
             }
         }
 
+        /// The run Compare All's line speaks of: the selected room's while it is under way, and a critique until it is
+        /// put away; a designer run's results are columns of the table once it ends (decision 1648).
+        var compareRun: DesignRunState? {
+            guard mode == .compareAll, let run = designRun, run.roomSlug == selectedRoom,
+                !run.isFinished || run.kind == .critique
+            else { return nil }
+            return run
+        }
+
+        /// Whether the run held is a finished critique whose review can be opened now (decision 1645).
+        var canShowCritiqueResult: Bool {
+            designRun?.hasReview == true && sheetBlock(besides: nil) == nil
+        }
+
         /// Opens the critique's result sheet.
         func showCritiqueResult() {
-            guard designRun?.kind == .critique, designRun?.critique != nil, sheetBlock(besides: nil) == nil else {
-                return
-            }
+            guard canShowCritiqueResult else { return }
             showsCritiqueResult = true
         }
 
@@ -925,7 +977,7 @@
             // So is a retexture from a piece's sheet, which no import holds (decision 1494).
             let listings =
                 Array(listingTasks.values) + listingPromptWork.values.compactMap(\.edit)
-                + [retextureTask].compactMap { $0 }
+                + [retextureTask].compactMap { $0 } + Array(endingRetextures.values)
             for task in listings { task.cancel() }
             let judging = stopStyleJudging()
             let asking = askTask

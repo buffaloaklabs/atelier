@@ -217,6 +217,36 @@ struct BlueprintLabelTests {
         #expect(!scene.elements.contains { $0.style == .dimensionBreak && $0.subject == short.id })
     }
 
+    /// A 4-inch jog's own side of the wall is its neighbor: its label goes to the nearest clear spot outside the room, on
+    /// one line, and covers no wall (decision 1751).
+    @Test(arguments: [1.0, 1.6])
+    func aVeryShortWallsLabelIsClearOfItsNeighbor(textScale: Double) throws {
+        let outline = [
+            Vec2(x: 0, z: 0), Vec2(x: 4.3, z: 0), Vec2(x: 4.3, z: 4.98), Vec2(x: 2.24, z: 4.98),
+            Vec2(x: 2.24, z: 4.88), Vec2(x: 0, z: 4.88),
+        ]
+        let room = try makeRoom(outline: outline).validated()
+        let short = try #require(room.walls.first { $0.length < 0.2 })
+        var options = Self.blueprint
+        options.textScale = textScale
+        let scene = PlanSceneBuilder.build(room: room, layout: nil, report: nil, options: options)
+        #expect(scene.unplacedLabels.isEmpty)
+        let label = try #require(Self.texts(scene, short.id).first)
+        #expect(label.shape.textLines == ["\(short.id)  0′ 4″"])
+        guard case .text(let lines, let position, let anchor, let fontSize, _) = label.shape else {
+            Issue.record("not text: \(label.shape)")
+            return
+        }
+        let box = PlanScene.textBox(
+            lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: true)
+        let frame = try #require(scene.frame)
+        for wall in room.walls {
+            let (a, b) = (frame.scenePoint(wall.start), frame.scenePoint(wall.end))
+            #expect(
+                !LabelPlacer.crosses(Segment(a: Vec2(x: a.x, z: a.y), b: Vec2(x: b.x, z: b.y)), box), "\(wall.id)")
+        }
+    }
+
     @Test func theDimensionLineIsFortyFiveCentimetersOut() throws {
         let scene = try Self.scene("living-rect", nil)
         let line = try #require(Self.dimensionLine(scene, "wall-4"))

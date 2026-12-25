@@ -6,7 +6,7 @@ import USDKit
 @testable import AtelierUSD
 
 /// `MeshSimplifier`: a dense made-up model simplified in place, keeping its bounds, materials and UVs (decision 438).
-@Suite(.serialized)
+@Suite(.serialized, .usesUSD)
 struct MeshSimplifierTests {
     @Test func simplifiesToTheTarget() throws {
         let folder = try temporaryDirectory()

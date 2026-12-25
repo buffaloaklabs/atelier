@@ -139,4 +139,62 @@ struct PolygonTests {
         let covering = OrientedBox(center: Vec2(x: 3, z: 2.5), width: 10, depth: 10, yawDegrees: 0).shape
         #expect(lShapedOutline.overlaps(covering))
     }
+
+    /// A room 4 m square with partitions 0.1 m thick standing up from its bottom edge at each x of `partitions`, their
+    /// tops at z = 1.
+    private func partitioned(at partitions: [Double]) -> Polygon {
+        var vertices = [Vec2(x: 0, z: 0), Vec2(x: 0, z: 4)]
+        for x in partitions {
+            vertices += [Vec2(x: x, z: 4), Vec2(x: x, z: 1), Vec2(x: x + 0.1, z: 1), Vec2(x: x + 0.1, z: 4)]
+        }
+        return Polygon(vertices: vertices + [Vec2(x: 4, z: 4), Vec2(x: 4, z: 0)])
+    }
+
+    /// The box from the left wall to x = `reach`, from z = 2 to z = 3, and its edge on that wall.
+    private func reaching(_ reach: Double) -> (shape: ConvexShape, span: Segment) {
+        let span = Segment(a: Vec2(x: 0, z: 2), b: Vec2(x: 0, z: 3))
+        return (ConvexShape(vertices: [span.a, span.b, Vec2(x: reach, z: 3), Vec2(x: reach, z: 2)]), span)
+    }
+
+    @Test(
+        arguments: [
+            ([1.0], 2.0, 2), ([1.0, 1.5], 2.0, 3), ([1.0, 1.9], 2.0, 2), ([1.0], 1.1, 1), ([3.0], 2.0, 1),
+        ] as [([Double], Double, Int)])
+    func clippingFallsIntoItsPieces(partitions: [Double], reach: Double, count: Int) {
+        let room = partitioned(at: partitions)
+        let (shape, span) = reaching(reach)
+        #expect(room.isSimple)
+        let whole = room.clipped(to: shape)
+        let pieces = whole.pieces(along: shape)
+        #expect(pieces.count == count)
+        #expect(abs(pieces.reduce(0) { $0 + $1.area } - whole.area) < 1e-9)
+        #expect(pieces.allSatisfy { $0.isSimple && $0.isCounterclockwiseFromAbove })
+        // The piece by the span ends at the first partition, or at the shape's own edge.
+        let near = room.clipped(to: shape, reachedFrom: span)
+        #expect(abs(near.area - min(partitions[0], reach)) < 1e-9)
+        if count == 1 { #expect(near == whole) }
+    }
+
+    /// The same cut at any angle, with the outline's own edge along the shape's.
+    @Test(arguments: [0.0, 17, 45, 133, 271])
+    func clippingFallsIntoItsPiecesTurned(degrees: Double) {
+        func turned(_ points: [Vec2]) -> [Vec2] {
+            points.map { $0.rotated(byDegrees: degrees) + Vec2(x: 3.7, z: -1.3) }
+        }
+        let (shape, span) = reaching(2)
+        let room = Polygon(vertices: turned(partitioned(at: [1]).vertices))
+        let ends = turned([span.a, span.b])
+        let near = room.clipped(
+            to: ConvexShape(vertices: turned(shape.vertices)), reachedFrom: Segment(a: ends[0], b: ends[1]))
+        #expect(abs(near.area - 1) < 1e-9)
+    }
+
+    /// A partition that covers only part of the shape's width leaves one piece, unchanged.
+    @Test func aPartitionAcrossPartOfTheShapeLeavesItWhole() {
+        let room = partitioned(at: [1])
+        let span = Segment(a: Vec2(x: 0, z: 0.5), b: Vec2(x: 0, z: 1.5))
+        let shape = ConvexShape(vertices: [span.a, span.b, Vec2(x: 2, z: 1.5), Vec2(x: 2, z: 0.5)])
+        #expect(room.clipped(to: shape, reachedFrom: span) == room.clipped(to: shape))
+        #expect(room.clipped(to: shape).pieces(along: shape).count == 1)
+    }
 }

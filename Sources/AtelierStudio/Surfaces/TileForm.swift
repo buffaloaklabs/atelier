@@ -333,6 +333,36 @@ extension TileForm {
         crop = newCrop
     }
 
+    /// The box's `corner` moved by whole pixels with the keys (decision 1707). On a plank floor, whose box a drag snaps
+    /// to seams, one press across the grain moves that edge to the next seam however many pixels it asks for, while at
+    /// least `minimumPlanks` stay, and one along the grain does nothing.
+    public mutating func nudge(_ corner: TileCropGeometry.Corner, dx: Int, dy: Int, in geometry: TileCropGeometry) {
+        guard let plank else {
+            let moved = geometry.nudging(corner, of: crop, dx: dx, dy: dy)
+            if moved != crop { recrop(to: moved) }
+            return
+        }
+        let seams = foundSeams.count >= 2 ? foundSeams : plank.seams
+        let across = plank.grainVertical ? dx : dy
+        guard across != 0, let first = plank.seams.first.flatMap(seams.firstIndex(of:)),
+            let last = plank.seams.last.flatMap(seams.firstIndex(of:))
+        else { return }
+        let movesLow =
+            plank.grainVertical
+            ? corner == .topLeft || corner == .bottomLeft : corner == .topLeft || corner == .topRight
+        let low = first + (movesLow ? across.signum() : 0)
+        let high = last + (movesLow ? 0 : across.signum())
+        guard seams.indices.contains(low), seams.indices.contains(high),
+            high - low >= min(Self.minimumPlanks, seams.count - 1)
+        else { return }
+        let start = Int(seams[low].rounded())
+        let side = Int(seams[high].rounded()) - start
+        recrop(
+            to: plank.grainVertical
+                ? SurfaceTile.PixelRect(x: start, y: crop.y, width: side, height: crop.height)
+                : SurfaceTile.PixelRect(x: crop.x, y: start, width: crop.width, height: side))
+    }
+
     private mutating func recropPlanks(_ plank: SurfaceTile.Plank, to newCrop: SurfaceTile.PixelRect) {
         let seams = foundSeams.count >= 2 ? foundSeams : plank.seams
         guard seams.count >= 2 else { return }

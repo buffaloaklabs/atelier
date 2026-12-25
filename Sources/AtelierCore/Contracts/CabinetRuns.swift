@@ -75,6 +75,11 @@ public enum CabinetRuns {
         find(in: room).first { $0.memberIDs.contains(featureID) }
     }
 
+    /// The wall `box`'s back lies on, as the runs read it; `nil` for a box on no wall (decision 1730).
+    public static func wall(behind box: OrientedBox, in walls: [Wall]) -> Wall? {
+        place(of: box, walls: walls).map { walls[$0.wall] }
+    }
+
     private enum Role {
         case floor
         case hung

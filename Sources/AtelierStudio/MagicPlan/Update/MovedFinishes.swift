@@ -59,10 +59,15 @@ struct MovedFinish: Equatable {
 }
 
 extension ProjectStore {
-    /// The rooms this room's updates replaced, the newest first, read without validation.
+    /// The rooms this room's updates replaced, the newest first, read without validation. A line of the history that
+    /// cannot be read is passed over, so one hides no other room (decision 1729).
     fileprivate func replacedRooms() -> [Room] {
-        let files = ((try? history()) ?? []).compactMap { $0.roomUpdate?.beforeFile }
-        return files.reversed().compactMap { file in
+        var files: [String] = []
+        try? visitHistoryFromNewest { _, line in
+            if case .entry(let entry) = line, let file = entry.roomUpdate?.beforeFile { files.append(file) }
+            return true
+        }
+        return files.compactMap { file in
             guard file.hasPrefix("room-before-"), !file.contains("/"),
                 let data = try? SourceFile.read(url.appending(path: file)).data
             else { return nil }

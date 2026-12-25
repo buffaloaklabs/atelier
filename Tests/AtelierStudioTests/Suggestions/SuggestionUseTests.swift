@@ -116,7 +116,7 @@ struct SuggestionUseTests {
 
     @Test func footerNamesTheMadeUpFeed() {
         #expect(
-            SuggestionSheetText.footer(sources: ["made-up", "made-up"])
+            SuggestionSheetText.footer(sources: ["a made-up feed"])
                 == "Products from a made-up feed. Prices as last seen; check the page.")
     }
 

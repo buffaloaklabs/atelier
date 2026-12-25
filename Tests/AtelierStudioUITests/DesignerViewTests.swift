@@ -71,7 +71,8 @@
             let model = await model()
             let stages: [DesignRunState.Stage] = [
                 .queued, .calling(since: Date()), .solving, .repairing, .saved(isValid: true, score: 0.8),
-                .saved(isValid: false, score: 0.4), .failed("answer — Made up."), .refused("Made up."), .canceled,
+                .saved(isValid: false, score: 0.4), .failed(DesignFailure(kind: .answer, message: "Made up.")),
+                .refused("Made up."), .canceled,
                 .critic(call: 3, ofAtMost: 7), .chose("good"), .choseNothing("Made up."),
             ]
             let run = DesignRunState(
@@ -88,6 +89,30 @@
                     == "Asking m · 0:42")
             #expect(
                 DesignerText.stage(.saved(isValid: false, score: 0.4), model: "m", now: Date()) == "Saved · INVALID")
+        }
+
+        /// A failed card says what went wrong in a few words, and its tooltip gives the whole reason.
+        @Test func aFailedCardReadsAsWords() {
+            let failed = DesignRunState.Stage.failed(DesignFailure(kind: .answer, message: "Made-up reason."))
+            #expect(DesignerText.stage(failed, model: "m", now: Date()) == "Failed: unusable answer")
+            #expect(
+                DesignerText.help(failed, model: "m", now: Date()) == "Failed: unusable answer. Made-up reason.")
+            #expect(DesignerText.help(.repairing, model: "m", now: Date()) == "Repairing")
+        }
+
+        /// The card put back at the strip's leading edge when the cards change width (decision 1750).
+        @Test func theLeadingCardIsKeptWhenCardsChangeWidth() {
+            let items = (0..<5).map { StudioModel.StripItem.variant("layout-\($0)") }
+            let step = 140 + 2 * LayoutStrip.cardPadding + LayoutStrip.spacing
+            func leading(_ target: StudioModel.StripItem?, offset: CGFloat) -> StudioModel.StripItem? {
+                LayoutStrip.leadingItem(of: items, target: target, offset: offset, cardWidth: 140)
+            }
+            #expect(leading(nil, offset: 2 * step + 10) == items[2])
+            #expect(leading(items[3], offset: 2 * step + 10) == items[3])
+            // A target no longer in the strip is passed over, and the offset never leaves it.
+            #expect(leading(.variant("deleted"), offset: 40 * step) == items[4])
+            #expect(leading(nil, offset: -5) == items[0])
+            #expect(LayoutStrip.leadingItem(of: [], target: nil, offset: 0, cardWidth: 140) == nil)
         }
 
         /// The strip is a line taller while a layout's card carries its products (decision 1234).

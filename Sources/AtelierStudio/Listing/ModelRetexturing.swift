@@ -86,7 +86,7 @@ public protocol ModelRetexturing: Sendable {
     /// What one retexture at `quality` costs.
     func estimate(_ quality: GenerationOptions.TextureQuality) -> Money
     /// Refuses, before any money is reserved, a model the service cannot be sent (decision 605).
-    func checkUpload(_ model: URL) throws(GenerationError)
+    func checkUpload(_ model: URL) async throws(GenerationError)
     /// Uploads the model and the image and starts the task; from here it is charged.
     func submit(_ request: RetextureRequest) async throws(GenerationError) -> SubmittedGeneration
     /// Waits for the task, then downloads its model into `folder`.
@@ -130,7 +130,7 @@ public final class StandInRetexturer: ModelRetexturing {
         Money(amount: Decimal(string: quality == .detailed ? "0.20" : "0.10")!, currency: "USD")
     }
 
-    public func checkUpload(_ model: URL) throws(GenerationError) {
+    public func checkUpload(_ model: URL) async throws(GenerationError) {
         if case .tooLarge = mode { throw .rejected(code: -1, message: "The made-up model is too large to send.") }
     }
 

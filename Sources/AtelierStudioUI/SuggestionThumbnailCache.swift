@@ -11,6 +11,10 @@
     @Observable
     final class SuggestionThumbnailSlot {
         fileprivate(set) var image: CGImage?
+        /// The last load ended without an image and nothing more is asked for; the larger photo says so.
+        fileprivate(set) var hasFailed = false
+        /// A screenshot launch asks for the photo opened larger (`--suggest-photo`), before or after its row shows.
+        var opensLarger = false
     }
 
     /// Suggest…'s thumbnails for the session (decisions 1012, 1013, 1016, 1017 and 1021), held in memory only: no file,
@@ -28,11 +32,17 @@
     /// recently shown let go first. A thumbnail that fails to load or decode is remembered and not asked for again while
     /// the sheet is up; `forgetFailures()`, when a sheet opens, lets it be asked once more. `cancelAll()`, when the sheet
     /// closes, empties the line and cancels every load.
+    ///
+    /// `enlarged` holds the photos opened larger with a click (decision 1540): a cache of its own over the same loader,
+    /// so under the same terms, hosts and pace. It decodes to `enlargedPixelSize` and keeps an image only while it is
+    /// open, so each click reads the source's terms again.
     @MainActor
     final class SuggestionThumbnailCache {
         nonisolated static let maximumInFlight = 4
         /// A 56-point thumbnail at 2x, with room to spare.
         nonisolated static let maximumPixelSize = 128
+        /// The larger photo's long side: `SuggestionLargerPhoto.side` at 2x.
+        nonisolated static let enlargedPixelSize = 720
         /// The most pixels a source image may have on a side before it is decoded at all.
         nonisolated static let maximumSourcePixels = 8_000
         /// The most pixels a source image may have in all: 40 megapixels.
@@ -45,6 +55,10 @@
 
         private(set) var failed: Set<SuggestionThumbnailRequest> = []
         let capacity: Int
+        /// The long side images are decoded to at most.
+        let pixelSize: Int
+        /// The larger photos' cache; `nil` in that cache itself.
+        let enlarged: SuggestionThumbnailCache?
         private var images: [SuggestionThumbnailRequest: CGImage] = [:]
         private var slots: [SuggestionThumbnailRequest: SuggestionThumbnailSlot] = [:]
         private var loader: (any SuggestionThumbnailLoading)?
@@ -62,12 +76,22 @@
 
         init(capacity: Int = 200) {
             self.capacity = capacity
+            pixelSize = Self.maximumPixelSize
+            enlarged = SuggestionThumbnailCache(larger: ())
+        }
+
+        /// The larger photos' cache. One is open at a time; a second may open before the first has closed.
+        private init(larger: Void) {
+            capacity = 2
+            pixelSize = Self.enlargedPixelSize
+            enlarged = nil
         }
 
         /// The loader the next loads go through; `nil` loads nothing and asks for nothing. Setting it leaves the cache's
         /// images as they are.
         func setLoader(_ loader: (any SuggestionThumbnailLoading)?) {
             self.loader = loader
+            enlarged?.setLoader(loader)
             pump()
         }
 
@@ -116,9 +140,33 @@
             pump()
         }
 
+        /// The larger photo was opened: asked for as `want` does, once more after a failure, since the click asks.
+        func open(_ request: SuggestionThumbnailRequest) {
+            failed.remove(request)
+            retried.remove(request)
+            slots[request]?.hasFailed = false
+            want(request)
+        }
+
+        /// The sources' terms may have changed: every larger photo open is dropped and asked for again.
+        func askAgain() {
+            for request in Array(images.keys) {
+                drop(request)
+                open(request)
+            }
+        }
+
+        private func drop(_ request: SuggestionThumbnailRequest) {
+            images[request] = nil
+            slots[request]?.image = nil
+            order.removeAll { $0 == request }
+        }
+
         /// A row left the screen: its place in line is given up and its load canceled. The load's slot is freed when its
-        /// task ends, and a canceled load is not a failure, so the row loads again if it comes back.
+        /// task ends, and a canceled load is not a failure, so the row loads again if it comes back. A larger photo is
+        /// let go when it closes.
         func release(_ request: SuggestionThumbnailRequest) {
+            if enlarged == nil { drop(request) }
             waiting.removeAll { $0 == request }
             if let task = running[request] {
                 releasedRunning.insert(request)
@@ -131,6 +179,8 @@
         func forgetFailures() {
             failed = []
             retried = []
+            for slot in slots.values { slot.hasFailed = false }
+            enlarged?.forgetFailures()
         }
 
         /// The sheet closed: the line emptied, every load canceled and the loader let go. The images stay for the
@@ -145,6 +195,12 @@
             loader = nil
             // The rows' views go with the sheet; the images stay, and a new slot starts from them.
             slots = [:]
+            if let enlarged {
+                enlarged.cancelAll()
+            } else {
+                images = [:]
+                order = []
+            }
         }
 
         /// Waits until no load runs, for tests and screenshots.
@@ -159,12 +215,13 @@
             guard let loader else { return }
             while running.count < Self.maximumInFlight, !waiting.isEmpty {
                 let request = waiting.removeFirst()
+                let pixelSize = pixelSize
                 running[request] = Task { [weak self] in
                     let result = await loader.load(request)
                     var decoded: CGImage?
                     if case .loaded(let data) = result {
                         decoded = await Task.detached(priority: .userInitiated) {
-                            SuggestionThumbnailCache.decode(data)
+                            SuggestionThumbnailCache.decode(data, pixelSize: pixelSize)
                         }.value
                     }
                     self?.finish(request, result: result, image: decoded)
@@ -177,12 +234,14 @@
             let left = releasedRunning.remove(request) != nil
             let again = wantedAgain.remove(request) != nil
             if let image {
-                // Kept even when its row has left: it is in memory already, and asking again would fetch it twice.
-                keep(image, for: request)
+                // Kept even when its row has left: it is in memory already, and asking again would fetch it twice. A
+                // larger photo closed meanwhile is not.
+                if enlarged != nil || !left { keep(image, for: request) }
             } else {
                 switch result {
                 case .loaded, .failed:
                     failed.insert(request)
+                    slots[request]?.hasFailed = true
                 case .notTried:
                     if again, loader != nil {
                         // Our own cancel, and the row is back: not counted against its one retry.
@@ -190,6 +249,8 @@
                     } else if !left, loader != nil, !retried.contains(request) {
                         retried.insert(request)
                         waiting.insert(request, at: 0)
+                    } else if !left {
+                        slots[request]?.hasFailed = true
                     }
                 }
             }
@@ -208,10 +269,10 @@
             }
         }
 
-        /// The image in `data`, turned upright, its long side at most `maximumPixelSize`; `nil` when it is not an image,
+        /// The image in `data`, turned upright, its long side at most `pixelSize`; `nil` when it is not an image,
         /// is not one of `allowedTypes`, or has more than `maximumSourcePixels` on a side, all read from its header
         /// before any pixel is decoded.
-        nonisolated static func decode(_ data: Data) -> CGImage? {
+        nonisolated static func decode(_ data: Data, pixelSize: Int = maximumPixelSize) -> CGImage? {
             let hints: [CFString: Any] = [kCGImageSourceShouldCache: false]
             guard let source = CGImageSourceCreateWithData(data as CFData, hints as CFDictionary),
                 CGImageSourceGetCount(source) > 0,
@@ -227,7 +288,7 @@
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceShouldCacheImmediately: true,
-                kCGImageSourceThumbnailMaxPixelSize: maximumPixelSize,
+                kCGImageSourceThumbnailMaxPixelSize: pixelSize,
             ]
             return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
         }

@@ -80,6 +80,10 @@
         /// `--closet-sheet <closet-id>` or `add[@<opening-id|wall-id>]`: open the closet sheet at launch, to change that
         /// closet or to add one there (decision 1441). Needs `--fixture-house` and `--room`.
         var closetSheet: ClosetSheetLaunch?
+        /// `--built-in-sheet <feature-id>[@kindInRun|@run]` or `add[@<kind>]`: open the built-in sheet at launch, to
+        /// change that built-in, its kind in its run or its run, or to add one (decision 1734). Needs `--fixture-house`
+        /// and `--room`.
+        var builtInSheet: BuiltInSheetLaunch?
         /// `--covering-catalog <folder>`: read covering catalogs from this folder in place of the standard one.
         var coveringCatalog: URL?
         /// `--house-board <folder>`: read the house project's window board (`windows.json`, `choices.json`) from this
@@ -261,6 +265,9 @@
         var ignorePopover: String?
         /// `--show-ignored`: open the inspector's Ignored group and scroll to it.
         var showIgnored = false
+        /// `--show-history`: open the inspector's History group after every other edit of the launch, and scroll to it
+        /// (decision 1528).
+        var showHistory = false
         /// `--select-items <id,id,…>`: select several items of the layout after it opens, as Shift-clicks would; with
         /// `--drag` on one of them, the drag moves them together (decision 624).
         var selectItems: [String]?
@@ -347,6 +354,8 @@
         /// and start Read Size from Page on the product of that source item ID, over the script's made-up page, so no
         /// launch reaches a real one (decision 986).
         var suggestReadSize: String?
+        /// `--suggest-photo`: with `--suggest`, the first suggested product's photo opened larger (decision 1540).
+        var suggestPhoto = false
         /// `--suggest-auto-read`: with `--suggest` and `--listing-script`, turn on reading sizes on its own and wait until
         /// the first page is being read, over the script's made-up robots.txt and page (decision 1132).
         var suggestAutoRead = false
@@ -589,11 +598,18 @@
             }
         }
 
-        /// Refuses a built-in `--finish-sheet` or `--built-in-finish` names that `room`, the room opened, does not have,
-        /// that has no row in the Built-ins group, or that has no such scope (decision 1378).
+        /// Refuses a built-in `--finish-sheet`, `--built-in-sheet` or `--built-in-finish` names that `room`, the room
+        /// opened, does not have, that has no row in the Built-ins group, or that has no such scope (decision 1378).
         func checkFeatures(in room: Room) throws(ParseError) {
             for launch in builtInFinishes where room.fixedFeature(launch.featureID) == nil {
                 throw .invalidValue("--built-in-finish", launch.text)
+            }
+            if let sheet = builtInSheet, case .change(let id, let reach) = sheet.action {
+                let hasRow = BuiltInFinishes.rows(in: room).contains { $0.featureIDs.contains(id) }
+                let scopes = BuiltInFinishes.scopes(for: id, in: room)
+                guard hasRow, scopes.contains(where: { $0.reach == reach }) else {
+                    throw .invalidValue("--built-in-sheet", sheet.text)
+                }
             }
             guard let sheet = finishSheet, let id = sheet.featureID else { return }
             let hasRow = BuiltInFinishes.rows(in: room).contains { $0.featureIDs.contains(id) }
@@ -606,7 +622,7 @@
 
         /// The designer's options (decision 376): `--design`, `--designer-sheet` and `--critique` need
         /// `--design-script`, so a screenshot never calls a model, exclude each other and every other mode or sheet,
-        /// and need a house; `--design-brief`, `--design-styles` and `--design-method` need `--design` or
+        /// but that a critique may end in Compare All, whose line then speaks of it (decision 1648), and need a house; `--design-brief`, `--design-styles` and `--design-method` need `--design` or
         /// `--designer-sheet`, as does `--suggest-finishes`, since the Critique sheet has no such box, while
         /// `--consider-appearance` takes `--critique` too, and its `off` refuses `--suggest-finishes`, which sends the
         /// room's appearance anyway; `--show-designed` needs `--design`; `--critique` takes two or
@@ -621,7 +637,8 @@
             if let mode = modes.first {
                 if designScript == nil { throw .conflicting(mode, "without --design-script") }
                 let others: [(Bool, String)] = [
-                    (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
+                    (compareAll && (critique == nil || critiqueSheet || critiqueResult), "--compare-all"),
+                    (improve, "--improve"), (styleGallery, "--style-gallery"),
                     (move != nil, "--move"), (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"),
                     (deletePiece != nil, "--delete-piece"), (deleteRoom != nil, "--delete-room"),
                     (attachRoom != nil, "--attach-room"),
@@ -753,6 +770,7 @@
                 if suggest == nil { throw .conflicting("--suggest-read-size", "without --suggest") }
                 if listingScript == nil { throw .conflicting("--suggest-read-size", "without --listing-script") }
             }
+            if suggestPhoto, suggest == nil { throw .conflicting("--suggest-photo", "without --suggest") }
             if suggestAutoRead {
                 if suggest == nil { throw .conflicting("--suggest-auto-read", "without --suggest") }
                 if listingScript == nil { throw .conflicting("--suggest-auto-read", "without --listing-script") }
@@ -963,6 +981,10 @@
                     let text = try value(for: argument)
                     guard let sheet = ClosetSheetLaunch(text) else { throw .invalidValue(argument, text) }
                     options.closetSheet = sheet
+                case "--built-in-sheet":
+                    let text = try value(for: argument)
+                    guard let sheet = BuiltInSheetLaunch(text) else { throw .invalidValue(argument, text) }
+                    options.builtInSheet = sheet
                 case "--covering-catalog": options.coveringCatalog = try fileURL(for: argument)
                 case "--house-board": options.houseBoard = try fileURL(for: argument)
                 case "--rule": options.rule = try value(for: argument)
@@ -1092,6 +1114,7 @@
                     options.ignoreFindings.append(finding)
                 case "--ignore-popover": options.ignorePopover = try value(for: argument)
                 case "--show-ignored": options.showIgnored = true
+                case "--show-history": options.showHistory = true
                 case "--select-items":
                     let text = try value(for: argument)
                     let ids = text.split(separator: ",", omittingEmptySubsequences: false).map {
@@ -1127,6 +1150,7 @@
                 case "--suggest": options.suggest = try value(for: argument)
                 case "--suggest-show-expired": options.suggestShowsExpired = true
                 case "--suggest-read-size": options.suggestReadSize = try value(for: argument)
+                case "--suggest-photo": options.suggestPhoto = true
                 case "--suggest-auto-read": options.suggestAutoRead = true
                 case "--catalogs-demo": options.catalogsDemo = true
                 case "--catalogs-pane": options.catalogsPane = true
@@ -1237,12 +1261,14 @@
             try options.checkSuggestionOptions()
             try options.checkConversationOptions()
             try options.checkClosetSheetOption()
+            try options.checkBuiltInSheetOption()
             return options
         }
     }
 
     extension StudioLaunchOptions {
-        /// The ignored findings' options (decision 1415). `--ignore-finding` saves an ignore in the layout, so each needs
+        /// The ignored findings' options (decision 1415), and `--show-history` (decision 1528), a group of the same
+        /// inspector. `--ignore-finding` saves an ignore in the layout, so each needs
         /// `--fixture-house`, never `--house`, and `--layout`, the layout it is about; the popover and the group are the
         /// inspector's, which Compare All replaces. `--drag` holds an item mid-drag, when nothing can be ignored and the
         /// group shows the layout before the drag. A finding ignored has no popover, so `--ignore-popover` does not go
@@ -1250,7 +1276,7 @@
         func checkIgnoreOptions() throws(ParseError) {
             let flags = [
                 (!ignoreFindings.isEmpty, "--ignore-finding"), (ignorePopover != nil, "--ignore-popover"),
-                (showIgnored, "--show-ignored"),
+                (showIgnored, "--show-ignored"), (showHistory, "--show-history"),
             ]
             for (isSet, name) in flags where isSet {
                 if house != nil || fixtureHouse == nil {
@@ -1264,7 +1290,10 @@
             if compareAll {
                 if ignorePopover != nil { throw .conflicting("--ignore-popover", "--compare-all") }
                 if showIgnored { throw .conflicting("--show-ignored", "--compare-all") }
+                if showHistory { throw .conflicting("--show-history", "--compare-all") }
             }
+            // Each scrolls the inspector to its own part.
+            if showIgnored && showHistory { throw .conflicting("--show-ignored", "--show-history") }
             if let ignorePopover, ignoreFindings.contains(where: { $0.ruleID == ignorePopover }) {
                 throw .conflicting("--ignore-popover", "--ignore-finding")
             }

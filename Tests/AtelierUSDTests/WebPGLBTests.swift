@@ -6,7 +6,7 @@ import USDKit
 @testable import AtelierUSD
 
 /// A GLB whose texture is WebP, named only through the required `EXT_texture_webp`, as IKEA's are (decision 598).
-@Suite(.serialized)
+@Suite(.serialized, .usesUSD)
 struct WebPGLBTests {
     private func webPChair(in folder: URL) throws -> URL {
         let glb = folder.appending(path: "chair.glb")

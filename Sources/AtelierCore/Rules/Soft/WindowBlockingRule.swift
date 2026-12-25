@@ -22,9 +22,10 @@ public struct WindowBlockingRule: DesignRule {
     public init() {}
 
     /// The area before `window` where nothing may rise past its sill: `depth` deep inside the room across its width,
-    /// clipped to the room outline. `nil` when the window names no wall of `room`.
+    /// clipped to the room outline and to the window's side of any partition across it. `nil` when the window names no
+    /// wall of `room`.
     public static func zone(of window: Opening, in room: Room, depth: Double) -> Polygon? {
-        window.approachZone(in: room, depth: depth).map { room.outlinePolygon.clipped(to: $0) }
+        window.approachFloor(in: room, depth: depth)
     }
 
     public func evaluate(_ context: RuleContext) -> [RuleFinding] {

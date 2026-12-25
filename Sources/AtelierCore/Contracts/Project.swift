@@ -65,11 +65,12 @@ public struct VariantInfo: Codable, Sendable, Equatable {
 /// `setZonePurpose` line or a line carrying the owner's `request` version 14 (decisions 1201 and 1202), a closet's
 /// answer (`addCloset`, `setCloset` or `removeCloset`) version 16 (decision 1312; 15 is held by another branch), an
 /// `ignoreFinding` or `restoreFinding` line version 17 (decision 1404), a `featureFinishes` answer version 18 (decision
-/// 1364) and a `setSurfaces` line holding a designer's finish version 19 (decision 1263), so an older build refuses any
-/// of them as written by a newer version rather than as malformed. A line that is two of these takes the higher version.
+/// 1364), a `setSurfaces` line holding a designer's finish version 19 (decision 1263) and a `setFixedFeatures` or
+/// `removeFixedFeatures` answer version 20 (decision 1725), so an older build refuses any of them as written by a newer
+/// version rather than as malformed. A line that is two of these takes the higher version.
 public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The newest line this build reads.
-    public static let currentSchemaVersion = designerFinishSchemaVersion
+    public static let currentSchemaVersion = fixedFeatureEditsSchemaVersion
     /// The version a layout edit's line is written at, other than a `setPiece`'s or a `setSurfaces`'s.
     public static let editSchemaVersion = 1
     /// The version a `setPiece` line is written at.
@@ -108,6 +109,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     public static let featureFinishesSchemaVersion = 18
     /// The version a `setSurfaces` line holding a designer's finish is written at (decision 1263).
     public static let designerFinishSchemaVersion = 19
+    /// The version a `setFixedFeatures` or `removeFixedFeatures` answer is written at (decision 1725).
+    public static let fixedFeatureEditsSchemaVersion = 20
 
     public enum Actor: String, Codable, Sendable, CaseIterable {
         case user
@@ -221,13 +224,16 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     /// tiled image, `surfaceImageSchemaVersion` for other `surfaces` holding an image,
     /// `roomSurfacesSchemaVersion` for other `surfaces`, `doorLeavesSchemaVersion` for a `door` whose swing says its
     /// `leaves`, `passageAnswerSchemaVersion` for a `door` with no swing (a passage), `closetSchemaVersion` for a closet's
-    /// answer, `featureFinishesSchemaVersion` for `featureFinishes`, else `roomAnswerSchemaVersion`.
+    /// answer, `featureFinishesSchemaVersion` for `featureFinishes`, `fixedFeatureEditsSchemaVersion` for
+    /// `setFixedFeatures` and `removeFixedFeatures`, else `roomAnswerSchemaVersion`.
     public static func schemaVersion(for answer: RoomAnswer) -> Int {
         switch answer {
         case .addCloset, .setCloset, .removeCloset:
             closetSchemaVersion
         case .featureFinishes:
             featureFinishesSchemaVersion
+        case .setFixedFeatures, .removeFixedFeatures:
+            fixedFeatureEditsSchemaVersion
         case .surfaces(let surfaces) where surfaces?.hasFloorImageOrTile == true:
             tiledSurfacesSchemaVersion
         case .surfaces(let surfaces):

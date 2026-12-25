@@ -120,10 +120,45 @@ extension SceneBuilder {
                 offsets: options.showDimensions ? SceneBuilder.beyondDimensionOffsets : SceneBuilder.outsideOffsets)
             let limit = wall.length / 2
             let slides = [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.3, -1.3, 1.8, -1.8].filter { abs($0) <= limit }
+            let nearby = self
             placeOutside(
                 lines, subject: wall.id, middle: wall.segment.midpoint + outward * places.reach,
-                along: wall.segment.direction, outward: outward, slides: slides, offsets: places.offsets)
+                along: wall.segment.direction, outward: outward, slides: slides, offsets: places.offsets,
+                lastResort: { nearby.clearSpot(near: wall, text: lines.joined(separator: "  ")) })
         }
+    }
+
+    /// How far around a wall's middle `clearSpot` looks, and its step, in meters.
+    static let clearSpotReach = 1.6
+    static let clearSpotStep = 0.1
+
+    /// The clear spot outside the room nearest `wall`'s middle for `text` on one line, at the largest size that has one
+    /// (decision 1751): for a jog a few inches long, whose neighbor runs right where its own label would go. `nil` when
+    /// nothing near it is clear.
+    func clearSpot(near wall: Wall, text: String) -> LabelPlacer.Candidate? {
+        let middle = px(wall.segment.midpoint)
+        let center = Segment(a: middle, b: middle)
+        let count = Int((SceneBuilder.clearSpotReach / SceneBuilder.clearSpotStep).rounded())
+        let outline = Polygon(vertices: room.outlinePolygon.vertices.map(px))
+        for size in labelSizes {
+            var best: (distance: Double, candidate: LabelPlacer.Candidate)?
+            for row in -count...count {
+                for column in -count...count {
+                    let step = Vec2(x: Double(column), z: Double(row)) * (SceneBuilder.clearSpotStep * scale)
+                    let candidate = LabelPlacer.Candidate(
+                        lines: [text], position: point(middle + step), anchor: .middle, fontSize: size, cost: 0,
+                        monospaced: true)
+                    let distance = LabelPlacer.distance(center, candidate.box)
+                    guard distance < best?.distance ?? .infinity, placer.isFree(candidate.box),
+                        placer.penalty(for: candidate.box, ignoring: nil) == 0,
+                        !outline.overlaps(candidate.box.shape)
+                    else { continue }
+                    best = (distance, candidate)
+                }
+            }
+            if let best { return best.candidate }
+        }
+        return nil
     }
 
     /// Places the wall's ID and length on its dimension line, sliding along it, and breaks the line under them;

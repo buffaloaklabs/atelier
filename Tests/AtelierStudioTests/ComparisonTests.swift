@@ -58,6 +58,23 @@ struct ComparisonTests {
         }
     }
 
+    /// A layout judged on its own and added gives the table all of them judged together would (decision 1648).
+    @Test func addingAColumnGivesTheWholeTable() throws {
+        let room = try PreparedRoom(try fixtureCatalog.room("living-rect"))
+        func built(_ names: [String]) throws -> ComparisonTable {
+            let inputs = try names.map { variant in
+                ComparisonInput(
+                    variant: variant, layout: try fixtureCatalog.layout(room: "living-rect", variant: variant),
+                    profile: nil)
+            }
+            return Comparison.build(room: room, inputs: inputs)
+        }
+        let whole = try table()
+        let added = try built(["good", "walkway-20-inches"]).adding(built(["no-lamps"]))
+        #expect(added == whole)
+        #expect(added.adding(try built(["good"])) == whole)
+    }
+
     @Test func sortingByDifferencePutsHardRowsFirst() throws {
         let sorted = try table().sortedByDifference()
         let hardCount = sorted.rows.filter { $0.severity == .hard }.count

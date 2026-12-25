@@ -412,12 +412,12 @@
                 Issue.record("expected a failure")
                 return
             }
-            #expect(hint == "No product found on the page")
+            #expect(hint == "The site refused the page")
             #expect(reason.contains("shop.example.com"))
             let item = try #require(model.importItems.first)
             #expect(
                 ImportRowText.accessibilityLabel(name: item.name, status: item.status, detail: nil)
-                    == "shop.example.com, Failed, No product found on the page")
+                    == "shop.example.com, Failed, The site refused the page")
         }
     }
 #endif

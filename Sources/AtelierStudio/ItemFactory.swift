@@ -37,7 +37,7 @@ public enum ItemFactory {
         public var description: String {
             switch self {
             case .noSupport(let kind):
-                "Click on a table, shelf or other piece to stand the \(ItemFactory.words(kind).lowercased()) on."
+                "Click on a table, shelf or other piece to stand the \(sentenceWords(kind)) on."
             }
         }
     }
@@ -114,9 +114,14 @@ public enum ItemFactory {
     /// `coffeeTable` → `coffee-table`.
     public static func kebab(_ kind: FurnitureKind) -> String { kind.kebab }
 
-    /// `coffeeTable` → "Coffee table".
+    /// `coffeeTable` → "coffee table", `tvStand` → "TV stand": a kind inside a sentence.
+    public static func sentenceWords(_ kind: FurnitureKind) -> String {
+        kind.lowercaseWords.map { $0 == "tv" ? "TV" : $0 }.joined(separator: " ")
+    }
+
+    /// `coffeeTable` → "Coffee table", `tvStand` → "TV stand".
     public static func words(_ kind: FurnitureKind) -> String {
-        let text = kind.lowercaseWords.joined(separator: " ")
+        let text = sentenceWords(kind)
         return text.prefix(1).uppercased() + text.dropFirst()
     }
 

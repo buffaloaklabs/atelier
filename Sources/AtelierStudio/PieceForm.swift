@@ -124,7 +124,7 @@ public struct PieceForm: Sendable, Equatable {
     public private(set) var proposed: Set<Field> = []
     /// Whether the height is one nobody measured, such as MagicPlan's (decision 576): shown beside the field, cleared
     /// by typing a height or by `confirmHeight()`, and never blocking a save.
-    public private(set) var heightUnconfirmed = false
+    public internal(set) var heightUnconfirmed = false
 
     public init(unit: Unit = .inches) {
         self.unit = unit
@@ -228,7 +228,7 @@ public struct PieceForm: Sendable, Equatable {
     /// 5′ 11″ to 7′ 10½″; check the unit.").
     public var warnings: [Field: String] {
         let typical = kind.typicalSize
-        let kindWords = ItemFactory.words(kind).lowercased()
+        let kindWords = ItemFactory.sentenceWords(kind)
         var warnings: [Field: String] = [:]
         for (field, range, more, less) in [
             (Field.width, typical.width, "Wider", "Narrower"), (.depth, typical.depth, "Deeper", "Shallower"),

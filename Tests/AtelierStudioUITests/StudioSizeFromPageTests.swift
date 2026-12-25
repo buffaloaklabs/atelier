@@ -288,7 +288,7 @@
                 Issue.record("The read did not fail")
                 return
             }
-            #expect(hint == "No product found on the page")
+            #expect(hint == "The site refused the page")
             #expect(!reason.contains(ListingFailure.fallback))
         }
 

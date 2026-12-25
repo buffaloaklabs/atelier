@@ -87,6 +87,57 @@ struct ProjectStoreReplaceRoomTests {
         #expect(try Data(contentsOf: file) == onDisk)
     }
 
+    /// A layout is named before anything is written, and nothing in it is moved or dropped (decision 1725).
+    @Test func aFeatureALayoutFacesIsNotRemoved() throws {
+        let (directory, store, room) = try project()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let shelves = FixedFeature(
+            id: "shelving-1", kind: .shelving,
+            footprint: OrientedBox(center: Vec2(x: 0.9, z: 2), width: 0.6, depth: 0.3, yawDegrees: 0), height: 2,
+            blocksFloor: true)
+        let adding = RoomAnswer.setFixedFeatures([shelves])
+        let shelved = try room.answering(adding)
+        try store.replaceRoom(with: shelved, expecting: room, recording: answerLine(adding))
+        var layout = try store.layout(variant: "main")
+        let media = try #require(layout.zones.firstIndex { $0.id == "media" })
+        layout.zones[media].focalPoint = .feature(id: "shelving-1")
+        try store.save(layout: layout, variant: "shelf-view")
+        let file = store.url.appendingPathComponent("room.json")
+        let onDisk = try Data(contentsOf: file)
+        let removing = RoomAnswer.removeFixedFeatures(featureIDs: ["shelving-1"], sourceUIDs: [:])
+        #expect {
+            try store.replaceRoom(
+                with: try shelved.answering(removing), expecting: shelved, recording: answerLine(removing))
+        } throws: { error in
+            if case ProjectStoreError.layoutInvalidated("shelf-view", _) = error { true } else { false }
+        }
+        #expect(try Data(contentsOf: file) == onDisk)
+        #expect(try store.history().map(\.roomAnswer) == [adding])
+    }
+
+    /// A build that reads lines up to 19 refuses the line as a newer version's, and still opens the room (decision 1725).
+    @Test func anOlderBuildRefusesTheLineAndOpensTheRoom() throws {
+        let (directory, store, room) = try project()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var column = FixedFeature(
+            id: "column-1", kind: .column,
+            footprint: OrientedBox(center: Vec2(x: 0.9, z: 2), width: 0.3, depth: 0.3, yawDegrees: 0), height: 2.4,
+            blocksFloor: true)
+        for answer in [
+            RoomAnswer.setFixedFeatures([column]), .removeFixedFeatures(featureIDs: ["column-1"], sourceUIDs: [:]),
+        ] {
+            let line = answerLine(answer)
+            let data = try ContractCoding.encoder.encode(line)
+            #expect(throws: ProjectStoreError.newerSchemaVersion(file: "line", found: 20, supported: 19)) {
+                _ = try store.decode(HistoryEntry.self, from: data, file: "line", supported: 19)
+            }
+        }
+        column.kind = .baseCabinet
+        let cabinet = try room.answering(.setFixedFeatures([column]))
+        let data = try ContractCoding.encoder.encode(cabinet)
+        #expect(try store.decode(Room.self, from: data, file: "room.json", supported: 11) == cabinet)
+    }
+
     @Test func replaceRoomRefusesAnInvalidRoom() throws {
         let (directory, store, room) = try project()
         defer { try? FileManager.default.removeItem(at: directory) }

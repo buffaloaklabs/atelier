@@ -239,7 +239,8 @@
             #expect(fill(.failure(.noColor), &form) == nil && form == filled)
         }
 
-        @Test func theBuiltInsGroupIsHiddenWithoutRows() async throws {
+        /// Without a built-in the group is its heading and Add a Built-In… (decision 1733).
+        @Test func theBuiltInsGroupHoldsOnlyAddWithoutRows() async throws {
             let height = { (model: StudioModel) throws -> CGFloat in
                 let room = try #require(model.session?.room.room)
                 return NSHostingView(rootView: BuiltInRows(model: model, room: room).frame(width: 296)).fittingSize
@@ -248,12 +249,13 @@
             let living = try await open("living-rect")
             let livingRoom = try #require(living.session?.room.room)
             #expect(BuiltInFinishes.rows(in: livingRoom).isEmpty)
-            #expect(try height(living) == 0)
+            let empty = try height(living)
+            #expect(empty > 0 && empty < 90)
             let dining = try await open()
-            #expect(try height(dining) > 100)
+            #expect(try height(dining) > empty + 100)
         }
 
-        /// The Room section holds the group: a room without its cabinets is as much shorter as the group is tall.
+        /// The Room section holds the group: a room without its cabinets is as much shorter as the group is.
         @Test func theRoomSectionShowsTheBuiltInsGroup() async throws {
             func height(_ view: some View) -> CGFloat {
                 NSHostingView(rootView: VStack(spacing: 0) { view }.frame(width: 296)).fittingSize.height
@@ -263,7 +265,8 @@
             let whole = height(RoomSection(model: full))
             _ = try change { $0.fixedFeatures.removeAll { $0.kind.isCabinetry } }
             let bare = try await open()
-            #expect(group > 100 && abs(whole - height(RoomSection(model: bare)) - group) < 1)
+            let empty = height(BuiltInRows(model: bare, room: try #require(bare.session?.room.room)))
+            #expect(group > 100 && abs(whole - height(RoomSection(model: bare)) - (group - empty)) < 1)
         }
 
         /// Nothing opens over a sheet that is already up.

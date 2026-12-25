@@ -15,7 +15,7 @@
                 && piecePicker == nil && pieceSheet == nil && !showsStyleGallery && sendState == nil
                 && designerSheet == nil && critiqueSheet == nil && !showsModelCalls && !showsCritiqueResult
                 && (designRun.map(\.isFinished) ?? true) && finishSheet == nil && coveringSheet == nil
-                && closetAttachRequest == nil && closetSheet == nil
+                && closetAttachRequest == nil && closetSheet == nil && builtInSheet == nil
         }
 
         /// Whether a write that reaches the house is under way: an import being read, a found room being added or an
@@ -25,6 +25,59 @@
         var isWritingHouse: Bool {
             isAnswering || isReadingImport || isRenamingHouse || isDeletingRoom || isMovingHouse || isWritingFinishes
                 || isWritingCoverings
+        }
+
+        /// What the window is still writing into the house, in the words a quit says it with; `nil` for nothing. Opening
+        /// another house downloads and writes nothing, so it is not one (decision 1565).
+        var houseWriteUnderWay: String? {
+            if queuedCommitCount > 0 || !pendingReleases.isEmpty { return "your last edit" }
+            if isWritingFinishes { return "the room's finish" }
+            if isWritingCoverings { return "the room's window covering" }
+            if isAnswering { return "your change to the room" }
+            if isReadingImport { return "the import" }
+            if isRenamingHouse { return "the house's new name" }
+            if isDeletingRoom || isDeletingPiece { return "what you deleted" }
+            if isCopyingHouse { return "the house's move" }
+            if pieceSheet?.isSaving == true { return "the piece's changes" }
+            if attachesUnderWay > 0 { return "the piece's model" }
+            return nil
+        }
+
+        /// Whether a quit waits for the house's own writes: one is under way, and no quit has given up on it.
+        var quitWaitsForHouse: Bool { houseWriteUnderWay != nil && !quitsWithoutWaiting }
+
+        /// Returns `true` once nothing is being written into the house, or at once when an earlier quit gave up
+        /// waiting; `false` after `bound`, with a notice naming what is still being written, so a file that never
+        /// answers cannot hold the app open for good: the next quit does not wait (decision 1565). A wait of more than
+        /// a second says what it is for.
+        func finishHouseWrites<C: Clock>(bound: Duration, clock: C) async -> Bool where C.Duration == Duration {
+            let start = clock.now
+            var saysWhy = false
+            while quitWaitsForHouse, let writing = houseWriteUnderWay {
+                let waited = start.duration(to: clock.now)
+                guard waited < bound else {
+                    quitsWithoutWaiting = true
+                    notice = Notice(message: StudioModel.quitGaveUp(writing))
+                    Task { [weak self] in
+                        while let model = self, model.houseWriteUnderWay != nil {
+                            try? await Task.sleep(for: .milliseconds(500))
+                        }
+                        self?.quitsWithoutWaiting = false
+                    }
+                    return false
+                }
+                if !saysWhy, waited > .seconds(1) {
+                    saysWhy = true
+                    notice = Notice(message: "Drawing Room will quit once \(writing) has been saved.")
+                }
+                try? await clock.sleep(for: .milliseconds(20))
+            }
+            return true
+        }
+
+        static func quitGaveUp(_ writing: String) -> String {
+            "Drawing Room did not quit, because \(writing) is still being saved. Quit again to quit without waiting; "
+                + "it may then be lost."
         }
 
         /// Why Rename House is off, for its tooltip, when the reason is not plain from the window: the import mode,

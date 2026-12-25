@@ -35,7 +35,7 @@
 
         var body: some View {
             HStack(alignment: .top, spacing: 12) {
-                SuggestionThumbnail(cache: cache, request: request, name: product.name)
+                SuggestionThumbnail(cache: cache, request: request, name: product.name, credits: context.credits)
                 VStack(alignment: .leading, spacing: 3) {
                     title
                     if context.isExpired, let note = SuggestionAttribution.expiredNote(product, now: context.now) {

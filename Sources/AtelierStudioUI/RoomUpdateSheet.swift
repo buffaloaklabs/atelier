@@ -126,6 +126,21 @@
                         .foregroundStyle(colors.text)
                 }
                 .disabled(state.isChecking)
+                if let isKept = RoomUpdateText.isKept(removal.featureID, in: review.plan) {
+                    HStack(spacing: 8) {
+                        if isKept {
+                            Text("Kept. Later plans will not ask about it.").foregroundStyle(colors.secondaryText)
+                        }
+                        Button(isKept ? "Undo Keep" : "Keep") {
+                            model.setRoomUpdateKeeps(removal.featureID, !isKept)
+                        }
+                        .accessibilityLabel(
+                            isKept ? "Undo keeping \(removal.featureID)" : "Keep \(removal.featureID)")
+                    }
+                    .controlSize(.small)
+                    .padding(.leading, 18)
+                    .disabled(state.isChecking || model.isAnswering)
+                }
             }
             lines(
                 review.isRereading

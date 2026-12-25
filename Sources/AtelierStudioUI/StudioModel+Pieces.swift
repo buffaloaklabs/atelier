@@ -7,6 +7,10 @@
     /// Why Save stopped short of writing, for a reason the sheet states and the next Save gets past (decision 835).
     enum PieceSheetSaveRefusal: Error, Equatable {
         case gainedModel
+        /// The kind changed and where the piece stands was not read yet: `savePieceSheet()` reads it and saves again.
+        case kindChanged
+        /// A field the form changed was changed on another Mac too (decision 1564).
+        case changedMeanwhile
     }
 
     extension StudioModel {
@@ -48,8 +52,8 @@
             /// A wall art photo and its proposed crop, held in memory and stored, cropped, only on Save (decision
             /// 1198).
             var art: ArtCropState?
-            /// Save is cropping and storing `art`.
-            var isStoringArt = false
+            /// Save is cropping and storing `art`, or reading where the piece stands after a change of kind.
+            var isSaving = false
             /// The latest photo being read for `art`: a slower, older read that finishes after it is dropped.
             var artRequest: UUID?
             /// The photo `artRequest` reads, so a read the capture set aside is read again (decision 1199).
@@ -57,6 +61,9 @@
             /// The catalog entry the piece is linked to, when it has a model the piece lacks: Use the Saved Model…
             /// places it (decision 835).
             var savedModel: CatalogEntry?
+            /// The piece as the sheet opened over it, or as a refused Save last read it, so Save writes only what the
+            /// form changed from it (decision 1564); `nil` for a new piece.
+            var openedPiece: Piece?
             /// The piece's model file as the sheet opened, so a model another Mac or sheet gave it meanwhile is not
             /// replaced without asking (decision 835).
             var modelFileWhenOpened: String?
@@ -140,7 +147,7 @@
             let cached = modelCheckCache
             modelChecksTask?.cancel()
             modelChecksTask = Task {
-                let results = await Task.detached(priority: .utility) {
+                let results = await Task.detached(executorPreference: USDWork.executor, priority: .utility) {
                     StudioModel.checkModels(pieces, catalog: catalog, cached: cached)
                 }.value
                 guard !Task.isCancelled else { return }
@@ -195,6 +202,7 @@
         /// sheet (decisions 398, 767, 888 and 1440).
         var canOpenNewPiece: Bool {
             pieceSheet == nil && sendState == nil && finishSheet == nil && coveringSheet == nil && closetSheet == nil
+                && builtInSheet == nil
         }
 
         func openNewPiece() {
@@ -212,6 +220,7 @@
         func pieceSheetState(for piece: Piece) -> PieceSheetState {
             let id = piece.id
             var state = PieceSheetState(pieceID: id, form: PieceForm(piece: piece, unit: preferredPieceUnit))
+            state.openedPiece = piece
             state.surfaceImage = piece.surfaceImage
             state.modelCheck = try? modelChecks[id]?.get()
             if case .failure(let error) = modelChecks[id] { state.modelProblem = error.description }
@@ -361,8 +370,10 @@
         }
 
         /// Adds or updates the sheet's piece through `PieceCatalog`; throws, and says why in the sheet, when the form
-        /// is not ready or the catalog refuses.
-        func savePiece() throws {
+        /// is not ready or the catalog refuses. A change of kind needs `placements`, where the piece stands now
+        /// (`PiecePlacements`), and without them throws `kindChanged`, saving nothing and saying nothing:
+        /// `savePieceSheet()` reads them off the main actor (decision 1539).
+        func savePiece(placements: [PiecePlacement]? = nil) throws {
             guard var state = pieceSheet, !state.isAttaching else { return }
             var draft: PieceDraft
             switch state.form.validated() {
@@ -422,21 +433,28 @@
                     pieceSheet = state
                     throw PieceSheetSaveRefusal.gainedModel
                 }
+                // What another Mac changed and the form did not is taken; what both changed is asked about once.
+                let conflicts = state.takeChanges(to: current)
+                if !conflicts.isEmpty {
+                    state.saveProblem = PieceSheetText.changedMeanwhile(conflicts)
+                    pieceSheet = state
+                    throw PieceSheetSaveRefusal.changedMeanwhile
+                }
+                // A size taken from the other Mac must not stretch a page's model either.
+                if let pending = state.pendingModel, pending.listing != nil,
+                    let stretch = PieceModelNormalizer.stretch(
+                        from: pending.size, to: state.form.applied(draft, to: current).size)
+                {
+                    state.saveProblem = PieceSheetText.stretchedSave(stretch)
+                    pieceSheet = state
+                    throw PieceModelNormalizeError.distorted(stretch)
+                }
             }
+            if let stored, stored.kind != draft.kind, placements == nil { throw PieceSheetSaveRefusal.kindChanged }
             let saved: Piece
             do {
                 if let stored {
-                    let id = stored.id
-                    var piece = stored
-                    piece.name = draft.name
-                    piece.maker = draft.maker
-                    piece.productURL = draft.productURL
-                    piece.kind = draft.kind
-                    piece.size = draft.size
-                    piece.notes = draft.notes
-                    piece.status = draft.status
-                    piece.price = draft.price
-                    piece.heightUnconfirmed = state.form.heightUnconfirmed ? true : nil
+                    var piece = state.form.applied(draft, to: stored)
                     piece.surfaceImage = state.surfaceImage
                     if let entryID = draft.catalogEntryID { piece.catalogEntryID = entryID }
                     // A new model replaces what the old one's mirror and finishes said (decisions 545 and 547): a
@@ -446,12 +464,7 @@
                         piece.finishes = draft.finishes
                         piece.retexture = draft.retexture
                     }
-                    // A kind change is checked against the house as it is now, read here rather than from
-                    // placements still being read off the main actor (the review's M6).
-                    let placements =
-                        piece.kind == stored.kind
-                        ? [] : (PiecePlacements.read(house: house).byPiece[id] ?? [])
-                    try pieceCatalog.update(piece, placements: placements)
+                    try pieceCatalog.update(piece, placements: placements ?? [])
                     saved = piece
                 } else {
                     saved = try pieceCatalog.add(draft)
@@ -480,7 +493,11 @@
                         listing, yaw: listing.yawDegrees, outline: pending.outline, bounds: bounds, catalog: catalog)
                 }
                 attachProblems[saved.id] = nil
-                pendingAttach = Task { await attachPending(pending, to: saved) }
+                attachesUnderWay += 1
+                pendingAttach = Task {
+                    await attachPending(pending, to: saved)
+                    attachesUnderWay -= 1
+                }
             }
             // A new piece is judged once, after its model lands, when the owner has chosen the judge's model
             // (decisions 1062 and 1069).
@@ -500,9 +517,16 @@
 
         /// Copies a dropped model in and checks it, both off the main actor (the plan review's M9).
         func attachModel(from url: URL, to id: String) async {
+            // A save under way would stop at a sheet that is attaching (decision 1539).
+            if pieceSheet?.pieceID == id, pieceSheet?.isSaving == true {
+                notice = Notice(message: "The piece is being saved; drop the model again in a moment.")
+                return
+            }
             let catalog = pieceCatalog
+            attachesUnderWay += 1
+            defer { attachesUnderWay -= 1 }
             if pieceSheet?.pieceID == id { pieceSheet?.isAttaching = true }
-            let outcome = await Task.detached(priority: .userInitiated) {
+            let outcome = await Task.detached(executorPreference: USDWork.executor, priority: .userInitiated) {
                 () -> Result<(Piece, Result<PieceModelCheck, PieceModelError>), PieceCatalogError> in
                 do throws(PieceCatalogError) {
                     let piece = try catalog.attachModel(from: url, to: id)
@@ -556,7 +580,7 @@
             else { return false }
             if let sheet = pieceSheet {
                 // Not while Save stores a crop, which a sheet gone would leave unnamed (decision 1198).
-                return sheet.pieceID == id && !sheet.isAttaching && !sheet.isExtracting && !sheet.isStoringArt
+                return sheet.pieceID == id && !sheet.isAttaching && !sheet.isExtracting && !sheet.isSaving
             }
             return true
         }
@@ -639,6 +663,24 @@
                 pieceSheet?.modelProblem = nil
             }
             reloadPieces(readingPlacements: false)
+        }
+    }
+
+    extension StudioModel.PieceSheetState {
+        /// Takes from `stored`, the piece as it is on disk, what changed since the sheet opened and the sheet did not
+        /// change, and returns, in words, what both changed to different values. The sheet then stands over `stored`,
+        /// so the next Save writes its own values for those (decision 1564).
+        fileprivate mutating func takeChanges(to stored: Piece) -> [String] {
+            guard let opened = openedPiece else { return [] }
+            var conflicts = form.conflicts(from: opened, with: stored).map(\.words)
+            form.takeChanges(from: opened, to: stored)
+            if surfaceImage == opened.surfaceImage {
+                surfaceImage = stored.surfaceImage
+            } else if stored.surfaceImage != opened.surfaceImage, stored.surfaceImage != surfaceImage {
+                conflicts.append("image")
+            }
+            openedPiece = stored
+            return conflicts
         }
     }
 #endif

@@ -31,6 +31,7 @@
             case .kept: "Kept."
             case .discarded: "Discarded."
             case .importing(let words): words
+            case .layoutDeleted: ConversationText.layoutDeleted
             }
         }
 
@@ -221,11 +222,11 @@
             }
         }
 
-        /// Whether the card still has buttons: it was neither kept, discarded nor imported.
+        /// Whether the card still has buttons: it was neither kept, discarded nor imported, and its layout stands.
         private func hasButtons(_ state: StudioModel.ProposalState) -> Bool {
             switch state {
             case .open, .stale, .elsewhere: true
-            case .kept, .discarded, .importing: false
+            case .kept, .discarded, .importing, .layoutDeleted: false
             }
         }
 

@@ -126,8 +126,10 @@
             let (lighting, soft) = try cell("lightingLayers", "no-lamps")
             let score = try #require(lighting.score.map(InspectorText.score))
             let lightingText = CompareText.cell(lighting, severity: soft)
-            // The value over the score; with no measurement, the score alone leads.
-            #expect(lighting.value == nil ? lightingText.primary == score : lightingText.secondary == score)
+            // The value over the score, then the verdict when it fails; with no measurement, the score alone leads.
+            #expect(
+                lighting.value == nil
+                    ? lightingText.primary == score : lightingText.secondary?.hasPrefix(score) == true)
             let absent = ComparisonTable.Cell(status: .notApplicable, score: nil, value: nil, failureCount: 0)
             #expect(CompareText.cell(absent, severity: hard).primary == "–")
         }
@@ -147,6 +149,19 @@
             let cell = ComparisonTable.Cell(status: .pass, score: nil, value: nil, failureCount: 0)
             #expect(CompareText.cell(cell, severity: .hard) == ("Pass", nil, nil))
             #expect(CompareText.help(cell) == nil)
+        }
+
+        @Test func aFailingSoftCellSaysFail() {
+            var cell = ComparisonTable.Cell(status: .fail, score: 0.62, value: "2′ 4″", failureCount: 1)
+            let soft = Severity.soft(weight: 1)
+            let score = InspectorText.score(0.62)
+            #expect(CompareText.cell(cell, severity: soft) == ("2′ 4″", "\(score) · Fail", nil))
+            #expect(
+                CompareText.spoken(cell, severity: soft, rule: "Main walkway", variant: "no-lamps")
+                    == "Main walkway, no-lamps: Fail, 2 feet 4 inches, score \(score)")
+            cell.status = .pass
+            #expect(CompareText.cell(cell, severity: soft) == ("2′ 4″", score, nil))
+            #expect(CompareText.spoken(cell, severity: .hard, rule: "Doors", variant: "good") == "Doors, good: Pass")
         }
 
         /// An edit still committing when Compare All opens is in the table.

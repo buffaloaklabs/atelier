@@ -32,12 +32,14 @@
                 var working: URL
                 var full: URL?
                 var record: RetextureRecord
+                /// The pending record, kept until the owner chooses (decision 1610).
+                var pending: PendingGeneration
                 var local: CGImage?
                 var retextured: CGImage?
 
                 static func == (lhs: Comparison, rhs: Comparison) -> Bool {
                     lhs.working == rhs.working && lhs.full == rhs.full && lhs.record == rhs.record
-                        && lhs.local === rhs.local && lhs.retextured === rhs.retextured
+                        && lhs.pending == rhs.pending && lhs.local === rhs.local && lhs.retextured === rhs.retextured
                 }
             }
 
@@ -149,8 +151,17 @@
                 guard retexture?.id == id else { return }
                 retexture?.prompt = prompt
                 retextureJob = job
+                if isRetexturedInAnImport(state.entry, prompt: prompt) {
+                    retexture?.phase = .failed(RetextureText.underWayLine)
+                    return
+                }
                 do throws(ListingFailure) {
-                    let offer = try await job.offer()
+                    var offer = try await job.offer()
+                    // One dismissed a moment ago may still be sending: its record says more once it has ended.
+                    if offer.earlier?.isConfirmed == false, !endingRetextures.isEmpty {
+                        for ending in endingRetextures.values { await ending.value }
+                        offer = try await job.offer()
+                    }
                     guard retexture?.id == id else { return }
                     retexture?.phase = .offering(offer)
                 } catch {
@@ -160,7 +171,21 @@
             }
         }
 
-        /// Discards the earlier retexture the offer stopped at, counted as charged unless already settled, and asks
+        /// Whether an import is retexturing `entry` with `prompt`'s words, or waits for the owner to compare the result:
+        /// it is that import's to finish, so it is neither offered nor discarded elsewhere (decision 1616).
+        private func isRetexturedInAnImport(_ entry: CatalogEntry, prompt: RetexturePrompt) -> Bool {
+            listingRows.contains { row in
+                guard let other = row.stashedRetexture, other.entry.id == entry.id, other.prompt.text == prompt.text
+                else { return false }
+                switch row.phase {
+                case .retexturing: return true
+                case .retextured: if case .comparing = other.phase { return true } else { return false }
+                default: return false
+                }
+            }
+        }
+
+        /// Discards the earlier retexture the offer shows, counted as charged unless already settled, and asks
         /// for the price again (decision 600).
         func discardEarlierRetexture() {
             guard let state = retexture, case .offering(let offer) = state.phase, let earlier = offer.earlier,
@@ -169,7 +194,10 @@
             let id = state.id
             retexture?.phase = .asking
             retextureTask = Task {
-                await job.discard(earlier)
+                if !(await job.discard(earlier)) {
+                    // Gone already, and settled when it went: nothing is settled again (decision 1613).
+                    notice = Notice(message: "The earlier retexture is gone already; nothing more is counted.")
+                }
                 do throws(ListingFailure) {
                     let again = try await job.offer(quality: offer.quality)
                     guard retexture?.id == id else { return }
@@ -189,6 +217,10 @@
             guard !isStoppingToQuit else { return }
             guard let state = retexture, case .offering(let offer) = state.phase, let job = retextureJob else { return }
             if RetextureText.overCap(offer) || RetextureText.mustDiscard(offer) { return }
+            if isRetexturedInAnImport(state.entry, prompt: offer.prompt) {
+                retexture?.phase = .failed(RetextureText.underWayLine)
+                return
+            }
             if state.target == .placing, let rowID = captureSheet?.returnTo?.listingRowID, listingRow(rowID) != nil {
                 retextureInBackground(state, offer: offer, job: job, row: rowID)
                 return
@@ -243,6 +275,15 @@
                 guard studio.listingRow(rowID) != nil else { return }
                 if studio.listingStopping.contains(rowID) {
                     studio.endListingRow(rowID)
+                    // What was paid for is said, and found by the next try (decision 1610).
+                    let kept =
+                        (try? studio.listingServices?.catalog.pendingRetextures(of: state.entry.id, now: Date()))?
+                        .first { $0.prompt == offer.prompt.text }
+                    if let kept {
+                        studio.showChargeNotice(
+                            kept.canRetry ? RetextureText.canceledLine : RetextureJob.unfinishableReason(kept),
+                            in: rowID)
+                    }
                     return
                 }
                 studio.updateListingRow(rowID) {
@@ -282,7 +323,7 @@
             do throws(ListingFailure) {
                 model = try await job.run(offer, progress: progress)
             } catch {
-                return .failed(error.description)
+                return .failed(error == .canceledAfterCharge ? RetextureText.canceledLine : error.description)
             }
             var working = model.working
             var full = model.full
@@ -301,14 +342,16 @@
             let (local, retextured) = await drawComparison(state, retextured: working)
             return .comparing(
                 RetextureState.Comparison(
-                    working: working, full: full, record: model.record, local: local, retextured: retextured))
+                    working: working, full: full, record: model.record, pending: model.pending, local: local,
+                    retextured: retextured))
         }
 
         /// The Mac's result and the service's, stood up and drawn at the piece's turn, off the main actor.
         private nonisolated static func drawComparison(_ state: RetextureState, retextured: URL) async -> (
             CGImage?, CGImage?
         ) {
-            await Task.detached(priority: .userInitiated) { () -> (CGImage?, CGImage?) in
+            await Task.detached(executorPreference: USDWork.executor, priority: .userInitiated) {
+                () -> (CGImage?, CGImage?) in
                 func draw(_ model: URL, yaw: Double) async -> CGImage? {
                     guard let preview = ModelPreview.upright(modelAt: model, in: state.workFolder) else { return nil }
                     return await preview.image(turnedBy: yaw, size: CGSize(width: 230, height: 190), scale: 2)
@@ -321,7 +364,8 @@
 
         /// Keep Tripo's: in the placing step, the service's model placed at the same turn in place of the Mac's
         /// finish, which is cleared; in a piece's sheet, the service's model becomes the pending model, scaled to the
-        /// piece's size when the piece is saved.
+        /// piece's size when the piece is saved. Its pending record goes only once the piece has the model, so a sheet
+        /// closed without saving, or a model that cannot be read, loses nothing (decision 1610).
         func keepRetexture() async {
             guard let state = retexture, case .comparing(let comparison) = state.phase else { return }
             retexture = nil
@@ -336,6 +380,7 @@
                 listing.parts = []
                 listing.available = []
                 listing.retexture = comparison.record
+                listing.retexturePending = comparison.pending
                 captureSheet?.listing = listing
                 captureSheet?.source = .model(comparison.working)
                 captureSheet?.notes = [RetextureText.keptLine(comparison.record)]
@@ -354,8 +399,10 @@
                     listing: nil)
                 attachment.mirrored = state.mirrored
                 attachment.retexture = comparison.record
+                attachment.retexturePending = comparison.pending
                 let folder = state.workFolder
-                let pending = await Task.detached(priority: .userInitiated) { () -> PendingModel? in
+                let pending = await Task.detached(executorPreference: USDWork.executor, priority: .userInitiated) {
+                    () -> PendingModel? in
                     let working = folder.appending(path: "piece.usdz")
                     guard
                         let measured = try? PieceModelNormalizer.write(
@@ -373,22 +420,46 @@
                     return
                 }
                 guard let pending else {
-                    pieceSheet?.modelProblem = "Tripo's model could not be read."
+                    try? FileManager.default.removeItem(at: folder)
+                    pieceSheet?.modelProblem =
+                        "Tripo's model could not be read. Retexture with Tripo… downloads it again without paying again."
                     return
                 }
                 pieceSheet?.pendingModel = pending
             }
         }
 
-        /// Keep Drawing Room's, Cancel or Close: the service's model, if any, is dropped; a retexture already sent
-        /// stays pending and is downloaded by the next try of the same, without paying again.
-        func dismissRetexture() {
-            guard let state = retexture else { return }
-            retextureTask?.cancel()
+        /// Keep Drawing Room's: the owner gives up the service's model, so its pending record goes too.
+        func declineRetexture() {
+            if case .comparing(let comparison)? = retexture?.phase {
+                listingServices?.catalog.forgetPending(comparison.pending)
+            }
+            dismissRetexture()
+        }
+
+        /// Cancel or Close, or the sheet under it closed: a retexture already sent stays pending, its result not yet
+        /// chosen included, and is downloaded by the next try of the same, without paying again. A step under way still
+        /// uses the work folder, so the folder goes when the step ends (decision 1610): the task returned, or `nil` when
+        /// none ran.
+        @discardableResult
+        func dismissRetexture() -> Task<Void, Never>? {
+            guard let state = retexture else { return nil }
+            let task = retextureTask
             retextureTask = nil
             retextureJob = nil
             retexture = nil
-            try? FileManager.default.removeItem(at: state.workFolder)
+            guard let task else {
+                try? FileManager.default.removeItem(at: state.workFolder)
+                return nil
+            }
+            task.cancel()
+            let ending = Task {
+                await task.value
+                try? FileManager.default.removeItem(at: state.workFolder)
+                endingRetextures[state.id] = nil
+            }
+            endingRetextures[state.id] = ending
+            return ending
         }
 
         /// Waits for the retexture's step under way, for tests and screenshots.
@@ -397,6 +468,7 @@
                 await task.value
                 if retextureTask == task { break }
             }
+            for ending in endingRetextures.values { await ending.value }
         }
     }
 
@@ -414,14 +486,24 @@
             }
         }
 
+        /// What is said of a retexture paid for and not kept yet, stopped or canceled.
+        static let canceledLine =
+            "Tripo charges for this retexture; Drawing Room downloads it the next time you retexture this piece the same "
+            + "way, within 7 days."
+
+        /// Why the same retexture is not offered beside an import's (decision 1616).
+        static let underWayLine =
+            "This model is being retextured the same way in another import. Compare the result there."
+
         static func priceLine(_ offer: RetextureOffer) -> String {
             if let earlier = offer.earlier, !earlier.canRetry {
                 return RetextureJob.unfinishableReason(earlier) + " Discard it to retexture again for "
                     + "\(offer.estimate.words); this month: \(offer.monthToDate.words) of the \(offer.cap.words) cap."
             }
             if let earlier = offer.earlier {
-                return "A retexture of this piece paid for earlier (\(earlier.estimate.words)) is waiting to be "
-                    + "downloaded. Downloading it costs nothing more."
+                return
+                    "A retexture of this piece paid for earlier (\((earlier.chargedCost ?? earlier.estimate).words)) "
+                    + "is waiting to be downloaded. Downloading it costs nothing more."
             }
             return
                 "Costs \(offer.estimate.words). This month: \(offer.monthToDate.words) of the \(offer.cap.words) cap."

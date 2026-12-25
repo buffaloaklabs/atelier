@@ -78,7 +78,8 @@ public enum TileText {
         "\(layout.prefix(1).uppercased())\(layout.dropFirst()) is drawn as its swatch repeated straight, not as laid."
     }
 
-    public static let noSwatch = "No swatch image downloaded. Drop the swatch file here."
+    public static let noSwatch = "No swatch image downloaded. Drop the swatch file here, or choose it."
+    public static let chooseSwatch = "Choose Swatch…"
 
     /// The note the anchored viewer's send adds, `SceneMessage.tiledFinishesNote`, which `AtelierStudio` cannot
     /// import (decision 1186): a copy, which `TiledFinishesNoteTests` keeps equal (decision 1192).

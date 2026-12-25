@@ -1,5 +1,6 @@
 import AtelierCore
 import AtelierStudio
+import AtelierUSD
 import Foundation
 import Observation
 
@@ -352,7 +353,8 @@ public final class PhoneModel {
             // Canceled or not, this ends after the export before it, so the next one waits for both.
             await previous?.value
             guard !Task.isCancelled else { return }
-            let result: Result<RoomScene, any Error> = await Task.detached { [writeScene] in
+            let result: Result<RoomScene, any Error> = await Task.detached(executorPreference: USDWork.executor) {
+                [writeScene] in
                 do {
                     return .success(try await writeScene(open, fetched.absent, folder))
                 } catch {

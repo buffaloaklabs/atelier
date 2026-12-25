@@ -14,20 +14,30 @@
             proposal.log.filter { $0.action != .kept && $0.action != .rejected }
         }
 
+        /// What moves and why, a line each, with each rule by its name for people.
+        static func moves(_ changes: [RepairEntry]) -> [String] {
+            changes.map { "\($0.itemID): \(ProblemText.namingRules($0.note))" }
+        }
+
+        /// Each soft finding the repair lowers, with its rule by its name for people.
+        static func costs(_ losses: [SoftLoss]) -> [String] {
+            losses.map { ProblemText.namingRules($0.description) }
+        }
+
         var body: some View {
             VStack(alignment: .leading, spacing: 12) {
                 Text(proposal.rejection == nil ? "Repair the Layout" : "The Layout Cannot Be Repaired")
                     .font(.headline)
                 if let rejection = proposal.rejection {
-                    Label(rejection.message, systemImage: "xmark.octagon")
+                    Label(ProblemText.namingRules(rejection.message), systemImage: "xmark.octagon")
                         .foregroundStyle(colors.hard)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     scores
-                    section("Moves", empty: "Nothing moves.", lines: changes.map { "\($0.itemID): \($0.note)" })
+                    section("Moves", empty: "Nothing moves.", lines: Self.moves(changes))
                     section(
                         "What It Costs", empty: "No soft finding scores lower.",
-                        lines: proposal.softLosses.map(\.description))
+                        lines: Self.costs(proposal.softLosses))
                 }
                 if model.repairLockedCount > 0 {
                     Text(

@@ -193,25 +193,32 @@
                     .font(.callout).foregroundStyle(colors.hard)
                     .fixedSize(horizontal: false, vertical: true)
                 }
-                ForEach(row.settings) { setting in settingRow(row, setting) }
-                tightenings(row)
+                Group {
+                    ForEach(row.settings) { setting in settingRow(row, setting) }
+                    tightenings(row)
+                }
+                .disabled(model.removing == row.id)
                 if let line = model.runResults[row.id] {
                     Text(line).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 HStack {
                     Button("Remove…", role: .destructive) { model.askRemove(row.id) }
-                        .disabled(model.running.contains(row.id))
-                        .help(model.running.contains(row.id) ? "Wait for the run to finish" : "Remove this plugin")
+                        .disabled(model.isBusy(row.id) || model.removing != nil)
+                        .help(
+                            model.running.contains(row.id)
+                                ? "Wait for the run to finish"
+                                : model.removing == nil ? "Remove this plugin" : "Wait for the removal to finish")
                     Spacer()
-                    if model.running.contains(row.id) { ProgressView().controlSize(.small) }
+                    if model.isBusy(row.id) { ProgressView().controlSize(.small) }
+                    if model.removing == row.id { Text("Removing…").font(.callout).foregroundStyle(.secondary) }
                     Button("Update…") { model.beginUpdate(row.id) }
-                        .disabled(model.running.contains(row.id) || model.update != nil)
+                        .disabled(model.isBusy(row.id) || model.update != nil)
                         .help(
                             model.running.contains(row.id)
                                 ? "Wait for the run to finish"
                                 : "Read it again from its source and review what changed")
                     Button("Run") { model.run(row.id) }
-                        .disabled(!row.intact || model.running.contains(row.id) || !row.missingSettings.isEmpty)
+                        .disabled(!row.intact || model.isBusy(row.id) || !row.missingSettings.isEmpty)
                         .help(
                             row.missingSettings.isEmpty
                                 ? "Fetch its feed and write its catalog"

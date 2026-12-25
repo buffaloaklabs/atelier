@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 /// A captured piece in a room's export, two levels of packages deep: the room's package holds the normalized model's,
 /// which holds the textured source's (decision 423). Everything outside the export is deleted first, so the room's
 /// file has to carry it all.
+@Suite(.usesUSD)
 final class CapturedPieceExportTests {
     private let directory: URL
 

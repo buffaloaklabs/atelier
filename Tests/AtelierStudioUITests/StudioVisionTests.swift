@@ -40,8 +40,10 @@
         /// Whether the file at `url` holds a prim at `path`. The stage is held while the prim is asked, since a prim
         /// does not keep its stage alive.
         private func hasPrim(_ path: String, in url: URL) throws -> Bool {
-            let stage = try USDStage.open(url)
-            return withExtendedLifetime(stage) { stage.prim(at: USDLayer.Path(path)).isValid }
+            try USDWork.exclusively { () throws in
+                let stage = try USDStage.open(url)
+                return withExtendedLifetime(stage) { stage.prim(at: USDLayer.Path(path)).isValid }
+            }
         }
 
         @Test func sendingExportsWithACeilingAndSends() async throws {
@@ -115,12 +117,14 @@
             #expect(model.sendState?.phase == .sent(SendResult(route: .usdStage, device: "Made-up Vision Pro")))
             let sent = try #require(sender.sent.first)
             #expect(sent.layout.item("armchair-1")?.position == Vec2(x: 3.325, z: 3.325))
-            let stage = try USDStage.open(exported)
-            // USD's row-vector matrices keep the translation in the last row.
-            let local = try #require(stage.prim(at: USDLayer.Path("/Room/Items/armchair_1")).transform())
-            #expect(abs(local[3][0] - 3.325) < 1e-9)
-            #expect(abs(local[3][2] - 3.325) < 1e-9)
-            withExtendedLifetime(stage) {}
+            try USDWork.exclusively { () throws in
+                let stage = try USDStage.open(exported)
+                // USD's row-vector matrices keep the translation in the last row.
+                let local = try #require(stage.prim(at: USDLayer.Path("/Room/Items/armchair_1")).transform())
+                #expect(abs(local[3][0] - 3.325) < 1e-9)
+                #expect(abs(local[3][2] - 3.325) < 1e-9)
+                withExtendedLifetime(stage) {}
+            }
         }
 
         @Test func togglingTheCeilingExportsAgain() async throws {

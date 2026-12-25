@@ -325,6 +325,8 @@
                         built.texture.rgba, width: built.texture.width, height: built.texture.height, to: image)
                 else { throw CocoaError(.fileWriteUnknown) }
             }
+            USDWork.begin()
+            defer { USDWork.end() }
             let stage = USDStage()
             stage.upAxis = USDToken("Y")
             stage.metersPerUnit = 1

@@ -14,10 +14,11 @@ public struct FireplaceClearRule: DesignRule {
     public init() {}
 
     /// The floor that must stay clear before `fireplace`: `clearance` deep in front of its opening, across its width,
-    /// clipped to the room outline. The opening is the footprint's front, or for a fireplace whose front faces a wall,
-    /// the side `facing(_:in:)` picks.
+    /// clipped to the room outline and to the fireplace's side of any partition across it. The opening is
+    /// the footprint's front, or for a fireplace whose front faces a wall, the side `facing(_:in:)` picks.
     public static func clearArea(of fireplace: FixedFeature, in room: Room, clearance: Double) -> Polygon {
-        room.outlinePolygon.clipped(to: facing(fireplace.footprint, in: room).zone(inFront: clearance).shape)
+        let box = facing(fireplace.footprint, in: room)
+        return room.outlinePolygon.clipped(to: box.zone(inFront: clearance).shape, reachedFrom: box.frontEdge)
     }
 
     public func evaluate(_ context: RuleContext) -> [RuleFinding] {

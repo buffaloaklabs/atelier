@@ -19,7 +19,17 @@
             self.transport = transport
         }
 
+        /// Off the concurrency pool: Apple's tools and USD block their thread (decision 1721).
         public func prepare(
+            _ links: [PageModelLink], workFolder: URL, progress: @escaping @Sendable (String) -> Void
+        ) async throws(ModelPreparationError) -> PreparedPageModel {
+            try await withTaskExecutorPreference(USDWork.executor) {
+                () async throws(ModelPreparationError) -> PreparedPageModel in
+                try await self.prepared(links, workFolder: workFolder, progress: progress)
+            }
+        }
+
+        private func prepared(
             _ links: [PageModelLink], workFolder: URL, progress: @escaping @Sendable (String) -> Void
         ) async throws(ModelPreparationError) -> PreparedPageModel {
             let ordered = Array(PageModelLink.preferred(links).prefix(Self.maximumCandidates))
@@ -115,7 +125,15 @@
             throw .noUsableModel(notes)
         }
 
-        public func prepare(file given: URL, workFolder: URL) async throws(ModelPreparationError) -> PreparedModelFile {
+        public func prepare(file: URL, workFolder: URL) async throws(ModelPreparationError) -> PreparedModelFile {
+            try await withTaskExecutorPreference(USDWork.executor) {
+                () async throws(ModelPreparationError) -> PreparedModelFile in
+                try await self.prepared(file: file, workFolder: workFolder)
+            }
+        }
+
+        private func prepared(file given: URL, workFolder: URL) async throws(ModelPreparationError) -> PreparedModelFile
+        {
             var file = given
             if ModelConverter.kind(of: given) == .glb, DracoGLB.declaresDraco(given) {
                 file = workFolder.appending(path: "decoded.glb")

@@ -146,6 +146,62 @@ struct CaptureMagicPlanUpdateCommandTests {
         #expect(try store.room().fixedFeature("baseCabinet-1") == nil)
     }
 
+    /// `--accept-features` brings back no cabinet the owner removed, leaves one they changed as it is, and with a line of
+    /// the history it cannot read brings in no new one at all (decisions 1726 to 1728).
+    @Test func acceptFeaturesLeavesWhatWasChangedByHand() throws {
+        typealias UID = SyntheticMagicPlanUpdate.CabinetUID
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let pair = try SyntheticMagicPlanUpdate.pair(
+            of: try FixtureCatalog(root: fixtures).room("living-rect").validated(), cabinets: true)
+        try pair.before.write(to: directory.appending(path: "before"))
+        try pair.after.write(to: directory.appending(path: "after"))
+        let house = try House.openOrCreate(at: directory.appending(path: "house"), name: "Made-up House")
+        let library = ImportLibrary(house: house)
+        let record = try library.create(
+            from: directory.appending(path: "before"), at: Date(timeIntervalSince1970: 1_790_000_000))
+        let slug = try library.add(
+            0, of: record.id, name: "Made-up Living", ceilingHeight: record.rooms[0].room.ceilingHeight,
+            roomType: .livingRoom, features: [UID.kept, UID.moved, UID.gone]
+        ).slug
+        let store = try house.store(forRoom: slug)
+        var changed = try ["baseCabinet-2", "baseCabinet-3"].map { try #require(try store.room().fixedFeature($0)) }
+        for index in changed.indices { changed[index].height = 0.95 }
+        for answer in [
+            RoomAnswer.setFixedFeatures(changed),
+            .removeFixedFeatures(featureIDs: ["baseCabinet-1"], sourceUIDs: ["baseCabinet-1": UID.kept]),
+        ] {
+            let room = try store.room()
+            try store.replaceRoom(
+                with: try room.answering(answer), expecting: room,
+                recording: HistoryEntry(timestamp: Date(), variant: "main", roomAnswer: answer, actor: .user))
+        }
+
+        var lines = try printed(directory, ["--dry-run", "--accept-features"])
+        #expect(lines.contains { $0.hasSuffix("not brought in; you removed this one") }, "\(lines)")
+        let left = "baseCabinet-3: no longer in the plan, left in the room; you set it yourself"
+        #expect(lines.contains { $0.hasSuffix(left) })
+        #expect(!lines.contains { $0.contains("Would remove") })
+        let hint =
+            "  Kept baseCabinet-2 as you set it. Run again with --accept-features and --take-magicplan to take "
+            + "MagicPlan's."
+        #expect(lines.contains(hint), "\(lines)")
+        #expect(lines.contains { $0.contains("+ Base cabinet as baseCabinet-4") })
+        lines = try printed(directory, ["--dry-run", "--accept-features", "--take-magicplan"])
+        #expect(lines.contains { $0.contains("baseCabinet-2 (Base cabinet) moved 3′ 3") } && !lines.contains(hint))
+
+        let file = store.url.appending(path: "history.jsonl")
+        let newer = "{\"schemaVersion\":\(HistoryEntry.currentSchemaVersion + 1)}\n"
+        try (try Data(contentsOf: file) + Data(newer.utf8)).write(to: file)
+        lines = try printed(directory, ["--accept-features"])
+        #expect(
+            lines.contains {
+                $0.hasSuffix("; you may have removed this one: part of the room's history cannot be read")
+            }, "\(lines)")
+        #expect(try store.room().fixedFeatures.map(\.id) == ["baseCabinet-2", "baseCabinet-3"])
+        #expect(try store.room().fixedFeatures.map(\.height) == [0.95, 0.95])
+    }
+
     @Test func nothingToUpdateExitsZero() throws {
         let (directory, house, slug) = try setUp()
         defer { try? FileManager.default.removeItem(at: directory) }

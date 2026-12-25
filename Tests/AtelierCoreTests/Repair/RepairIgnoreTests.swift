@@ -159,6 +159,56 @@ struct RepairIgnoreTests {
         #expect(try !losses(layout).contains(ignore.identity.ruleID))
     }
 
+    /// A coffee table 0.508 m from its sofa scores just above 0 for its gap, which the owner ignores. A 12 mm move
+    /// that takes it off the locked table in front of it leaves the gap at 0.520 m: a score of 0, and a finding still
+    /// inside the ignore's tolerance, so the move is taken (decision 1661). Without the ignore it is refused. The gap is
+    /// at its far limit, since at the near one the sofa cannot be reached, which is a hard failure of its own.
+    @Test func anIgnoredFindingMayDriftToZeroWithinItsTolerance() throws {
+        typealias R = RepairFixtures
+        let room = try R.prepared("living-rect")
+        let layout = R.layout(
+            room.room,
+            [
+                R.item(
+                    "sofa-1", .sofa, width: 2.2, depth: 0.95, height: 0.85, x: 1.8, z: 4.405, yaw: 180, locked: true,
+                    zoneID: "seating"),
+                R.item(
+                    "coffee-table-1", .coffeeTable, width: 1.1, depth: 0.6, height: 0.42, x: 1.8, z: 3.122,
+                    zoneID: "seating"),
+                R.item(
+                    "side-table-1", .sideTable, width: 0.3, depth: 0.3, height: 0.55, x: 2.25, z: 3.552, locked: true,
+                    zoneID: "seating"),
+            ], zones: [Zone(id: "seating", purpose: .conversation)])
+        let ignore = try IgnoredReportTests.ignore("coffeeTableGap", in: room, layout)
+        var ignored = layout
+        ignored.ignoredFindings = [ignore]
+        let index = try #require(layout.items.firstIndex { $0.id == "coffee-table-1" })
+
+        func judged(_ layout: Layout) throws -> RepairSession.Outcome {
+            let session = RepairSession(
+                layout: layout, prepared: room, options: RepairOptions(softScoreFloor: 0), budgets: .standard,
+                probe: nil)
+            let failures = RepairFailure.all(in: RuleCatalog.standard.evaluate(prepared: room, layout: layout))
+            #expect(failures.count == 1, "\(failures)")
+            var table = layout.items[index]
+            table.position.z -= 0.012
+            let candidate = RepairCandidate(
+                items: [(index, table)], itemsMoved: 1, displacement: 0.012, rotation: 0, order: [index], reasons: [:])
+            return session.judge(for: try #require(failures.first), counts: RepairFailure.counts(failures))(
+                candidate, screen: false)
+        }
+        let drifted = try judged(ignored)
+        guard case .accepted = drifted else {
+            Issue.record("The drift inside the tolerance was refused: \(drifted)")
+            return
+        }
+        let plain = try judged(layout)
+        guard case .zeroes = plain else {
+            Issue.record("Without the ignore, the move to 0 was not refused: \(plain)")
+            return
+        }
+    }
+
     /// Squaring a sofa turned 4° toward a television off to its side turns it farther from the screen. With that
     /// finding ignored the sofa keeps its turn. No floor, so nothing else refuses the snap.
     @Test func aSnapThatMakesAnIgnoredSoftFindingWorseIsNotMade() throws {

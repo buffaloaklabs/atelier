@@ -82,9 +82,13 @@
             case .success(.setPiece(let itemID)):
                 if case .applied = await apply(.setPiece(itemID: itemID, piece: PieceAssignment(piece))) {
                     selectedItemID = itemID
+                    focusCanvasAfterAdding(byPointer: true)
                 }
             case .success(.place(let item)):
-                if case .applied = await apply(.place(item: item)) { selectedItemID = item.id }
+                if case .applied = await apply(.place(item: item)) {
+                    selectedItemID = item.id
+                    focusCanvasAfterAdding(byPointer: true)
+                }
             }
             if let selectedRoom { refreshPlacements(ofRoom: selectedRoom) }
         }
@@ -131,7 +135,10 @@
                             + "choose Add to Room again.")
                     return
                 }
-                if case .applied = await apply(.place(item: item), to: target) { selectedItemID = item.id }
+                if case .applied = await apply(.place(item: item), to: target) {
+                    selectedItemID = item.id
+                    focusCanvasAfterAdding()
+                }
                 refreshPlacements(ofRoom: target.room)
             }
         }

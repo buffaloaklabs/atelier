@@ -1,11 +1,12 @@
 #if os(macOS)
     import AppKit
+    import AtelierUSD
     import SceneKit
     import SwiftUI
 
     /// The room in 3D in the canvas's place (decision 834): the scene the model exported, drawn by SceneKit with its own
-    /// camera control (orbit, pan, zoom), read-only, with Send to Vision Pro in its top-right corner, a spinner while an
-    /// export runs and the reason when one fails.
+    /// camera control (orbit, pan, zoom), read-only, with Send to Vision Pro in its top-right corner, a spinner from the
+    /// start of an export until its scene is on screen, and the reason when one fails.
     struct Room3DView: View {
         @Bindable var model: StudioModel
         @Environment(\.studioColors) private var colors
@@ -14,7 +15,7 @@
             ZStack {
                 if let scene = model.room3D.scene {
                     RoomSceneCanvas(
-                        scene: scene, background: NSColor(colors.card),
+                        scene: scene, background: NSColor(colors.card), request: model.room3DCameraRequest,
                         loading: { file in model.room3DLoadingFile = file },
                         drawn: { file in
                             model.room3DDrawnFile = file
@@ -22,20 +23,24 @@
                         },
                         failed: { file in model.room3DLoadFailed(file) }
                     )
-                    .accessibilityLabel("The room in 3D")
+                    .accessibilityElement()
+                    .accessibilityLabel("\(model.selectedRoomName) in 3D")
+                    .accessibilityValue(model.spokenSummary)
                 } else {
                     colors.card
-                    if model.room3D.isGenerating {
-                        VStack(spacing: 10) {
-                            ProgressView()
-                            Text("Drawing the room in 3D…").foregroundStyle(colors.secondaryText)
-                        }
-                    } else if let failure = model.room3D.failure {
+                    if !model.isDrawingRoom3D, let failure = model.room3D.failure {
                         Text(failure)
                             .foregroundStyle(colors.secondaryText)
                             .multilineTextAlignment(.center)
                             .padding(40)
                     }
+                }
+                if model.isDrawingRoom3D, model.room3DDrawnFile == nil {
+                    VStack(spacing: 10) {
+                        ProgressView()
+                        Text("Drawing the room in 3D…").foregroundStyle(colors.secondaryText)
+                    }
+                    .allowsHitTesting(false)
                 }
             }
             .overlay(alignment: .topLeading) {
@@ -60,10 +65,12 @@
                 .padding(14)
             }
             .overlay(alignment: .bottomLeading) {
-                if model.room3D.scene != nil, model.room3D.isGenerating || model.room3D.failure != nil {
+                if model.room3D.scene != nil,
+                    model.isDrawingRoom3D ? model.room3DDrawnFile != nil : model.room3D.failure != nil
+                {
                     CanvasPill {
                         HStack(spacing: 8) {
-                            if model.room3D.isGenerating {
+                            if model.isDrawingRoom3D {
                                 ProgressView().controlSize(.small)
                                 Text("Drawing the changes…").font(.callout)
                             } else if let failure = model.room3D.failure {
@@ -94,6 +101,8 @@
     struct RoomSceneCanvas: NSViewRepresentable {
         let scene: StudioModel.Room3DScene
         let background: NSColor
+        /// The last camera move asked for by command (decision 1710).
+        var request: Room3DCameraRequest?
         /// Told each file as SceneKit starts loading it, so it is not removed under the load.
         let loading: @MainActor (URL) -> Void
         /// Told each file once SceneKit has loaded and shows it.
@@ -101,7 +110,8 @@
         /// Told a file SceneKit could not read.
         let failed: @MainActor (URL) -> Void
 
-        func makeCoordinator() -> Coordinator { Coordinator() }
+        /// A request made before this view was is not its own.
+        func makeCoordinator() -> Coordinator { Coordinator(request: request) }
 
         func makeNSView(context: Context) -> SCNView {
             let view = SCNView(frame: .zero)
@@ -117,6 +127,7 @@
         func updateNSView(_ view: SCNView, context: Context) {
             view.backgroundColor = background
             context.coordinator.show(scene, in: view, loading: loading, drawn: drawn, failed: failed)
+            context.coordinator.take(request, in: view)
         }
 
         static func dismantleNSView(_ view: SCNView, coordinator: Coordinator) {
@@ -126,7 +137,8 @@
         /// The exported room at `url`, `nil` when it cannot be read. SceneKit gives an empty scene and no error for a USD
         /// file it cannot read, and an exported room always has a floor, so a scene with no shape in it is unread.
         nonisolated static func room(at url: URL) -> SCNScene? {
-            guard let scene = try? SCNScene(url: url, options: nil) else { return nil }
+            let read = USDWork.exclusively { autoreleasepool { try? SCNScene(url: url, options: nil) } }
+            guard let scene = read else { return nil }
             let shapes = scene.rootNode.childNodes { node, stop in
                 guard node.geometry != nil else { return false }
                 stop.pointee = true
@@ -142,6 +154,16 @@
             /// (decision 1604).
             private var stagedRoom: StudioModel.Room3DRoomKey?
             var loading: Task<Void, Never>?
+            private var request: Room3DCameraRequest?
+
+            init(request: Room3DCameraRequest?) { self.request = request }
+
+            /// Moves the camera when `new` is not the request last taken.
+            func take(_ new: Room3DCameraRequest?, in view: SCNView) {
+                guard let new, new != request else { return }
+                request = new
+                RoomSceneCanvas.move(view, new.move)
+            }
 
             func show(
                 _ scene: StudioModel.Room3DScene, in view: SCNView, loading started: @MainActor (URL) -> Void,
@@ -153,7 +175,9 @@
                 loading?.cancel()
                 let url = scene.file
                 loading = Task { [weak self, weak view] in
-                    let loaded = await Task.detached { LoadedScene(scene: RoomSceneCanvas.room(at: url)) }.value
+                    let loaded = await Task.detached(executorPreference: USDWork.executor) {
+                        LoadedScene(scene: RoomSceneCanvas.room(at: url))
+                    }.value
                     guard !Task.isCancelled, let self, let view else { return }
                     guard let room = loaded.scene else {
                         failed(url)
@@ -181,27 +205,39 @@
             key.eulerAngles = SCNVector3(-1.0, 0.6, 0)
             room.rootNode.addChildNode(key)
 
-            let (low, high) = room.rootNode.boundingBox
-            let center = SCNVector3((low.x + high.x) / 2, 0, (low.z + high.z) / 2)
             let camera = SCNNode()
             camera.camera = SCNCamera()
             camera.camera?.zNear = 0.05
             camera.camera?.zFar = 200
-            camera.camera?.fieldOfView = 40
+            camera.camera?.fieldOfView = fieldOfView
             let previous = view.pointOfView
             let previousTarget = view.defaultCameraController.target
             if keepingCamera, let previous {
                 camera.simdTransform = previous.simdWorldTransform
                 if let fieldOfView = previous.camera?.fieldOfView { camera.camera?.fieldOfView = fieldOfView }
             } else {
-                camera.position = threeQuarterPosition(low: low, high: high)
-                camera.look(at: center)
+                frame(room, with: camera, in: view)
             }
+            let target = keepingCamera && previous != nil ? previousTarget : view.defaultCameraController.target
             room.rootNode.addChildNode(camera)
             view.scene = room
             view.pointOfView = camera
-            view.defaultCameraController.target = keepingCamera && previous != nil ? previousTarget : center
+            view.defaultCameraController.target = target
         }
+
+        /// Points `camera` at the middle of `room` from the three-quarter view, which drags then circle.
+        static func frame(_ room: SCNScene, with camera: SCNNode, in view: SCNView) {
+            let (low, high) = room.rootNode.boundingBox
+            let center = SCNVector3((low.x + high.x) / 2, 0, (low.z + high.z) / 2)
+            camera.position = threeQuarterPosition(low: low, high: high)
+            camera.look(at: center)
+            // A pinch may have changed it.
+            camera.camera?.fieldOfView = fieldOfView
+            view.defaultCameraController.target = center
+        }
+
+        /// The camera's field of view as the room is first framed, in degrees.
+        static let fieldOfView: CGFloat = 40
 
         /// A three-quarter view from above: off the room's +x and +z corner, looking into the room from twice its
         /// height, far enough that the whole room shows.

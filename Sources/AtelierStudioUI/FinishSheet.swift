@@ -192,7 +192,10 @@
                     // walls' list staying put, so Save and Cancel stay on screen (decision 1192). The padding leaves
                     // room for a scroller beside the editor.
                     ScrollView(.vertical) {
+                        // The points around it keep a field's border and focus ring from being cut off.
                         editor.frame(width: 330, alignment: .topLeading)
+                            .padding(.vertical, 2)
+                            .padding(.leading, 2)
                             .padding(.trailing, 16)
                     }
                     .frame(maxHeight: Self.maximumEditorHeight)
@@ -253,14 +256,15 @@
         private var wallList: some View {
             List(selection: selection) {
                 row(
-                    title: "All walls", detail: walls.flatMap(made).map(FinishText.chip) ?? unsetText, form: walls,
+                    title: "All walls",
+                    detail: walls.flatMap(made).map { FinishText.chip($0, onWalls: true) } ?? unsetText, form: walls,
                     isSuggested: walls?.isDesigners == true
                 )
                 .tag("")
                 ForEach(room.walls, id: \.id) { wall in
                     row(
                         title: "\(wall.id) · \(Length.feetAndInches(wall.segment.length))",
-                        detail: own[wall.id].flatMap(made).map(FinishText.chip) ?? inheritedText,
+                        detail: own[wall.id].flatMap(made).map { FinishText.chip($0, onWalls: true) } ?? inheritedText,
                         form: own[wall.id] ?? walls, isSuggested: own[wall.id]?.isDesigners == true
                     )
                     .tag(wall.id)
@@ -557,6 +561,23 @@
         var description: String { "\(row): \(error.description)" }
     }
 
+    /// Lays its one view out as it is and hides the alignment guides inside it. A picker names the edge the form lines
+    /// its labels up on, so one inside a row (a floor tile's "Runs") moved the whole row left (decision 1556).
+    private struct PlainColumn: SwiftUI.Layout {
+        func sizeThatFits(proposal: ProposedViewSize, subviews: LayoutSubviews, cache: inout ()) -> CGSize {
+            subviews.first?.sizeThatFits(proposal) ?? .zero
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: LayoutSubviews, cache: inout ()) {
+            subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+        }
+
+        func explicitAlignment(
+            of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: LayoutSubviews,
+            cache: inout ()
+        ) -> CGFloat? { nil }
+    }
+
     /// One finish's fields: kind, color entry, name and LRV, and with a model, the surface's image, stretched (decision
     /// 826) or tiled (decision 1190).
     private struct FinishFormView: View {
@@ -601,6 +622,10 @@
         @State private var photoProblem: String?
         @Environment(\.studioColors) private var colors
 
+        /// The width of the fields' column beside the widest label, in points. A row wider than it is moved left of the
+        /// other fields, and a note runs past them, so both are held to it (decision 1556).
+        private static let fieldWidth: CGFloat = 250
+
         var body: some View {
             Form {
                 if let readPage { paintPage(readPage) }
@@ -639,7 +664,7 @@
                         }
                     }
                 }
-                TextField("Name", text: $form.name, prompt: Text("Chantilly Lace"))
+                TextField("Name", text: $form.name, prompt: Text(FinishText.namePrompt(for: tileSurface)))
                 TextField("LRV", text: $form.lrv, prompt: Text("0 to 100"))
                 if let offeredLRV, form.lrv.trimmingCharacters(in: .whitespaces) != offeredLRV {
                     Button("Use LRV \(offeredLRV), Computed from the Color") {
@@ -649,7 +674,9 @@
                     .controlSize(.small)
                 }
                 if let model {
-                    LabeledContent("Image") { imageArea(model) }
+                    LabeledContent("Image") {
+                        PlainColumn { imageArea(model) }.frame(width: Self.fieldWidth, alignment: .leading)
+                    }
                 }
             }
             .formStyle(.columns)
@@ -867,6 +894,7 @@
                 .font(.caption)
                 .foregroundStyle(colors.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: Self.fieldWidth, alignment: .leading)
         }
 
         private var photo: some View {

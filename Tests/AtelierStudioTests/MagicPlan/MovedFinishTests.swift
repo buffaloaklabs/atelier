@@ -117,6 +117,20 @@ struct MovedFinishTests {
         #expect(try fixture.house.store(forRoom: Self.pantry).room().fixedFeatures.first?.bodyFinish == navy)
     }
 
+    /// A line of the kitchen's history from a newer version, and one that is no line, hide no other (decision 1729).
+    @Test func aFinishIsFoundPastALineThatCannotBeRead() throws {
+        let fixture = try Fixture(
+            before: Self.plan(kitchen: [Self.base(Self.cabinet)], pantry: []),
+            after: Self.plan(kitchen: [Self.sofa], pantry: [Self.base(Self.cabinet, x: 3)]))
+        defer { fixture.remove() }
+        try fixture.finish(navy, in: Self.kitchen)
+        try RoomUpdater.apply(try fixture.review(Self.kitchen), house: fixture.house)
+        let file = try fixture.house.store(forRoom: Self.kitchen).url.appending(path: "history.jsonl")
+        let lines = "{\"schemaVersion\":\(HistoryEntry.currentSchemaVersion + 1)}\nnot json\n"
+        try (try Data(contentsOf: file) + Data(lines.utf8)).write(to: file)
+        #expect(try fixture.review(Self.pantry).plan.room.fixedFeatures.first?.bodyFinish == navy)
+    }
+
     /// Its own finish goes before the one its new run would give it.
     @Test func aMovedCabinetsFinishGoesBeforeItsRuns() throws {
         let fixture = try Fixture(

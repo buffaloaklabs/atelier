@@ -7,7 +7,7 @@ import USDKit
 
 /// A model laid out as some product pages' are (decision 595): no `defaultPrim`, `metersPerUnit` or `upAxis`, a root
 /// prim of materials first, then a root prim of meshes in `Scope`s bound to those materials.
-@Suite(.serialized)
+@Suite(.serialized, .usesUSD)
 struct ModelRootTests {
     /// A made-up side table 0.54 m square and 0.52 m high: a top on a single pedestal.
     static let table: [SyntheticPieceModel.Box] = [

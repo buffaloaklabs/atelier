@@ -82,6 +82,16 @@ public struct GenerationOffer: Sendable, Equatable {
 
     /// Whether a model generated from photo `index` is mirrored to the selection's hand.
     public func isMirroredAfter(_ index: Int) -> Bool { match(at: index)?.hand == .other }
+
+    /// Photo `index` for VoiceOver, with what the picker shows on and under it: "Photo 2, Right-hand chaise, walnut
+    /// legs, mirrored after" (decision 1708).
+    public func spokenLabel(at index: Int) -> String {
+        let caption = isOwnPhoto(index) ? nil : line(at: index)
+        return [
+            "\(isOwnPhoto(index) ? "Your photo" : "Photo") \(index + 1)", caption,
+            isMirroredAfter(index) ? "mirrored after" : nil,
+        ].compactMap(\.self).joined(separator: ", ")
+    }
 }
 
 /// The owner's consent to one paid generation from one photo at one price. Only `ListingJob.confirm(photo:)` makes
@@ -217,6 +227,8 @@ public actor ListingJob {
     var downloadedSources: [URL: URL] = [:]
     /// The owner's photos copied so far, which numbers each copy so none overwrites another (decision 1280).
     private var ownPhotoCopies = 0
+    /// The tasks this job submitted, which are this product's whatever identifiers its page gives (decision 1614).
+    private var submittedTasks: Set<String> = []
     /// The last addition of the owner's photos, which the next awaits (decision 1280).
     private var ownPhotoAddition: Task<GenerationOffer?, Never>?
     /// Each photo's objects, marked photo and readings, by the photo's file, and the preparations made
@@ -395,6 +407,7 @@ public actor ListingJob {
             progress("Downloading the model generated earlier…")
             do {
                 let entry = try await finish(pending: pending, generator: generator, progress: generationProgress)
+                if !isThisProducts(pending) { notes.append(Self.perhapsAnotherVariant) }
                 return ModelSearch(result: .generatedEarlier(entry), notes: notes)
             } catch {
                 switch error {
@@ -688,6 +701,7 @@ public actor ListingJob {
             case .outcomeUnknown(let unknown, _): throw .generation(unknown)
             }
         }
+        submittedTasks.insert(pending.taskID)
         return try await finish(pending: pending, generator: generator, progress: progress)
     }
 
@@ -714,14 +728,14 @@ public actor ListingJob {
     /// longer in the catalog was settled when it was removed, and is refused: `false` (decision 640).
     @discardableResult
     public func discardPending(_ pending: PendingGeneration) async -> Bool {
-        guard services.catalog.pendingGenerations(now: .distantPast).contains(where: { $0.taskID == pending.taskID })
-        else { return false }
-        if pending.settled != true, let id = pending.ledgerReservationID, let spending = services.spending {
+        // As stored, since a try after the caller read it may have settled its cost (decision 1613).
+        guard let stored = services.catalog.storedPending(taskID: pending.taskID) else { return false }
+        if !stored.isCostSettled, let id = stored.ledgerReservationID, let spending = services.spending {
             await spending.settle(
-                SpendingReservation(id: id, service: pending.service, estimate: pending.estimate),
-                cost: pending.estimate)
+                SpendingReservation(id: id, service: stored.service, estimate: stored.estimate),
+                cost: stored.estimate)
         }
-        try? services.catalog.removePending(taskID: pending.taskID)
+        try? services.catalog.removePending(taskID: stored.taskID)
         return true
     }
 
@@ -730,7 +744,19 @@ public actor ListingJob {
     public func pendingReason(_ pending: PendingGeneration, _ detail: String) -> String {
         let theirs = pending.identifiers.compactMap(ProductIdentifier.init(key:))
         guard !ProductIdentifier.sameProduct(identifiers, theirs) else { return detail }
-        return "It may be another size or color's, since it shares only this page's address. " + detail
+        return Self.perhapsAnotherVariant + " " + detail
+    }
+
+    /// What is said of a generation that shares only this page's address with the product.
+    public static let perhapsAnotherVariant =
+        "It may be another size or color's, since it shares only this page's address."
+
+    /// Whether `pending` is known to be this product's: this job submitted it, it shares a strong identifier, or no page
+    /// was read, as for a generation resumed at launch, so there is no other variant to take it for (decision 1614).
+    public func isThisProducts(_ pending: PendingGeneration) -> Bool {
+        review == nil || submittedTasks.contains(pending.taskID)
+            || ProductIdentifier.sameProduct(
+                identifiers, pending.identifiers.compactMap(ProductIdentifier.init(key:)))
     }
 
     /// Why a pending generation cannot be downloaded again.
@@ -742,11 +768,13 @@ public actor ListingJob {
         return "Generating needs the Tripo key, entered in Settings."
     }
 
-    /// Waits for a submitted generation and catalogs its model, settling its cost by the pending record's reservation.
+    /// Waits for a submitted generation and catalogs its model, settling its cost by the pending record's reservation,
+    /// once (decision 1610). The record goes only when the model is in the catalog.
     private func finish(
-        pending: PendingGeneration, generator: any ModelGenerating,
+        pending given: PendingGeneration, generator: any ModelGenerating,
         progress: @escaping @Sendable (GenerationProgress) -> Void = { _ in }
     ) async throws(ListingFailure) -> CatalogEntry {
+        var pending = services.catalog.storedPending(taskID: given.taskID) ?? given
         let reservation = pending.ledgerReservationID.map {
             SpendingReservation(id: $0, service: pending.service, estimate: pending.estimate)
         }
@@ -759,12 +787,12 @@ public actor ListingJob {
             switch error {
             case .canceled: throw .canceledAfterCharge
             case .ended:
-                if let reservation, let spending = services.spending {
+                if !pending.isCostSettled, let reservation, let spending = services.spending {
                     await spending.settle(reservation, cost: Money(amount: 0, currency: "USD"))
                 }
                 try? services.catalog.removePending(taskID: pending.taskID)
             case .expired:
-                if let reservation, let spending = services.spending {
+                if !pending.isCostSettled, let reservation, let spending = services.spending {
                     await spending.settle(reservation, cost: pending.estimate)
                 }
                 try? services.catalog.removePending(taskID: pending.taskID)
@@ -772,33 +800,35 @@ public actor ListingJob {
             }
             throw .generation(error)
         }
-        if let reservation, let spending = services.spending {
-            await spending.settle(reservation, cost: generated.cost)
+        if !pending.isCostSettled {
+            if let reservation, let spending = services.spending {
+                await spending.settle(reservation, cost: generated.cost)
+            }
+            pending.chargedCost = generated.cost
+            try? services.catalog.addPending(pending)
         }
         let prepared: PreparedModelFile
         do {
             prepared = try await services.preparer.prepare(
                 file: generated.file, workFolder: workFolder.appending(path: "generated-levels-\(pending.taskID)"))
         } catch {
+            // Canceled, the failure says nothing about the model, which the next import downloads again.
+            if Task.isCancelled { throw .canceledAfterCharge }
             // Paid and downloaded but unusable: the record stays, marked settled, so the search stops at it rather
             // than offering to pay again, and discarding it charges nothing more.
-            var settledRecord = pending
-            settledRecord.settled = true
-            try? services.catalog.addPending(settledRecord)
+            pending.settled = true
+            try? services.catalog.addPending(pending)
             throw .modelUnusable(error.description)
         }
         let entry = try catalog(
             provenance: .generated(
-                service: generator.service, model: "v3.1-20260211", requestID: pending.taskID, cost: generated.cost,
-                at: now()),
+                service: generator.service, model: "v3.1-20260211", requestID: pending.taskID,
+                cost: pending.chargedCost ?? generated.cost, at: now()),
             working: prepared.working, full: prepared.full, frontTurn: generated.frontTurnDegrees,
             identifiers: pending.identifiers.compactMap(ProductIdentifier.init(key:)), name: pending.name,
             maker: pending.maker, productURL: pending.productURL, modelHand: pending.photoHand,
-            generationInput: pending.input)
-        try? services.catalog.removePending(taskID: pending.taskID)
-        if let id = pending.ledgerReservationID {
-            try? services.catalog.removePending(taskID: "unconfirmed-\(id.uuidString.lowercased())")
-        }
+            generationInput: pending.input, withPageDetails: isThisProducts(pending))
+        services.catalog.forgetPending(pending)
         return entry
     }
 
@@ -834,25 +864,29 @@ public actor ListingJob {
         return PriceSighting(price: price, seenAt: now(), pageURL: review?.listing.productURL ?? url.absoluteString)
     }
 
+    /// Adds a model to the catalog. Without `withPageDetails` the entry takes no size, price, photos or selection from
+    /// the page read, which may show another variant than the model's (decision 1614).
     private func catalog(
         provenance: CatalogProvenance, working: URL, full: URL?, frontTurn: Double,
         identifiers givenIdentifiers: [ProductIdentifier]? = nil, name givenName: String? = nil,
         maker givenMaker: String? = nil, productURL givenURL: String? = nil, modelHand: Handedness? = nil,
-        generationInput: GenerationInput? = nil
+        generationInput: GenerationInput? = nil, withPageDetails: Bool = true
     ) throws(ListingFailure) -> CatalogEntry {
         let proposal = review?.proposal
+        let details = withPageDetails ? review?.listing : nil
         var dimensions: ItemSize?
-        if let width = proposal?.width?.meters, let depth = proposal?.depth?.meters,
+        if withPageDetails, let width = proposal?.width?.meters, let depth = proposal?.depth?.meters,
             let height = proposal?.height?.meters
         {
             dimensions = ItemSize(width: width, depth: depth, height: height)
         }
         let draft = CatalogEntryDraft(
             identifiers: givenIdentifiers ?? identifiers, name: givenName ?? productName,
-            maker: givenMaker ?? proposal?.maker ?? review?.listing.maker, dimensions: dimensions, price: priceSighting,
+            maker: givenMaker ?? proposal?.maker ?? review?.listing.maker, dimensions: dimensions,
+            price: withPageDetails ? priceSighting : nil,
             productURL: givenURL ?? review?.listing.productURL ?? url.absoluteString,
-            photoURLs: (review?.listing.photos ?? []).map(\.absoluteString), provenance: provenance,
-            frontTurnDegrees: frontTurn, selection: review?.listing.selection, modelHand: modelHand,
+            photoURLs: (details?.photos ?? []).map(\.absoluteString), provenance: provenance,
+            frontTurnDegrees: frontTurn, selection: details?.selection, modelHand: modelHand,
             generationInput: generationInput)
         do {
             return try services.catalog.add(draft, workingModel: working, fullModel: full, photos: [])

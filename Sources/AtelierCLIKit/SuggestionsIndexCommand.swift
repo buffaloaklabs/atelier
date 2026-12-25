@@ -74,7 +74,8 @@ extension SuggestionsCommand {
                 call is a line in suggestions/passes/<date>-<source>/calls.jsonl; the ledger gets one entry per \
                 model per pass. A throttle waits 60 s, doubling to 960 s, and the third in a row at 960 s stops the \
                 pass; run it again to resume. pcc runs only through the signed CLI (`just suggestions …`). Exit 0 \
-                when it ends, finished or at --limit; 3 when throttled; 130 when interrupted; 2 on a usage error.
+                when it ends, finished or at --limit; 3 when throttled; 130 when interrupted, by you or because its \
+                source was removed or its terms became stricter meanwhile; 2 on a usage error.
                 """
         )
 
@@ -299,6 +300,7 @@ extension SuggestionsCommand {
             for model in summary.limitReached {
                 console.output("\(model) reached its usage limit; the models after it in its chain were asked instead.")
             }
+            if let withdrawn = summary.withdrawn { console.output(withdrawn) }
             if summary.photosFailed > 0 {
                 console.output("\(summary.photosFailed) photos did not download; those products were judged on text.")
             }
@@ -444,6 +446,14 @@ extension SuggestionsCommand {
             console.output(
                 "Judged under prompt version \(promptVersion): \(current) of \(furniture.count); \(stale) under "
                     + "another prompt or profile version; \(furniture.count - current - stale) not yet.")
+            // The judgments kept without a verdict for the personal profile (decision 1594).
+            let noPersonal = furniture.filter {
+                guard let line = judgments[$0.id], line.promptHash == hash else { return false }
+                return !line.unjudgedProfiles.isEmpty
+            }.count
+            if noPersonal > 0 {
+                console.output("  Without a verdict for your personal profile: \(noPersonal).")
+            }
             // Which model made each current judgment, a fallback judge's included (decision 1180).
             var currentByModel: [String: Int] = [:]
             for product in furniture {

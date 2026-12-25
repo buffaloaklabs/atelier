@@ -16,8 +16,8 @@ public struct ComparisonInput: Sendable {
 
 /// Every rule against every layout of a room: one row per rule in catalog order, one column per layout in the order
 /// given, each cell the rule's status, score and worst measured value on that layout (decision 263).
-public struct ComparisonTable: Sendable {
-    public struct Column: Sendable, Identifiable {
+public struct ComparisonTable: Sendable, Equatable {
+    public struct Column: Sendable, Equatable, Identifiable {
         /// The variant.
         public var id: String
         public var profileID: String?
@@ -58,7 +58,7 @@ public struct ComparisonTable: Sendable {
         }
     }
 
-    public struct Row: Sendable, Identifiable {
+    public struct Row: Sendable, Equatable, Identifiable {
         public var id: RuleID
         /// The rule's name for people (`DesignRule.name`).
         public var name: String
@@ -86,6 +86,22 @@ public struct ComparisonTable: Sendable {
             return (order[a.id] ?? left.offset) < (order[b.id] ?? right.offset)
         }.map(\.element)
         return sorted
+    }
+
+    /// The table with `other`'s columns after its own, `other` holding the same rules; a column already here is left as
+    /// it is.
+    public func adding(_ other: ComparisonTable) -> ComparisonTable {
+        let new = other.columns.indices.filter { index in
+            !columns.contains { $0.id == other.columns[index].id }
+        }
+        var table = self
+        table.columns += new.map { other.columns[$0] }
+        for index in table.rows.indices {
+            guard let row = other.rows.first(where: { $0.id == table.rows[index].id }) else { continue }
+            table.rows[index].cells += new.map { row.cells[$0] }
+            table.rows[index].spread = Comparison.spread(of: table.rows[index].cells)
+        }
+        return table
     }
 
     /// `report` of `column` keeping only `rule`'s findings and summary (validity and scores as in the full report),
@@ -150,7 +166,7 @@ public enum Comparison {
     }
 
     /// 1 when the cells' statuses differ, else the highest score less the lowest among the cells with one.
-    private static func spread(of cells: [ComparisonTable.Cell]) -> Double {
+    static func spread(of cells: [ComparisonTable.Cell]) -> Double {
         guard let first = cells.first else { return 0 }
         if cells.contains(where: { $0.status != first.status }) { return 1 }
         let scores = cells.compactMap(\.score)

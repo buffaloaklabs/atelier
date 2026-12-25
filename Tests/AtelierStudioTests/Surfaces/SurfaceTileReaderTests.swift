@@ -114,7 +114,7 @@ struct SurfaceTileReaderTests {
         let found = await reader(transport).candidates(
             for: page(["a", "b"]), reading: SurfacePageReading(product: .wallpaper))
         #expect(found.isEmpty)
-        #expect(TileText.noSwatch == "No swatch image downloaded. Drop the swatch file here.")
+        #expect(TileText.noSwatch == "No swatch image downloaded. Drop the swatch file here, or choose it.")
     }
 
     @Test func nothingIsRequestedButTheCandidates() async throws {

@@ -261,6 +261,25 @@ struct ShoppingListTests {
         #expect(list.markdown(timeZone: Self.utc).contains("| Data from Example Furniture |"))
     }
 
+    /// A row with one source's name and another's size owes both credits, as a proposal and as the nearest product.
+    @Test func bothSourcesOfARowAreCredited() throws {
+        let registry = SourceRegistry.load(
+            store: try SourceRegistryTests.store([
+                "example-furniture/2026-12-01.catalog.jsonl":
+                    SourceRegistryTests.header(source: "example-furniture", attribution: "Data from Example Furniture"),
+                "example-credit/2026-12-01.catalog.jsonl":
+                    SourceRegistryTests.header(source: "example-credit", attribution: "Example Co."),
+            ]))
+        let rug = try #require(SuggestionSizeVariantTests.sharedRug("example-credit", otherExpiresAt: nil).first)
+        let shown = rug.presenting(try #require(rug.variants?.last))
+        let plan = Self.plan(extraRows: [Self.proposalRow(["rug-2"], shown), Self.nearestRow(shown)])
+        let list = ShoppingList.make(
+            plan: plan, roomSlug: "living-rect", variant: "good", registry: registry, now: Self.now)
+        let both = "Example Co. · Data from Example Furniture"
+        #expect(list.lines.first { $0.itemIDs == ["rug-2"] }?.credit == both)
+        #expect(list.lines.first { $0.itemIDs == ["table-lamp-1"] }?.note?.hasSuffix(" \(both)") == true)
+    }
+
     @Test func noAffiliateLinkIsWritten() throws {
         let list = try Self.list()
         #expect(list.lines.first { $0.itemIDs == ["rug-1"] }?.page == "https://shop.example.com/rug-a")

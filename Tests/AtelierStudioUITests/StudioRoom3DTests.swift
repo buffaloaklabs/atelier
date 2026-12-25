@@ -47,6 +47,22 @@
             _ = await model.apply(.move(itemID: "sofa-1", position: Vec2(x: sofa.x + step, z: sofa.z)))
         }
 
+        /// A wall, surface or ceiling item waits for a click on the plan, so the plan comes back for it, and showing the
+        /// room in 3D again gives the wait up (decision 1643).
+        @Test func addingAMountedItemPutsThePlanBack() async throws {
+            let (model, _) = await open()
+            model.showRoom3D()
+            await model.beginAdding(.wallArt)
+            #expect(!model.showsRoom3D)
+            #expect(model.pendingMountedKind == .wallArt)
+            model.showRoom3D()
+            #expect(model.showsRoom3D)
+            #expect(model.pendingMountedKind == nil)
+            // A floor item needs no click, so the 3D view stays.
+            await model.beginAdding(.plant)
+            #expect(model.showsRoom3D)
+        }
+
         @Test func theToggleShowsTheRoomIn3DAndPutsThePlanBack() async throws {
             let (model, _) = await open()
             #expect(!model.showsRoom3D)
@@ -286,7 +302,7 @@
         /// its first was drawn, still opens on that room (decision 1604).
         @Test func aNewRoomNeverOpensFromTheLastRoomsCamera() async throws {
             let view = SCNView(frame: NSRect(x: 0, y: 0, width: 200, height: 150))
-            let coordinator = RoomSceneCanvas.Coordinator()
+            let coordinator = RoomSceneCanvas.Coordinator(request: nil)
             let drawn = DrawnFiles()
             func show(_ room: (file: URL, key: StudioModel.Room3DRoomKey)) {
                 coordinator.show(
@@ -325,15 +341,29 @@
             model.showRoom3D()
             await model.waitForRoom3D()
             let scene = try #require(model.room3D.scene)
+            #expect(model.isDrawingRoom3D)
             let view = SCNView(frame: NSRect(x: 0, y: 0, width: 200, height: 150))
-            let coordinator = RoomSceneCanvas.Coordinator()
+            let coordinator = RoomSceneCanvas.Coordinator(request: nil)
             coordinator.show(
                 scene, in: view, loading: { model.room3DLoadingFile = $0 }, drawn: { model.room3DDrawnFile = $0 },
                 failed: { model.room3DLoadFailed($0) })
             await coordinator.loading?.value
             #expect(model.room3D.failure != nil)
+            #expect(!model.isDrawingRoom3D)
             #expect(model.room3DLoadingFile == nil)
             #expect(model.room3DDrawnFile == nil)
+        }
+
+        /// The spinner stays while the exported file waits to be loaded, not only while it is written (decision 1741).
+        @Test func theViewIsDrawingUntilTheSceneIsOnScreen() async throws {
+            let (model, _) = await open()
+            #expect(!model.isDrawingRoom3D)
+            model.showRoom3D()
+            await model.waitForRoom3D()
+            #expect(!model.room3D.isGenerating)
+            #expect(model.isDrawingRoom3D)
+            model.room3DDrawnFile = try #require(model.room3D.scene).file
+            #expect(!model.isDrawingRoom3D)
         }
 
         @Test func theLaunchFlagNeedsARoom() throws {

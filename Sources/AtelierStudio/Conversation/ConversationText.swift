@@ -423,6 +423,9 @@ public enum ConversationText {
     /// Why a proposal of an earlier layout cannot be shown or kept, on its card (decision 1214).
     public static let outOfDate = "Out of date: the layout has changed since this was proposed. Ask again."
 
+    /// On the card of a proposal whose layout or room is gone (decision 1651).
+    public static let layoutDeleted = "Its layout was deleted."
+
     /// Why Keep wrote nothing when its step was refused or left the layout invalid: "Nothing was kept. sofa-1 is locked.
     /// Unlock it first, or ask to unlock it." (decision 1214).
     public static func notKept(_ reason: String) -> String {

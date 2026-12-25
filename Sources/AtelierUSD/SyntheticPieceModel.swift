@@ -74,6 +74,8 @@ public enum SyntheticPieceModel {
         _ boxes: [Box], turnedBy yawDegrees: Double = 0, movedBy offset: SIMD3<Double> = .zero, texture: URL? = nil,
         splitRoots: Bool = false, textureOnMaterial: Bool = false, to url: URL
     ) throws {
+        USDWork.begin()
+        defer { USDWork.end() }
         let stage = USDStage()
         let looks: String
         let unit: Double

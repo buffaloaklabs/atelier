@@ -116,31 +116,6 @@ enum FurnitureFrame {
     }
 }
 
-/// Names features brought into a room `<kind>-<n>`, above every number any feature, reference or earlier room has used
-/// (decision 1054).
-struct FeatureNumbers {
-    private var highest: [FixedFeature.Kind: Int] = [:]
-
-    /// `usedIDs` are the IDs used besides those of the room's features, closets and openings: a door may be called
-    /// `closet-1`, and a feature's kind can be `closet`.
-    init(room: Room, usedIDs: Set<String> = []) {
-        let ids = usedIDs.union(room.fixedFeatures.map(\.id)).union((room.closets ?? []).map(\.id))
-            .union(room.openings.map(\.id))
-        for kind in FixedFeature.Kind.allCases {
-            highest[kind] = ids.compactMap { RoomCorrespondence.number(in: $0, kind: kind.rawValue) }.max() ?? 0
-        }
-    }
-
-    /// `feature` with the next ID of its kind.
-    mutating func named(_ feature: FixedFeature) -> FixedFeature {
-        let number = highest[feature.kind, default: 0] + 1
-        highest[feature.kind] = number
-        var feature = feature
-        feature.id = "\(feature.kind.rawValue)-\(number)"
-        return feature
-    }
-}
-
 /// The fixed objects of one MagicPlan room, read for a first import (decision 1374) or a room update (decision 1045).
 public struct FeatureReading: Sendable, Equatable {
     /// In the room's furniture order.

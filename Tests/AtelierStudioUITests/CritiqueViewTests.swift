@@ -67,7 +67,7 @@
             #expect(lines.contains("good · Keep · score 0.81"))
             #expect(lines.contains("no-lamps · Revise · 1 of 2 applied · score 0.70 → 0.73, kept"))
             // A failed review's line is Core's kind alone; its message, which can quote the critic, is set apart.
-            #expect(lines.contains("Failed: answer"))
+            #expect(lines.contains("Failed: unusable answer"))
             #expect(lines.contains("Refused: Made-up refusal.") && lines.contains("Not applied: Made-up reason."))
             // Every number shown outside "The critic's words" is a count or a score from the summary's Core fields,
             // or the saved name's date: none of the rationales' "2", "30" or "9".

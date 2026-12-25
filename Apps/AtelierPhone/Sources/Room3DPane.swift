@@ -52,6 +52,19 @@ struct Room3DPane: View {
         .accessibilityElement()
         .accessibilityLabel(model.open.map { "\($0.name) in 3D" } ?? "The room in 3D")
         .accessibilityValue(model.open?.spokenSummary ?? "")
+        .reachable(
+            zoom: { closer in
+                view.move { $0.zoom(by: closer ? PlanZoom.stepScale : 1 / PlanZoom.stepScale) }
+            },
+            fit: { view.frame() }
+        )
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: view.move { $0.step(right: true) }
+            case .decrement: view.move { $0.step(right: false) }
+            @unknown default: break
+            }
+        }
         .overlay { status }
         .overlay(alignment: .topTrailing) { notes }
     }
