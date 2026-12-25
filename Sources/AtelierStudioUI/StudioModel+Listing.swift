@@ -671,6 +671,23 @@
 
         // MARK: Decisions
 
+        /// Whether the open import's search stopped at something that may be fixed by now (decision 1823).
+        var canLookAgain: Bool {
+            guard let sheet = listingSheet, case .review(_, let search?) = sheet.phase else { return false }
+            return listingJobs[sheet.id] != nil && !isStoppingToQuit && ListingJob.mayFindMore(search)
+        }
+
+        /// Look Again: the search run again for the open import, which may offer a generation and never starts one
+        /// (decision 1823).
+        func lookForModelAgain() {
+            guard canLookAgain, let id = openListingRowID else { return }
+            updateListingRow(id) {
+                $0.problem = nil
+                $0.phase = .findingModel("Looking again…")
+            }
+            runListing(id) { studio in await studio.searchListing(id) }
+        }
+
         /// Takes the catalog's entry from the same page as this product's model, as the owner judged it the same; its
         /// identifiers are not merged (decision 453).
         func useSamePageEntry() {

@@ -273,5 +273,64 @@
             #expect(generator.submitCount == submitted + 1)
             #expect(model.listingRow(id).map(model.importStatus) == .needsYou(.readyToPlace))
         }
+
+        // MARK: The search (decision 1823)
+
+        /// Photos that could not be downloaded, as when the network dropped after the page was read, are downloaded
+        /// again by Look Again, which makes the offer the first search could not.
+        @Test func photosThatCouldNotBeDownloadedAreLookedForAgain() async throws {
+            let scripted = try scripted()
+            var services = scripted.services
+            let transport = UnreachableUntilOpened(inner: services.transport)
+            services.transport = transport
+            let model = model(services)
+            let id = try #require(model.startListing(url: Self.chair))
+            await model.waitForListing()
+            model.openListingRow(id)
+            guard case .review(_, let search?)? = model.listingSheet?.phase, case .none(let reason) = search.result
+            else {
+                Issue.record("expected no model, got \(String(describing: model.listingSheet?.phase))")
+                return
+            }
+            #expect(reason == ListingJob.noPhotoReason && model.canLookAgain)
+            transport.open()
+            model.lookForModelAgain()
+            #expect(!model.canLookAgain)
+            await model.waitForListing()
+            #expect(model.listingRow(id).map(model.importStatus) == .needsYou(.choosePhoto))
+            #expect(scripted.generator?.submitCount == 0 && scripted.spending.reservations == 0)
+        }
+
+        /// Looking again helps only where the search could not reach something.
+        @Test func onlyASearchThatMayFindMoreIsRunAgain() {
+            func search(_ reason: String) -> ModelSearch { ModelSearch(result: .none(reason: reason), notes: []) }
+            #expect(ListingJob.mayFindMore(search(ListingJob.noPhotoReason)))
+            #expect(ListingJob.mayFindMore(search(ListingJob.noSpendReason)))
+            #expect(ListingJob.mayFindMore(search(ListingJob.noArtPhotoReason)))
+            #expect(!ListingJob.mayFindMore(search(ListingJob.noArtPhotoListedReason)))
+            #expect(!ListingJob.mayFindMore(search("Generating a model is not available.")))
+        }
+
+        /// No download arrives until `open`.
+        private final class UnreachableUntilOpened: HTTPTransport {
+            private let isOpen = Mutex(false)
+            let inner: any HTTPTransport
+
+            init(inner: any HTTPTransport) { self.inner = inner }
+
+            func open() { isOpen.withLock { $0 = true } }
+
+            func data(for request: HTTPRequest) async throws(TransportError) -> HTTPResponse {
+                guard isOpen.withLock({ $0 }) else { throw .unreachable("made-up: no connection") }
+                return try await inner.data(for: request)
+            }
+
+            func download(
+                _ url: URL, to file: URL, maximumBytes: Int64, progress: @escaping @Sendable (Double) -> Void
+            ) async throws(TransportError) {
+                guard isOpen.withLock({ $0 }) else { throw .unreachable("made-up: no connection") }
+                try await inner.download(url, to: file, maximumBytes: maximumBytes, progress: progress)
+            }
+        }
     }
 #endif

@@ -492,10 +492,10 @@ public actor ListingJob {
         progress("Downloading the photos…")
         let downloaded = await download(photos: photos)
         guard !downloaded.isEmpty else {
-            return ModelSearch(result: .none(reason: "None of the page's photos could be downloaded."), notes: notes)
+            return ModelSearch(result: .none(reason: Self.noPhotoReason), notes: notes)
         }
         guard let offer = await makeOffer(downloaded) else {
-            return ModelSearch(result: .none(reason: "This month's spend could not be read."), notes: notes)
+            return ModelSearch(result: .none(reason: Self.noSpendReason), notes: notes)
         }
         return ModelSearch(result: .offerGeneration(offer), notes: notes)
     }
@@ -509,6 +509,18 @@ public actor ListingJob {
         let downloaded = await download(photos: photos)
         if !downloaded.isEmpty { return ModelSearch(result: .wallArt(photos: downloaded), notes: []) }
         return ModelSearch(result: .none(reason: Self.noArtPhotoReason), notes: [])
+    }
+
+    /// Why a search made no offer: none of the page's photos could be downloaded.
+    static let noPhotoReason = "None of the page's photos could be downloaded."
+    /// Why a search made no offer: the ledger could not be read, so nothing may be spent.
+    static let noSpendReason = "This month's spend could not be read."
+
+    /// Whether looking again may find what the search did not, once what stopped it is fixed: the photos or the month's
+    /// spend could not be reached, where a page with no photos stays one (decision 1823).
+    public static func mayFindMore(_ search: ModelSearch) -> Bool {
+        guard case .none(let reason) = search.result else { return false }
+        return [noPhotoReason, noSpendReason, noArtPhotoReason].contains(reason)
     }
 
     /// Why a wall art search found no photo: none of the page's could be downloaded.
