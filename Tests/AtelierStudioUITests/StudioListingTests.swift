@@ -939,6 +939,8 @@
                 return
             }
             #expect(offer.photos.count == 2 && model.canTakeListingAsWallArt)
+            // Opening the offer reads the month again (decision 1820); what follows reads nothing more.
+            await model.listingMonthTask?.value
             let calls = setup.spending.calls
             let requests = setup.transport.requests.count
             model.takeListingAsWallArt()
