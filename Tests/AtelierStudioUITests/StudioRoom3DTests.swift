@@ -341,6 +341,7 @@
             model.showRoom3D()
             await model.waitForRoom3D()
             let scene = try #require(model.room3D.scene)
+            #expect(model.isDrawingRoom3D)
             let view = SCNView(frame: NSRect(x: 0, y: 0, width: 200, height: 150))
             let coordinator = RoomSceneCanvas.Coordinator(request: nil)
             coordinator.show(
@@ -348,8 +349,21 @@
                 failed: { model.room3DLoadFailed($0) })
             await coordinator.loading?.value
             #expect(model.room3D.failure != nil)
+            #expect(!model.isDrawingRoom3D)
             #expect(model.room3DLoadingFile == nil)
             #expect(model.room3DDrawnFile == nil)
+        }
+
+        /// The spinner stays while the exported file waits to be loaded, not only while it is written (decision 1741).
+        @Test func theViewIsDrawingUntilTheSceneIsOnScreen() async throws {
+            let (model, _) = await open()
+            #expect(!model.isDrawingRoom3D)
+            model.showRoom3D()
+            await model.waitForRoom3D()
+            #expect(!model.room3D.isGenerating)
+            #expect(model.isDrawingRoom3D)
+            model.room3DDrawnFile = try #require(model.room3D.scene).file
+            #expect(!model.isDrawingRoom3D)
         }
 
         @Test func theLaunchFlagNeedsARoom() throws {
