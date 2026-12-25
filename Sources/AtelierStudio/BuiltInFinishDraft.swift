@@ -74,6 +74,15 @@ public struct BuiltInFinishDraft: Sendable, Equatable {
         isCleared = true
     }
 
+    /// Takes `room`, read again after another writer's change (decision 1850): a finish the owner entered, or a Clear
+    /// they chose, stays; otherwise the scope's own is loaded again. Whether something of the owner's stayed.
+    public mutating func takeFreshRoom(_ room: Room) -> Bool {
+        guard !isEdited, !isCleared, form == nil || form?.original != nil else { return true }
+        turn += 1
+        load(from: room)
+        return false
+    }
+
     /// Set a Finish: an empty form.
     public mutating func setFinish() {
         form = FinishForm(nil)

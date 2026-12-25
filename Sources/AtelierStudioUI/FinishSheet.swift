@@ -67,49 +67,36 @@
         let model: StudioModel
         let state: FinishSheetState
         let room: Room
-        /// What the sheet starts from: the room's finishes or the layout's proposal.
-        let start: RoomSurfaces?
-        @State private var floor: FinishForm?
-        @State private var walls: FinishForm?
-        @State private var own: [String: FinishForm]
         @Environment(\.studioColors) private var colors
 
-        init(model: StudioModel, state: FinishSheetState, room: Room, start: RoomSurfaces?) {
-            self.model = model
-            self.state = state
-            self.room = room
-            self.start = start
-            let forms = FinishSheet.initialForms(start: start, state: state)
-            _floor = State(initialValue: forms.floor)
-            _walls = State(initialValue: forms.walls)
-            var own: [String: FinishForm] = [:]
-            for entry in start?.wallFinishes ?? [] { own[entry.wallID] = FinishForm(entry.finish) }
-            _own = State(initialValue: own)
+        /// What the sheet starts from: the room's finishes or the layout's proposal.
+        private var start: RoomSurfaces? { state.start }
+
+        /// The sheet's state as it stands; the forms are in it so a save that does not land keeps them (decision 1848).
+        private var current: FinishSheetState {
+            model.finishSheet.flatMap { $0.id == state.id ? $0 : nil } ?? state
         }
 
-        /// The floor's and the walls' forms as the sheet opens, over `start`. Opened from a page sent from Safari
-        /// (decision 1191), or to read `--surface-page`'s page (decision 1192), the sheet's surface has a form for the
-        /// tile area to propose into, empty when it had no finish, of the kind the page reads as
-        /// (`FinishSheetState.formKind`); the other surface's is left as it was.
-        static func initialForms(
-            start: RoomSurfaces?, state: FinishSheetState
-        ) -> (floor: FinishForm?, walls: FinishForm?) {
-            var floor = start?.floor.map { FinishForm($0) }
-            var walls = start?.walls.map { FinishForm($0) }
-            guard state.sentPageID != nil || state.surfacePageAddress != nil, let product = state.sentPageProduct
-            else { return (floor, walls) }
-            switch state.surface {
-            case .floor:
-                var form = floor ?? FinishForm(nil)
-                form.kind = FinishSheetState.formKind(for: product, current: form.kind)
-                floor = form
-            case .walls:
-                var form = walls ?? FinishForm(nil)
-                form.kind = FinishSheetState.formKind(for: product, current: form.kind)
-                walls = form
-            case .builtIns: break
-            }
-            return (floor, walls)
+        private var floor: FinishForm? {
+            get { current.draft.floor }
+            nonmutating set { change { $0.floor = newValue } }
+        }
+
+        private var walls: FinishForm? {
+            get { current.draft.walls }
+            nonmutating set { change { $0.walls = newValue } }
+        }
+
+        private var own: [String: FinishForm] {
+            get { current.draft.own }
+            nonmutating set { change { $0.own = newValue } }
+        }
+
+        /// Changes the forms; a sheet closed since takes nothing.
+        private func change(_ change: (inout SurfaceFinishDraft) -> Void) {
+            guard model.finishSheet?.id == state.id, var draft = model.finishSheet?.draft else { return }
+            change(&draft)
+            model.finishSheet?.draft = draft
         }
 
         /// The surfaces the forms make, the walls' entries in the room's wall order; `nil` when nothing is set. The
@@ -137,32 +124,35 @@
             }
         }
 
-        private var result: Result<RoomSurfaces?, FinishSheetError> {
+        /// What Save writes for the floor's or the walls' sheet: the forms' finishes, the other surface as the sheet's
+        /// `start` has it. A built-in's finish is saved apart, so only a mistake in its form shows here.
+        static func result(of state: FinishSheetState, room: Room) -> Result<RoomSurfaces?, FinishSheetError> {
+            let draft = state.draft
+            var kept = state.start ?? RoomSurfaces()
             switch state.surface {
             case .floor:
-                // The floor sheet keeps the walls as they are.
-                var kept = start
-                return FinishSheet.surfaces(floor: floor, walls: nil, own: [:], room: room).map { made in
-                    if kept == nil { kept = RoomSurfaces() }
-                    kept?.floor = made?.floor
-                    return kept.flatMap { $0.isEmpty ? nil : $0 }
+                return surfaces(floor: draft.floor, walls: nil, own: [:], room: room).map { made in
+                    kept.floor = made?.floor
+                    return kept.isEmpty ? nil : kept
                 }
             case .walls:
-                var kept = start
-                return FinishSheet.surfaces(floor: nil, walls: walls, own: own, room: room).map { made in
-                    if kept == nil { kept = RoomSurfaces() }
-                    kept?.walls = made?.walls
-                    kept?.wallFinishes = made?.wallFinishes ?? []
-                    return kept.flatMap { $0.isEmpty ? nil : $0 }
+                return surfaces(floor: nil, walls: draft.walls, own: draft.own, room: room).map { made in
+                    kept.walls = made?.walls
+                    kept.wallFinishes = made?.wallFinishes ?? []
+                    return kept.isEmpty ? nil : kept
                 }
             case .builtIns:
-                // Its finish is saved apart from the surfaces; only a mistake in its form shows here.
-                guard let builtIn = state.builtIn else { return .success(start) }
-                return builtIn.finish().map { _ in start }.mapError { FinishSheetError(row: title, error: $0) }
+                guard let builtIn = state.builtIn else { return .success(state.start) }
+                return builtIn.finish().map { _ in state.start }
+                    .mapError { FinishSheetError(row: title(of: state), error: $0) }
             }
         }
 
-        private var title: String {
+        private var result: Result<RoomSurfaces?, FinishSheetError> { FinishSheet.result(of: current, room: room) }
+
+        private var title: String { FinishSheet.title(of: state) }
+
+        private static func title(of state: FinishSheetState) -> String {
             switch (state.target, state.surface) {
             case (.room, .floor): "Floor"
             case (.room, .walls): "Walls"
@@ -186,14 +176,14 @@
                     switch state.surface {
                     case .floor: EmptyView()
                     case .walls: wallList
-                    case .builtIns: scopeList
+                    case .builtIns: scopeList.disabled(state.isSaving)
                     }
                     // The tile area makes the editor taller than a window: it scrolls past `maximumEditorHeight`, the
                     // walls' list staying put, so Save and Cancel stay on screen (decision 1192). The padding leaves
                     // room for a scroller beside the editor.
                     ScrollView(.vertical) {
                         // The points around it keep a field's border and focus ring from being cut off.
-                        editor.frame(width: 330, alignment: .topLeading)
+                        editor.disabled(state.isSaving).frame(width: 330, alignment: .topLeading)
                             .padding(.vertical, 2)
                             .padding(.leading, 2)
                             .padding(.trailing, 16)
@@ -212,36 +202,30 @@
                         .foregroundStyle(colors.hard)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                HStack {
-                    Spacer()
-                    Button("Cancel", role: .cancel) { model.closeFinishSheet() }
-                        .keyboardShortcut(.cancelAction)
-                    Button("Save", action: save)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(!canSave)
-                }
+                KeptSheetButtons(
+                    isSaving: state.isSaving, refusal: state.refusal, canSave: canSave,
+                    cancel: { model.dismissFinishSheet() }, save: { model.saveOpenFinishSheet() })
             }
+            .frame(width: width, alignment: .topLeading)
             .padding(20)
+            .interactiveDismissDisabled(state.isSaving)
             // However the sheet goes, a page its tile area read leaves no files behind (decision 1190).
             .onDisappear { model.discardSurfaceReadInBackground() }
+        }
+
+        /// The width of the editor with the list beside it, so a refusal wraps rather than widening the sheet.
+        private var width: CGFloat {
+            switch state.surface {
+            case .floor: 348
+            case .walls: 582
+            case .builtIns: 642
+            }
         }
 
         private var canSave: Bool {
             guard case .success = result else { return false }
             guard case .builtIns = state.surface else { return true }
             return state.builtIn?.save(in: room) != nil
-        }
-
-        /// Closes the sheet and writes its finishes; a page sent from Safari whose tile they hold leaves the waiting
-        /// list then (decision 1191).
-        private func save() {
-            guard case .success(let surfaces) = result else { return }
-            guard case .builtIns = state.surface else {
-                model.saveFinishSheet(surfaces)
-                return
-            }
-            guard let save = state.builtIn?.save(in: room) else { return }
-            Task { await model.saveBuiltInFinish(save.finish, scope: save.scope) }
         }
 
         // MARK: The walls' list
@@ -410,10 +394,10 @@
         /// The form the selected row edits, and what to do when it has none.
         private var editedForm: Binding<FinishForm?> {
             switch state.surface {
-            case .floor: return $floor
+            case .floor: return Binding(get: { floor }, set: { floor = $0 })
             case .walls:
                 let key = model.finishSheet?.selectedWallID
-                guard let key else { return $walls }
+                guard let key else { return Binding(get: { walls }, set: { walls = $0 }) }
                 return Binding(get: { own[key] }, set: { own[key] = $0 })
             case .builtIns: return model.builtInForm(for: (model.finishSheet ?? state).ticket(row: nil))
             }

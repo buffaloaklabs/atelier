@@ -73,25 +73,29 @@
             finishSheet?.sentPageTiles[id, default: []].insert(image)
         }
 
-        /// The sheet's Save: closes the sheet at once, then writes `surfaces` as the room's finishes or the layout's
-        /// proposal, and removes every sent page a tiled image was stored from in the sheet when the finishes now hold
-        /// one of those images. A write refused or overtaken leaves the finishes without the image, so its page stays
-        /// waiting; so does a room, or for a proposal a layout, changed while the write ran, whose finishes are not the
-        /// ones written. The task is returned so a caller or a test can wait for it.
+        /// The sheet's Save: writes `surfaces` as the room's finishes or the layout's proposal, with the sheet up until
+        /// that has succeeded (decision 1848), and then removes every sent page a tiled image was stored from in the
+        /// sheet when the finishes now hold one of those images. A write refused or overtaken keeps the sheet, and its
+        /// pages waiting; so does a room, or for a proposal a layout, left while the write ran. The task is returned so
+        /// a caller or a test can wait for it; `nil`, and nothing done, while a save runs.
         @discardableResult
         func saveFinishSheet(_ surfaces: RoomSurfaces?) -> Task<Void, Never>? {
-            guard let state = finishSheet else { return nil }
-            closeFinishSheet()
+            guard let state = finishSheet, !state.isSaving else { return nil }
+            finishSheet?.isSaving = true
+            finishSheet?.refusal = nil
             let room = selectedRoom
             let variant = activeVariant
             return Task {
+                let save: HouseSave
                 switch state.target {
-                case .room: await setRoomSurfaces(surfaces, replacing: state.start)
-                case .layout: await setProposedSurfaces(surfaces, replacing: state.start)
+                case .room: save = await attemptRoomSurfaces(surfaces, replacing: state.start, forSheet: true)
+                case .layout: save = await attemptProposedSurfaces(surfaces, replacing: state.start, rereading: true)
                 }
-                guard selectedRoom == room, state.target == .room || activeVariant == variant else { return }
-                let saved = state.target == .room ? roomSurfaces : proposedSurfaces
-                finishSentPages(Self.sentPages(state.sentPageTiles, heldBy: saved))
+                if case .saved = save, selectedRoom == room, state.target == .room || activeVariant == variant {
+                    let saved = state.target == .room ? roomSurfaces : proposedSurfaces
+                    finishSentPages(Self.sentPages(state.sentPageTiles, heldBy: saved))
+                }
+                landFinishSheet(save, sheet: state.id)
             }
         }
 

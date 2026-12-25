@@ -15,19 +15,19 @@
         let state: CoveringSheetState
         let room: Room
         let opening: Opening
-        @State private var form: LayeredCoveringForm?
         @State private var photoProblem: String?
         @State private var isTargeted = false
         @Environment(\.studioColors) private var colors
 
-        init(model: StudioModel, state: CoveringSheetState, room: Room, opening: Opening) {
-            self.model = model
-            self.state = state
-            self.room = room
-            self.opening = opening
-            let current = state.start?.first { $0.openingID == state.openingID }
-            _form = State(
-                initialValue: current.map { LayeredCoveringForm(covering: $0.covering, over: $0.over) })
+        /// The fields as they stand, in the sheet's state so a save that does not land keeps them (decision 1848); a sheet
+        /// closed since takes nothing.
+        private var form: LayeredCoveringForm? {
+            get { current.form }
+            nonmutating set { if model.coveringSheet?.id == state.id { model.coveringSheet?.form = newValue } }
+        }
+
+        private var current: CoveringSheetState {
+            model.coveringSheet.flatMap { $0.id == state.id ? $0 : nil } ?? state
         }
 
         /// Replaces or removes `openingID`'s entry in `start`, keeping entries in `room.openings` order and returning
@@ -76,7 +76,7 @@
                 // A profile's note, the matches and a drapery make the fields taller than a window: they scroll, as the
                 // finish sheet's do, so Save and Cancel stay on screen (decision 1556).
                 ScrollView(.vertical) {
-                    editor.frame(width: 384, alignment: .topLeading)
+                    editor.disabled(state.isSaving).frame(width: 384, alignment: .topLeading)
                         .padding(.vertical, 2)
                         .padding(.leading, 2)
                         .padding(.trailing, 14)
@@ -91,17 +91,13 @@
                         .foregroundStyle(colors.hard)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                HStack {
-                    Spacer()
-                    Button("Cancel", role: .cancel) { model.closeCoveringSheet() }
-                        .keyboardShortcut(.cancelAction)
-                    Button("Save", action: save)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(!canSave)
-                }
+                KeptSheetButtons(
+                    isSaving: state.isSaving, refusal: state.refusal, canSave: canSave,
+                    cancel: { model.dismissCoveringSheet() }, save: { model.saveOpenCoveringSheet() })
             }
             .padding(20)
             .frame(width: 440, alignment: .topLeading)
+            .interactiveDismissDisabled(state.isSaving)
         }
 
         @ViewBuilder private var editor: some View {
@@ -393,19 +389,37 @@
                 // The fields' column, which the note would run past.
                 .frame(maxWidth: 290, alignment: .leading)
         }
+    }
 
-        private func save() {
-            guard case .success(let layers) = result else { return }
-            let updated = CoveringSheet.updatedCoverings(
-                in: state.start, for: state.openingID, to: layers?.covering, over: layers?.over, room: room)
-            let target = state.target
-            let start = state.start
-            model.closeCoveringSheet()
-            Task {
-                switch target {
-                case .room: await model.setRoomCoverings(updated, replacing: start)
-                case .layout: await model.setProposedCoverings(updated, replacing: start)
+    /// A kept sheet's last lines (decision 1848): why its last save was not written, then Cancel and Save, both off while
+    /// a save runs.
+    struct KeptSheetButtons: View {
+        let isSaving: Bool
+        let refusal: String?
+        let canSave: Bool
+        let cancel: () -> Void
+        let save: () -> Void
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            if let refusal {
+                Label(refusal, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(colors.hard)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                if isSaving {
+                    ProgressView().controlSize(.small)
+                    Text("Saving…").font(.caption).foregroundStyle(colors.secondaryText)
                 }
+                Spacer()
+                Button("Cancel", role: .cancel, action: cancel)
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(isSaving)
+                Button("Save", action: save)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!canSave || isSaving)
             }
         }
     }

@@ -167,7 +167,7 @@
                     if let state = model.finishSheet {
                         if let room = model.session?.room.room {
                             // Another sheet opened in this one's place starts with forms of its own.
-                            FinishSheet(model: model, state: state, room: room, start: state.start).id(state.id)
+                            FinishSheet(model: model, state: state, room: room).id(state.id)
                         } else {
                             // The layout closed under the sheet: say so, with a way out (decision 768).
                             FinishSheetGone(model: model)
@@ -180,7 +180,7 @@
                 Color.clear.sheet(isPresented: coveringSheetPresented) {
                     if let state = model.coveringSheet {
                         if let room = model.session?.room.room, let opening = room.opening(state.openingID) {
-                            CoveringSheet(model: model, state: state, room: room, opening: opening)
+                            CoveringSheet(model: model, state: state, room: room, opening: opening).id(state.id)
                         } else {
                             CoveringSheetGone(model: model)
                         }
@@ -248,7 +248,7 @@
         }
 
         private var finishSheetPresented: Binding<Bool> {
-            Binding(get: { model.finishSheet != nil }, set: { if !$0 { model.closeFinishSheet() } })
+            Binding(get: { model.finishSheet != nil }, set: { if !$0 { model.dismissFinishSheet() } })
         }
 
         private var roomUpdatePresented: Binding<Bool> {
@@ -272,7 +272,7 @@
         }
 
         private var coveringSheetPresented: Binding<Bool> {
-            Binding(get: { model.coveringSheet != nil }, set: { if !$0 { model.closeCoveringSheet() } })
+            Binding(get: { model.coveringSheet != nil }, set: { if !$0 { model.dismissCoveringSheet() } })
         }
 
         private var renameHousePresented: Binding<Bool> {

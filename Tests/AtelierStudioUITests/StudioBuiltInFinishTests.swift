@@ -114,9 +114,10 @@
             let theirs = try change { $0.fixedFeatures.removeAll { $0.id == "baseCabinet-4" } }
             await model.saveBuiltInFinish(sage, scope: scope)
             #expect(
-                model.notice?.message
+                model.finishSheet?.refusal
                     == "Updated from another Mac. The base cabinet baseCabinet-4 is no longer in this room, so the "
-                    + "finish was not saved.")
+                    + "finish was not saved. The sheet now shows the finishes as they are there.")
+            #expect(model.notice == nil)
             #expect(try house.store(forRoom: "dining-cabinets").room() == theirs)
             #expect(model.session?.room.room == theirs)
         }
@@ -131,10 +132,11 @@
                 room.fixedFeatures[index].bodyFinish = nil
             }
             await model.saveBuiltInFinish(sage, scope: scope)
-            #expect(model.notice?.message == StudioModel.finishesChangedElsewhere)
+            #expect(model.finishSheet?.refusal?.contains("The finishes changed there") == true)
+            #expect(model.notice == nil)
             #expect(try house.store(forRoom: "dining-cabinets").room() == theirs)
 
-            model.notice = nil
+            model.closeFinishSheet()
             model.openBuiltInFinishSheet(row: try row("island", in: model))
             scope = try openScope(model)
             _ = try change { $0.fixedFeatures.removeAll { $0.id == "tallCabinet-1" } }
@@ -148,7 +150,7 @@
             let model = try await open()
             let room = try #require(model.session?.room.room)
             func offersImage(_ state: FinishSheetState) -> Bool {
-                FinishSheet(model: model, state: state, room: room, start: nil).offersImage
+                FinishSheet(model: model, state: state, room: room).offersImage
             }
             model.openBuiltInFinishSheet(row: try row("baseCabinet", in: model))
             let state = try #require(model.finishSheet)
@@ -327,7 +329,7 @@
             model.finishSheet?.startFeatures[index].bodyFinish = sage
             let before = try house.store(forRoom: "dining-cabinets").room()
             await model.saveBuiltInFinish(nil, scope: scope)
-            #expect(model.notice?.message == StudioModel.finishesChangedElsewhere)
+            #expect(model.finishSheet?.refusal?.contains("The finishes changed there") == true)
             #expect(try house.store(forRoom: "dining-cabinets").room() == before)
         }
 

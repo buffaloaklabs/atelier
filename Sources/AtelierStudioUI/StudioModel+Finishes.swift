@@ -33,13 +33,94 @@
         var sentPageTiles: [UUID: Set<SurfaceImage>] = [:]
         /// A Nix reading's image the sheet's form reads as it shows, as `--nix-reading` asks (decision 859); taken once.
         var nixImage: SurfaceImageSource?
-        /// The finishes the sheet opened over, the room's or the layout's: Save refuses when they changed meanwhile.
+        /// The finishes the sheet opened over, the room's or the layout's, or was last moved over (`takeFresh`): Save
+        /// writes nothing when they changed meanwhile.
         var start: RoomSurfaces?
+        /// The floor's and the walls' forms once one was changed; until then they are `initialDraft`.
+        private var edited: SurfaceFinishDraft?
+        /// The floor's and the walls' forms as they stand (decision 1848).
+        var draft: SurfaceFinishDraft {
+            get { edited ?? initialDraft }
+            set { if newValue != draft { edited = newValue } }
+        }
+        /// Whether a Save's write is under way: the sheet stays up, with its fields and buttons off (decision 1848).
+        var isSaving = false
+        /// Why the last Save was not written, until the next one.
+        var refusal: String?
         /// The built-ins' scope, which the plan highlights, and their form.
         var builtIn: BuiltInFinishDraft?
-        /// The room's features a built-in's sheet opened over: Save refuses when a finish of its scope changed
-        /// meanwhile or a feature of it is gone.
+        /// The room's features a built-in's sheet opened over, or was last moved over: Save writes nothing when a finish
+        /// of its scope changed meanwhile or a feature of it is gone.
         var startFeatures: [FixedFeature] = []
+
+        init(
+            id: UUID = UUID(), target: Target, surface: Surface, selectedWallID: String? = nil,
+            start: RoomSurfaces? = nil, builtIn: BuiltInFinishDraft? = nil, startFeatures: [FixedFeature] = []
+        ) {
+            self.id = id
+            self.target = target
+            self.surface = surface
+            self.selectedWallID = selectedWallID
+            self.start = start
+            self.builtIn = builtIn
+            self.startFeatures = startFeatures
+        }
+
+        /// The forms as the sheet opens, over `start`. Opened from a page sent from Safari (decision 1191), or to read
+        /// `--surface-page`'s page (decision 1192), the sheet's surface has a form for the tile area to propose into,
+        /// empty when it had no finish, of the kind the page reads as (`formKind`); the other surface's is left as it was.
+        var initialDraft: SurfaceFinishDraft {
+            var draft = SurfaceFinishDraft(start)
+            guard let product = sentPageProduct else { return draft }
+            func opened(_ form: FinishForm?) -> FinishForm {
+                var form = form ?? FinishForm(nil)
+                form.kind = FinishSheetState.formKind(for: product, current: form.kind)
+                return form
+            }
+            switch surface {
+            case .floor: draft.floor = opened(draft.floor)
+            case .walls: draft.walls = opened(draft.walls)
+            case .builtIns: break
+            }
+            return draft
+        }
+
+        /// Moves the sheet over `room` and `surfaces`, the finishes another writer left there, keeping what the owner
+        /// entered, and says what the next Save replaces (decisions 1849 and 1850); `words` when nothing the sheet is
+        /// about changed.
+        mutating func takeFresh(_ room: Room, surfaces: RoomSurfaces?, words: String) {
+            let changed = surfaces != start
+            switch surface {
+            case .floor, .walls:
+                var draft = draft
+                let rebase = draft.rebase(
+                    from: start, to: surfaces, part: surface == .floor ? .floor : .walls,
+                    wallIDs: room.walls.map(\.id))
+                start = surfaces
+                edited = draft
+                if let wall = selectedWallID, !room.walls.contains(where: { $0.id == wall }) { selectedWallID = nil }
+                refusal =
+                    changed || !rebase.dropped.isEmpty
+                    ? "\(StudioModel.updatedFromAnotherMac) \(KeptSheetText.finishes(rebase, changed: changed))" : words
+            case .builtIns:
+                let gone = startFeatures.filter { reached.contains($0.id) && room.placedFeature($0.id) == nil }
+                let features = room.allFixedFeatures
+                let isSame = startFeatures.allSatisfy {
+                    !reached.contains($0.id) || room.placedFeature($0.id)?.bodyFinish == $0.bodyFinish
+                }
+                startFeatures = features
+                let keepsYours = builtIn?.takeFreshRoom(room) ?? false
+                refusal =
+                    gone.isEmpty && isSame
+                    ? words
+                    : "\(StudioModel.updatedFromAnotherMac) "
+                        + KeptSheetText.builtIns(
+                            gone: gone, canSave: builtIn?.scope(in: room) != nil, keepsYours: keepsYours)
+            }
+        }
+
+        /// The features the last Save was for.
+        var reached: [String] = []
 
         /// The scope of a built-in's sheet in `room`; `nil` when it is gone and for any other surface.
         func scope(in room: Room) -> FeatureFinishScope? { builtIn?.scope(in: room) }
@@ -95,7 +176,7 @@
         func openFinishSheet(_ target: FinishSheetState.Target, _ surface: FinishSheetState.Surface) {
             guard canChangeFinishes else { return }
             finishSheet = FinishSheetState(
-                target: target, surface: surface, selectedWallID: nil,
+                target: target, surface: surface,
                 start: target == .room ? roomSurfaces : proposedSurfaces)
         }
 
@@ -129,7 +210,8 @@
                 startFeatures: room.allFixedFeatures)
         }
 
-        /// Closes the sheet, by Save, Cancel, Escape or the room or layout changing under it, and removes the files of
+        /// Closes the sheet, once its Save succeeded, by Cancel or Escape (`dismissFinishSheet`), or as another room or
+        /// layout is chosen, and removes the files of
         /// any page its tile area read, off the main actor (decision 1190).
         func closeFinishSheet() {
             finishSheet = nil
@@ -142,24 +224,44 @@
         /// is taken and the notice says so (decision 767). Otherwise `RoomAnswer.surfaces` is applied to the room on
         /// disk and written through `ProjectStore.replaceRoom` with a line naming the active variant, and every open
         /// layout of the room takes the room. A room changed between the read and the write is read again too; any
-        /// other refusal becomes the notice. Not on the undo stack.
+        /// other refusal becomes the notice. Not on the undo stack. The finish sheet's Save is `saveFinishSheet`, which
+        /// says the same in the sheet.
         func setRoomSurfaces(_ surfaces: RoomSurfaces?, replacing start: RoomSurfaces?) async {
-            await writeRoomFinish { stored in
-                stored.surfaces == start
+            let save = await attemptRoomSurfaces(surfaces, replacing: start)
+            if let words = save.noticeWords { notice = Notice(message: words) }
+        }
+
+        /// `setRoomSurfaces`, giving what it came to and leaving the notice alone.
+        /// With `forSheet`, a wall another writer took out of the room is a change of the room too, which the sheet takes.
+        func attemptRoomSurfaces(
+            _ surfaces: RoomSurfaces?, replacing start: RoomSurfaces?, forSheet: Bool = false
+        ) async -> HouseSave {
+            await attemptRoomFinish { stored in
+                let hasWalls =
+                    !forSheet
+                    || (surfaces?.wallFinishes ?? []).allSatisfy { entry in
+                        stored.walls.contains { $0.id == entry.wallID }
+                    }
+                return stored.surfaces == start && hasWalls
                     ? .answer(.surfaces(surfaces)) : .overtaken(notice: StudioModel.finishesChangedElsewhere)
             }
         }
 
-        /// The built-ins' Save (decision 1377): closes the sheet, then gives every body of `scope` `finish`, `nil` to
-        /// clear them, in one `featureFinishes` answer written as `setRoomSurfaces` writes its own, counters kept. When
-        /// the room on disk lacks a feature of the scope, or has given one another finish than the sheet opened over,
-        /// nothing is written, the room read is taken and the notice says which. Not on the undo stack.
+        /// The built-ins' Save (decision 1377): gives every body of `scope` `finish`, `nil` to clear them, in one
+        /// `featureFinishes` answer written as `setRoomSurfaces` writes its own, counters kept. When the room on disk
+        /// lacks a feature of the scope, or has given one another finish than the sheet opened over, nothing is written
+        /// and the room read is taken. The sheet closes when the write succeeded and otherwise says why (decision 1848);
+        /// with no sheet up the notice does. Not on the undo stack. Nothing while the sheet's save runs.
         func saveBuiltInFinish(_ finish: SurfaceFinish?, scope: FeatureFinishScope) async {
-            let opened = finishSheet?.startFeatures ?? []
+            let sheet = finishSheet
+            guard sheet?.isSaving != true else { return }
+            finishSheet?.isSaving = true
+            finishSheet?.refusal = nil
+            finishSheet?.reached = scope.featureIDs
+            let opened = sheet?.startFeatures ?? []
             let known = opened.isEmpty ? session?.room.room.allFixedFeatures ?? [] : opened
             let start = known.filter { scope.featureIDs.contains($0.id) }
-            if finishSheet != nil { closeFinishSheet() }
-            await writeRoomFinish { stored in
+            let save = await attemptRoomFinish { stored in
                 let gone = start.filter { stored.placedFeature($0.id) == nil }
                 guard gone.isEmpty else {
                     return .overtaken(notice: "\(StudioModel.updatedFromAnotherMac) \(BuiltInFinishes.gone(gone))")
@@ -168,6 +270,11 @@
                     return .overtaken(notice: StudioModel.finishesChangedElsewhere)
                 }
                 return BuiltInFinishes.answer(finish, for: scope, in: stored).map(FinishStep.answer) ?? .unchanged
+            }
+            if let sheet {
+                landFinishSheet(save, sheet: sheet.id)
+            } else if let words = save.noticeWords {
+                notice = Notice(message: words)
             }
         }
 
@@ -182,59 +289,14 @@
         /// Writes the answer `step` gives for the room on disk, as `setRoomSurfaces` says. A room read again after another
         /// Mac's change is given to `step` once more, for its words; `roomChangedElsewhere` when it has none.
         func writeRoomFinish(_ step: @escaping @Sendable (Room) -> FinishStep) async {
-            guard canChangeRoomType, !isWritingHouse, let slug = selectedRoom, let store = openRoom?.store else {
-                return
-            }
-            isWritingFinishes = true
-            defer { isWritingFinishes = false }
-            await waitForQueuedCommits()
-            guard openRoom?.slug == slug else { return }
-            let variant = activeVariant ?? "main"
-            let result = await Task.detached(priority: .userInitiated) { () -> FinishWrite in
-                do throws(ProjectStoreError) {
-                    let stored = try store.room()
-                    let answer: RoomAnswer
-                    switch step(stored) {
-                    case .answer(let made): answer = made
-                    case .unchanged: return .unchanged
-                    case .overtaken: return .changedElsewhere(try StudioModel.preparedRoom(in: store))
-                    }
-                    let answered: Room
-                    do {
-                        answered = try stored.answering(answer)
-                    } catch {
-                        return .refused(String(describing: error))
-                    }
-                    guard answered != stored else { return .unchanged }
-                    try store.replaceRoom(
-                        with: answered, expecting: stored,
-                        recording: HistoryEntry(
-                            timestamp: Date(), variant: variant, roomAnswer: answer, actor: .user))
-                    return .written(try StudioModel.preparedRoom(in: store))
-                } catch .roomChanged {
-                    return .changedElsewhere(try? StudioModel.preparedRoom(in: store))
-                } catch {
-                    return .refused(error.description)
-                }
-            }.value
-            switch result {
-            case .written(let prepared):
-                await roomChanged(to: prepared, slug: slug)
-            case .unchanged:
-                break
-            case .changedElsewhere(let prepared):
-                guard let prepared else {
-                    notice = Notice(message: StudioModel.roomUnreadableAfterChange)
-                    break
-                }
-                await roomChanged(to: prepared, slug: slug)
-                // The room can have changed in something else than what is being finished.
-                var words = StudioModel.roomChangedElsewhere
-                if case .overtaken(let said) = step(prepared.room) { words = said }
-                notice = Notice(message: words)
-            case .refused(let message):
-                notice = Notice(message: message)
-            }
+            if let words = await attemptRoomFinish(step).noticeWords { notice = Notice(message: words) }
+        }
+
+        private func attemptRoomFinish(_ step: @escaping @Sendable (Room) -> FinishStep) async -> HouseSave {
+            await attemptRoomAnswer(
+                isWriting: \.isWritingFinishes, whenRoomChanged: StudioModel.roomChangedElsewhere,
+                whenUnreadable: StudioModel.roomUnreadableAfterChange, whenInvalid: KeptSheetText.finishDoesNotFit, step
+            )
         }
 
         /// The words shown when finishes changed on another Mac while the sheet was up, so the change was not saved.
@@ -249,14 +311,6 @@
         /// The same when the changed room cannot be read.
         nonisolated static let roomUnreadableAfterChange =
             "The room changed elsewhere and cannot be read now, so your finish was not saved."
-
-        /// What a room finish's write came to.
-        enum FinishWrite: Sendable {
-            case written(PreparedRoom)
-            case unchanged
-            case changedElsewhere(PreparedRoom?)
-            case refused(String)
-        }
 
         /// The room in `store`, validated and prepared.
         nonisolated static func preparedRoom(in store: ProjectStore) throws(ProjectStoreError) -> PreparedRoom {
@@ -274,19 +328,22 @@
         /// `start` is the proposal the change was made over: when the layout holds another by the change's turn, read
         /// again from another Mac's change meanwhile, nothing is changed and the notice says so (decision 767).
         func setProposedSurfaces(_ surfaces: RoomSurfaces?, replacing start: RoomSurfaces?) async {
-            guard canChangeRoomType else { return }
-            await waitForQueuedCommits()
-            guard canChangeRoomType, let current = session else { return }
-            guard current.layout.proposedSurfaces == start?.nonEmptyProposal else {
-                notice = Notice(message: StudioModel.finishesChangedElsewhere)
-                return
-            }
+            let save = await attemptProposedSurfaces(surfaces, replacing: start, rereading: false)
+            if let words = save.noticeWords { notice = Notice(message: words) }
+        }
+
+        /// `setProposedSurfaces`, giving what it came to; `rereading` is `attemptProposal`'s.
+        func attemptProposedSurfaces(
+            _ surfaces: RoomSurfaces?, replacing start: RoomSurfaces?, rereading: Bool
+        ) async -> HouseSave {
+            let expected = start?.nonEmptyProposal
             let wanted = surfaces?.nonEmptyProposal
-            await commit { session throws(EditSessionError) in
-                guard session.layout.proposedSurfaces != wanted else { return nil }
-                _ = try session.apply(.setSurfaces(wanted))
-                return nil
-            }
+            return await attemptProposal(
+                changedElsewhere: StudioModel.finishesChangedElsewhere, whenInvalid: KeptSheetText.finishDoesNotFit,
+                rereading: rereading, isCurrent: { $0.proposedSurfaces == expected },
+                operation: { session in
+                    session.layout.proposedSurfaces == wanted ? nil : .setSurfaces(wanted)
+                })
         }
 
         /// Gives the room and the active layout `script`'s finishes, as `--finishes` asks at launch (decision 768): the

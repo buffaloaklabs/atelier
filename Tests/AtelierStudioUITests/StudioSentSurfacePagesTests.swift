@@ -192,8 +192,11 @@
             floor.kind = .wood
             floor.image = image
             let task = model.saveFinishSheet(RoomSurfaces(floor: try floor.finish().get()))
-            #expect(model.finishSheet == nil)
+            // The sheet stays up while the write runs, and closes once it has succeeded (decision 1848).
+            #expect(model.finishSheet?.isSaving == true)
+            #expect(model.waitingListings.contains { $0.id == Self.plank })
             await task?.value
+            #expect(model.finishSheet == nil)
             await model.waitForWaitingListings()
             #expect(model.roomSurfaces?.floor?.image == image)
             #expect(!model.waitingListings.contains { $0.id == Self.plank })
@@ -272,13 +275,13 @@
             let start = RoomSurfaces(walls: wood)
             var floorState = FinishSheetState(target: .room, surface: .floor, start: start)
             // Not opened from a sent page: the forms are the finishes as they are.
-            var forms = FinishSheet.initialForms(start: start, state: floorState)
+            var forms = floorState.initialDraft
             #expect(forms.floor == nil)
             #expect(forms.walls?.kind == .wood)
             // A plank page on a room with no floor: an empty floor form of wood, the walls left alone.
             floorState.sentPageID = Self.plank
             floorState.sentPageProduct = .plank
-            forms = FinishSheet.initialForms(start: start, state: floorState)
+            forms = floorState.initialDraft
             #expect(forms.floor?.kind == .wood)
             #expect(forms.floor?.image == nil)
             #expect(forms.walls?.kind == .wood)
@@ -286,7 +289,7 @@
             var wallsState = FinishSheetState(target: .room, surface: .walls, start: start)
             wallsState.sentPageID = Self.wallpaper
             wallsState.sentPageProduct = .wallpaper
-            forms = FinishSheet.initialForms(start: start, state: wallsState)
+            forms = wallsState.initialDraft
             #expect(forms.walls?.kind == .other)
             #expect(forms.walls?.name == "Old oak")
             #expect(forms.floor == nil)
@@ -294,7 +297,7 @@
             var tileState = FinishSheetState(target: .layout, surface: .floor, start: nil)
             tileState.sentPageID = Self.plank
             tileState.sentPageProduct = .tile
-            forms = FinishSheet.initialForms(start: nil, state: tileState)
+            forms = tileState.initialDraft
             #expect(forms.floor?.kind == .tile)
             #expect(forms.walls == nil)
         }

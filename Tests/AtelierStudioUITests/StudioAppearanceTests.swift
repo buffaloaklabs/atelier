@@ -266,7 +266,7 @@
             layOut(StudioWindow(model: model))
             let state = try #require(model.finishSheet)
             let room = try #require(model.session?.room.room)
-            layOut(FinishSheet(model: model, state: state, room: room, start: state.start))
+            layOut(FinishSheet(model: model, state: state, room: room))
         }
 
         // MARK: What a run carries

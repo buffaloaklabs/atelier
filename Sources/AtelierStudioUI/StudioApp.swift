@@ -837,6 +837,13 @@
                     }
                 }
             }
+            if let save = options.saveSheet {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.launchSheetSave(save)
+                }
+            }
             if let sheet = options.closetSheet {
                 let previous = pendingEdit
                 pendingEdit = Task {

@@ -1425,15 +1425,17 @@
         }
 
         /// Rereads the active variant from disk, dropping its own undo steps (after a `changedOnDisk` notice); the
-        /// room's room-type steps come back from another open session of the room (decision 291).
-        func reloadActiveVariant() {
-            guard let openRoom, let activeVariant else { return }
+        /// room's room-type steps come back from another open session of the room (decision 291). `false` when it could
+        /// not be read.
+        @discardableResult
+        func reloadActiveVariant() -> Bool {
+            guard let openRoom, let activeVariant else { return false }
             let key = StudioModel.key(openRoom.slug, activeVariant)
             do {
                 sessions[key] = try openSession(activeVariant, in: openRoom)
             } catch {
                 notice = Notice(message: "Variant '\(activeVariant)' cannot be opened: \(error.description)")
-                return
+                return false
             }
             sessionGenerations[key, default: 0] += 1
             anchoredLayoutChanged(room: openRoom.slug, variant: activeVariant)
@@ -1450,6 +1452,7 @@
             cardLayoutChanged(room: openRoom.slug, variant: activeVariant)
             // Products' plan is of the layout read, not of the one it replaced (decision 1231).
             productsLayoutChanged()
+            return true
         }
 
         /// Opens the reference's session, so its plan can be drawn; clears the reference when it cannot be opened.

@@ -255,11 +255,18 @@ mac-app-shots:
         shot living-rect-finish-sheet-paint-link --fixture-house "$house" --room living-rect --layout good --finishes "$PWD/Fixtures/studio/finishes.json" --finish-sheet walls --paint-page "$PWD/Fixtures/listings/pages/paint-labeled.page.json"
         # A made-up Nix reading read into the walls' form through a stand-in text reader (decision 859).
         shot living-rect-finish-sheet-nix --fixture-house "$house" --room living-rect --layout good --finishes "$PWD/Fixtures/studio/finishes.json" --finish-sheet walls --nix-reading "$PWD/Fixtures/studio/nix-reading.txt"
+        # A save that was not written, over made-up values (decision 1848): the room's folder locked for the moment, then
+        # the same wall finished first by another writer.
+        shot living-rect-finish-sheet-refused --fixture-house "$house" --room living-rect --layout good --finishes "$PWD/Fixtures/studio/finishes.json" --finish-sheet walls@wall-4 --save-sheet refused
+        shot living-rect-finish-sheet-changed --fixture-house "$house" --room living-rect --layout good --finishes "$PWD/Fixtures/studio/finishes.json" --finish-sheet walls@wall-4 --save-sheet changed
+        shot dining-cabinets-finish-sheet-changed --fixture-house "$house" --room dining-cabinets --layout good --finish-sheet built-ins@baseCabinet-1 --save-sheet changed
         shot living-rect-proposed-finishes --fixture-house "$house" --room living-rect --layout good --finishes "$PWD/Fixtures/studio/finishes.json" --finish-sheet proposed-walls@wall-3
         # Window coverings (decisions 888 and 889): the inspector's rows, the room's sheet with the made-up catalog's
         # matches, and a proposed covering's sheet with the style note under Japandi.
         shot living-rect-coverings --fixture-house "$house" --room living-rect --layout style-japandi --coverings "$PWD/Fixtures/studio/coverings.json"
         shot living-rect-covering-sheet --fixture-house "$house" --room living-rect --layout style-japandi --coverings "$PWD/Fixtures/studio/coverings.json" --covering-catalog "$PWD/Fixtures/coverings" --covering-sheet window-1
+        shot living-rect-covering-sheet-refused --fixture-house "$house" --room living-rect --layout style-japandi --coverings "$PWD/Fixtures/studio/coverings.json" --covering-catalog "$PWD/Fixtures/coverings" --covering-sheet window-1 --save-sheet refused
+        shot living-rect-covering-sheet-changed --fixture-house "$house" --room living-rect --layout style-japandi --coverings "$PWD/Fixtures/studio/coverings.json" --covering-catalog "$PWD/Fixtures/coverings" --covering-sheet proposed@window-1 --save-sheet changed
         shot living-rect-proposed-covering --fixture-house "$house" --room living-rect --layout style-japandi --coverings "$PWD/Fixtures/studio/coverings.json" --covering-catalog "$PWD/Fixtures/coverings" --covering-sheet proposed@window-1
         # Images on a wall and a rug (decision 829), drawn at launch by `SampleSurfaceImages`, never read from disk: the
         # rug's image on the canvas with the inspector's Image row, the rug piece's sheet, and the walls' sheet with
