@@ -297,6 +297,21 @@
             }
         }
 
+        /// A `structured_output` that is no object or array is no answer, and must not end the process (decision 1673).
+        @Test(arguments: ["null", #""text""#, "3", "true"])
+        func aClaudeStructuredOutputThatIsNoObjectIsNoAnswer(value: String) throws {
+            let line =
+                #"{"type":"result","subtype":"success","is_error":false,"result":"Red.","structured_output":"#
+                + value + "}"
+            guard case .unparseable(let answer)? = claudeError(line) else {
+                Issue.record("\(String(describing: claudeError(line)))")
+                return
+            }
+            #expect(answer == "Red.")
+            // With no schema asked for, the text is the answer.
+            #expect(try ClaudeCodeLanguageModel.parse(output: Data(line.utf8)).text == "Red.")
+        }
+
         @Test func claudeResultErrorsAreClassifiedBySubtypeAndMessage() throws {
             let cases: [(String, GenerationRecord.Failure.Kind)] = [
                 // Structured-output retries exhausted: the model could not produce valid output.
