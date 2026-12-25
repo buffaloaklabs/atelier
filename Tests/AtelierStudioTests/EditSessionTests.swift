@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import AtelierCore
@@ -279,6 +280,34 @@ final class EditSessionTests {
         }
         #expect(try store().layout(variant: "good") == saved)
         #expect(try store().history().count == 1)
+    }
+
+    /// Refuses the first write of the manifest, as a full disk that is then cleared would.
+    private final class ManifestRefusedOnce: FileCoordinating {
+        private let refused = Mutex(false)
+
+        func coordinateWriting(at url: URL, _ accessor: (URL) throws -> Void) throws {
+            let refuses = refused.withLock { refused in
+                guard !refused, url.lastPathComponent == "project.json" else { return false }
+                refused = true
+                return true
+            }
+            if refuses { throw CocoaError(.fileWriteOutOfSpace) }
+            try accessor(url)
+        }
+    }
+
+    /// The layout is saved, so a manifest that then cannot take the new date is no failure, and the session is not left
+    /// behind its file (decision 1566).
+    @Test func anEditWhoseManifestCannotBeDatedIsStillASave() throws {
+        let store = ProjectStore(url: try store().url, coordinator: ManifestRefusedOnce())
+        var session = try EditSession.open(
+            store: store, variant: "good", room: try PreparedRoom(store.room()), profiles: [])
+        _ = try requireApplied(try session.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6))))
+        #expect(try store.layout(variant: "good") == session.layout)
+        _ = try requireApplied(try session.apply(.remove(itemID: "plant-1")))
+        #expect(try store.layout(variant: "good") == session.layout)
+        #expect(try store.history().count == 2)
     }
 
     /// A history that cannot be appended puts the earlier layout back and leaves the session as it was.
@@ -569,6 +598,60 @@ final class EditSessionTests {
         #expect(throws: EditSessionError.self) { try session.adoptRoom(try PreparedRoom(without.validated())) }
         #expect(session.report == report)
         #expect(session.room.room.opening("window-2") != nil)
+    }
+
+    /// Writes whether `door-1` has glass, as an answer does, and returns the room as stored.
+    private func writeGlass(_ glazed: Bool) throws -> PreparedRoom {
+        let store = try store()
+        let room = try store.room()
+        let answer = RoomAnswer.glazed(openingID: "door-1", glazed: glazed)
+        try store.replaceRoom(
+            with: try room.answering(answer), expecting: room,
+            recording: HistoryEntry(timestamp: Date(), variant: "good", roomAnswer: answer, actor: .user))
+        return try PreparedRoom(try store.room())
+    }
+
+    private let doorCovering = [
+        OpeningCovering(
+            openingID: "door-1", covering: WindowCovering(type: .roller, mount: .outside, source: .lab))
+    ]
+
+    /// A step whose layout the room no longer allows is dropped, with a notice, so the steps beneath stay reachable
+    /// (decision 1562).
+    @Test func anUndoTheRoomNoLongerAllowsIsDropped() throws {
+        _ = try writeGlass(true)
+        var session = try openGood()
+        let original = try #require(session.layout.item("armchair-1")).position
+        _ = try requireApplied(try session.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6))))
+        _ = try requireApplied(try session.apply(.setCoverings(doorCovering)))
+        _ = try requireApplied(try session.apply(.setCoverings(nil)))
+        try session.adoptRoom(try writeGlass(false))
+        let layout = session.layout
+        let lines = try store().history().count
+        #expect(try session.undo())
+        #expect(session.droppedStepNotice != nil)
+        #expect(session.layout == layout)
+        #expect(!session.canRedo)
+        #expect(try store().history().count == lines)
+        // The step that made the proposal would change nothing now, so it went too.
+        #expect(session.undoName == "Move armchair-1")
+        #expect(try session.undo())
+        #expect(session.droppedStepNotice == nil)
+        #expect(session.layout.item("armchair-1")?.position == original)
+        #expect(try store().layout(variant: "good") == session.layout)
+    }
+
+    @Test func aRedoTheRoomNoLongerAllowsIsDropped() throws {
+        _ = try writeGlass(true)
+        var session = try openGood()
+        _ = try requireApplied(try session.apply(.setCoverings(doorCovering)))
+        #expect(try session.undo())
+        try session.adoptRoom(try writeGlass(false))
+        let layout = session.layout
+        #expect(try session.redo())
+        #expect(session.droppedStepNotice != nil)
+        #expect(session.layout == layout)
+        #expect(!session.canRedo && !session.canUndo)
     }
 
     // MARK: Proposed finishes (decision 766)

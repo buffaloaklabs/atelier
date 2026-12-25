@@ -14,7 +14,7 @@
             ZStack {
                 if let scene = model.room3D.scene {
                     RoomSceneCanvas(
-                        scene: scene, background: NSColor(colors.card),
+                        scene: scene, background: NSColor(colors.card), request: model.room3DCameraRequest,
                         loading: { file in model.room3DLoadingFile = file },
                         drawn: { file in
                             model.room3DDrawnFile = file
@@ -22,7 +22,9 @@
                         },
                         failed: { file in model.room3DLoadFailed(file) }
                     )
-                    .accessibilityLabel("The room in 3D")
+                    .accessibilityElement()
+                    .accessibilityLabel("\(model.selectedRoomName) in 3D")
+                    .accessibilityValue(model.spokenSummary)
                 } else {
                     colors.card
                     if model.room3D.isGenerating {
@@ -94,6 +96,8 @@
     struct RoomSceneCanvas: NSViewRepresentable {
         let scene: StudioModel.Room3DScene
         let background: NSColor
+        /// The last camera move asked for by command (decision 1710).
+        var request: Room3DCameraRequest?
         /// Told each file as SceneKit starts loading it, so it is not removed under the load.
         let loading: @MainActor (URL) -> Void
         /// Told each file once SceneKit has loaded and shows it.
@@ -101,7 +105,8 @@
         /// Told a file SceneKit could not read.
         let failed: @MainActor (URL) -> Void
 
-        func makeCoordinator() -> Coordinator { Coordinator() }
+        /// A request made before this view was is not its own.
+        func makeCoordinator() -> Coordinator { Coordinator(request: request) }
 
         func makeNSView(context: Context) -> SCNView {
             let view = SCNView(frame: .zero)
@@ -117,6 +122,7 @@
         func updateNSView(_ view: SCNView, context: Context) {
             view.backgroundColor = background
             context.coordinator.show(scene, in: view, loading: loading, drawn: drawn, failed: failed)
+            context.coordinator.take(request, in: view)
         }
 
         static func dismantleNSView(_ view: SCNView, coordinator: Coordinator) {
@@ -142,6 +148,16 @@
             /// (decision 1604).
             private var stagedRoom: StudioModel.Room3DRoomKey?
             var loading: Task<Void, Never>?
+            private var request: Room3DCameraRequest?
+
+            init(request: Room3DCameraRequest?) { self.request = request }
+
+            /// Moves the camera when `new` is not the request last taken.
+            func take(_ new: Room3DCameraRequest?, in view: SCNView) {
+                guard let new, new != request else { return }
+                request = new
+                RoomSceneCanvas.move(view, new.move)
+            }
 
             func show(
                 _ scene: StudioModel.Room3DScene, in view: SCNView, loading started: @MainActor (URL) -> Void,
@@ -181,27 +197,39 @@
             key.eulerAngles = SCNVector3(-1.0, 0.6, 0)
             room.rootNode.addChildNode(key)
 
-            let (low, high) = room.rootNode.boundingBox
-            let center = SCNVector3((low.x + high.x) / 2, 0, (low.z + high.z) / 2)
             let camera = SCNNode()
             camera.camera = SCNCamera()
             camera.camera?.zNear = 0.05
             camera.camera?.zFar = 200
-            camera.camera?.fieldOfView = 40
+            camera.camera?.fieldOfView = fieldOfView
             let previous = view.pointOfView
             let previousTarget = view.defaultCameraController.target
             if keepingCamera, let previous {
                 camera.simdTransform = previous.simdWorldTransform
                 if let fieldOfView = previous.camera?.fieldOfView { camera.camera?.fieldOfView = fieldOfView }
             } else {
-                camera.position = threeQuarterPosition(low: low, high: high)
-                camera.look(at: center)
+                frame(room, with: camera, in: view)
             }
+            let target = keepingCamera && previous != nil ? previousTarget : view.defaultCameraController.target
             room.rootNode.addChildNode(camera)
             view.scene = room
             view.pointOfView = camera
-            view.defaultCameraController.target = keepingCamera && previous != nil ? previousTarget : center
+            view.defaultCameraController.target = target
         }
+
+        /// Points `camera` at the middle of `room` from the three-quarter view, which drags then circle.
+        static func frame(_ room: SCNScene, with camera: SCNNode, in view: SCNView) {
+            let (low, high) = room.rootNode.boundingBox
+            let center = SCNVector3((low.x + high.x) / 2, 0, (low.z + high.z) / 2)
+            camera.position = threeQuarterPosition(low: low, high: high)
+            camera.look(at: center)
+            // A pinch may have changed it.
+            camera.camera?.fieldOfView = fieldOfView
+            view.defaultCameraController.target = center
+        }
+
+        /// The camera's field of view as the room is first framed, in degrees.
+        static let fieldOfView: CGFloat = 40
 
         /// A three-quarter view from above: off the room's +x and +z corner, looking into the room from twice its
         /// height, far enough that the whole room shows.

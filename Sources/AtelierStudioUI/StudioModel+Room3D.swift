@@ -82,6 +82,8 @@
         /// Shows the 3D view and exports the room at once.
         func showRoom3D() {
             guard !showsRoom3D, canShowRoom3D else { return }
+            // An item waiting for a click on the plan is given up with the plan (decision 1643).
+            cancelAdding()
             showsRoom3D = true
             scheduleRoom3D(after: nil)
         }

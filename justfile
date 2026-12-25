@@ -278,6 +278,8 @@ mac-app-shots:
         # Suggest… over sofa-1 in the Japandi layout from a made-up index, and a piece saved from a suggestion's import
         # offered with Use for sofa-1 in the sidebar (decisions 872 and 873); no launch reads the owner's index.
         shot living-rect-suggest --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest sofa-1
+        # The first suggestion's photo opened larger beside its row, drawn at launch (decision 1540).
+        shot living-rect-suggest-photo --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest sofa-1 --suggest-photo
         # Suggest… over rug-1: a made-up rug sold in six sizes, each only in its name, suggested at the size closest to
         # the item with that size's price and page, "6′ 0″ × 9′ 0″ · 1 of 6 sizes" (decisions 1140 and 1141).
         shot living-rect-suggest-rug-sizes --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest rug-1
@@ -448,6 +450,9 @@ mac-app-shots:
         # The same over the made-up suggestion index: each saved card's products and their total (decision 1234).
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designed-products --fixture-house "$house" --room living-rect --layout good --design-script "$script" --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --design --design-brief "$brief" --design-styles japandi,none --now 2026-12-05T22:32:00Z
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-critique --fixture-house "$house" --room living-rect --layout good --design-script "$script" --critique good,no-lamps,style-japandi --critique-result --now 2026-12-05T22:32:00Z
+        # The critique's card with Show Review, and Compare All's line about it (decisions 1645 and 1648).
+        ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-critique-card --fixture-house "$house" --room living-rect --layout good --design-script "$script" --critique good,no-lamps,style-japandi --now 2026-12-05T22:32:00Z
+        ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-compare-critique --fixture-house "$house" --room living-rect --layout good --design-script "$script" --critique good,no-lamps,style-japandi --compare-all --now 2026-12-05T22:32:00Z
         # The appearance boxes over made-up finishes (decision 1273): the Designer sheet with both boxes, a run whose
         # Japandi layout proposes a floor and walls, selected so the inspector's Proposed rows show, and the Critique
         # sheet with Consider, over three valid layouts from the top of its list, so their checked boxes show.
@@ -469,6 +474,8 @@ mac-app-shots:
         ask question --ask "Move the armchair closer to the coffee table"
         ask refusal --lock sofa-1 --ask "Move the sofa left a foot"
         ask kept --ask "Swap the sofa for something narrower" --keep-proposal 1
+        # The inspector's History group over the edits the launch made, the kept request among them (decision 1528).
+        ATELIER_DATA_DIR="$PWD/build/conversation-shot-data" shot living-rect-history --fixture-house "$house" --room living-rect --layout good --conversation-script "$conversation" --ignore-finding tvViewingDistance --move armchair-1@3.35,0.75 --lock coffee-table-1 --ask "Swap the sofa for something narrower" --keep-proposal 1 --show-history
         # A proposal that fails a hard rule, and a swap that also finds made-up products to import, after two requests, so
         # the transcript is at its cap.
         ask invalid --ask "Push armchair-1 three feet toward the coffee table"

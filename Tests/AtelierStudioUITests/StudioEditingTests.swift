@@ -170,6 +170,29 @@
             #expect(model.notice?.message.contains("wide") == true)
         }
 
+        /// A size typed for one item lands on it after another is selected, and in the layout it was typed in after
+        /// another is opened (decision 1644).
+        @Test func aSizeLandsOnTheItemAndLayoutItWasTypedFor() async throws {
+            let model = try await openLivingRect()
+            model.selectedItemID = "armchair-1"
+            let chair = try #require(model.session?.layout.item("armchair-1"))
+            await model.resize("sofa-1", width: "6' 6\"", depth: nil, height: nil)
+            #expect(model.session?.layout.item("sofa-1").map { abs($0.size.width - 1.9812) < 1e-9 } == true)
+            #expect(model.session?.layout.item("armchair-1") == chair)
+
+            let typedIn = try #require(model.activeTarget)
+            model.selectVariant("no-lamps")
+            let other = try #require(model.session?.layout)
+            #expect(other.item("sofa-1") != nil)
+            await model.resize("sofa-1", width: "6'", depth: nil, height: nil, in: typedIn)
+            await model.setYaw("45", forItem: "armchair-1", in: typedIn)
+            #expect(model.session?.layout == other)
+            let good = try house.store(forRoom: "living-rect").layout(variant: "good")
+            #expect(good.item("sofa-1").map { abs($0.size.width - 1.8288) < 1e-9 } == true)
+            #expect(good.item("armchair-1")?.yawDegrees == 45)
+            #expect(try house.store(forRoom: "living-rect").layout(variant: "no-lamps") == other)
+        }
+
         @Test func addPlacesAFloorItemAtTheCenter() async throws {
             let model = try await openLivingRect()
             let centroid = try #require(model.session?.room.room.outlinePolygon.centroid)
@@ -682,6 +705,60 @@
             #expect(model.pendingMountedKind == nil)
             #expect(model.selectedItemID == "plant-2")
             #expect(model.session?.layout.item("plant-2") != nil)
+        }
+
+        // MARK: Edits beside a room's answer (decision 1563)
+
+        /// Writes a higher ceiling to the room as an answer does, and returns the room as stored.
+        private func writeAnswer() throws -> PreparedRoom {
+            let store = try house.store(forRoom: "living-rect")
+            let room = try store.room()
+            let answer = RoomAnswer.ceilingHeight(room.ceilingHeight + 0.1)
+            try store.replaceRoom(
+                with: try room.answering(answer), expecting: room,
+                recording: HistoryEntry(timestamp: Date(), variant: "good", roomAnswer: answer, actor: .user))
+            return try PreparedRoom(try store.room())
+        }
+
+        /// An edit asked for as a room's answer lands, before or after it, stays on screen, on disk and on the undo
+        /// stack, and the next edit is accepted.
+        @Test(arguments: [true, false])
+        func anEditWhileARoomAnswerLandsIsKept(editFirst: Bool) async throws {
+            let model = try await openLivingRect()
+            model.selectVariant("good")
+            let start = try #require(model.session?.layout.item("armchair-1")).position
+            let answered = try writeAnswer()
+            let moved = start + Vec2(x: 0.1, z: 0)
+            @MainActor func edit() async { await model.apply(.move(itemID: "armchair-1", position: moved)) }
+            @MainActor func answer() async { await model.roomChanged(to: answered, slug: "living-rect") }
+            let first = Task.immediate { if editFirst { await edit() } else { await answer() } }
+            let second = Task.immediate { if editFirst { await answer() } else { await edit() } }
+            await first.value
+            await second.value
+            let store = try house.store(forRoom: "living-rect")
+            #expect(model.session?.layout.item("armchair-1")?.position == moved)
+            #expect(model.session?.layout == (try store.layout(variant: "good")))
+            #expect(model.session?.room.room == answered.room)
+            #expect(model.session?.canUndo == true)
+            await model.apply(.move(itemID: "armchair-1", position: start + Vec2(x: 0.15, z: 0)))
+            #expect(model.notice == nil)
+            #expect(model.session?.layout == (try store.layout(variant: "good")))
+            #expect(try historyCount() == 3)
+        }
+
+        /// A change of the room's type that lands after the answer's room was read is not taken back by it.
+        @Test func aRoomTypeChangedWhileAnAnswerLandsIsKept() async throws {
+            let model = try await openLivingRect()
+            let answered = try writeAnswer()
+            let other: RoomType = answered.room.roomType == .bedroom ? .homeOffice : .bedroom
+            await model.commit { session throws(EditSessionError) in
+                _ = try session.setRoomType(other)
+                return nil
+            }
+            await model.roomChanged(to: answered, slug: "living-rect")
+            #expect(model.session?.room.room.roomType == other)
+            #expect(model.openRoom?.room.room.roomType == other)
+            #expect(model.session?.room.room.ceilingHeight == answered.room.ceilingHeight)
         }
     }
 #endif

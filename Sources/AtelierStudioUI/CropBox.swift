@@ -14,6 +14,9 @@
         /// The coordinate space the image's view names, in which the handles are placed and dragged.
         let space: String
         let onDrag: (SurfaceTile.PixelRect) -> Void
+        /// Moves a corner by whole pixels, for the keys and VoiceOver; without it the corner moves as a drag's would
+        /// (decision 1707).
+        var onNudge: ((TileCropGeometry.Corner, _ dx: Int, _ dy: Int) -> Void)?
         @Environment(\.studioColors) private var colors
 
         /// A corner handle's side, in points.
@@ -43,7 +46,42 @@
                             if dragged != crop { onDrag(dragged) }
                         }
                 )
+                .focusable()
+                .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
+                    let step = press.modifiers.contains(.shift) ? Self.largeStep : 1
+                    switch press.key {
+                    case .leftArrow: nudge(corner, -step, 0)
+                    case .rightArrow: nudge(corner, step, 0)
+                    case .upArrow: nudge(corner, 0, -step)
+                    default: nudge(corner, 0, step)
+                    }
+                    return .handled
+                }
+                .accessibilityElement()
                 .accessibilityLabel(Self.name(of: corner))
+                .accessibilityValue(Self.place(of: corner, crop: crop))
+                .accessibilityAction(named: "Move Left") { nudge(corner, -Self.largeStep, 0) }
+                .accessibilityAction(named: "Move Right") { nudge(corner, Self.largeStep, 0) }
+                .accessibilityAction(named: "Move Up") { nudge(corner, 0, -Self.largeStep) }
+                .accessibilityAction(named: "Move Down") { nudge(corner, 0, Self.largeStep) }
+        }
+
+        /// Pixels an arrow with Shift and VoiceOver's actions move a corner; an arrow alone moves it one. Changeable.
+        static let largeStep = 10
+
+        private func nudge(_ corner: TileCropGeometry.Corner, _ dx: Int, _ dy: Int) {
+            if let onNudge {
+                onNudge(corner, dx, dy)
+            } else {
+                let moved = geometry.nudging(corner, of: crop, dx: dx, dy: dy)
+                if moved != crop { onDrag(moved) }
+            }
+        }
+
+        /// "120 pixels from the left, 88 from the top".
+        static func place(of corner: TileCropGeometry.Corner, crop: SurfaceTile.PixelRect) -> String {
+            let pixel = TileCropGeometry.pixel(of: corner, of: crop)
+            return "\(pixel.x) pixels from the left, \(pixel.y) from the top"
         }
 
         static func name(of corner: TileCropGeometry.Corner) -> String {

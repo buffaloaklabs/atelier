@@ -12,6 +12,7 @@
         var body: some View {
             VStack(spacing: 0) {
                 CompareBar(model: model)
+                CompareRunBar(model: model)
                 if model.comparison != nil {
                     VSplitView {
                         PinnedPlans(model: model)
@@ -58,6 +59,74 @@
                 .background(.bar)
                 Divider()
             }
+        }
+    }
+
+    /// The room's designer or critique run, whose cards stand in a strip Compare All does not show (decision 1648): its
+    /// stage with Stop, then a critique's review and a button that takes the line away.
+    private struct CompareRunBar: View {
+        let model: StudioModel
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            if let run = model.compareRun {
+                VStack(spacing: 0) {
+                    HStack(spacing: 8) {
+                        if !run.isFinished { ProgressView().controlSize(.small) }
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            Text(CompareText.run(run, now: context.date))
+                                .font(.callout)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .help(CompareText.run(run, now: context.date))
+                        }
+                        Spacer(minLength: 0)
+                        if !run.isFinished {
+                            Button("Stop") { model.stopRun() }
+                                .help("Stop the run: the calls under way end, and no other starts")
+                        }
+                        if run.hasReview {
+                            Button(DesignerText.showReview) { model.showCritiqueResult() }
+                                .disabled(!model.canShowCritiqueResult)
+                                .help(DesignerText.showReviewHelp)
+                        }
+                        if run.isFinished {
+                            Button("Close", systemImage: "xmark.circle.fill") { model.dismissRun() }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.plain)
+                                .foregroundStyle(colors.secondaryText)
+                                .help("Put the critique away")
+                        }
+                    }
+                    .controlSize(.small)
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
+                    Divider()
+                }
+            }
+        }
+    }
+
+    /// Compare All's words.
+    enum CompareText {
+        /// "Critic · call 2 of at most 7", or for a designer run "Designer · 1 of 4 styles done".
+        static func run(_ run: DesignRunState, now: Date) -> String {
+            switch run.kind {
+            case .critique:
+                let words = run.cards.first.map { DesignerText.stage($0.stage, model: run.modelName, now: now) } ?? ""
+                return words.hasPrefix("Critic") ? words : "Critic · \(words)"
+            case .design:
+                let done = run.cards.filter(\.stage.isEnded).count
+                return "Designer · \(done) of \(run.cards.count) style\(run.cards.count == 1 ? "" : "s") done"
+            }
+        }
+
+        /// A column's header as VoiceOver reads it: "good, pinned, score 0.91".
+        static func columnLabel(_ column: ComparisonTable.Column, isPinned: Bool) -> String {
+            [
+                column.id, isPinned ? "pinned" : "not pinned", column.isValid ? nil : "invalid",
+                "score \(InspectorText.score(column.plainScore))",
+            ].compactMap { $0 }.joined(separator: ", ")
         }
     }
 
@@ -287,9 +356,12 @@
             .frame(width: RuleTable.columnWidth, height: RuleTable.headerHeight, alignment: .trailing)
             .background(pinned ? colors.accent.opacity(0.12) : .clear)
             .overlay(alignment: .trailing) { ColumnRule() }
-            .contentShape(Rectangle())
-            .onTapGesture(count: 2) { model.edit(column.id) }
-            .onTapGesture { model.togglePin(column.id) }
+            .rowButton(
+                isSelected: pinned, label: CompareText.columnLabel(column, isPinned: pinned),
+                doubleClick: ("Edit", { model.edit(column.id) })
+            ) {
+                model.togglePin(column.id)
+            }
             .help(
                 "\(column.id): \(pinned ? "click to unpin" : "click to pin"), double-click to edit. Plain score "
                     + "\(InspectorText.score(column.plainScore)), the soft score without a profile's deferrals.")
@@ -318,8 +390,7 @@
                     RuleName(row: row, isSelected: selected)
                         .frame(width: RuleTable.nameWidth, height: RuleTable.rowHeight, alignment: .leading)
                         .overlay(alignment: .trailing) { ColumnRule() }
-                        .contentShape(Rectangle())
-                        .onTapGesture { select() }
+                        .rowButton(isSelected: selected) { select() }
                     ForEach(layout.pinned, id: \.self) { index in cell(index, selected: selected) }
                 }
                 .background(frozenBackground(selected: selected))
@@ -330,9 +401,11 @@
 
         private func cell(_ index: Int, selected: Bool) -> some View {
             let variant = layout.columns[index].id
-            return CellView(cell: row.cells[index], severity: row.severity, isSelected: selected)
-                .onTapGesture(count: 2) { model.edit(variant) }
-                .onTapGesture { select() }
+            return CellView(
+                cell: row.cells[index], severity: row.severity, isSelected: selected, rule: row.name, variant: variant
+            )
+            .onTapGesture(count: 2) { model.edit(variant) }
+            .onTapGesture { select() }
         }
 
         private func select() {
@@ -439,6 +512,9 @@
         let cell: ComparisonTable.Cell
         let severity: Severity
         let isSelected: Bool
+        /// The rule's name and the layout's, for VoiceOver.
+        let rule: String
+        let variant: String
 
         var body: some View {
             let text = CompareText.cell(cell, severity: severity)
@@ -469,6 +545,9 @@
             .overlay(alignment: .trailing) { ColumnRule() }
             .contentShape(Rectangle())
             .help(CompareText.help(cell) ?? "")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(CompareText.spoken(cell, severity: severity, rule: rule, variant: variant))
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
 
         private var isFailing: Bool { cell.status == .fail }
@@ -496,9 +575,10 @@
     /// The table's text, apart from the views so it can be tested. Values and scores are Core's own.
     enum CompareText {
         /// A cell's two lines: the measured value over the score for a soft rule, over "Pass" or "Fail" for a hard one;
-        /// "–" when not applicable. A cell whose findings are ignored reads as a pass does, and "–" for a soft rule,
-        /// which has no score then. `ignoredMark` is "1 ignored" when the rule ignores a finding, whatever the cell's
-        /// status (decision 1414).
+        /// "–" when not applicable. A failing soft rule's score is followed by "Fail", so its color is not all that
+        /// tells it from a pass (decision 1705). A cell whose findings are ignored reads as a pass does, and "–" for a
+        /// soft rule, which has no score then. `ignoredMark` is "1 ignored" when the rule ignores a finding, whatever
+        /// the cell's status (decision 1414).
         static func cell(_ cell: ComparisonTable.Cell, severity: Severity)
             -> (primary: String, secondary: String?, ignoredMark: String?)
         {
@@ -525,7 +605,30 @@
                 return (cell.value ?? score ?? verdict, verdict)
             }
             guard let value = cell.value else { return (score ?? verdict, cell.status == .fail ? verdict : nil) }
-            return (value, score)
+            guard cell.status == .fail else { return (value, score) }
+            return (value, [score, verdict].compactMap(\.self).joined(separator: " · "))
+        }
+
+        /// The cell for VoiceOver: "Main walkway, no-lamps: Fail, 2 feet 4 inches, score 0.62".
+        static func spoken(
+            _ cell: ComparisonTable.Cell, severity: Severity, rule: String, variant: String
+        ) -> String {
+            var parts: [String]
+            switch cell.status {
+            case .fail: parts = [cell.failureCount > 1 ? "\(cell.failureCount) fail" : "Fail"]
+            case .deferred: parts = ["Deferred"]
+            case .notApplicable: parts = ["Not applicable"]
+            case .ignored: parts = []
+            case .pass: parts = ["Pass"]
+            }
+            if cell.status == .fail || (cell.status != .notApplicable && severity != .hard), let value = cell.value {
+                parts.append(SpokenText.lengths(in: value))
+            }
+            if severity != .hard, cell.status != .notApplicable, cell.status != .ignored, let score = cell.score {
+                parts.append("score \(InspectorText.score(score))")
+            }
+            if let ignored = IgnoredFindingText.ringLine(count: cell.ignoredCount) { parts.append(ignored) }
+            return "\(rule), \(variant): \(parts.joined(separator: ", "))"
         }
 
         /// The worst finding in plain words and its message, for a cell's help text, after "1 ignored" when the rule

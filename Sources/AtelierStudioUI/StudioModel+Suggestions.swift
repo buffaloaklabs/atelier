@@ -287,6 +287,7 @@
                 if let request = state.thumbnails[id] { suggestionThumbnails.want(request) }
             }
             await suggestionThumbnails.waitForLoads()
+            await suggestionThumbnails.enlarged?.waitForLoads()
         }
 
         /// The filters the sheet offers: off-style products and expired ones.
@@ -408,6 +409,13 @@
             if !savedSuggestionThumbnails.hasLoader {
                 savedSuggestionThumbnails.setLoader(thumbnailBinding?.makeLoader())
             }
+        }
+
+        /// The first suggested product's photo opened larger, for `--suggest-photo`.
+        func openFirstSuggestedPhoto() {
+            guard let state = suggestionSheet else { return }
+            suggestionThumbnails.opensLarger =
+                state.candidates.lazy.compactMap { state.thumbnails[$0.product.id] }.first
         }
 
         /// The saved rows' thumbnails let go of their loader once no saved row is left; their images stay in memory for

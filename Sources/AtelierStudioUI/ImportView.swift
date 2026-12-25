@@ -150,8 +150,9 @@
                         found: review.record.rooms[index], isSelected: index == review.selectedRoom && !showsFurniture,
                         closetOf: model.foundClosets.marks[index], closetSize: model.foundClosets.sizes[index]
                     )
-                    .contentShape(Rectangle())
-                    .onTapGesture { model.selectFoundRoom(index) }
+                    .rowButton(isSelected: index == review.selectedRoom && !showsFurniture) {
+                        model.selectFoundRoom(index)
+                    }
                     .contextMenu { menu(for: index) }
                     FoundClosetRows(found: review.record.rooms[index]) { model.selectFoundRoom($0) }
                 }
@@ -163,8 +164,7 @@
                     .padding(.top, 10)
                     .padding(.bottom, 2)
                 FurnitureRow(plan: furniture.plan, isSelected: furniture.isShown)
-                    .contentShape(Rectangle())
-                    .onTapGesture { model.selectImportFurniture() }
+                    .rowButton(isSelected: furniture.isShown) { model.selectImportFurniture() }
             }
             Divider().padding(.top, 8)
             if let furniture, furniture.isShown {
@@ -730,8 +730,9 @@
             ForEach(rows) { row in
                 let number = numbered ? (state.checklist.open.firstIndex(of: row).map { $0 + 1 }) : nil
                 ChecklistRow(row: row, number: number, isSelected: row.id == state.selectedRow)
-                    .contentShape(Rectangle())
-                    .onTapGesture { model.selectRow(row.id == state.selectedRow ? nil : row.id) }
+                    .rowButton(isSelected: row.id == state.selectedRow) {
+                        model.selectRow(row.id == state.selectedRow ? nil : row.id)
+                    }
                 if row.id == state.selectedRow {
                     AnswerEditor(
                         room: state.room, row: row, proposals: state.proposals, isFixing: false,

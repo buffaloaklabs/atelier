@@ -400,6 +400,20 @@
             #expect(model.canFindBuiltIns(inRoom: slug) && !model.canFindBuiltIns(inRoom: "living-rect"))
         }
 
+        /// File > Find Built-Ins in Its Plan… opens the selected room's review, as its row does (decision 1706).
+        @Test func theFileMenuFindsTheSelectedRoomsBuiltIns() async throws {
+            let (model, slug, _) = try addedWithoutCabinets()
+            await model.waitForBuiltInsProblems()
+            model.selectRoom("living-rect")
+            #expect(!model.canFindBuiltInsInSelectedRoom)
+            model.selectRoom(slug)
+            #expect(model.canFindBuiltInsInSelectedRoom)
+            model.findBuiltInsInSelectedRoom()
+            #expect(model.roomUpdate?.slug == slug)
+            // Off under the review it opened.
+            #expect(!model.canFindBuiltInsInSelectedRoom)
+        }
+
         /// What an earlier reading found is dropped once a later one was asked for.
         @Test func aLaterReloadsAnswerWins() async throws {
             let (model, slug, recordID) = try addedWithoutCabinets()

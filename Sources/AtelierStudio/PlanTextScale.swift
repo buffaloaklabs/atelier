@@ -47,10 +47,13 @@ public struct PlanTextScale: Sendable, Equatable {
     }
 
     /// The text scales to try in a pane of `viewportScale`, largest first: the target's, then each `step` smaller,
-    /// down to the floor's; empty for a pane with no scale.
-    public static func candidates(viewportScale: Double, look: PlanOptions.Look = .blueprint) -> [Double] {
+    /// down to the floor's; empty for a pane with no scale. `target` is the largest label's size, which the phone takes
+    /// from the text size set in iOS (decision 1713).
+    public static func candidates(
+        viewportScale: Double, target: Double = targetPoints, look: PlanOptions.Look = .blueprint
+    ) -> [Double] {
         var scales: [Double] = []
-        var points = targetPoints
+        var points = target
         // A step within `nearFloor` of the floor would build nearly the same plan as the floor's: the floor stands in.
         while points > floorPoints * (1 + nearFloor) {
             if let scale = textScale(viewportScale: viewportScale, points: points, look: look) { scales.append(scale) }

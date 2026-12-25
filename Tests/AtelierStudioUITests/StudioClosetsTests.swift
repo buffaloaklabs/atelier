@@ -532,6 +532,19 @@
             #expect(model.isPresentingSheet && !model.canImport)
         }
 
+        /// File > Attach to a Room as a Closet… acts on the selected room (decision 1706).
+        @Test func theFileMenuAttachesTheSelectedRoom() async throws {
+            let model = try await hallAndClosetRoom()
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            #expect(!model.canAttachSelectedRoom)
+            model.selectRoom("closet")
+            await model.waitForVariants()
+            #expect(model.canAttachSelectedRoom)
+            await model.requestSelectedRoomClosetAttach()
+            #expect(model.closetAttachRequest?.name == "Closet")
+        }
+
         @Test func attachRoomAsClosetRemovesTheRoomAndSelectsTheParent() async throws {
             let model = try await hallAndClosetRoom()
             model.selectRoom("closet")

@@ -155,7 +155,8 @@
                         HStack(alignment: .top, spacing: 10) {
                             ForEach(0..<StylePhotoLibrary.photosPerStyle, id: \.self) { index in
                                 if index < selection.photos.count {
-                                    StylePhotoThumbnail(images: model.photoImages, photo: selection.photos[index])
+                                    StylePhotoThumbnail(
+                                        images: model.photoImages, photo: selection.photos[index], style: title)
                                 } else {
                                     StylePhotoPlaceholder(
                                         help: "No photo of \(title) in a "
@@ -251,7 +252,11 @@
     struct StylePhotoThumbnail: View {
         let images: StylePhotoImages
         let photo: StylePhoto
+        /// The style it shows, for VoiceOver (decision 1708).
+        let style: String
         @State private var showsLarge = false
+
+        static func spokenLabel(style: String, credit: String) -> String { "Photo of \(style), \(credit)" }
 
         static let size = CGSize(width: 160, height: 110)
 
@@ -264,8 +269,9 @@
                 }
                 .buttonStyle(.plain)
                 .help("\(photo.credit). Click to see it larger.")
+                .accessibilityLabel(Self.spokenLabel(style: style, credit: photo.credit))
                 .popover(isPresented: $showsLarge, arrowEdge: .bottom) {
-                    StylePhotoLarge(images: images, photo: photo)
+                    StylePhotoLarge(images: images, photo: photo, style: style)
                 }
                 Text(photo.photographer ?? photo.license)
                     .font(.caption2)
@@ -300,6 +306,7 @@
     struct StylePhotoLarge: View {
         let images: StylePhotoImages
         let photo: StylePhoto
+        let style: String
 
         var body: some View {
             VStack(alignment: .leading, spacing: 8) {
@@ -308,6 +315,7 @@
                         Image(nsImage: image)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
+                            .accessibilityLabel(StylePhotoThumbnail.spokenLabel(style: style, credit: photo.credit))
                     } else if images.failed.contains(photo.url) {
                         Text("\(photo.file) could not be read.")
                             .foregroundStyle(.secondary)

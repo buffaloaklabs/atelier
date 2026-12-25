@@ -192,6 +192,95 @@
             #expect(model.openedSession("no-lamps")?.canRedo == false)
         }
 
+        /// R1: an undo waiting its turn, with an edit of the layout shown asked for after it, leaves the view there, so
+        /// the edit lands in view (decision 1537).
+        @Test func anEditAskedForAfterAWaitingUndoLandsInView() async throws {
+            let model = try await openGood()
+            await model.setRoomType(.bedroom)
+            model.selectVariant("no-lamps")
+            let ahead = model.requestRedo()
+            let undo = model.requestUndo()
+            let edit = Task.immediate {
+                await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
+            }
+            await ahead.value
+            await undo.value
+            _ = await edit.value
+            #expect(model.activeVariant == "no-lamps")
+            #expect(model.activeRoomType == .livingRoom)
+            #expect(model.session?.layout.item("armchair-1")?.position == Vec2(x: 3.0, z: 2.6))
+            #expect(model.session?.undoName == "Move armchair-1")
+            // The edit it was kept for does not clear the notice, which alone says what the undo did.
+            #expect(model.notice?.message.contains("“good”") == true)
+            await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.7)))
+            #expect(model.notice == nil)
+        }
+
+        /// R2: two undos asked for in one layout both undo there, whatever layout is chosen before their turn
+        /// (decision 1537).
+        @Test func twoWaitingUndosStayInTheLayoutTheyWereAskedForIn() async throws {
+            let model = try await openGood()
+            let good = try #require(model.session?.layout)
+            await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
+            let movedInGood = try #require(model.session?.layout)
+            model.selectVariant("no-lamps")
+            let start = try #require(model.session?.layout)
+            await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
+            await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.7)))
+            let ahead = model.requestRedo()
+            let first = model.requestUndo()
+            let second = model.requestUndo()
+            model.selectVariant("good")
+            await ahead.value
+            await first.value
+            await second.value
+            #expect(model.openedSession("no-lamps")?.layout.items == start.items)
+            #expect(model.session?.layout == movedInGood)
+            #expect(movedInGood != good)
+        }
+
+        /// An undo asked for after another layout was chosen is that layout's, though an earlier one still waits.
+        @Test func anUndoAskedForInALayoutChosenMeanwhileIsThatLayouts() async throws {
+            let model = try await openGood()
+            let good = try #require(model.session?.layout)
+            await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
+            model.selectVariant("no-lamps")
+            let start = try #require(model.session?.layout)
+            await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
+            let ahead = model.requestRedo()
+            let first = model.requestUndo()
+            model.selectVariant("good")
+            let second = model.requestUndo()
+            await ahead.value
+            await first.value
+            await second.value
+            #expect(model.openedSession("no-lamps")?.layout.items == start.items)
+            #expect(model.session?.layout.items == good.items)
+        }
+
+        /// R3: Open Again reads the layout whose edit failed, not the one an undo showed in its place (decision 1537).
+        @Test func openAgainReadsTheLayoutWhoseEditFailed() async throws {
+            let model = try await openGood()
+            model.selectVariant("no-lamps")
+            let target = try #require(model.activeTarget)
+            let store = try house.store(forRoom: "living-rect")
+            var changed = try store.layout(variant: "no-lamps")
+            changed.items.removeAll { $0.id == "plant-1" }
+            try store.save(layout: changed, variant: "no-lamps")
+            // As an undo of a step made in `good` that shows `good` and then fails to save `no-lamps` ends.
+            let session = try #require(model.session)
+            model.selectVariant("good")
+            model.finish(
+                .failure(.changedOnDisk(variant: "no-lamps")), before: session, after: session, target: target)
+            let notice = try #require(model.notice)
+            #expect(notice.reloads == target)
+            #expect(model.activeVariant == "good")
+            model.openAgain(notice)
+            #expect(model.activeVariant == "no-lamps")
+            #expect(model.session?.layout.item("plant-1") == nil)
+            #expect(model.notice == nil)
+        }
+
         /// The review's I2: during a drag the view stays where it is, the undo lands, and a notice names the layout that
         /// made the change; its redo stays here, and Redo, once the drag is over, shows that layout (decision 330).
         @Test func anUndoDuringADragKeepsTheViewAndNamesTheLayout() async throws {

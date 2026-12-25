@@ -77,8 +77,10 @@
                     ? room.id == model.annotation?.slug : room.id == model.selectedRoom,
                 isRunning: model.designRun.map { $0.roomSlug == room.id && !$0.isFinished } ?? false
             )
-            .contentShape(Rectangle())
-            .onTapGesture {
+            .rowButton(
+                isSelected: model.mode == .importing
+                    ? room.id == model.annotation?.slug : room.id == model.selectedRoom
+            ) {
                 if room.id != model.selectedRoom || model.mode == .importing { model.selectRoom(room.id) }
             }
             .contextMenu {

@@ -49,6 +49,45 @@ struct LevelsOfDetailTests {
         #expect(prepared.fullTriangles == 12 * 90 * 90)
     }
 
+    /// A generated, textured model through every step the app takes with it, and a captured one through its own: none
+    /// of the files made names a file outside itself, now that the check reads every field of a layer (decision 1538).
+    @Test func noStepTheAppTakesNamesAFileOutside() throws {
+        let folder = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // Generated: over the working model's limit, so the simplifier writes one too.
+        let glb = folder.appending(path: "generated.glb")
+        try SyntheticGLB.write(
+            [SyntheticPieceModel.chair[0]], subdivisions: 80,
+            texture: SyntheticGLB.png(red: 180, green: 90, blue: 40), frontAlongX: true, to: glb)
+        let prepared = try LevelsOfDetail.prepare(candidates: [glb], workFolder: folder.appending(path: "work"))
+        let full = try #require(prepared.full)
+        #expect(prepared.workingTriangles < prepared.fullTriangles ?? 0)
+        // Finished: a stool in the look of a generated model, mirrored, its seat and legs baked.
+        let stool = folder.appending(path: "stool.usdz")
+        try SyntheticFinishModel.write(.leggedStool(.init()), to: stool)
+        let finished = try PieceFinisher.finish(
+            modelAt: stool,
+            request: PieceFinishRequest(
+                mirror: true, frontTurnDegrees: 90, upholstery: FabricSwatch.woven(LabColor(l: 80, a: 2, b: 10)),
+                legs: LabColor(l: 40, a: 8, b: 18)),
+            to: folder.appending(path: "finished.usdz"))
+        // Captured: a textured model as Object Capture leaves it.
+        let image = folder.appending(path: "texture.png")
+        try SyntheticGLB.png(red: 90, green: 120, blue: 60).write(to: image)
+        let captured = folder.appending(path: "captured.usdz")
+        try SyntheticPieceModel.write(
+            SyntheticPieceModel.chair, turnedBy: 90, movedBy: SIMD3(0.35, 0.04, -0.2), texture: image, to: captured)
+
+        for source in [prepared.working, full, finished.url, stool, captured] {
+            #expect(PieceModelCheck.outsideReferences(of: source).isEmpty, "\(source.lastPathComponent)")
+            // Placed: turned, centered and stood on the floor, as every one is before it is a piece's.
+            let placed = folder.appending(path: "placed-\(source.lastPathComponent)")
+            _ = try PieceModelNormalizer.write(modelAt: source, turnedBy: 90, to: placed)
+            #expect(PieceModelCheck.outsideReferences(of: placed).isEmpty, "\(placed.lastPathComponent)")
+            _ = try PieceModelCheck.measurement(modelAt: placed)
+        }
+    }
+
     /// A model whose points are all in one place has no size and is refused (decision 516).
     /// A model kept whole because its material reads two sets of coordinates stays over the usual count, and a note
     /// says so (decision 1608); one that is simplified has none.
