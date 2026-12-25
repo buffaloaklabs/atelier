@@ -25,7 +25,8 @@ public struct PlacedPiece: Sendable, Equatable {
 public enum ScenePlacement {
     /// Every item of `scene`, in the layout's order, each with its file from `modelFiles` (by item ID) when it has one.
     /// A rug over another is raised to lie on it (`RugStack`, decision 1601), those in `paintedRugs` counted as high as
-    /// their image is drawn.
+    /// their image is drawn. A rug drawn as its box is made taller instead, so that its bottom stays on the floor where
+    /// it reaches past the rug under it (decision 1607).
     public static func pieces(
         of scene: SceneMessage, modelFiles: [String: URL], paintedRugs: Set<String> = []
     ) -> [PlacedPiece] {
@@ -35,7 +36,12 @@ public enum ScenePlacement {
         }
         return scene.layout.items.map { item in
             var pose = ItemPose(item: item)
-            pose.translation.y += lifts[item.id] ?? 0
+            let lift = lifts[item.id] ?? 0
+            if modelFiles[item.id] == nil, !paintedRugs.contains(item.id) {
+                pose.boxHeight += lift
+            } else {
+                pose.translation.y += lift
+            }
             return PlacedPiece(
                 itemID: item.id, kind: item.kind, size: item.size, pose: pose, model: modelFiles[item.id])
         }

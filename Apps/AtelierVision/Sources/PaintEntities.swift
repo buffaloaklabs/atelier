@@ -78,8 +78,8 @@ enum PaintEntities {
         return entity
     }
 
-    /// A rug's image on a quad `ScenePaint.rugLift` above its item's pose, which is raised over another rug: the image's top at the rug's
-    /// back (local −z), its left at local −x, turned by its quarter turns.
+    /// A rug's image on a quad `ScenePaint.rugLift` above its item's pose, which is raised over another rug: the image's
+    /// top at the rug's back (local −z), its left at local −x, turned by its quarter turns.
     static func rug(_ rug: PaintedRug, piece: PlacedPiece, textures: TextureStore) async -> Entity? {
         let width = piece.size.width
         let depth = piece.size.depth

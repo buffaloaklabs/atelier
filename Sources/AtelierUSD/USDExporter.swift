@@ -363,7 +363,8 @@ public enum USDExporter {
     }
 
     /// An item's transform and its boxes, in its own frame: centered on the origin, front toward +z, from y = 0 up.
-    /// `lift` raises a rug that lies over another.
+    /// `lift` raises a rug that lies over another: a model is moved up, and a box is made taller, so that its bottom
+    /// stays on the floor where it reaches past the rug under it (decision 1607).
     private static func addItem(
         _ item: PlacedItem, at path: String, lift: Double, writer: StageWriter, models: [String: URL],
         image: SurfaceImageUse?, notes: inout [String]
@@ -372,8 +373,11 @@ public enum USDExporter {
         let prim = writer.define(path, type: "Xform", displayName: item.id)
         prim.addTransformOperation(type: .translate)
         prim.addTransformOperation(type: .rotateY)
-        prim.attribute(named: USDToken("xformOp:translate"))
-            .setValue(USDValue.Vec3d(pose.translation.x, pose.translation.y + lift, pose.translation.z))
+        func place(raisedBy lift: Double) {
+            prim.attribute(named: USDToken("xformOp:translate"))
+                .setValue(USDValue.Vec3d(pose.translation.x, pose.translation.y + lift, pose.translation.z))
+        }
+        place(raisedBy: lift)
         prim.attribute(named: USDToken("xformOp:rotateY")).setValue(pose.yawDegrees)
         if let pieceID = item.pieceID, let model = models[pieceID] {
             switch addModel(model, of: item, at: path, writer: writer) {
@@ -384,10 +388,11 @@ public enum USDExporter {
                 notes.append("\(item.id): its model is drawn as a box: \(error.description)")
             }
         }
+        if lift > 0 { place(raisedBy: 0) }
 
         let width = item.size.width
         let depth = item.size.depth
-        let height = pose.boxHeight
+        let height = pose.boxHeight + lift
         let group = Palette.group(of: item.kind)
         var body = MeshData()
         if item.kind == .wallArt, let image {
