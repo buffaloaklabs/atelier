@@ -51,8 +51,9 @@
         }
 
         /// The dragged piece is over the plan at `point` (room meters), or has left it (`nil`): works out what a drop
-        /// there would do, without running a rule, so it can follow the pointer.
-        func pieceHovered(at point: Vec2?) {
+        /// there would do, without running a rule, so it can follow the pointer. With `standing`, Option held, a drop over
+        /// a piece stands a new item on it (decision 1835).
+        func pieceHovered(at point: Vec2?, standing: Bool = false) {
             guard let point, canPlacePiece, let pieceID = draggedPieceID,
                 let piece = pieces.first(where: { $0.id == pieceID }), let session, let layout = displayedLayout
             else {
@@ -61,21 +62,29 @@
             }
             let hover = PieceDropHover(
                 pieceID: pieceID, point: point,
-                preview: PiecePlacing.preview(piece, at: point, in: layout, room: session.room))
+                preview: PiecePlacing.preview(piece, at: point, standing: standing, in: layout, room: session.room))
             if hover != pieceDropHover { pieceDropHover = hover }
         }
 
         /// Drops `pieceID` at `point` (room meters): on the item of its kind under the point, `setPiece` as the
         /// inspector's Piece row does ("Choose Piece for <id>"); elsewhere a new item of the piece, `place` ("Add
         /// <id>"); either one undoable step, checked by the rules as every edit is, and the item selected. A refusal
-        /// (a locked item, outside the room, no table under a lamp) changes nothing and says why.
-        func dropPiece(_ pieceID: String, at point: Vec2) async {
+        /// (a locked item, outside the room, no table under a lamp) changes nothing and says why. With `standing`, Option
+        /// held, a new item stands on the piece under the point, never in another's place (decision 1835).
+        func dropPiece(_ pieceID: String, at point: Vec2, standing: Bool = false) async {
             draggedPieceID = nil
             pieceDropHover = nil
             guard canPlacePiece, let piece = pieces.first(where: { $0.id == pieceID }) else { return }
             // Read the layout as the commits queued before it leave it, so a new item's ID is free when it lands.
             await waitForQueuedCommits()
             guard canPlacePiece, let session else { return }
+            if standing,
+                let stood = PiecePlacing.standing(piece, at: point, in: session.layout, room: session.room)
+            {
+                await addStanding(stood.map(\.item), byPointer: true)
+                if let selectedRoom { refreshPlacements(ofRoom: selectedRoom) }
+                return
+            }
             switch PiecePlacing.drop(piece, at: point, in: session.layout, room: session.room) {
             case .failure(let refusal):
                 notice = Notice(message: refusal.description)

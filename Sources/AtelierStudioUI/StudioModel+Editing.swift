@@ -62,9 +62,12 @@
         /// The canvas's drag gesture moved to `point` (room meters). `gesture` tells one gesture from the next (the
         /// canvas passes where it began, in view points), and its first move grabs the item under `start`, its start in
         /// room meters. A gesture canceled with Escape is ignored until it ends (`CanvasGestureState`, decision 266).
-        /// Returns whether this move began the gesture.
+        /// With `standing` (Option held) the item dragged stands on the piece under the pointer (decision 1834). Returns
+        /// whether this move began the gesture.
         @discardableResult
-        func gestureMoved(_ gesture: Vec2, from start: Vec2?, to point: Vec2, extending: Bool = false) -> Bool {
+        func gestureMoved(
+            _ gesture: Vec2, from start: Vec2?, to point: Vec2, extending: Bool = false, standing: Bool = false
+        ) -> Bool {
             switch canvasGesture.changed(gesture) {
             case .ignore:
                 return false
@@ -72,10 +75,10 @@
                 if let start, let layout = displayedLayout, let id = ItemHitTest.item(at: start, in: layout) {
                     beginDrag(itemID: id, at: start, extending: extending)
                 }
-                drag(to: point)
+                drag(to: point, standing: standing)
                 return true
             case .move:
-                drag(to: point)
+                drag(to: point, standing: standing)
                 return false
             }
         }
@@ -180,12 +183,31 @@
 
         /// Moves the dragged items by the pointer's offset from where the drag began, through `EditApplier`; an
         /// accepted move is drawn and sent to the live checker, and a refused one keeps the last accepted preview. With
-        /// several items, one refused move refuses the whole position (decision 621).
-        func drag(to roomPoint: Vec2) {
+        /// several items, one refused move refuses the whole position (decision 621). An item dragged off the piece it
+        /// stands on comes down to the floor (`GroupMove.operations`, decision 1833). With `standing`, Option held, one
+        /// item dragged over a piece stands on it (decision 1834); several move as without it.
+        func drag(to roomPoint: Vec2, standing: Bool = false) {
             guard var state = drag, let session, StudioModel.key(selectedRoom ?? "", activeVariant ?? "") == state.key
             else { return }
             state.pointer = roomPoint
-            let operations = GroupMove.operations(moving: state.movers, by: roomPoint - state.grab, in: state.base)
+            state.standing = standing
+            let tolerance = session.room.constants.restingTolerance
+            var operations = GroupMove.operations(
+                moving: state.movers, by: roomPoint - state.grab, in: state.base, tolerance: tolerance)
+            var hover: StandingHover?
+            if standing, state.movers.count == 1, let item = state.base.item(state.movers[0]) {
+                let found = GroupMove.standing(
+                    item.id, at: item.position + (roomPoint - state.grab), pointer: roomPoint, in: state.base,
+                    tolerance: tolerance)
+                switch found {
+                case .nothingUnder: break
+                case .unsuitable(let reason): hover = StandingHover(supportID: nil, message: reason)
+                case .support(let id, let operation):
+                    hover = StandingHover(supportID: id, message: "Stands on \(id)")
+                    operations = [operation]
+                }
+            }
+            defer { if standingHover != hover { standingHover = hover } }
             guard !operations.isEmpty else {
                 drag = state
                 return
@@ -195,6 +217,7 @@
             if let refusal = result.refused.first {
                 state.refusal = refusal
                 drag = state
+                if hover?.supportID != nil { hover = StandingHover(supportID: nil, message: refusal.message) }
                 return
             }
             guard let layout = result.layout else {
@@ -204,6 +227,7 @@
             }
             state.refusal = nil
             state.preview = layout
+            state.operations = operations
             state.generation += 1
             drag = state
             dragPreview = layout
@@ -231,10 +255,7 @@
                 showLatestRelease()
                 return nil
             }
-            let moves: [EditOperation] =
-                state.preview.map { preview in
-                    state.movers.compactMap { id in preview.item(id).map { .move(itemID: id, position: $0.position) } }
-                } ?? []
+            let moves = state.operations
             guard let preview = state.preview, !moves.isEmpty, let session else {
                 showLatestRelease()
                 return nil
@@ -311,6 +332,7 @@
             state.movers = movers
             draggedItemIDs = movers
             state.preview = nil
+            state.operations = []
             // A check still in flight is of the old base: only checks of the moves made from here are shown.
             state.minimumGeneration = state.generation + 1
             drag = state
@@ -335,7 +357,7 @@
                 dragSceneLayout = nil
             }
             // Grabbed at `grab` when the items stood where the old base has them: the same offset from the new base.
-            if let pointer = state.pointer { drag(to: pointer) }
+            if let pointer = state.pointer { drag(to: pointer, standing: state.standing) }
         }
 
         private func stopDrag(_ state: DragState) {
@@ -347,6 +369,7 @@
             }
             draggedItemID = nil
             draggedItemIDs = []
+            standingHover = nil
             state.checker.finish()
             state.listener.cancel()
             waitingRebuild?.cancel()
@@ -697,12 +720,16 @@
 
         /// Moves the selection by `offset` meters from where it stands when the commit runs, one step each (the arrow
         /// keys: 1″, or 1′ with Shift). Several items move together as one step, `GroupMove.movers` of them, locked
-        /// ones staying put (decision 621).
+        /// ones staying put (decision 621). An item nudged off the piece it stands on comes down to the floor, as a drag
+        /// brings it (decision 1833).
         func nudgeSelected(by offset: Vec2) async {
             if let id = selectedItemID {
                 guard session?.layout.item(id) != nil else { return }
                 await apply(computing: { session in
-                    session.layout.item(id).map { .move(itemID: id, position: $0.position + offset) }
+                    GroupMove.operations(
+                        moving: [id], by: offset, in: session.layout,
+                        tolerance: session.room.constants.restingTolerance
+                    ).first
                 })
                 return
             }
@@ -718,7 +745,7 @@
                 let movers = GroupMove.movers(of: ids, in: session.layout, tolerance: tolerance)
                 guard !movers.isEmpty else { return nil }
                 return (
-                    GroupMove.operations(moving: movers, by: offset, in: session.layout),
+                    GroupMove.operations(moving: movers, by: offset, in: session.layout, tolerance: tolerance),
                     GroupMove.stepName("Move", count: movers.count)
                 )
             })

@@ -123,6 +123,8 @@
         /// Whether a click or drag gave the plan its focus, which then needs no ring (decision 1702).
         @State private var focusedByPointer = false
         @State private var escapeWatch = EscapeWatch()
+        /// The item under the pointer, which a right-click's menu is about (decision 1836).
+        @State private var hoveredItemID: String?
         /// True while a drag gesture is under way. SwiftUI resets it when the gesture ends or is canceled, even when it
         /// cancels without calling `onEnded`, so the Escape watch stops either way.
         @GestureState private var isGesturing = false
@@ -163,6 +165,14 @@
                         if let hover = model.pieceDropHover {
                             PieceDropOverlay(
                                 hover: hover,
+                                mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))
+                        }
+                        // What a drag with Option held stands its item on (decision 1834).
+                        if let hover = model.standingHover {
+                            StandingOverlay(
+                                support: hover.supportID.flatMap { model.displayedLayout?.item($0) }?.footprint.corners
+                                    ?? [],
+                                message: hover.message,
                                 mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))
                         }
                         if let finding = model.findingRoom {
@@ -210,6 +220,18 @@
                     )
                     .onContinuousHover { phase in
                         if case .active = phase, model.pendingMountedKind != nil { NSCursor.crosshair.set() }
+                        var hovered: String?
+                        if case .active(let location) = phase, !model.isDragging, let layout = model.displayedLayout,
+                            let point = roomPoint(location, scene: scene, size: geometry.size)
+                        {
+                            hovered = ItemHitTest.item(at: point, in: layout)
+                        }
+                        if hovered != hoveredItemID { hoveredItemID = hovered }
+                    }
+                    .contextMenu {
+                        if let id = hoveredItemID, let menu = model.standingMenu(for: id) {
+                            Section("Stand \(id) on") { StandingMenuItems(model: model, menu: menu) }
+                        }
                     }
                     .contentShape(Rectangle())
                     // The plans' text keeps one size on screen: the model rebuilds them at a new text scale when this
@@ -292,11 +314,16 @@
                     let gesture = Vec2(x: value.startLocation.x, z: value.startLocation.y)
                     let start = roomPoint(value.startLocation, scene: scene, size: size)
                     let extending = CanvasKeys.extendsSelection(NSEvent.modifierFlags)
-                    if model.gestureMoved(gesture, from: start, to: point, extending: extending) {
+                    let standing = CanvasKeys.stands(NSEvent.modifierFlags)
+                    if model.gestureMoved(gesture, from: start, to: point, extending: extending, standing: standing) {
                         focusedByPointer = true
                         focused = true
                         // Key events do not reach the app while AppKit tracks the drag, so Escape is watched apart.
-                        escapeWatch.start { _ = model.escapePressed() }
+                        escapeWatch.start {
+                            _ = model.escapePressed()
+                        } polled: {
+                            model.setDragStanding(CanvasKeys.stands(NSEvent.modifierFlags))
+                        }
                     }
                 }
                 .onEnded { _ in
@@ -353,6 +380,10 @@
             flags.contains(.shift) || flags.contains(.command)
         }
 
+        /// Whether a drag stands its item on the piece under the pointer: Option (decision 1834), which no other drag on
+        /// the canvas or onto it reads.
+        static func stands(_ flags: NSEvent.ModifierFlags) -> Bool { flags.contains(.option) }
+
         /// Whether a key press is R, the rotate key, with or without Shift and Option and no other modifier but Caps
         /// Lock, so Control-R and ⌘R are not. Option-R types "®" on a US keyboard, so the key is read from the event's
         /// characters without modifiers when there is one (decision 1398).
@@ -385,13 +416,15 @@
 
         private var timer: Timer?
 
-        /// Starts watching, replacing any watch under way; `pressed` runs on each press.
-        func start(pressed: @escaping @MainActor () -> Void) {
+        /// Starts watching, replacing any watch under way; `pressed` runs on each press, and `polled` each time the keys
+        /// are read, for a modifier pressed or let go with the pointer still (decision 1834).
+        func start(pressed: @escaping @MainActor () -> Void, polled: @escaping @MainActor () -> Void = {}) {
             stop()
             var edge = KeyPressEdge(isDown: EscapeWatch.isEscapeDown)
             let timer = Timer(timeInterval: EscapeWatch.interval, repeats: true) { _ in
                 MainActor.assumeIsolated {
                     if edge.sample(isDown: EscapeWatch.isEscapeDown) { pressed() }
+                    polled()
                 }
             }
             RunLoop.main.add(timer, forMode: .common)
@@ -557,11 +590,13 @@
         }
 
         func dropEntered(info: DropInfo) {
-            model.pieceHovered(at: mapping.roomPoint(info.location))
+            model.pieceHovered(
+                at: mapping.roomPoint(info.location), standing: CanvasKeys.stands(NSEvent.modifierFlags))
         }
 
         func dropUpdated(info: DropInfo) -> DropProposal? {
-            model.pieceHovered(at: mapping.roomPoint(info.location))
+            model.pieceHovered(
+                at: mapping.roomPoint(info.location), standing: CanvasKeys.stands(NSEvent.modifierFlags))
             return DropProposal(operation: .copy)
         }
 
@@ -571,6 +606,7 @@
 
         func performDrop(info: DropInfo) -> Bool {
             let model = model
+            let standing = CanvasKeys.stands(NSEvent.modifierFlags)
             guard let point = mapping.roomPoint(info.location),
                 let provider = info.itemProviders(for: [PieceDrag.type]).first
             else {
@@ -583,7 +619,7 @@
                         model.endPieceDrag()
                         return
                     }
-                    await model.dropPiece(pieceID, at: point)
+                    await model.dropPiece(pieceID, at: point, standing: standing)
                 }
             }
             return true
@@ -591,8 +627,8 @@
     }
 
     /// What a dragged piece would do, drawn over the plan: the item of its kind it would go on, outlined in the
-    /// accent; the new item's footprint at the drop, filled faintly and dashed, its front edge solid; or why a drop
-    /// there does nothing, in a pill at the top.
+    /// accent; the new item's footprint at the drop, filled faintly and dashed, its front edge solid, with Option held over
+    /// the piece it stands on; or why a drop there does nothing, in a pill at the top.
     struct PieceDropOverlay: View {
         let hover: StudioModel.PieceDropHover
         let mapping: PlanMapping
@@ -610,6 +646,13 @@
                     .fill(colors.accent.opacity(0.14))
                     .overlay(outline(footprint).stroke(colors.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4])))
                     // The front edge solid and heavier, so the way the new item faces reads.
+                    .overlay(front(footprint).stroke(colors.accent, lineWidth: 4))
+                    .allowsHitTesting(false)
+            case .standing(let supportID, let support, let footprint):
+                StandingOverlay(support: support, message: "Stands on \(supportID)", mapping: mapping)
+                outline(footprint)
+                    .fill(colors.accent.opacity(0.14))
+                    .overlay(outline(footprint).stroke(colors.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4])))
                     .overlay(front(footprint).stroke(colors.accent, lineWidth: 4))
                     .allowsHitTesting(false)
             case .refused(let message):

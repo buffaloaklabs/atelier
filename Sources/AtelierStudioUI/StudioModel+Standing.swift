@@ -1,0 +1,91 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import Foundation
+
+    /// Standing one item on another by hand (decisions 1830 to 1835): the inspector's and the canvas's menu, a piece's Stand
+    /// on menu, and Option during a drag.
+    extension StudioModel {
+        /// What the drag with Option held shows over the plan.
+        struct StandingHover: Equatable, Sendable {
+            /// The piece the item would stand on; `nil` when it would stand on none, and `message` says why.
+            var supportID: String?
+            var message: String
+        }
+
+        /// The choices of one item's Stands on menu.
+        struct StandingMenu: Equatable, Sendable {
+            var itemID: String
+            /// The piece it rests on, as the rules read it (`Resting.supports`).
+            var supportID: String?
+            /// Whether the menu offers the floor: not for a lamp or a TV.
+            var offersFloor: Bool
+            var isOnFloor: Bool
+            var choices: [Stacking.Choice]
+            /// Why the item cannot be stood anywhere: it is locked, or carries a locked one.
+            var held: String?
+        }
+
+        /// The Stands on menu of `itemID`; `nil` for a rug, a ceiling light, an item on a wall, and one not in the layout.
+        /// During a drag it holds no choices, since nothing can be chosen.
+        func standingMenu(for itemID: String) -> StandingMenu? {
+            guard let session, let layout = displayedLayout, let item = layout.item(itemID), Stacking.canStand(item)
+            else { return nil }
+            let tolerance = session.room.constants.restingTolerance
+            let lockedRider = Resting.riders(of: itemID, in: layout, tolerance: tolerance).first {
+                layout.item($0)?.locked == true
+            }
+            let held =
+                item.locked
+                ? "\(itemID) is locked. Unlock it to stand it elsewhere."
+                : lockedRider.map { "\(itemID) carries the locked \($0). Unlock \($0) first." }
+            return StandingMenu(
+                itemID: itemID, supportID: Resting.supports(of: layout.items, tolerance: tolerance)[itemID],
+                offersFloor: !Stacking.needsSupport.contains(item.kind), isOnFloor: item.mount == .floor,
+                choices: held == nil && !isDragging
+                    ? Stacking.choices(for: itemID, in: layout, room: session.room) : [],
+                held: held)
+        }
+
+        /// Stands `itemID` on `supportID`, or on the floor with `nil`, as one undoable step, and selects it. A refusal
+        /// changes nothing and says why.
+        func stand(_ itemID: String, on supportID: String?) async {
+            guard !isDragging, session?.layout.item(itemID) != nil else { return }
+            if !selection.contains(itemID) { selectedItemID = itemID }
+            await apply(.stand(itemID: itemID, on: supportID))
+        }
+
+        /// Option pressed or let go during a drag, with the pointer still: the drag is worked out again where it is.
+        func setDragStanding(_ standing: Bool) {
+            guard let state = drag, state.standing != standing, let pointer = state.pointer else { return }
+            drag(to: pointer, standing: standing)
+        }
+
+        /// The items a new one of `pieceID` could stand on, for its row's menu; empty when no piece may be placed.
+        func standingChoices(forPiece pieceID: String) -> [String] {
+            guard canPlacePiece, let piece = pieces.first(where: { $0.id == pieceID }), let layout = session?.layout
+            else { return [] }
+            return PiecePlacing.standingChoices(for: piece, in: layout)
+        }
+
+        /// Adds a new item of `pieceID` in the middle of `supportID`, as one step ("Add <id>"), and selects it.
+        func standPiece(_ pieceID: String, on supportID: String) async {
+            guard canPlacePiece, let piece = pieces.first(where: { $0.id == pieceID }) else { return }
+            await waitForQueuedCommits()
+            guard canPlacePiece, let session else { return }
+            await addStanding(PiecePlacing.standing(piece, on: supportID, in: session.layout, room: session.room))
+            if let selectedRoom { refreshPlacements(ofRoom: selectedRoom) }
+        }
+
+        /// Adds the item, or says why it cannot stand there.
+        func addStanding(_ stood: Result<PlacedItem, PiecePlacing.Refusal>, byPointer: Bool = false) async {
+            switch stood {
+            case .failure(let refusal): notice = Notice(message: refusal.description)
+            case .success(let item):
+                guard case .applied = await apply(.place(item: item)) else { return }
+                selectedItemID = item.id
+                focusCanvasAfterAdding(byPointer: byPointer)
+            }
+        }
+    }
+#endif

@@ -92,9 +92,53 @@ public enum GroupMove: Sendable {
         return itemIDs.dropLast().joined(separator: ", ") + " and " + last
     }
 
-    /// One `move` per item, each to where it stands in `layout` plus `offset`; an item `layout` does not hold is left
-    /// out.
-    public static func operations(moving itemIDs: [String], by offset: Vec2, in layout: Layout) -> [EditOperation] {
-        itemIDs.compactMap { id in layout.item(id).map { .move(itemID: id, position: $0.position + offset) } }
+    /// One edit per item, each to where it stands in `layout` plus `offset`; an item `layout` does not hold is left
+    /// out. It is a `move`, but an item standing on another whose center leaves that piece comes down to the floor, a
+    /// `stand` there (decision 1833). A lamp, a TV and a ceiling light never come down: they belong on no floor.
+    public static func operations(
+        moving itemIDs: [String], by offset: Vec2, in layout: Layout, tolerance: Double
+    ) -> [EditOperation] {
+        let supports = Resting.supports(of: layout.items, tolerance: tolerance)
+        return itemIDs.compactMap { id in
+            guard let item = layout.item(id) else { return nil }
+            let position = item.position + offset
+            guard item.mount == .surface, Stacking.canStand(item), !Stacking.needsSupport.contains(item.kind),
+                supports[id].flatMap({ layout.item($0) })?.footprint.shape.contains(position) != true
+            else { return .move(itemID: id, position: position) }
+            return .stand(itemID: id, on: nil, position: position)
+        }
     }
+
+    /// What a drag with Option held does to `itemID`, whose center would go to `position` with the pointer at
+    /// `pointer` (decision 1834).
+    public static func standing(
+        _ itemID: String, at position: Vec2, pointer: Vec2, in layout: Layout, tolerance: Double
+    ) -> StandingDrag {
+        guard let item = layout.item(itemID), Stacking.canStand(item) else { return .nothingUnder }
+        let own = Set([itemID] + Resting.riders(of: itemID, in: layout, tolerance: tolerance))
+        switch Stacking.target(at: pointer, for: item, centeredAt: position, among: layout.items, excluding: own) {
+        case .nothingUnder: return .nothingUnder
+        case .unsuitable(let reason): return .unsuitable(reason)
+        case .support(let id):
+            let supports = Resting.supports(of: layout.items, tolerance: tolerance)
+            // Slid about on the piece it already stands on, it only moves.
+            let slides =
+                supports[itemID] == id && layout.item(id)?.footprint.shape.contains(position) == true
+            return .support(
+                id,
+                slides
+                    ? .move(itemID: itemID, position: position)
+                    : .stand(itemID: itemID, on: id, position: position))
+        }
+    }
+}
+
+/// What a drag with Option held finds under the pointer (decision 1834).
+public enum StandingDrag: Sendable, Equatable {
+    /// No piece: the drag is an ordinary one.
+    case nothingUnder
+    /// A piece, but none the item can stand on: an ordinary drag, with the reason shown.
+    case unsuitable(String)
+    /// The piece the item stands on when dropped, and the edit that stands it there.
+    case support(String, EditOperation)
 }

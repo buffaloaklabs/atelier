@@ -64,7 +64,8 @@ final class EditSessionTests {
         var session = try openGood()
         let original = session.layout
         let operations = GroupMove.operations(
-            moving: ["sofa-1", "armchair-1"], by: Vec2(x: -0.1, z: -0.2), in: original)
+            moving: ["sofa-1", "armchair-1"], by: Vec2(x: -0.1, z: -0.2), in: original,
+            tolerance: RuleConstants.standard.restingTolerance)
         #expect(operations.count == 2)
         let request = EditRequestRecord(
             words: "Pull the sofa and the armchair\naway from the wall",
@@ -97,6 +98,8 @@ final class EditSessionTests {
         let last = try #require(try store().history().last)
         #expect(last.request == nil && last.schemaVersion == HistoryEntry.editSchemaVersion)
         #expect(EditSession.stepName(.setZonePurpose(zoneID: "zone-1", purpose: .reading)) == "Set zone-1 to Reading")
+        #expect(EditSession.stepName(.stand(itemID: "basket-1", on: "dresser-1")) == "Stand basket-1 on dresser-1")
+        #expect(EditSession.stepName(.stand(itemID: "basket-1", on: nil)) == "Stand basket-1 on the Floor")
     }
 
     /// The playbook read again: the layout is rescored under the profile it names as that now is, and undo and redo go
@@ -136,7 +139,9 @@ final class EditSessionTests {
         var session = try openGood()
         let original = session.layout
         let offset = Vec2(x: -0.1, z: -0.2)
-        let operations = GroupMove.operations(moving: ["sofa-1", "armchair-1"], by: offset, in: original)
+        let operations = GroupMove.operations(
+            moving: ["sofa-1", "armchair-1"], by: offset, in: original,
+            tolerance: RuleConstants.standard.restingTolerance)
         let date = Date(timeIntervalSince1970: 1_800_000_000)
         _ = try requireApplied(try session.apply(operations, named: "Move 2 items", at: date))
         #expect(session.undoName == "Move 2 items")
@@ -363,7 +368,8 @@ final class EditSessionTests {
             store: failing, variant: "good", room: try PreparedRoom(good.room()), profiles: [])
         let original = session.layout
         let operations = GroupMove.operations(
-            moving: ["sofa-1", "armchair-1"], by: Vec2(x: -0.1, z: -0.2), in: original)
+            moving: ["sofa-1", "armchair-1"], by: Vec2(x: -0.1, z: -0.2), in: original,
+            tolerance: RuleConstants.standard.restingTolerance)
         #expect(throws: EditSessionError.self) {
             try session.apply(operations, named: "Move 2 items")
         }
