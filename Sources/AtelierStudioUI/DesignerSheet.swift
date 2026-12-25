@@ -195,7 +195,7 @@
         static func help(_ stage: DesignRunState.Stage, model: String, now: Date) -> String {
             let words = self.stage(stage, model: model, now: now)
             guard case .failed(let failure) = stage else { return words }
-            return "\(words). \(failure.message)"
+            return ["\(words).", failure.message, failure.remedy].compactMap { $0 }.joined(separator: " ")
         }
 
         /// "0:42", "12:05".
