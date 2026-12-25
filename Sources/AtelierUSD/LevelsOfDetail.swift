@@ -18,7 +18,8 @@
             public var full: URL?
             public var workingTriangles: Int
             public var fullTriangles: Int?
-            /// What preparation left as it was, as sentences (decision 595).
+            /// What preparation left as it was, as sentences: textures (decision 595), and a working model over
+            /// `simplifyAbove` (decision 1608).
             public var notes: [String] = []
         }
 
@@ -62,6 +63,12 @@
                 let root = copy.appending(path: smallest.root.lastPathComponent)
                 let result = try MeshSimplifier.simplify(extractedRoot: root, toTriangles: workingTriangles)
                 working = (root, result.after)
+                if result.keptWhole > 0, result.after > simplifyAbove {
+                    notes.append(
+                        "Part of this model could not be simplified without spoiling its look, so it keeps "
+                            + "\(grouped(result.after)) triangles, over the usual \(grouped(simplifyAbove)). "
+                            + "The room may draw slowly in 3D and on Vision Pro.")
+                }
             }
             let workingFile = workFolder.appending(path: "working.usdz")
             try ModelConverter.package(root: working.root, to: workingFile)
@@ -75,6 +82,11 @@
             return PreparedModels(
                 working: workingFile, full: fullFile, workingTriangles: working.triangles,
                 fullTriangles: largest.triangles, notes: notes)
+        }
+
+        /// `count` as an American reader writes it: 67,500.
+        private static func grouped(_ count: Int) -> String {
+            count.formatted(.number.locale(Locale(identifier: "en_US")))
         }
     }
 #endif

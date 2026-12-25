@@ -319,7 +319,7 @@ public struct EvalRunner: Sendable {
             }
         }
         var mergedModels = previous?.models ?? []
-        mergedModels += models.map(\.name).filter { !mergedModels.contains($0) }
+        for model in models where !mergedModels.contains(model.name) { mergedModels.append(model.name) }
 
         var rooms: [String: Result<Room, any Error>] = [:]
         for evalCase in cases where rooms[evalCase.room] == nil {
@@ -391,12 +391,15 @@ public struct EvalRunner: Sendable {
             progress(finished.outcome)
         }
 
+        /// Marks the run canceled and drops the work not yet started.
+        func cancelRun() {
+            canceled = true
+            for index in queues.indices { queues[index].removeAll() }
+        }
+
         await withTaskGroup(of: Finished.self) { group in
             while true {
-                if Task.isCancelled && !canceled {
-                    canceled = true
-                    for index in queues.indices { queues[index].removeAll() }
-                }
+                if Task.isCancelled && !canceled { cancelRun() }
                 for index in models.indices {
                     let descriptor = models[index]
                     while inFlight[index] < max(1, descriptor.concurrency), !queues[index].isEmpty {
@@ -425,8 +428,10 @@ public struct EvalRunner: Sendable {
                             continue
                         }
                         if Task.isCancelled {
+                            // With no call in flight the loop ends here, so the cancellation is noted now (decision
+                            // 1672).
                             await ledger.release(reservation)
-                            queues[index].insert(work, at: 0)
+                            cancelRun()
                             break
                         }
                         inFlight[index] += 1

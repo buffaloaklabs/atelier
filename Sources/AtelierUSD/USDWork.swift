@@ -12,8 +12,8 @@ import Foundation
 ///     let stage = try USDStage.open(url)
 ///
 /// The `defer` comes before the stage, so it runs after the stage is released. A turn nests on its own thread. None is
-/// held while a child process runs. Model I/O, which SceneKit loads a USDZ through, uses the same USD, so its loads take a turn too
-/// (`exclusively`).
+/// held while a child process runs. Model I/O, which SceneKit loads a USDZ through, uses the same USD, so its loads
+/// take a turn too (`exclusively`).
 ///
 /// A turn waits by blocking its thread, so async code runs this work on `executor`, whose threads are not the
 /// concurrency pool's (decision 1721), and never on the main actor.

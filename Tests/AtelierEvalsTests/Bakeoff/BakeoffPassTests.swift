@@ -418,6 +418,28 @@ struct BakeoffPassTests {
         #expect(again.calls == 40)
     }
 
+    /// Running a finished pass again, with nothing left to judge, does not start the wait over (decision 1674).
+    @Test func aFinishedPassRunAgainKeepsItsDate() async throws {
+        let setup = try Setup()
+        defer { setup.remove() }
+        let model = Self.always { _ in .text(Self.answer) }
+        #expect(try await setup.pass(model, name: "first", limit: 3).run().status == .stoppedAtLimit)
+        let log = setup.pass(model, name: "first").log
+        #expect(try log.info()?.finishedAt == nil)
+        // The invocation that finishes the run dates it.
+        setup.clock.withLock { $0 = $0.addingTimeInterval(3600) }
+        let ended = setup.clock.withLock { $0 }
+        #expect(try await setup.pass(model, name: "first").run().status == .finished)
+        #expect(try log.info()?.finishedAt == ended)
+
+        setup.clock.withLock { $0 = $0.addingTimeInterval(21 * 3600) }
+        let again = try await setup.pass(model, name: "first").run()
+        #expect(again.calls == 0 && again.status == .finished)
+        #expect(try log.info()?.finishedAt == ended)
+        let repeated = try await setup.pass(model, name: "again", set: .repeat).run()
+        #expect(repeated.calls == BakeoffSet.repeatCount)
+    }
+
     @Test func concurrencyIsHonored() async throws {
         let setup = try Setup()
         defer { setup.remove() }

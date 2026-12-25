@@ -131,9 +131,17 @@ public struct EvalCommand: AsyncParsableCommand {
             if Set(profileIDs).count != profileIDs.count {
                 throw ArgumentParser.ValidationError("--profile names a profile more than once.")
             }
+            if Set(modelNames).count != modelNames.count {
+                throw ArgumentParser.ValidationError("--models names a model more than once.")
+            }
             if playbook == .off && (allProfiles != nil || profileIDs.contains { $0 != RunInfo.noProfile }) {
                 throw ArgumentParser.ValidationError("A profile is read from the playbook, so it needs --playbook on.")
             }
+        }
+
+        /// The names in `models`, in the order given.
+        private var modelNames: [String] {
+            models.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         }
 
         /// The playbook setting a run uses: `--playbook` when given, else the resumed run's own setting, else on.
@@ -250,8 +258,7 @@ public struct EvalCommand: AsyncParsableCommand {
             guard !selected.isEmpty else {
                 throw ArgumentParser.ValidationError("No eval case matches '\(cases)'.")
             }
-            let names = models.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-                .filter { !$0.isEmpty }
+            let names = modelNames
             guard !names.isEmpty else { throw ArgumentParser.ValidationError("--models names no model.") }
             let descriptors = try names.map(environment.descriptor)
             let store: EvalRunStore

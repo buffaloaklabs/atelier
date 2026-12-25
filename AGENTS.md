@@ -107,7 +107,7 @@ Sources/AtelierUSD/       The only target that imports USDKit: `USDExporter` wri
                           size and refuses one that refers to files outside it, and reads its shape from above
                           (`PieceModelShape`); `PieceModelNormalizer` turns a model, centers it and stands it on the
                           floor, and with a size scales it per axis (decision 439); `USDEnvironment` starts USD before any
-                          child process (decision 651), and `USDWork` is the one turn every stage is opened and closed in, with the executor that work runs on (decisions 1720 and 1721); `SyntheticPieceModel` writes made-up
+                          child process (decision 651); `SyntheticPieceModel` writes made-up
                           models of boxes; on macOS, `PieceFinisher` (a model mirrored and finished into a new file; decisions 545 to 547) with `FinishSplit` (legs, frame and upholstery), `FinishBake` (the swatch and the wood baked), `FabricSwatch`, `FinishColorSampler`, `FinishImage` and `SyntheticFinishModel` (made-up stools and a pouf), `ModelConverter` (a GLB or USDZ through Apple's USD tools; decision
                           437), `LevelsOfDetail` and `MeshSimplifier` (a full model and its 50,000-triangle working model,
                           over `CMeshOptimizer`; decision 438; a candidate whose points are all in one place is refused, decision

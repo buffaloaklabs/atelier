@@ -23,15 +23,13 @@
         struct Room3DScene: Equatable {
             /// The USDZ file, in the temporary folder.
             var file: URL
-            /// Whether the view keeps its camera where the person put it: the room is the one drawn before.
-            var keepsCamera: Bool
             /// The export's notes: pieces drawn as boxes and images drawn in their colors, and why.
             var notes: [String]
-            /// The room the scene draws, which decides whether the next keeps the camera.
+            /// The room the scene draws: the view keeps its camera where the person put it while it draws the same one.
             var room: Room3DRoomKey
         }
 
-        /// What decides whether a new export keeps the camera: the room's slug and its shell, its closets included
+        /// What decides whether a new scene keeps the camera: the room's slug and its shell, its closets included
         /// (decision 1438), so an edit, another layout or a finish keeps it and another room, a changed outline or a
         /// changed closet does not.
         struct Room3DRoomKey: Equatable {
@@ -120,11 +118,13 @@
             }
         }
 
-        /// Waits until the view has drawn the scene last exported, at most `bound`; for `--screenshot`.
+        /// Waits until the view has drawn the scene last exported or said why not, at most `bound`; for `--screenshot`.
         func waitForRoom3DDrawn(bound: Duration = .seconds(20)) async {
             let clock = ContinuousClock()
             let deadline = clock.now + bound
-            while showsRoom3D, let file = room3D.scene?.file, room3DDrawnFile != file, clock.now < deadline {
+            while showsRoom3D, let file = room3D.scene?.file, room3DDrawnFile != file, room3D.failure == nil,
+                clock.now < deadline
+            {
                 try? await Task.sleep(for: .milliseconds(50))
             }
         }
@@ -181,11 +181,7 @@
                 let files = named.map { folder.appending(path: $0.fileName) }
                 Task { try? await cloud.download(files: files, timeout: Self.imageDownloadWait) }
             }
-            let plan = VisionExport.plan(
-                house: house, roomSlug: input.roomSlug, variant: input.variant, layout: input.layout,
-                report: report, catalog: PieceCatalog(house: house), room: input.room,
-                includeCeiling: false, seeThroughWalls: false)
-            let options = Self.exportOptions(plan)
+            let house = house
             let folder =
                 room3DFolder
                 ?? FileManager.default.temporaryDirectory
@@ -196,16 +192,23 @@
             let room = input.room
             let layout = input.layout
             let writer = room3DWriter
-            let result = await Task.detached(executorPreference: USDWork.executor) {
+            let (plan, result) = await Task.detached(executorPreference: USDWork.executor) {
+                // Off the main actor, since it looks for each model's and image's file, and from the pieces the studio
+                // holds, so the catalog is not read again (decision 1605).
+                let plan = VisionExport.plan(
+                    house: house, roomSlug: input.roomSlug, variant: input.variant, layout: input.layout,
+                    report: report, catalog: PieceCatalog(house: house), pieces: input.pieces, room: input.room,
+                    includeCeiling: false, seeThroughWalls: false)
                 do {
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 } catch {
-                    return Result<[String], WriteFailure>.failure(WriteFailure(words: error.localizedDescription))
+                    let failure = WriteFailure(words: error.localizedDescription)
+                    return (plan, Result<[String], WriteFailure>.failure(failure))
                 }
                 // The models as SceneKit can draw their textures (decision 854).
-                var options = options
+                var options = Self.exportOptions(plan)
                 options.pieceModels = Room3DModels.previewCopies(of: options.pieceModels, in: folder)
-                return writer(room, layout, file, options)
+                return (plan, writer(room, layout, file, options))
             }.value
             guard generation == room3DGeneration, showsRoom3D, folder == room3DFolder else {
                 // A result that lands late: its file goes, and its folder too when the view has let it go, since the
@@ -225,14 +228,21 @@
             case .success(let notes):
                 let previous = room3D.scene
                 room3D.failure = nil
-                room3D.scene = Room3DScene(
-                    file: file, keepsCamera: previous?.room == key, notes: plan.notes + notes, room: key)
+                room3D.scene = Room3DScene(file: file, notes: plan.notes + notes, room: key)
                 lastRoom3DInput = input
                 let kept = [file, previous?.file, room3DDrawnFile, room3DLoadingFile].compactMap { $0 }
                 removeOldRoom3DFiles(keeping: kept, in: folder)
                 let missing = named.filter { plan.imageFiles[$0.fileName] == nil }
                 watchForRoom3DImages(missing)
             }
+        }
+
+        /// SceneKit could not read `file`: the scene drawn stays, with the reason as a failed export shows it, and the
+        /// next change, or showing the view again, exports again (decision 1606).
+        func room3DLoadFailed(_ file: URL) {
+            if room3DLoadingFile == file { room3DLoadingFile = nil }
+            guard room3D.scene?.file == file else { return }
+            room3D.failure = "The room could not be drawn in 3D: the exported scene could not be read."
         }
 
         /// Looks every `room3DRecheckInterval` for `missing`, the images the scene drew in their colors, as the plan's
