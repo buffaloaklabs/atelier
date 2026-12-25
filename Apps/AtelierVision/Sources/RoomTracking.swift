@@ -30,8 +30,7 @@ final class RoomTracking {
     @ObservationIgnored private var session: ARKitSession?
     @ObservationIgnored private var world: WorldTrackingProvider?
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
-    @ObservationIgnored private var walls: [UUID: DetectedWall] = [:]
-    @ObservationIgnored private var floors: [UUID: (area: Float, height: Float)] = [:]
+    @ObservationIgnored private var planes = SeenPlanes()
     @ObservationIgnored private var meshes: [UUID: Entity] = [:]
     @ObservationIgnored private var lastWallsSent = Date.distantPast
     @ObservationIgnored private var wallsPending = false
@@ -54,9 +53,16 @@ final class RoomTracking {
         do {
             try await session.run([world, planes, reconstruction])
         } catch {
+            // Closed, and perhaps opened again, while it was starting (decision 1637).
+            guard self.session === session else { return }
             problem =
                 "Drawing Room cannot see the room (\(error.localizedDescription)). Allow world sensing in Settings."
             self.session = nil
+            self.world = nil
+            return
+        }
+        guard self.session === session else {
+            session.stop()
             return
         }
         problem = nil
@@ -73,14 +79,16 @@ final class RoomTracking {
         ]
     }
 
+    /// Ends tracking and forgets every place read from it: the next space's origin is elsewhere (decision 1626).
     func stop() {
         for task in tasks { task.cancel() }
         tasks = []
         session?.stop()
         session = nil
         world = nil
-        walls = [:]
-        floors = [:]
+        planes = SeenPlanes()
+        anchors = [:]
+        floorHeight = 0
         for entity in meshes.values { entity.removeFromParent() }
         meshes = [:]
     }
@@ -90,6 +98,8 @@ final class RoomTracking {
         guard let world else { throw TrackingError.notRunning }
         let anchor = WorldAnchor(originFromAnchorTransform: simd_float4x4(matrix))
         try await world.addAnchor(anchor)
+        // Its place is in a space that has closed since.
+        guard self.world === world else { throw TrackingError.notRunning }
         anchors[anchor.id] = (anchor.originFromAnchorTransform, true)
         return anchor.id
     }
@@ -136,24 +146,29 @@ final class RoomTracking {
         switch update.event {
         case .added, .updated:
             switch anchor.surfaceClassification {
+            // Not said yet, or not at the moment: the plane stays what it was.
+            case .notAvailable, .undetermined:
+                return
             case .wall:
                 let points = AnchorPose.floorPoints(
                     Self.vertices(of: anchor.geometry.meshVertices),
                     originFromAnchor: simd_double4x4(anchor.originFromAnchorTransform))
-                walls[anchor.id] = DetectedWall.fitted(toFloorPoints: points)
+                planes.saw(anchor.id, as: .wall(DetectedWall.fitted(toFloorPoints: points)))
             case .floor:
                 let extent = anchor.geometry.extent
-                floors[anchor.id] = (extent.width * extent.height, anchor.originFromAnchorTransform.columns.3.y)
+                planes.saw(
+                    anchor.id,
+                    as: .floor(
+                        area: Double(extent.width * extent.height),
+                        height: Double(anchor.originFromAnchorTransform.columns.3.y)))
             default:
-                return
+                planes.saw(anchor.id, as: .other)
             }
         case .removed:
-            walls[anchor.id] = nil
-            floors[anchor.id] = nil
+            planes.removed(anchor.id)
         }
-        if let largest = floors.values.max(by: { $0.area < $1.area }) {
-            floorHeight = Double(largest.height)
-        }
+        // With no floor in sight the last height stands.
+        if let height = planes.floorHeight, height != floorHeight { floorHeight = height }
         sendWalls(to: model)
     }
 
@@ -172,14 +187,16 @@ final class RoomTracking {
             return
         }
         lastWallsSent = Date()
-        model.wallsDetected(Array(walls.values))
+        model.wallsDetected(planes.walls)
     }
 
     private func mesh(_ update: AnchorUpdate<MeshAnchor>) async {
         let anchor = update.anchor
         switch update.event {
         case .added, .updated:
-            guard let shape = try? await ShapeResource.generateStaticMesh(from: anchor) else { return }
+            guard let shape = try? await ShapeResource.generateStaticMesh(from: anchor), !Task.isCancelled else {
+                return
+            }
             let entity = meshes[anchor.id] ?? Entity()
             entity.name = Self.meshName
             entity.components.set(CollisionComponent(shapes: [shape], isStatic: true))

@@ -119,6 +119,7 @@ struct RoomImmersiveView: View {
         .onAppear { tracking.isOpen = true }
         .onDisappear {
             tracking.stop()
+            model.roomClosed()
             pieceTracking.stop()
             tracking.isOpen = false
         }
