@@ -681,7 +681,7 @@
         /// layout it was typed in, since the next one opened may hold an item of the same ID; `nil` is the one shown.
         @discardableResult
         func setYaw(_ text: String, forItem id: String, in target: CommitTarget? = nil) async -> Bool {
-            guard let session = session(of: target), let item = session.layout.item(id) else { return false }
+            guard let session = openedSession(of: target), let item = session.layout.item(id) else { return false }
             guard item.mount != .wall else {
                 notice = Self.wallItemTurnNotice
                 return false
@@ -815,7 +815,7 @@
         }
 
         /// The session of `target`, or of the layout shown when it is `nil`.
-        private func session(of target: CommitTarget?) -> EditSession? {
+        private func openedSession(of target: CommitTarget?) -> EditSession? {
             target.map { sessions[StudioModel.key($0.room, $0.variant)] } ?? session
         }
 
@@ -831,7 +831,7 @@
         func resize(
             _ id: String, width: String?, depth: String?, height: String?, in target: CommitTarget? = nil
         ) async {
-            guard let session = session(of: target), let item = session.layout.item(id) else { return }
+            guard let session = openedSession(of: target), let item = session.layout.item(id) else { return }
             var typed: [Double?] = []
             for text in [width, depth, height] {
                 guard let text, !text.trimmingCharacters(in: .whitespaces).isEmpty else {
