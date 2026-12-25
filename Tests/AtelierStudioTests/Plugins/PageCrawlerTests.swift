@@ -164,6 +164,28 @@ struct RobotsRulesTests {
         #expect(!RobotsRules.refuseAll.allows("/x"))
         #expect(!RobotsRules(parsing: "User-agent: a\nUser-agent: *\nDisallow: /\n# c").allows("/x"))
     }
+
+    /// Two spellings of one path are one path (RFC 9309, 2.2.2; decision 1591).
+    @Test(arguments: [
+        ("/caf\u{E9}/", "https://shop.example.com/caf%C3%A9/x", false),
+        ("/caf%c3%a9/", "https://shop.example.com/caf%C3%A9/x", false),
+        ("/%7Emade/", "https://shop.example.com/~made/x", false),
+        ("/~made/", "https://shop.example.com/%7Emade/x", false),
+        ("/private/", "https://shop.example.com/p/../private/x", false),
+        ("/private/", "https://shop.example.com/p/%2E%2E/private/x", false),
+        ("/private/", "https://shop.example.com/./private/x", false),
+        ("/a%2Fb", "https://shop.example.com/a%2fb", false),
+        ("/a%2Fb", "https://shop.example.com/a/b", true),
+        ("/x%2Ay", "https://shop.example.com/x*y", false),
+        ("/x%2Ay", "https://shop.example.com/x-and-y", true),
+        ("/*.json$", "https://shop.example.com/p/a.json", false),
+        ("/*.json$", "https://shop.example.com/p/a.json?v=1", true),
+        ("/private/", "https://shop.example.com/p?next=/../private/", true),
+    ]) func aPathIsMatchedHoweverItIsEscaped(rule: String, address: String, allowed: Bool) throws {
+        let rules = RobotsRules(parsing: "User-agent: *\nDisallow: \(rule)\n")
+        let url = try #require(URL(string: address))
+        #expect(rules.allows(RobotsRules.path(of: url)) == allowed)
+    }
 }
 
 @Suite("PageCrawler")
