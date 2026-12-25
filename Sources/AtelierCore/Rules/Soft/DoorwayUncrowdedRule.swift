@@ -5,12 +5,12 @@ import Foundation
 /// at 0.15 m.
 ///
 /// An item stands beside the opening when some of its footprint lies in the band along the wall, as long as the wall and
-/// `doorApproachDepth` deep, and no partition divides that band between the two; its distance is measured along the wall, from the opening's edge to the nearest point of
-/// that part. An item reaching in front of the opening reads 0 on the side it reaches from (`doorApproachClear`, a hard
-/// rule, judges it too). A rug is not counted, nor anything not on the floor. A side with no item beside it is not
-/// measured, so the room's own corners never mark a layout down, and an opening with nothing beside it has no finding;
-/// with nothing beside any opening the rule does not apply. The overlay draws, for each side short of the ideal, the
-/// floor it should leave clear.
+/// `doorApproachDepth` deep, and no partition divides that band between the two; its distance is measured along the
+/// wall, from the opening's edge to the nearest point of that part. An item reaching in front of the opening reads 0 on
+/// the side it reaches from (`doorApproachClear`, a hard rule, judges it too). A rug is not counted, nor anything not on
+/// the floor. A side with no item beside it is not measured, so the room's own corners never mark a layout down, and an
+/// opening with nothing beside it has no finding; with nothing beside any opening the rule does not apply. The overlay
+/// draws, for each side short of the ideal, the floor it should leave clear.
 public struct DoorwayUncrowdedRule: DesignRule {
     public let id: RuleID = "doorwayUncrowded"
     public let name = "Doorways uncrowded"
