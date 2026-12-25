@@ -394,6 +394,77 @@
             return data as Data
         }
 
+        // MARK: The larger photo (decision 1540)
+
+        @Test func theLargerPhotoIsAskedOfTheSameLoaderOnlyWhenOpened() async throws {
+            let photo = Self.encoded(width: 1500, height: 900, type: .jpeg)
+            let loader = StandInThumbnailLoader { _ in photo }
+            let cache = SuggestionThumbnailCache()
+            let larger = try #require(cache.enlarged)
+            #expect(larger.enlarged == nil)
+            cache.setLoader(loader)
+            let request = Self.request("a")
+            cache.want(request)
+            await cache.waitForLoads()
+            #expect(loader.requests == [request])
+            #expect(cache.image(for: request)?.width == SuggestionThumbnailCache.maximumPixelSize)
+            #expect(larger.image(for: request) == nil)
+            let slot = larger.slot(for: request)
+            larger.open(request)
+            await larger.waitForLoads()
+            #expect(loader.requests == [request, request])
+            #expect(slot.image?.width == SuggestionThumbnailCache.enlargedPixelSize)
+            // Closed, it is let go, so the next click asks the loader, and with it the terms, again.
+            larger.release(request)
+            #expect(slot.image == nil && larger.image(for: request) == nil)
+            larger.open(request)
+            await larger.waitForLoads()
+            #expect(loader.requests.count == 3)
+            // A change of the plugins asks again for the one open.
+            larger.askAgain()
+            #expect(slot.image == nil)
+            await larger.waitForLoads()
+            #expect(loader.requests.count == 4)
+            #expect(slot.image != nil)
+            cache.cancelAll()
+            #expect(larger.image(for: request) == nil && !larger.hasLoader)
+            #expect(cache.image(for: request) != nil)
+        }
+
+        @Test func aLargerPhotoStillLoadingWhenItClosesIsNotKept() async throws {
+            let photo = Self.encoded(width: 1500, height: 900, type: .jpeg)
+            for closesSheet in [false, true] {
+                let cache = SuggestionThumbnailCache()
+                let larger = try #require(cache.enlarged)
+                cache.setLoader(StandInThumbnailLoader { _ in photo })
+                let request = Self.request("a")
+                larger.open(request)
+                #expect(larger.inFlight == 1)
+                if closesSheet { cache.cancelAll() } else { larger.release(request) }
+                await larger.waitForLoads()
+                #expect(larger.image(for: request) == nil)
+            }
+        }
+
+        @Test func aLargerPhotoThatFailedIsAskedAgainWithTheNextClick() async throws {
+            let loader = StandInThumbnailLoader { _ in nil }
+            let cache = SuggestionThumbnailCache()
+            let larger = try #require(cache.enlarged)
+            cache.setLoader(loader)
+            let request = Self.request("a")
+            let slot = larger.slot(for: request)
+            larger.open(request)
+            await larger.waitForLoads()
+            #expect(slot.hasFailed)
+            #expect(loader.requests.count == 1)
+            larger.release(request)
+            larger.open(request)
+            #expect(!slot.hasFailed)
+            await larger.waitForLoads()
+            #expect(slot.hasFailed)
+            #expect(loader.requests.count == 2)
+        }
+
         @Test func aThumbnailIsDecodedSmall() throws {
             let photo = try #require(SampleThumbnailImages.photo(for: Self.request("MU-0001").url))
             let image = try #require(SuggestionThumbnailCache.decode(photo))

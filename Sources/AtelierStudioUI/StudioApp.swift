@@ -555,6 +555,7 @@
                     model.selectedItemID = itemID
                     model.openSuggestions()
                     await model.waitForSuggestions()
+                    if options.suggestPhoto { model.openFirstSuggestedPhoto() }
                     if options.suggestShowsExpired {
                         model.setSuggestionFilters(showExpired: true)
                         await model.waitForSuggestions()

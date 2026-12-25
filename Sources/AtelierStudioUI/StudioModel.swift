@@ -983,6 +983,9 @@
             sourceRegistryCache = nil
             sourceRegistryVersion += 1
             productsCatalogsChanged()
+            // A larger photo on screen is asked for again, under the terms as they now are (decision 1540).
+            suggestionThumbnails.enlarged?.askAgain()
+            savedSuggestionThumbnails.enlarged?.askAgain()
         }
         /// The ledger's tally as last read, or why it could not be read; `nil` before the first read.
         var callTally: Result<CallTally, CallTallyError>?

@@ -347,6 +347,8 @@
         /// and start Read Size from Page on the product of that source item ID, over the script's made-up page, so no
         /// launch reaches a real one (decision 986).
         var suggestReadSize: String?
+        /// `--suggest-photo`: with `--suggest`, the first suggested product's photo opened larger (decision 1540).
+        var suggestPhoto = false
         /// `--suggest-auto-read`: with `--suggest` and `--listing-script`, turn on reading sizes on its own and wait until
         /// the first page is being read, over the script's made-up robots.txt and page (decision 1132).
         var suggestAutoRead = false
@@ -753,6 +755,7 @@
                 if suggest == nil { throw .conflicting("--suggest-read-size", "without --suggest") }
                 if listingScript == nil { throw .conflicting("--suggest-read-size", "without --listing-script") }
             }
+            if suggestPhoto, suggest == nil { throw .conflicting("--suggest-photo", "without --suggest") }
             if suggestAutoRead {
                 if suggest == nil { throw .conflicting("--suggest-auto-read", "without --suggest") }
                 if listingScript == nil { throw .conflicting("--suggest-auto-read", "without --listing-script") }
@@ -1127,6 +1130,7 @@
                 case "--suggest": options.suggest = try value(for: argument)
                 case "--suggest-show-expired": options.suggestShowsExpired = true
                 case "--suggest-read-size": options.suggestReadSize = try value(for: argument)
+                case "--suggest-photo": options.suggestPhoto = true
                 case "--suggest-auto-read": options.suggestAutoRead = true
                 case "--catalogs-demo": options.catalogsDemo = true
                 case "--catalogs-pane": options.catalogsPane = true
