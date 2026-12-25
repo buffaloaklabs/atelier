@@ -16,8 +16,8 @@ public struct ComparisonInput: Sendable {
 
 /// Every rule against every layout of a room: one row per rule in catalog order, one column per layout in the order
 /// given, each cell the rule's status, score and worst measured value on that layout (decision 263).
-public struct ComparisonTable: Sendable {
-    public struct Column: Sendable, Identifiable {
+public struct ComparisonTable: Sendable, Equatable {
+    public struct Column: Sendable, Equatable, Identifiable {
         /// The variant.
         public var id: String
         public var profileID: String?
@@ -58,7 +58,7 @@ public struct ComparisonTable: Sendable {
         }
     }
 
-    public struct Row: Sendable, Identifiable {
+    public struct Row: Sendable, Equatable, Identifiable {
         public var id: RuleID
         /// The rule's name for people (`DesignRule.name`).
         public var name: String
