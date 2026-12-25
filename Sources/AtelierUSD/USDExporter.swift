@@ -122,10 +122,12 @@ public enum USDExporter {
         let wallMaterials = room.walls.map { wall in
             wallLooks.name(of: Palette.Look(surfaces.finish(ofWall: wall.id), fallback: Palette.wall))
         }
-        // A closet's walls take the look of the walls as a whole, counted after the room's own (decision 1437).
+        // A closet's walls take the finish the walls share, counted after the room's own (decisions 1437 and 1600);
+        // `effective` gives each wall's finish alone.
+        let sharedFinish = layout?.proposedSurfaces?.walls ?? room.surfaces?.walls
         let closets = room.closets ?? []
         let closetMaterial =
-            closets.isEmpty ? "Wall" : wallLooks.name(of: Palette.Look(surfaces.walls, fallback: Palette.wall))
+            closets.isEmpty ? "Wall" : wallLooks.name(of: Palette.Look(sharedFinish, fallback: Palette.wall))
         if wallLooks.looks.isEmpty { _ = wallLooks.name(of: Palette.Look(nil, fallback: Palette.wall)) }
         writer.define("/Room/Looks", type: "Scope")
         writer.material("Floor", color: floorLook.color, roughness: floorLook.roughness)

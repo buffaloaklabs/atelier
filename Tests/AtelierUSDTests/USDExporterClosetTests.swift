@@ -570,7 +570,40 @@ final class USDExporterClosetTests {
             #expect(binding(finished.stage, "/Room/Closets/closet_2/Walls/\(wall)") == "/Room/Looks/Wall_5")
         }
         #expect(finished.stage.prim(at: USDLayer.Path("/Room/Looks/Wall_5")).isValid)
+        var shared = bare
+        shared.surfaces = RoomSurfaces(walls: finish(90))
+        #expect(diffuse(finished.stage, "Wall_5") == diffuse(try stage(shared).stage, "Wall"))
         #expect(!without.stage.prim(at: USDLayer.Path("/Room/Looks/Wall_5")).isValid)
+    }
+
+    /// The color of the material `/Room/Looks/<name>`.
+    private func diffuse(_ stage: USDStage, _ name: String) -> [Float]? {
+        let shader = stage.prim(at: USDLayer.Path("/Room/Looks/\(name)/Surface"))
+        guard shader.isValid else { return nil }
+        let color: USDValue.Vec3f? = shader.attribute(named: USDToken("inputs:diffuseColor")).value()
+        return color.map { [$0.x, $0.y, $0.z] }
+    }
+
+    /// With one finish for every wall, the closets' walls take it too (decision 1600), the layout's before the room's.
+    @Test func closetWallsTakeTheOneFinishTheRoomsWallsShare() throws {
+        var room = try bedroom()
+        room.surfaces = RoomSurfaces(walls: finish(20))
+        let recorded = try stage(room)
+        var layout = try catalog.layout(room: "bedroom-closets", variant: "dresser-in-walk-in")
+        layout.proposedSurfaces = RoomSurfaces(walls: finish(60))
+        let proposed = try stage(room, layout)
+        for geometry in [recorded, proposed] {
+            for closet in ["closet_1", "closet_2"] {
+                let walls = childNames(geometry, "/Room/Closets/\(closet)/Walls")
+                #expect(!walls.isEmpty)
+                for wall in walls {
+                    #expect(binding(geometry.stage, "/Room/Closets/\(closet)/Walls/\(wall)") == "/Room/Looks/Wall")
+                }
+            }
+            #expect(!geometry.stage.prim(at: USDLayer.Path("/Room/Looks/Wall_2")).isValid)
+        }
+        #expect(diffuse(recorded.stage, "Wall") != nil)
+        #expect(diffuse(recorded.stage, "Wall") != diffuse(proposed.stage, "Wall"))
     }
 
     @Test func aTiledFloorRunsOnIntoTheCloset() throws {
