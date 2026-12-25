@@ -294,6 +294,83 @@ struct HardRuleTests {
         #expect(!outsideReport.failures("containment").isEmpty)
     }
 
+    /// A 4 × 4 m room with a partition 0.10 m thick that leaves a corridor `corridor` wide along `wall-1` (x = 0), open
+    /// at its top end. `door-1` is in the top wall.
+    private func corridorRoom(corridor: Double, openings: [Opening] = [], fixedFeatures: [FixedFeature] = []) throws
+        -> Room
+    {
+        let far = corridor + 0.1
+        return try makeRoom(
+            outline: [
+                Vec2(x: 0, z: 0), Vec2(x: 0, z: 4), Vec2(x: corridor, z: 4), Vec2(x: corridor, z: 0.9),
+                Vec2(x: far, z: 0.9), Vec2(x: far, z: 4), Vec2(x: 4, z: 4), Vec2(x: 4, z: 0),
+            ],
+            openings: [
+                Opening(
+                    id: "door-1", kind: .door, wallID: "wall-8", offset: 0.5, width: 0.81, sillHeight: 0, height: 2.03,
+                    swing: DoorSwing(style: .sliding, hinge: .nearStart, direction: .inward))
+            ] + openings, fixedFeatures: fixedFeatures
+        ).validated()
+    }
+
+    /// A bookshelf 0.8 m wide with its back at `x`, facing +x, centered on z = 1.4.
+    private func shelf(backAt x: Double) -> PlacedItem {
+        makeItem(
+            id: "bookshelf-1", kind: .bookshelf, size: ItemSize(width: 0.8, depth: 0.3, height: 1.8),
+            position: Vec2(x: x + 0.15, z: 1.4), yawDegrees: 90)
+    }
+
+    private func stool(x: Double) -> PlacedItem {
+        makeItem(
+            id: "ottoman-1", kind: .ottoman, size: ItemSize(width: 0.3, depth: 0.3, height: 1.2),
+            position: Vec2(x: x, z: 1.4))
+    }
+
+    @Test func aPieceBeyondAPartitionIsNotInTheDoorsApproach() throws {
+        let room = try corridorRoom(
+            corridor: 0.65,
+            openings: [
+                Opening(
+                    id: "door-2", kind: .door, wallID: "wall-1", offset: 1, width: 0.8, sillHeight: 0, height: 2.03,
+                    swing: DoorSwing(style: .sliding, hinge: .nearStart, direction: .inward))
+            ])
+        func findings(_ item: PlacedItem) -> [RuleFinding] {
+            RuleCatalog.standard.evaluate(room: room, layout: makeLayout(items: [item], roomID: room.id))
+                .findings("doorApproachClear").filter { $0.openingIDs == ["door-2"] }
+        }
+        #expect(findings(shelf(backAt: 0.75)).map(\.status) == [.pass])
+        #expect(findings(stool(x: 0.5)).map(\.status) == [.fail])
+    }
+
+    @Test func aPieceBeyondAPartitionIsNotBeforeTheFireplace() throws {
+        let fireplace = FixedFeature(
+            id: "fireplace-1", kind: .fireplace,
+            footprint: OrientedBox(center: Vec2(x: 0.05, z: 1.4), width: 0.8, depth: 0.1, yawDegrees: 90), height: 1.2,
+            blocksFloor: true)
+        let room = try corridorRoom(corridor: 0.65, fixedFeatures: [fireplace])
+        func statuses(_ item: PlacedItem) -> [RuleFinding.Status] {
+            RuleCatalog.standard.evaluate(room: room, layout: makeLayout(items: [item], roomID: room.id))
+                .findings("fireplaceClear").map(\.status)
+        }
+        #expect(statuses(shelf(backAt: 0.75)) == [.pass])
+        #expect(statuses(stool(x: 0.45)) == [.fail])
+    }
+
+    @Test func aPieceBeyondAPartitionDoesNotBlockTheWindow() throws {
+        let room = try corridorRoom(
+            corridor: 0.15,
+            openings: [
+                Opening(
+                    id: "window-1", kind: .window, wallID: "wall-1", offset: 1, width: 0.8, sillHeight: 0.9, height: 1)
+            ])
+        func statuses(_ item: PlacedItem) -> [RuleFinding.Status] {
+            RuleCatalog.standard.evaluate(room: room, layout: makeLayout(items: [item], roomID: room.id))
+                .findings("windowBlocking").map(\.status)
+        }
+        #expect(statuses(shelf(backAt: 0.25)) == [.pass])
+        #expect(statuses(stool(x: 0.1)) == [.fail])
+    }
+
     @Test func aDresserBeforeTheClosetDoorsFailsDoorApproachClear() throws {
         // bedroom-bay's closet doors are a closet-door opening in wall-1.
         let failure = try onlyFailure(try fixtureReport("bedroom-bay", "dresser-before-closet"), "doorApproachClear")
