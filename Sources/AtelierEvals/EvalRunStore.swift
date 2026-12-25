@@ -97,16 +97,17 @@ public struct RunInfo: Codable, Sendable, Equatable {
     /// The name `profiles` gives to no profile.
     public static let noProfile = "none"
 
-    /// Decodes every field as written; a `run.json` written before prompts were recorded has none, one of model calls
-    /// no `derivedFrom`, one written before the intent path no `path`, which reads as `direct`, and one written before
-    /// the playbook no `playbook` or `profiles`.
+    /// Decodes every field as written, but a model named twice only once (decision 1670); a `run.json` written before
+    /// prompts were recorded has none, one of model calls no `derivedFrom`, one written before the intent path no
+    /// `path`, which reads as `direct`, and one written before the playbook no `playbook` or `profiles`.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        var seen = Set<String>()
         self.init(
             schemaVersion: try container.decode(Int.self, forKey: .schemaVersion),
             name: try container.decode(String.self, forKey: .name),
             startedAt: try container.decode(Date.self, forKey: .startedAt),
-            models: try container.decode([String].self, forKey: .models),
+            models: try container.decode([String].self, forKey: .models).filter { seen.insert($0).inserted },
             cases: try container.decode([EvalCase].self, forKey: .cases),
             attachPlanImage: try container.decode(Bool.self, forKey: .attachPlanImage),
             status: try container.decodeIfPresent(RunStatus.self, forKey: .status),

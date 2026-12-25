@@ -337,11 +337,18 @@ public enum PlaybookSection {
     }
 
     /// A count's bounds with its noun: "no tall piece", "no more than 1 plant", "at least 3 plants", "1 to 2 plants"
-    /// or "exactly 1 rug".
+    /// or "exactly 1 rug". Each bound is the whole number it asks for, so the words allow what the fit counts as met
+    /// (decision 1671).
     private static func count(_ tendency: Tendency, _ singular: String, _ plural: String) -> String {
         func whole(_ value: Double) -> String { String(format: "%.0f", value) }
         func noun(_ value: Double) -> String { value == 1 ? singular : plural }
-        switch (tendency.minimum, tendency.maximum) {
+        var minimum = tendency.minimum.map(Tendency.wholeMinimum)
+        var maximum = tendency.maximum.map(Tendency.wholeMaximum)
+        if let least = minimum, let most = maximum, least > most {
+            // No whole number meets it, which only a target written by hand can say.
+            (minimum, maximum) = (tendency.minimum, tendency.maximum)
+        }
+        switch (minimum, maximum) {
         case (let minimum?, let maximum?) where minimum == maximum:
             return maximum == 0 ? "no \(singular)" : "exactly \(whole(maximum)) \(noun(maximum))"
         case (let minimum?, let maximum?) where minimum > 0:

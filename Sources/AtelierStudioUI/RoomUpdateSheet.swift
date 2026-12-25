@@ -76,7 +76,7 @@
                     switch section.label {
                     case RoomUpdateText.closetsLabel:
                         closets(review)
-                    case RoomUpdateText.featuresLabel where !review.plan.proposals.isEmpty:
+                    case RoomUpdateText.featuresLabel where RoomUpdateText.hasFeatureChoices(review.plan):
                         features(review)
                     case "Answers" where !RoomUpdateText.answerConflicts(review.plan).isEmpty:
                         lines(section.parts.filter { !$0.contains(": yours ") })

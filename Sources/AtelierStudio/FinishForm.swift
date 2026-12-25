@@ -93,15 +93,14 @@ public struct FinishForm: Sendable, Equatable {
         return .success(made)
     }
 
-    /// Whether the form still holds what the designer suggested: the color in the L*a*b* fields it opened in, and the
-    /// image, are the designer's finish's own. The color was never measured, so a new name, kind or LRV does not make it
-    /// a person's reading; a color typed as hex or sampled from a photo is the person's even when it comes out the same
-    /// (decision 1271).
+    /// Whether the form still holds the color the designer suggested, in the L*a*b* fields it opened in. The color was
+    /// never measured, so a new name, kind or LRV does not make it a person's reading, and neither does an image laid
+    /// over it; a color typed as hex or sampled from a photo is the person's even when it comes out the same (decisions
+    /// 1271 and 1545). A suggestion with no color is the designer's while its image is unchanged too.
     public var isDesigners: Bool {
-        guard let original, original.source == .designer, entry == .lab, original.image == image,
-            case .success(let color) = enteredColor()
+        guard let original, original.source == .designer, entry == .lab, case .success(let color) = enteredColor()
         else { return false }
-        return color == original.color
+        return color == original.color && (color != nil || original.image == image)
     }
 
     /// Takes the designer's mark off the finish the form was opened over, so its color reads as L*a*b* typed: for a

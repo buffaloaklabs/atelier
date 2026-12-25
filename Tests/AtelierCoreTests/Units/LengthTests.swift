@@ -45,7 +45,27 @@ struct LengthTests {
         #expect(isClose(parsed, meters, within: 1e-9))
     }
 
-    @Test(arguments: ["", "eight feet", "8", "2m 30cm", "6\" 8'", "8' 6\" 3\"", "1.2.3m", "-2m"])
+    /// Every fraction written as one character, with or without a space before it (decision 1681).
+    @Test(arguments: [
+        ("8¼″", 0.20955),
+        ("8′ 6¾″", 2.60985),
+        ("6⅓ in", 0.16086666666666667),
+        ("⅔ ft", 0.2032),
+        ("⅛″", 0.003175),
+        ("1⅜″", 0.034925),
+        ("⅝ in", 0.015875),
+        ("2⅞″", 0.073025),
+        ("8 ½″", 0.2159),
+        ("8 ¼ inches", 0.20955),
+    ])
+    func parseReadsEveryFractionCharacter(text: String, meters: Double) throws {
+        let parsed = try #require(Length.parse(text))
+        #expect(isClose(parsed, meters, within: 1e-9))
+    }
+
+    @Test(arguments: [
+        "", "eight feet", "8", "2m 30cm", "6\" 8'", "8' 6\" 3\"", "1.2.3m", "-2m", "8½¼″", "8 ½ ¼″", "8.5 ½″", "¼",
+    ])
     func parseRejectsMalformedText(text: String) {
         #expect(Length.parse(text) == nil)
     }

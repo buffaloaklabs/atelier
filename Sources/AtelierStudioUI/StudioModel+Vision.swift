@@ -249,7 +249,7 @@
         }
 
         /// The exporter's options for `plan`: its ceiling, walls, models and images.
-        static func exportOptions(_ plan: VisionExport) -> USDExportOptions {
+        nonisolated static func exportOptions(_ plan: VisionExport) -> USDExportOptions {
             USDExportOptions(
                 includeCeiling: plan.includeCeiling, wallOpacity: plan.wallOpacity, pieceModels: plan.pieceModels,
                 imageFiles: plan.imageFiles, pieceImages: plan.pieceImages)

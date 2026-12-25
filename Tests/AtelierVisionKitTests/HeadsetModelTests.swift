@@ -24,12 +24,12 @@ final class HeadsetModelTests {
         work = try visionFolder()
     }
 
-    func model() -> HeadsetModel {
+    func model(restartDelays: [Duration] = [.milliseconds(10)]) -> HeadsetModel {
         HeadsetModel(
             identity: identity, sessionListener: network.listener(), pairingListener: network.listener(),
             keys: headsetKeys, cacheFolder: cacheFolder, imageCacheFolder: imageCacheFolder,
             supportFolder: supportFolder,
-            random: { UInt64.random(in: 0...UInt64.max) }, restartDelays: [.milliseconds(10)])
+            random: { UInt64.random(in: 0...UInt64.max) }, restartDelays: restartDelays)
     }
 
     /// Waits, at most two seconds, until `condition` holds.
@@ -149,8 +149,115 @@ final class HeadsetModelTests {
         await model.pairWithAMac()
         #expect(model.pairingCode == nil)
         #expect(model.pairingMessage?.contains("choose Pair with a Mac again") == true)
+        #expect(try await eventually { model.networkLine != nil })
         await model.pairWithAMac()
         #expect(model.pairingCode != nil)
+        // The listener runs now, so the line that said it could not goes (decision 1625).
+        #expect(try await eventually { model.networkLine == nil })
+    }
+
+    /// Pairing again starts a session listener that had failed, and says so without waiting for a connection
+    /// (decision 1625).
+    @Test func pairingAgainClearsTheNetworkLine() async throws {
+        let model = model(restartDelays: [.seconds(600)])
+        _ = try await paired(model)
+        await network.failListeners(
+            kind: .session, advertID: identity.id, trouble: .serviceLost("DefunctConnection (made up)"))
+        #expect(try await eventually { model.networkLine != nil })
+        await model.pairWithAMac()
+        let code = try #require(model.pairingCode)
+        // The code is offered, but the paired Mac still cannot reach the headset.
+        #expect(model.networkLine != nil)
+        _ = try await AnchoredLinkConnector.pair(
+            code: code, with: pairingPeer, macID: UUID(), macName: "Made-up Mac", via: network, keys: macKeys,
+            workFolder: work)
+        #expect(try await eventually { model.pairingCode == nil })
+        #expect(try await eventually { model.networkLine == nil })
+        #expect(!model.isConnected)
+    }
+
+    /// A pairing that fails while the paired Mac can still reach the headset is said by the pairing's own words alone
+    /// (decision 1625).
+    @Test func aFailedPairingBesideAPairedMacLeavesNoLine() async throws {
+        let model = model()
+        _ = try await paired(model)
+        network.refuseListenerStarts(1)
+        await model.pairWithAMac()
+        #expect(model.pairingMessage != nil)
+        #expect(try await eventually { model.networkLine == nil })
+        await model.pairWithAMac()
+        #expect(model.pairingCode != nil)
+        await network.failListeners(
+            kind: .pairing, advertID: identity.id, trouble: .serviceLost("DefunctConnection (made up)"))
+        #expect(try await eventually { model.pairingCode == nil })
+        #expect(model.pairingMessage?.contains("Pairing stopped") == true)
+        #expect(try await eventually { model.networkLine == nil })
+    }
+
+    /// With no Mac paired nothing listens, so nothing can fail to (decision 1625).
+    @Test func unpairingClearsTheNetworkLine() async throws {
+        let model = model(restartDelays: [.seconds(600)])
+        _ = try await paired(model)
+        await network.failListeners(
+            kind: .session, advertID: identity.id, trouble: .serviceLost("DefunctConnection (made up)"))
+        #expect(try await eventually { model.networkLine != nil })
+        await model.unpair()
+        #expect(model.networkLine == nil)
+    }
+
+    /// A room reopened stands nowhere until its anchor is found again: the space's origin has moved (decision 1626).
+    @Test func closingTheRoomForgetsItsAnchorsPlace() async throws {
+        let model = model()
+        let session = try await paired(model)
+        let (scene, files) = try await scene()
+        try await session.send(scene, files: files)
+        #expect(try await eventually { model.scene != nil })
+        model.wallsDetected(AlignmentSessionTests.seen(scene.room))
+        #expect(try await eventually { model.alignment.showsPieces })
+        model.alignment.accept()
+        try model.anchorAccepted(UUID())
+        model.alignment.accept()
+        model.roomAnchorPlaced(.identity, floorHeight: 0)
+        #expect(model.canPlacePieces)
+        model.startPlacing()
+        model.roomClosed()
+        guard case .trackingLost = model.alignment.phase else {
+            Issue.record("\(model.alignment.phase)")
+            return
+        }
+        #expect(!model.alignment.showsPieces)
+        #expect(!model.canPlacePieces)
+        #expect(model.anchorTransform == nil)
+        #expect(model.alignment.detectedWalls.isEmpty)
+        // Placing goes on when the room is found, as after any lost anchor (decision 1303).
+        #expect(model.placement != nil)
+        let place = AlignmentTransform(yawDegrees: 90, translation: Vec2(x: 3, z: 1))
+        model.roomAnchorPlaced(place, floorHeight: 0.1)
+        model.alignment.anchorTracked(true)
+        guard case .anchored = model.alignment.phase else {
+            Issue.record("\(model.alignment.phase)")
+            return
+        }
+        #expect(model.anchorTransform == place)
+        #expect(model.canPlacePieces)
+    }
+
+    /// A room closed before it was anchored is fitted from the start, over none of the walls seen before (decision
+    /// 1626).
+    @Test func closingARoomNotAnchoredFitsItAgain() async throws {
+        let model = model()
+        let session = try await paired(model)
+        let (scene, files) = try await scene()
+        try await session.send(scene, files: files)
+        #expect(try await eventually { model.scene != nil })
+        model.wallsDetected(AlignmentSessionTests.seen(scene.room))
+        #expect(try await eventually { model.alignment.showsPieces })
+        model.alignment.accept()
+        model.roomClosed()
+        #expect(model.alignment.phase == .fitting(nil))
+        #expect(model.alignment.detectedWalls.isEmpty)
+        model.wallsDetected(AlignmentSessionTests.seen(scene.room))
+        #expect(try await eventually { model.alignment.showsPieces })
     }
 
     @Test func aSendOfAnotherRoomAsksToAlignAgain() async throws {

@@ -494,6 +494,20 @@ struct PlaybookLoaderTests {
         #expect(skipped.first?.measure == .ceilingLightShare)
     }
 
+    /// A target accepted while a count could have a fractional bound is held to the same rule (decision 1671).
+    @Test func anAcceptedFractionalCountThatConflictsIsSkipped() throws {
+        let learned = try writeLearned([
+            Tendency(measure: .rugsOffDirections, minimum: 0.6, maximum: 1), Self.lowness,
+        ])
+        defer { try? FileManager.default.removeItem(at: learned.deletingLastPathComponent()) }
+        let playbook = try Playbook.load(from: Support.shipped, learnedTargets: learned)
+        #expect(playbook.personal?.tendencies == [Self.lowness])
+        #expect(
+            playbook.warnings.contains {
+                if case .learnedTargetSkipped(_, .rugsOffDirections, _) = $0 { true } else { false }
+            })
+    }
+
     /// With every target skipped there is no personal profile, as with no targets.
     @Test func aConflictingTargetAloneMakesNoPersonalProfile() throws {
         // The bound a fit over readings that are all 0 would give.

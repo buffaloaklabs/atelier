@@ -28,7 +28,9 @@ enum ClosetGeometry {
     static let minimumDepth = 0.01
 
     /// Every stretch of wall `index` that is not simply `thickness` deep, or that stands in front of a face of one of
-    /// the room's closets, in order along the wall. None in a room without closets.
+    /// the room's closets, in order along the wall. In a room without closets, only those where another wall of the
+    /// room, such as a thin partition's other side, is nearer than twice `thickness` behind it: each wall takes half of
+    /// what lies between, so neither comes out through the other's face (decision 1602).
     ///
     /// A face is an edge a doorway is on. In front of one, from `thickness` before its start to `thickness` past its end
     /// but within the wall, the wall is as deep as the face is far, read at each end, so a skewed face is met along its
@@ -37,7 +39,6 @@ enum ClosetGeometry {
     /// wall.
     static func thickenings(ofWall index: Int, in room: Room, thickness: Double) -> [Thickening] {
         let closets = (room.closets ?? []).filter { $0.doorways(in: room) != nil }
-        guard !closets.isEmpty else { return [] }
         let wall = room.walls[index]
         let length = wall.length
         guard length > 1e-9 else { return [] }
@@ -45,19 +46,23 @@ enum ClosetGeometry {
         let past = ShellGeometry.cornerExtensions(ofWall: index, in: room, thickness: thickness)
         let base = Base(origin: wall.start, direction: wall.segment.direction, outward: -wall.inwardNormal)
         let everyCloset = closets.map { Obstacle(edges: $0.polygon.edges, polygon: $0.polygon, share: 1) }
-        // Away from a face, half the gap to a closet, or to the wall before a face of one on another wall.
-        let besideClosets = (closets.map(\.polygon) + closets.flatMap { stretchesBeforeFaces(of: $0, in: room) })
-            .map { Obstacle(edges: $0.edges, polygon: $0, share: 0.5) }
         var otherWalls = room.outlinePolygon.edges
         otherWalls.remove(at: index)
+        // Away from a face, half the gap to a closet, to the wall before a face of one on another wall, or to a wall of
+        // the room.
+        let beside =
+            (closets.map(\.polygon) + closets.flatMap { stretchesBeforeFaces(of: $0, in: room) })
+            .map { Obstacle(edges: $0.edges, polygon: $0, share: 0.5) }
+            + [Obstacle(edges: otherWalls, polygon: room.outlinePolygon, share: 0.5)]
         // Before a face, a wall of the room farther off than the face leaves the depth to the face.
         // `aWallBeyondTheClosetDoesNotThinTheOneBeforeIt` fails without `limitsOnlyWithinTarget`.
         let theRoom = Obstacle(
             edges: otherWalls, polygon: room.outlinePolygon, share: 0.5, limitsOnlyWithinTarget: true)
 
-        // How far the wall runs on past its corners before a closet there.
-        let before = base.run(past: 0, by: -past.start, outOf: closets.map(\.polygon))
-        let after = base.run(past: length, by: past.end, outOf: closets.map(\.polygon))
+        // How far the wall runs on past its corners before a closet or another arm of the room there.
+        let spaces = closets.map(\.polygon) + [room.outlinePolygon]
+        let before = base.run(past: 0, by: -past.start, outOf: spaces)
+        let after = base.run(past: length, by: past.end, outOf: spaces)
         let ends = faces.flatMap {
             [$0.span.start - thickness, $0.span.start, $0.span.end, $0.span.end + thickness]
         }
@@ -77,7 +82,7 @@ enum ClosetGeometry {
             let face = faceSpan()
             let stretches = clearStretches(
                 of: base, from: start, to: end, targets: [face.map(Line.init) ?? Line(at0: thickness, slope: 0)],
-                obstacles: face == nil ? besideClosets : everyCloset + [theRoom], isRunPastCorner: !isOnWall)
+                obstacles: face == nil ? beside : everyCloset + [theRoom], isRunPastCorner: !isOnWall)
             result += stretches.filter {
                 face != nil || $0.startDepth != thickness || $0.endDepth != thickness
             }

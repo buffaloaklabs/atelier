@@ -228,7 +228,27 @@ struct LinkRobustnessTests {
         #expect(await events.next() == .listenerFailed(.other("The network changed.")))
         #expect(await rig.server.pairingState.isOffered == false)
         _ = try await rig.pair(try await rig.server.offerPairing())
+        // What was said to have failed is taken back once the new code is offered (decision 1625).
+        #expect(await events.next() == .listening)
         #expect(await events.next() == .paired(macName: "Made-up Mac"))
+    }
+
+    /// With the paired Mac's listener running, a pairing listener that is refused or fails is reported and taken back at
+    /// once, since nothing tries it again (decision 1625).
+    @Test func aPairingFailureBesideARunningSessionListenerIsTakenBack() async throws {
+        let rig = try await Rig()
+        var events = rig.server.events.makeAsyncIterator()
+        _ = try await rig.pair(try await rig.server.offerPairing())
+        #expect(await events.next() == .paired(macName: "Made-up Mac"))
+        let denied = ListenerTrouble.localNetworkDenied("PolicyDenied (made up)")
+        rig.network.refuseListenerStarts(1, trouble: denied)
+        await #expect(throws: LinkError.self) { try await rig.server.offerPairing() }
+        #expect(await events.next() == .listenerFailed(denied))
+        #expect(await events.next() == .listening)
+        _ = try await rig.server.offerPairing()
+        await rig.network.failListeners(kind: .pairing, advertID: rig.identity.id)
+        #expect(await events.next() == .listenerFailed(.other("The network changed.")))
+        #expect(await events.next() == .listening)
     }
 
     /// On first launch the pairing listener may be refused while the Local Network question is up; once allowed, a

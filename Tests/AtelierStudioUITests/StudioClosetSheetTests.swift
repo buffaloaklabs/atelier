@@ -639,6 +639,30 @@
             #expect(model.closetSheet == nil)
         }
 
+        /// The sheet covers the middle of the plan, so it has a plan of its own, which holds the whole closet and moves
+        /// nothing when the canvas's preview does (decision 1548).
+        @Test func theSheetsOwnPlanHoldsTheCloset() async throws {
+            let model = await model(room: "living-rect")
+            model.openClosetSheet(onWall: "wall-4")
+            model.previewCloset(try form(model))
+            let state = try #require(model.closetSheet)
+            let closet = try #require(state.preview)
+            let scene = ClosetSheetPlan.scene(of: state.room)
+            let region = try #require(ClosetSheetPlan.region(of: scene, room: state.room, closet: closet))
+            let size = CGSize(width: 280, height: 320)
+            // The plan is drawn over the region its overlay is placed by.
+            #expect(
+                PlanPainter(scene: scene, detail: .thumbnail, theme: .light, drag: nil, fitted: region).region == region
+            )
+            let mapping = PlanMapping(scene: scene, size: size, region: region)
+            for corner in state.room.outline + closet.outline {
+                let point = try #require(mapping.viewPoint(corner))
+                #expect(CGRect(origin: .zero, size: size).contains(point), "\(corner)")
+            }
+            let without = try #require(ClosetSheetPlan.region(of: scene, room: state.room, closet: nil))
+            #expect(without != region && without.union(region) == region)
+        }
+
         // MARK: The fields
 
         @Test func anotherDoorKeepsWhatWasTyped() throws {

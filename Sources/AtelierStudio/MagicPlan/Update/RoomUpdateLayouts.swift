@@ -69,8 +69,10 @@ public struct LayoutRemap: Sendable, Equatable {
         }
         if let coverings = layout.proposedCoverings {
             let kept = coverings.filter { covering in
-                guard room.opening(covering.openingID)?.canTakeCovering == true else {
-                    changes.append("\(covering.openingID)'s proposed covering dropped (it is gone)")
+                let opening = room.opening(covering.openingID)
+                guard opening?.canTakeCovering == true else {
+                    let why = opening == nil ? "it is gone" : "it can no longer take a covering"
+                    changes.append("\(covering.openingID)'s proposed covering dropped (\(why))")
                     return false
                 }
                 return true

@@ -20,6 +20,14 @@ struct RoomView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .top) {
+            if let open = model.open, let problem = model.layoutProblem {
+                // Clear of the 3D view's info button, at the top right.
+                LayoutProblem(words: problem, shown: open.variant) { model.select(variant: open.variant) }
+                    .padding(.horizontal, 60)
+                    .padding(.top, 8)
+            }
+        }
         .navigationTitle(model.open?.name ?? "")
         .navigationSubtitle(model.open?.variant ?? "")
         .navigationBarTitleDisplayMode(.inline)
@@ -48,6 +56,23 @@ struct RoomView: View {
             .frame(maxWidth: 260)
             .padding(.vertical, 8)
         }
+    }
+}
+
+/// Why the layout chosen is not the one shown, and a way to stay with the one that is (decision 1627).
+private struct LayoutProblem: View {
+    let words: String
+    let shown: String
+    let stay: () -> Void
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Text(words).font(.callout).multilineTextAlignment(.center).lineLimit(5)
+            Button("Stay on \(shown)", action: stay).font(.callout)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: .rect(cornerRadius: 20))
     }
 }
 

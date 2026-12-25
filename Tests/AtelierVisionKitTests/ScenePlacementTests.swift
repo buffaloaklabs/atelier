@@ -27,6 +27,30 @@ struct ScenePlacementTests {
         #expect(pieces.filter { $0.model != nil }.count == 1)
     }
 
+    /// A rug over another lies on it, higher when the one under it shows its image (decision 1601).
+    @Test func aRugOverAnotherIsRaised() throws {
+        var scene = try goodScene()
+        let rug = try #require(scene.layout.item("rug-1"))
+        var small = rug
+        small.id = "rug-2"
+        small.size = ItemSize(width: 1, depth: 0.8, height: 0.02)
+        scene.layout.items = [rug, small]
+        func pieces(_ painted: Set<String>) -> [PlacedPiece] {
+            ScenePlacement.pieces(of: scene, modelFiles: [:], paintedRugs: painted)
+        }
+        func heights(_ painted: Set<String>) -> [Double] { pieces(painted).map(\.pose.translation.y) }
+        func tops(_ painted: Set<String>) -> [Double] {
+            pieces(painted).map { $0.pose.translation.y + $0.pose.boxHeight }
+        }
+        // Boxes stay on the floor, the second taller, so none of it floats (decision 1607).
+        #expect(heights([]) == [0, 0])
+        #expect(zip(tops([]), [0.01, 0.012]).allSatisfy { abs($0 - $1) < 1e-12 })
+        #expect(zip(heights(["rug-1", "rug-2"]), [0, 0.002]).allSatisfy { abs($0 - $1) < 1e-12 })
+        // An image lies 3 cm above its pose, and the box over it reaches from the floor to 2 mm above that.
+        #expect(heights(["rug-1"]) == [0, 0])
+        #expect(abs(tops(["rug-1"])[1] - 0.032) < 1e-12)
+    }
+
     @Test func anchorPoseMapsRoomPointsAsTheTransformDoes() {
         let transforms = [
             AlignmentTransform.identity, AlignmentTransform(yawDegrees: 90, translation: Vec2(x: 1, z: -2)),

@@ -24,26 +24,31 @@ public struct RoomScene: Sendable, Equatable {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let house = try House.open(at: open.house)
         let absent = Set(missing.map(\.lastPathComponent))
+        // A model iCloud has not listed yet is not there to be looked up, so these are left out of the lookup.
+        let arriving = open.pieces.filter { $0.drawsModel && $0.modelFile.map(absent.contains) == true }
+        let arrivingIDs = Set(arriving.map(\.id))
+        var looked = open.layout
+        looked.items.removeAll { $0.pieceID.map(arrivingIDs.contains) == true }
         // The pieces as the room was opened with: reading a catalog that has not arrived would wait for iCloud.
         let (models, modelNotes) =
             open.hasCatalog
-            ? VisionExport.pieceModels(for: open.layout, pieces: open.pieces, in: PieceCatalog(house: house))
+            ? VisionExport.pieceModels(for: looked, pieces: open.pieces, in: PieceCatalog(house: house))
             : ([:], ["The house's pieces have not arrived from iCloud, so every piece is drawn as a box."])
         let images = VisionExport.surfaceImages(
             room: open.room, layout: open.layout, pieces: open.pieces, library: SurfaceImageLibrary(house: house))
-        // A file iCloud has not delivered may still be listed, and reading it would block until it arrives.
-        let here = models.filter { !absent.contains($0.value.lastPathComponent) }
+        // An image iCloud has not delivered may still be listed, and reading it would block until it arrives.
         let options = USDExportOptions(
-            includeCeiling: false, wallOpacity: 1, pieceModels: here,
+            includeCeiling: false, wallOpacity: 1, pieceModels: models,
             imageFiles: images.files.filter { !absent.contains($0.key) }, pieceImages: images.pieceImages)
         let file = folder.appending(path: "room-\(UUID().uuidString).usdz")
         let result = try USDExporter.export(room: open.room, layout: open.layout, to: file, options: options)
-        let boxes = open.pieces.filter { models[$0.id] != nil && here[$0.id] == nil }
-            .map { "\($0.name) is drawn as a box: its model has not arrived from iCloud." }
+        let boxes = arriving.map {
+            "\($0.name) is drawn as a box: its model has not arrived from iCloud."
+        }
         return RoomScene(
             file: file, notes: boxes + modelNotes + result.notes,
             awaitsModels: !boxes.isEmpty || !open.hasCatalog && open.layout.items.contains { $0.pieceID != nil },
             room: open.room,
-            key: "\(open.house.path)|\(open.slug)|\(open.variant)")
+            key: open.sceneKey)
     }
 }

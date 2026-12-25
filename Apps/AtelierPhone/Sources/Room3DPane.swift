@@ -67,14 +67,16 @@ struct Room3DPane: View {
     }
 
     private func load(_ scene: RoomScene?) async {
-        guard let scene else { return }
-        if let shown, shown.key != scene.key {
-            // Another layout: the models of the one before go first, so that both are never in memory.
+        problem = nil
+        if let shown, shown.key != scene?.key {
+            // Another layout, or one still being made: the models of the one before go first, so that both are never in
+            // memory and neither stands under the other's name (decision 1629).
             root.children.removeAll()
             walls = []
             self.shown = nil
             view.clear()
         }
+        guard let scene else { return }
         do {
             let room = try await Entity(contentsOf: scene.file)
             guard !Task.isCancelled else { return }
@@ -85,7 +87,6 @@ struct Room3DPane: View {
             // An edit to the layout keeps the camera where the person put it.
             view.show(scene.room)
             shown = scene
-            problem = nil
         } catch {
             if !Task.isCancelled { problem = error.localizedDescription }
         }
