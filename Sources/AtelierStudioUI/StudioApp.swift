@@ -947,6 +947,7 @@
                 let previous = pendingEdit
                 pendingEdit = Task {
                     await previous?.value
+                    if options.undoLast { await model.undo() }
                     model.showsHistory = true
                     await model.waitForHistory()
                     // Once the inspector has drawn the steps.

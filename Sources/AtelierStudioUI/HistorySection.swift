@@ -3,7 +3,7 @@
     import SwiftUI
 
     /// The inspector's History group (decision 1527): collapsed until asked for, the active layout's steps newest first.
-    /// It only shows them; undo and redo are the Edit menu's.
+    /// Undo and redo are the Edit menu's; an edit made since the layout was opened has Restore to Here (decision 1772).
     struct HistorySection: View {
         @Bindable var model: StudioModel
         @Environment(\.studioColors) private var colors
@@ -39,7 +39,7 @@
             let names = model.historyNames
             if history.steps.isEmpty { note(history.hasEarlier ? HistoryText.noneRecent : HistoryText.empty) }
             ForEach(history.steps) { step in
-                HistoryRow(step: step, names: names)
+                HistoryRow(step: step, names: names, model: model)
             }
             if model.canShowEarlierHistory {
                 Button(HistoryText.earlier) { model.showEarlierHistory() }
@@ -47,6 +47,7 @@
             } else if history.hasEarlier {
                 note(HistoryText.capped)
             }
+            if model.hasStepsNotRestorable(history.steps) { note(HistoryText.someNotRestorable) }
             if let skipped = HistoryText.skipped(history) { note(skipped) }
         }
 
@@ -58,15 +59,30 @@
         }
     }
 
-    /// One step: the owner's request when there was one, what changed, and when.
+    /// One step: the owner's request when there was one, what changed, when, and Restore to Here.
     private struct HistoryRow: View {
         let step: HistoryStep
         let names: HistoryNames
+        let model: StudioModel
         @Environment(\.studioColors) private var colors
 
         var body: some View {
+            VStack(alignment: .leading, spacing: 2) {
+                said
+                if model.offersRestore(step) {
+                    Button(HistoryText.restore) { Task { await model.restoreHistory(to: step) } }
+                        .buttonStyle(.link)
+                        .font(.system(size: 11))
+                        .disabled(!model.canRestoreHistory)
+                        .help(HistoryText.restoreHelp)
+                        .accessibilityLabel("\(HistoryText.restore), \(HistoryText.detail(step))")
+                }
+            }
+        }
+
+        private var said: some View {
             let lines = HistoryText.lines(step, names: names)
-            VStack(alignment: .leading, spacing: 1) {
+            return VStack(alignment: .leading, spacing: 1) {
                 if let request = HistoryText.request(step) {
                     Text(request)
                         .font(.callout)

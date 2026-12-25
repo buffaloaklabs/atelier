@@ -1520,6 +1520,11 @@
                 layout + ["--show-history", "--move", "armchair-1@3.35,0.75", "--lock", "sofa-1"])
             #expect(options.showHistory && options.move != nil && options.lock == "sofa-1")
             #expect(try !StudioLaunchOptions.parse(layout).showHistory)
+            // `--undo` is for the history it shows (decision 1773).
+            #expect(try StudioLaunchOptions.parse(layout + ["--show-history", "--undo"]).undoLast)
+            #expect(throws: StudioLaunchOptions.ParseError.self) {
+                try StudioLaunchOptions.parse(layout + ["--undo"])
+            }
             for other in ["--show-ignored", "--compare-all"] {
                 #expect(throws: StudioLaunchOptions.ParseError.self) {
                     try StudioLaunchOptions.parse(layout + ["--show-history", other])

@@ -77,7 +77,8 @@ public struct ClearanceField: Sendable {
         self.columns = columns
         self.rows = rows
         self.layer = layer
-        let items = ObstacleIndex(obstacles.map { Obstacle(shape: $0, bounds: $0.boundingBox, edges: $0.edges) })
+        let items = ObstacleIndex(
+            obstacles.map { Obstacle(shape: $0, bounds: $0.boundingBox, edges: $0.edges) }, askedWithin: layer.bounds)
         self.items = items
         self.caps = CapCache(columns: columns, rows: rows)
         self.clearOfDoorways = layer.clearOfDoorways
@@ -477,6 +478,8 @@ public struct ClearanceField: Sendable {
 /// and edge midpoints are measured the same way when a search first asks for them, and kept for every field built on
 /// the layer. A layer is shared by fields built from many threads, so that store is locked.
 struct ClearanceLayer: Sendable {
+    /// The outline's bounding box.
+    let bounds: BoundingBox
     let origin: Vec2
     let cellSize: Double
     let columns: Int
@@ -494,6 +497,7 @@ struct ClearanceLayer: Sendable {
         precondition(cellSize > 0 && cellSize.isFinite, "ClearanceField cell size must be positive, not \(cellSize).")
         let bounds = outline.boundingBox
         let origin = bounds.min
+        self.bounds = bounds
         let columns = max(1, Int((bounds.width / cellSize - 1e-9).rounded(.up)))
         let rows = max(1, Int((bounds.depth / cellSize - 1e-9).rounded(.up)))
         self.origin = origin
@@ -501,7 +505,8 @@ struct ClearanceLayer: Sendable {
         self.columns = columns
         self.rows = rows
         let walls = wallSegments(of: outline, without: openings)
-        let fixed = ObstacleIndex(obstacles.map { Obstacle(shape: $0, bounds: $0.boundingBox, edges: $0.edges) })
+        let fixed = ObstacleIndex(
+            obstacles.map { Obstacle(shape: $0, bounds: $0.boundingBox, edges: $0.edges) }, askedWithin: bounds)
         self.outline = outline
         self.walls = walls
         self.fixed = fixed
@@ -642,6 +647,11 @@ private func isInsideOrOn(_ point: Vec2, _ outline: Polygon) -> Bool {
 }
 
 /// Obstacles bucketed on a 0.5 m grid, so a clearance query looks only at obstacles near the point.
+///
+/// The grid covers only `region`, where the queries are, so its size does not depend on where an obstacle stands: an
+/// item of a layout may be at any finite position (decision 1770). What lies beyond the region is bucketed at the
+/// region's nearest edge. That is no farther from any point of the region than the obstacle is, so a search never stops
+/// before an obstacle that could be the nearest, and distances are always measured to the obstacle itself.
 private struct ObstacleIndex: Sendable {
     private let obstacles: [Obstacle]
     private let origin: Vec2
@@ -652,21 +662,26 @@ private struct ObstacleIndex: Sendable {
     /// Up to this many obstacles, `nearest` looks at each rather than walking the buckets.
     private static let linearScanCount = 24
 
-    init(_ obstacles: [Obstacle]) {
+    init(_ obstacles: [Obstacle], askedWithin region: BoundingBox) {
         self.obstacles = obstacles
-        let bounds = BoundingBox(enclosing: obstacles.flatMap { [$0.bounds.min, $0.bounds.max] })
+        func clamped(_ point: Vec2) -> Vec2 {
+            Vec2(
+                x: min(max(point.x, region.min.x), region.max.x), z: min(max(point.z, region.min.z), region.max.z))
+        }
+        let boxes = obstacles.map { BoundingBox(min: clamped($0.bounds.min), max: clamped($0.bounds.max)) }
+        let bounds = BoundingBox(enclosing: boxes.flatMap { [$0.min, $0.max] })
         origin = bounds.min
         columns = max(1, Int((bounds.width / bucketSize).rounded(.up)) + 1)
         rows = max(1, Int((bounds.depth / bucketSize).rounded(.up)) + 1)
         var buckets = Array(repeating: [Int](), count: columns * rows)
-        for (index, obstacle) in obstacles.enumerated() {
+        for (index, box) in boxes.enumerated() {
             let low = (
-                Int((obstacle.bounds.min.x - origin.x) / bucketSize),
-                Int((obstacle.bounds.min.z - origin.z) / bucketSize)
+                Int((box.min.x - origin.x) / bucketSize),
+                Int((box.min.z - origin.z) / bucketSize)
             )
             let high = (
-                Int((obstacle.bounds.max.x - origin.x) / bucketSize),
-                Int((obstacle.bounds.max.z - origin.z) / bucketSize)
+                Int((box.max.x - origin.x) / bucketSize),
+                Int((box.max.z - origin.z) / bucketSize)
             )
             for row in max(0, low.1)...min(rows - 1, high.1) {
                 for column in max(0, low.0)...min(columns - 1, high.0) {

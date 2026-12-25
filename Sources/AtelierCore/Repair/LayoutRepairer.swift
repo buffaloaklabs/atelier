@@ -284,6 +284,7 @@ struct RepairSession {
         self.budgets = budgets
         self.prepared = prepared
         self.options = options
+        let layout = layout.measurable
         self.original = layout
         self.current = layout
         self.directions = RoomDirections(prepared.room)

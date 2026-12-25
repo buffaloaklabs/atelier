@@ -9,12 +9,20 @@ extension Polygon {
     /// (decision 1660).
     public func clipped(to shape: ConvexShape, reachedFrom span: Segment) -> Polygon {
         let whole = clipped(to: shape)
-        let pieces = whole.pieces(along: shape)
-        guard pieces.count > 1 else { return whole }
+        return whole.part(reachedFrom: span, along: shape) ?? whole
+    }
+
+    /// Of this polygon, which `clipped(to:)` made with `shape`, the pieces as near `span` as the nearest one; `nil` when
+    /// that is all of it.
+    func part(reachedFrom span: Segment, along shape: ConvexShape) -> Polygon? {
+        // Two pieces have three corners each.
+        guard vertices.count >= 6 else { return nil }
+        let pieces = pieces(along: shape)
+        guard pieces.count > 1 else { return nil }
         let distances = pieces.map { piece in piece.edges.map { $0.distance(to: span) }.min() ?? .infinity }
         let nearest = distances.min() ?? 0
         let kept = zip(pieces, distances).filter { $0.1 <= nearest + 1e-6 }.map { $0.0 }
-        guard kept.count < pieces.count else { return whole }
+        guard kept.count < pieces.count else { return nil }
         // Several pieces come back as `clipped(to:)` gives them, joined by seams of no width.
         return Polygon(
             vertices: kept.count == 1 ? kept[0].vertices : kept.flatMap { $0.vertices + $0.vertices.prefix(1) })

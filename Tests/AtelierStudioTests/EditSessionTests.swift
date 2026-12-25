@@ -853,6 +853,230 @@ final class EditSessionTests {
     }
 }
 
+/// Restore to Here (decision 1772), over `living-rect`'s layouts in a fresh fixture house.
+final class EditSessionRestoreTests {
+    private let directory: URL
+    private let store: ProjectStore
+
+    init() throws {
+        directory = try temporaryDirectory()
+        let house = try FixtureHouse.build(at: directory.appending(path: "house"), catalog: fixtureCatalog)
+        store = try house.store(forRoom: "living-rect")
+    }
+
+    deinit { try? FileManager.default.removeItem(at: directory) }
+
+    /// An item in a closet comes back into it, the report the one it had.
+    @Test func anItemInAClosetComesBack() throws {
+        let house = try FixtureHouse.build(at: directory.appending(path: "closets"), catalog: fixtureCatalog)
+        let store = try house.store(forRoom: "bedroom-closets")
+        var session = try EditSession.open(
+            store: store, variant: "dresser-in-walk-in", room: try PreparedRoom(store.room()), profiles: [])
+        guard case .applied = try session.apply(.setProfile(profileID: "japandi"), at: date(0)) else {
+            Issue.record("the style was not applied")
+            return
+        }
+        let (layout, report) = (session.layout, session.report)
+        guard case .applied = try session.apply(.remove(itemID: "dresser-2"), at: date(1)),
+            case .applied = try #require(try session.restore(toStepAt: date(0), at: date(2)))
+        else {
+            Issue.record("the layout was not restored")
+            return
+        }
+        #expect(session.layout == layout)
+        #expect(session.report == report)
+        #expect(ClosetRegions.closetItems(of: session.layout, in: try store.room()).map(\.id) == ["dresser-2"])
+    }
+
+    private func open(_ variant: String = "good") throws -> EditSession {
+        try EditSession.open(store: store, variant: variant, room: try PreparedRoom(store.room()), profiles: [])
+    }
+
+    private func date(_ seconds: Double) -> Date { Date(timeIntervalSince1970: 1_800_000_000.1234 + seconds) }
+
+    /// Every line of an undo, a redo or a restore says so, the room type's too, and an ordinary edit's never does; the
+    /// history then names each step (decision 1773).
+    @Test func reversalsAreMarkedOnEveryLine() throws {
+        var session = try open()
+        let edits: [EditOperation] = [
+            .move(itemID: "coffee-table-1", position: Vec2(x: 2.1, z: 2.4)), .lock(itemID: "coffee-table-1"),
+        ]
+        var seen = 0
+        func newest() throws -> [HistoryEntry.Reversal?] {
+            let lines = try store.history()
+            defer { seen = lines.count }
+            return lines.dropFirst(seen).map(\.reversal)
+        }
+        guard case .applied = try session.apply(edits, named: "Two edits", at: date(0)) else {
+            Issue.record("the edits were not applied")
+            return
+        }
+        #expect(try newest() == [nil, nil])
+        #expect(try session.undo(at: date(1)))
+        #expect(try newest() == [.undo, .undo])
+        #expect(try session.redo(at: date(2)))
+        #expect(try newest() == [.redo, .redo])
+        #expect(try session.restore(toStepAt: date(1), at: date(3)) != nil)
+        #expect(try newest() == [.restore, .restore])
+        #expect(try session.setRoomType(.bedroom, at: date(4)) != nil)
+        #expect(try newest() == [nil])
+        #expect(try session.undo(at: date(5)))
+        #expect(try newest() == [.undo])
+        #expect(try session.redo(at: date(6)))
+        #expect(try newest() == [.redo])
+        let kind = "Changed the room type from Living room to Bedroom"
+        let steps = try LayoutHistory.read(variant: "good", in: store).steps
+        #expect(
+            steps.map { HistoryText.lines($0) } == [
+                ["Redid: \(kind)"], ["Undid: \(kind)"], [kind], ["Restored an earlier layout"],
+                ["Redid: Moved coffee-table-1", "Redid: Locked coffee-table-1"],
+                ["Undid: Moved coffee-table-1", "Undid: Locked coffee-table-1"],
+                ["Moved coffee-table-1", "Locked coffee-table-1"],
+            ])
+    }
+
+    /// An edit that changes nothing would leave a line whose undo writes none, so it is no step (decision 1773).
+    @Test func anEditThatChangesNothingIsNoStep() throws {
+        var session = try open()
+        guard case .applied = try session.apply(.lock(itemID: "sofa-1"), at: date(0)) else {
+            Issue.record("the lock was not applied")
+            return
+        }
+        let lines = try store.history()
+        guard case .applied = try session.apply(.lock(itemID: "sofa-1"), at: date(1)),
+            case .applied = try session.apply(
+                [.lock(itemID: "sofa-1"), .lock(itemID: "sofa-1")], named: "Lock twice", at: date(2))
+        else {
+            Issue.record("the second lock was refused")
+            return
+        }
+        #expect(try store.history() == lines)
+        #expect(try session.undo(at: date(3)))
+        #expect(!session.canUndo)
+    }
+
+    /// Every kind of change a layout holds, a step each: every step comes back exactly, whatever was done since, and is
+    /// itself one step to undo.
+    @Test func everyStepComesBackExactly() throws {
+        var session = try open("chair-in-door-swing")
+        let index = try #require(
+            session.report.findings.firstIndex { $0.ruleID == "doorSwingClear" && $0.status == .fail })
+        let identity = try #require(session.report.findingIdentities[index])
+        let ignore = try #require(session.ignoreOperation(for: identity, note: "Made-up note", at: date(0)))
+        let zone = try #require(session.layout.zones.first)
+        let purpose: ZonePurpose = zone.purpose == .reading ? .media : .reading
+        let sofa = try #require(session.layout.item("sofa-1"))
+        let operations: [EditOperation] = [
+            ignore, .move(itemID: "coffee-table-1", position: Vec2(x: 2.1, z: 2.4)),
+            .rotate(itemID: "sofa-1", yawDegrees: 17),
+            .resize(itemID: "rug-1", size: ItemSize(width: 2, depth: 1.5, height: 0.01)),
+            .setPiece(
+                itemID: "sofa-1", piece: PieceAssignment(pieceID: "made-up-sofa", kind: .sofa, size: sofa.size)),
+            .setSurfaces(
+                RoomSurfaces(wallFinishes: [
+                    WallFinish(wallID: "wall-3", finish: SurfaceFinish(kind: .paint, name: "Sage", source: .lab))
+                ])),
+            .setCoverings([
+                OpeningCovering(
+                    openingID: "window-2", covering: WindowCovering(type: .woodBlind, mount: .inside, source: .lab))
+            ]),
+            .setZonePurpose(zoneID: zone.id, purpose: purpose), .setProfile(profileID: "japandi"),
+            .lock(itemID: "sofa-1"), .remove(itemID: "armchair-1"),
+        ]
+        var left: [Layout] = []
+        for (step, operation) in operations.enumerated() {
+            guard case .applied = try session.apply(operation, at: date(Double(step))) else {
+                Issue.record("\(operation) was not applied")
+                return
+            }
+            left.append(session.layout)
+        }
+        #expect(Set(left.map(\.items.count)).count == 2)
+        let room = try store.room()
+        for (step, layout) in left.enumerated().reversed() {
+            let before = session.layout
+            let lines = try store.history()
+            let outcome = try session.restore(toStepAt: date(Double(step)), at: date(100 + Double(step)))
+            guard case .applied = outcome else {
+                Issue.record("step \(step): \(String(describing: outcome))")
+                continue
+            }
+            #expect(session.layout == layout)
+            #expect(try store.layout(variant: "chair-in-door-swing") == layout)
+            // The earlier lines all stay, and the restore's own follow them.
+            #expect(try store.history().prefix(lines.count) == lines[...])
+            guard before != layout else { continue }
+            #expect(try store.history().count > lines.count)
+            #expect(session.undoName == EditSession.restoreStepName)
+            #expect(try session.undo())
+            #expect(session.layout == before)
+            #expect(try session.redo())
+            #expect(session.layout == layout)
+        }
+        #expect(try store.room() == room)
+    }
+
+    /// The history's steps, read back from the file, find their layouts, an undo's own step included.
+    @Test func theStepsReadFromTheFileFindTheirLayouts() throws {
+        var session = try open()
+        let original = session.layout
+        _ = try session.apply(.lock(itemID: "sofa-1"))
+        let locked = session.layout
+        Thread.sleep(forTimeInterval: 0.005)
+        #expect(try session.undo())
+        let steps = try LayoutHistory.read(variant: "good", in: store).steps
+        #expect(steps.map { session.layout(afterStepAt: $0.date) } == [original, locked])
+        #expect(steps.allSatisfy { $0.editsLayout })
+    }
+
+    @Test func aStepOfAnotherSessionIsNotHeld() throws {
+        var first = try open()
+        _ = try first.apply(.lock(itemID: "sofa-1"), at: date(0))
+        var second = try open()
+        let lines = try store.history().count
+        #expect(second.layout(afterStepAt: date(0)) == nil)
+        #expect(try second.restore(toStepAt: date(0)) == nil)
+        #expect(try store.history().count == lines && !second.canUndo)
+    }
+
+    @Test func aStepTheRoomNoLongerAllowsIsRefused() throws {
+        func glass(_ glazed: Bool) throws -> PreparedRoom {
+            let room = try store.room()
+            let answer = RoomAnswer.glazed(openingID: "door-1", glazed: glazed)
+            try store.replaceRoom(
+                with: try room.answering(answer), expecting: room,
+                recording: HistoryEntry(timestamp: Date(), variant: "good", roomAnswer: answer, actor: .user))
+            return try PreparedRoom(try store.room())
+        }
+        _ = try glass(true)
+        var session = try open()
+        let covering = OpeningCovering(
+            openingID: "door-1", covering: WindowCovering(type: .roller, mount: .outside, source: .lab))
+        _ = try session.apply(.setCoverings([covering]), at: date(0))
+        _ = try session.apply(.setCoverings(nil), at: date(1))
+        try session.adoptRoom(try glass(false))
+        let layout = session.layout
+        let lines = try store.history().count
+        guard case .invalid = try session.restore(toStepAt: date(0)) else {
+            Issue.record("A covering on a door with no glass was put back")
+            return
+        }
+        #expect(session.layout == layout && session.undoName == "Proposed Coverings")
+        #expect(try store.history().count == lines)
+        #expect(try store.layout(variant: "good") == layout)
+    }
+
+    @Test func onlyAsManyLayoutsAreHeldAsUndoSteps() throws {
+        var session = try open()
+        session.undoLimit = 2
+        for step in 0..<3 {
+            let operation: EditOperation = step % 2 == 0 ? .lock(itemID: "sofa-1") : .unlock(itemID: "sofa-1")
+            _ = try session.apply(operation, at: date(Double(step)))
+        }
+        #expect((0..<3).map { session.layout(afterStepAt: date(Double($0))) != nil } == [false, true, true])
+    }
+}
+
 /// Counts a test's write calls across threads.
 private final class WriteCount: @unchecked Sendable {
     private let lock = NSLock()

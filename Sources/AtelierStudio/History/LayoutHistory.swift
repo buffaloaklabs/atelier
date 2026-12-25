@@ -13,15 +13,33 @@ public struct HistoryStep: Sendable, Equatable, Identifiable {
     public var request: String?
     /// What the step changed, in the order written.
     public var changes: [HistoryEntry.Change]
+    /// Whether the step was an undo, a redo or a restore (decision 1773).
+    public var reversal: HistoryEntry.Reversal?
+    /// The step an undo took back or a redo made again; `nil` for any other step, and for one that cannot be told.
+    public var reversed: Reversed?
+
+    /// What an undo took back or a redo made again.
+    public enum Reversed: Sendable, Equatable {
+        case edit([HistoryEntry.Change])
+        case restore
+    }
 
     public init(
-        id: Int, date: Date, actor: HistoryEntry.Actor, request: String? = nil, changes: [HistoryEntry.Change]
+        id: Int, date: Date, actor: HistoryEntry.Actor, request: String? = nil, changes: [HistoryEntry.Change],
+        reversal: HistoryEntry.Reversal? = nil, reversed: Reversed? = nil
     ) {
         self.id = id
         self.date = date
         self.actor = actor
         self.request = request
         self.changes = changes
+        self.reversal = reversal
+        self.reversed = reversed
+    }
+
+    /// Whether the step edited the layout, and did not change its room.
+    public var editsLayout: Bool {
+        changes.allSatisfy { if case .edit = $0 { true } else { false } }
     }
 }
 
@@ -69,6 +87,8 @@ public struct LayoutHistory: Sendable, Equatable {
         // The entry last added to the step being gathered; the next older line joins the step when written with it.
         var last: HistoryEntry?
         var visited = 0
+        // The steps with a line this build cannot read somewhere between them and the step before.
+        var afterGap: Set<Int> = []
         try store.visitHistoryFromNewest { number, line in
             if Task.isCancelled { return false }
             if case .entry(let entry) = line, let last, isSameStep(last, entry) {
@@ -80,6 +100,7 @@ public struct LayoutHistory: Sendable, Equatable {
                 return false
             }
             visited += 1
+            if case .entry = line {} else if let step = history.steps.last { afterGap.insert(step.id) }
             switch line {
             case .newer: history.newerLines += 1
             case .unreadable: history.unreadableLines += 1
@@ -93,10 +114,11 @@ public struct LayoutHistory: Sendable, Equatable {
                 history.steps.append(
                     HistoryStep(
                         id: number, date: entry.timestamp, actor: entry.actor, request: entry.request?.words,
-                        changes: [entry.change]))
+                        changes: [entry.change], reversal: entry.reversal))
             }
             return true
         }
+        history.steps.matchReversals(afterGap: afterGap)
         return history
     }
 
@@ -109,6 +131,7 @@ public struct LayoutHistory: Sendable, Equatable {
     /// Whether two neighboring lines were written as one step.
     private static func isSameStep(_ first: HistoryEntry, _ second: HistoryEntry) -> Bool {
         first.timestamp == second.timestamp && first.variant == second.variant && first.actor == second.actor
-            && first.request == second.request && (first.operation == nil) == (second.operation == nil)
+            && first.request == second.request && first.reversal == second.reversal
+            && (first.operation == nil) == (second.operation == nil)
     }
 }

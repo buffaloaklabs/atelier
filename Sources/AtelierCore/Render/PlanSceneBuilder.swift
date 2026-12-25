@@ -109,7 +109,7 @@ public struct PlanOptions: Sendable, Equatable {
 /// the text fits clear of other items; any other item gets its label outside, joined to it by a leader line.
 public enum PlanSceneBuilder {
     public static func build(room: Room, layout: Layout?, report: RuleReport?, options: PlanOptions) -> PlanScene {
-        var builder = SceneBuilder(room: room, layout: layout, report: report, options: options)
+        var builder = SceneBuilder(room: room, layout: layout?.measurable, report: report, options: options)
         return builder.build()
     }
 }

@@ -68,6 +68,9 @@ public struct VariantInfo: Codable, Sendable, Equatable {
 /// 1364), a `setSurfaces` line holding a designer's finish version 19 (decision 1263) and a `setFixedFeatures` or
 /// `removeFixedFeatures` answer version 20 (decision 1725), so an older build refuses any of them as written by a newer
 /// version rather than as malformed. A line that is two of these takes the higher version.
+///
+/// `reversal` is the exception: it raises no version, so an older build, which does not know the field, shows an undo as
+/// the edits it made and not as a line it cannot read (decision 1773).
 public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The newest line this build reads.
     public static let currentSchemaVersion = fixedFeatureEditsSchemaVersion
@@ -118,6 +121,14 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         case solver
     }
 
+    /// What a step did when it was not an edit of its own (decision 1773).
+    public enum Reversal: String, Codable, Sendable, CaseIterable {
+        case undo
+        case redo
+        /// The layout put back as it stood after an earlier step (decision 1772).
+        case restore
+    }
+
     /// What a line records.
     public enum Change: Sendable, Equatable {
         /// An edit of the variant's layout.
@@ -140,6 +151,9 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The owner's request the step came from, on every line of a step the designer conversation made; `nil`, and not
     /// written, on any other line (decision 1202).
     public var request: EditRequestRecord?
+    /// Whether the step was an undo, a redo or a restore, on every line of it; `nil`, and not written, on any other
+    /// line. A value this build does not know reads as `nil` (decision 1773).
+    public var reversal: Reversal?
 
     /// The layout edit; `nil` on a room-type line.
     public var operation: EditOperation? {
@@ -178,7 +192,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         variant: String,
         operation: EditOperation,
         actor: Actor,
-        request: EditRequestRecord? = nil
+        request: EditRequestRecord? = nil,
+        reversal: Reversal? = nil
     ) {
         let lowest = HistoryEntry.schemaVersion(for: operation)
         self.schemaVersion =
@@ -188,6 +203,7 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         self.change = .edit(operation)
         self.actor = actor
         self.request = request
+        self.reversal = reversal
     }
 
     /// A room-type line.
@@ -196,13 +212,15 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         timestamp: Date,
         variant: String,
         roomType: RoomTypeChange,
-        actor: Actor
+        actor: Actor,
+        reversal: Reversal? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.timestamp = timestamp
         self.variant = variant
         self.change = .roomType(roomType)
         self.actor = actor
+        self.reversal = reversal
     }
 
     /// An answer's line, at `schemaVersion` when given, else the lowest version that holds `roomAnswer`.
@@ -278,7 +296,7 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, timestamp, variant, operation, roomType, roomAnswer, roomUpdate, actor, request
+        case schemaVersion, timestamp, variant, operation, roomType, roomAnswer, roomUpdate, actor, request, reversal
     }
 
     public init(from decoder: any Decoder) throws {
@@ -288,6 +306,7 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         variant = try container.decode(String.self, forKey: .variant)
         actor = try container.decode(Actor.self, forKey: .actor)
         request = try container.decodeIfPresent(EditRequestRecord.self, forKey: .request)
+        reversal = (try? container.decodeIfPresent(String.self, forKey: .reversal)).flatMap { Reversal(rawValue: $0) }
         let operation = try container.decodeIfPresent(EditOperation.self, forKey: .operation)
         let roomType = try container.decodeIfPresent(RoomTypeChange.self, forKey: .roomType)
         let answer = try container.decodeIfPresent(RoomAnswer.self, forKey: .roomAnswer)
@@ -313,6 +332,7 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         try container.encode(variant, forKey: .variant)
         try container.encode(actor, forKey: .actor)
         try container.encodeIfPresent(request, forKey: .request)
+        try container.encodeIfPresent(reversal, forKey: .reversal)
         switch change {
         case .edit(let operation): try container.encode(operation, forKey: .operation)
         case .roomType(let roomType): try container.encode(roomType, forKey: .roomType)

@@ -25,6 +25,16 @@ public enum HistoryText {
     /// Where the list ends with older lines in the file and no more to ask for.
     public static let capped = "Older changes are not shown."
 
+    // Restore to Here (decision 1772).
+    public static let restore = "Restore to Here"
+    public static let restoreHelp = "Put the layout back as it was after this step. You can undo it."
+    /// Under the steps, when some of them have no Restore to Here.
+    public static let someNotRestorable = "Steps made before this layout was opened can't be restored."
+    /// The layout was read again, from another Mac's change, between the list and the click.
+    public static let notRestorable = "That step can't be restored: the layout was read again after it was made."
+    public static let restoreNoLongerFits =
+        "The room has changed since that step, so the layout can't be put back as it was."
+
     /// The most lines a step takes before the rest are counted.
     static let maximumLines = 5
     /// The most names a line lists before the rest are counted.
@@ -75,20 +85,40 @@ public enum HistoryText {
 
     // MARK: What a step changed
 
-    /// What the step changed, a line for each kind of change: "Moved armchair-1 and side-table-1", "Turned armchair-1 to
+    /// The step in words. An undo or a redo names the step it reversed, "Undid: Moved armchair-1", and one whose step
+    /// cannot be told says "Undid an edit" over what it changed; a restore is "Restored an earlier layout" (decision
+    /// 1773). Any other step is what it changed.
+    public static func lines(_ step: HistoryStep, names: HistoryNames = HistoryNames()) -> [String] {
+        guard let reversal = step.reversal else { return lines(step.changes, names: names) }
+        let verb: String
+        switch reversal {
+        case .restore: return [restored]
+        case .undo: verb = "Undid"
+        case .redo: verb = "Redid"
+        }
+        return switch step.reversed {
+        case .restore: ["\(verb): \(restored)"]
+        case .edit(let changes): lines(changes, names: names).map { "\(verb): \($0)" }
+        case nil: ["\(verb) an edit"] + lines(step.changes, names: names)
+        }
+    }
+
+    private static let restored = "Restored an earlier layout"
+
+    /// What `changes` made, a line for each kind of change: "Moved armchair-1 and side-table-1", "Turned armchair-1 to
     /// 90°". An item removed and placed again in one step, which is how `LayoutDiff` writes a change to anything but its
     /// place, size, piece or lock, is "Changed lamp-1".
-    public static func lines(_ step: HistoryStep, names: HistoryNames = HistoryNames()) -> [String] {
+    private static func lines(_ changes: [HistoryEntry.Change], names: HistoryNames) -> [String] {
         var removed: Set<String> = []
         var placed: Set<String> = []
-        for case .edit(let operation) in step.changes {
+        for case .edit(let operation) in changes {
             if case .remove(let id) = operation { removed.insert(id) }
             if case .place(let item) = operation { placed.insert(item.id) }
         }
         let changed = removed.intersection(placed)
 
         var groups: [Group] = []
-        for change in step.changes {
+        for change in changes {
             var said = phrase(change, names: names)
             if case .edit(.remove(let id)) = change, changed.contains(id) { continue }
             if case .edit(.place(let item)) = change, changed.contains(item.id) {
