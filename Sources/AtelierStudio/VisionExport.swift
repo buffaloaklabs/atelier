@@ -57,18 +57,21 @@ public struct VisionExport: Sendable, Equatable {
     }
 
     /// The export of `layout`, the variant `variant` of the house's room `roomSlug`, as it stands, judged by `report`;
-    /// with `room`, the images its walls and the layout's rugs and wall art show, from the house's `images/`.
+    /// with `room`, the images its walls and the layout's rugs and wall art show, from the house's `images/`. With
+    /// `pieces`, already read from `catalog`, the catalog is not read again (decision 1605).
     public static func plan(
         house: House, roomSlug: String, variant: String, layout: Layout, report: RuleReport, catalog: PieceCatalog,
-        room: Room? = nil, includeCeiling: Bool = true, seeThroughWalls: Bool = false
+        pieces: [Piece]? = nil, room: Room? = nil, includeCeiling: Bool = true, seeThroughWalls: Bool = false
     ) -> VisionExport {
         let file = exportsURL(of: house).appending(path: roomSlug).appending(path: "\(variant).usdz")
-        let (models, notes) = pieceModels(for: layout, in: catalog)
+        let (models, notes) =
+            pieces.map { pieceModels(for: layout, pieces: $0, in: catalog) } ?? pieceModels(for: layout, in: catalog)
         var images: (files: [String: URL], pieceImages: [String: SurfaceImage]) = ([:], [:])
         if let room {
-            let pieces = layout.items.contains { $0.pieceID != nil } ? ((try? catalog.pieces()) ?? []) : []
+            let isNamed = layout.items.contains { $0.pieceID != nil }
+            let drawnPieces = isNamed ? (pieces ?? (try? catalog.pieces()) ?? []) : []
             images = surfaceImages(
-                room: room, layout: layout, pieces: pieces, library: SurfaceImageLibrary(house: house))
+                room: room, layout: layout, pieces: drawnPieces, library: SurfaceImageLibrary(house: house))
         }
         return VisionExport(
             file: file, includeCeiling: includeCeiling, seeThroughWalls: seeThroughWalls, pieceModels: models,

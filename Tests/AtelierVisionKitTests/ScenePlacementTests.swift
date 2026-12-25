@@ -27,6 +27,23 @@ struct ScenePlacementTests {
         #expect(pieces.filter { $0.model != nil }.count == 1)
     }
 
+    /// A rug over another lies on it, higher when the one under it shows its image (decision 1601).
+    @Test func aRugOverAnotherIsRaised() throws {
+        var scene = try goodScene()
+        let rug = try #require(scene.layout.item("rug-1"))
+        var small = rug
+        small.id = "rug-2"
+        small.size = ItemSize(width: 1, depth: 0.8, height: 0.02)
+        scene.layout.items = [rug, small]
+        func heights(_ painted: Set<String>) -> [Double] {
+            ScenePlacement.pieces(of: scene, modelFiles: [:], paintedRugs: painted).map(\.pose.translation.y)
+        }
+        #expect(zip(heights([]), [0, 0.002]).allSatisfy { abs($0 - $1) < 1e-12 })
+        #expect(zip(heights(["rug-1", "rug-2"]), [0, 0.002]).allSatisfy { abs($0 - $1) < 1e-12 })
+        // A box's top is 1 cm above its pose, and an image 3 cm.
+        #expect(zip(heights(["rug-1"]), [0, 0.022]).allSatisfy { abs($0 - $1) < 1e-12 })
+    }
+
     @Test func anchorPoseMapsRoomPointsAsTheTransformDoes() {
         let transforms = [
             AlignmentTransform.identity, AlignmentTransform(yawDegrees: 90, translation: Vec2(x: 1, z: -2)),

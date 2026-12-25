@@ -4,14 +4,16 @@ import USDKit
 
 /// Simplifies the meshes of an extracted model in place, with the vendored meshoptimizer (decisions 436 and 438).
 ///
-/// Each `Mesh` prim's `points`, faces, texture coordinates (`primvars:st`, at any interpolation, indexed or not) and
-/// normals (`primvars:normals` or `normals`) are read; faces are fanned into triangles and corners that share a point,
+/// Each `Mesh` prim's `points`, faces, texture coordinates (the primvar its material reads, else `primvars:st`, at any
+/// interpolation, indexed or not) and normals (`primvars:normals` or `normals`) are read; faces are fanned into triangles and corners that share a point,
 /// a coordinate and a normal are welded into one vertex; `meshopt_simplifyWithAttributes` then collapses edges with
 /// the coordinates weighted 1 and the normals 0.5, the target split across meshes by their share of triangles, borders
 /// free to move. The mesh is written back with vertex-interpolated coordinates and normals; materials, bindings,
 /// textures and transforms are untouched, so the simplified model keeps the same textures and UVs. A mesh with
 /// `GeomSubset` children (materials bound per face) is kept whole, since its subsets name faces by index, and the
-/// other meshes share what is left of the target (decision 457).
+/// other meshes share what is left of the target (decision 457). So is a mesh whose material reads more than one of its
+/// values, or one that is not texture coordinates; every other value of the old points and faces is cleared
+/// (decision 1603).
 public enum MeshSimplifier {
     /// What a simplification did.
     public typealias Result = SimplificationResult
@@ -33,12 +35,13 @@ public enum MeshSimplifier {
         var keptTriangles = 0
         var keptWhole = 0
         for prim in descendants where prim.isSchema(USDToken("Mesh")) {
-            guard let input = MeshInput(prim) else { continue }
+            let read = MaterialValues.read(by: prim, in: stage)
+            guard let input = MeshInput(prim, coordinates: read.coordinates) else { continue }
             // meshoptimizer is handed only finite numbers (the review's M10).
             guard input.positions.allSatisfy(\.isFinite), input.attributes.allSatisfy(\.isFinite) else {
                 throw .toolFailed(tool: "simplifier", reason: "a mesh has points or values that are not finite numbers")
             }
-            if subsetOwners.contains(where: { $0 == prim.path }) {
+            if read.needsMore || subsetOwners.contains(where: { $0 == prim.path }) {
                 keptTriangles += input.triangleCount
                 keptWhole += 1
             } else {
@@ -80,8 +83,69 @@ public struct SimplificationResult: Sendable, Equatable {
     public var after: Int
     /// meshoptimizer's largest relative error over the meshes, as a fraction of each mesh's extent.
     public var relativeError: Double
-    /// Meshes left whole because they hold `GeomSubset`s (decision 457).
+    /// Meshes left whole because they hold `GeomSubset`s (decision 457) or their materials read more of them than one
+    /// set of texture coordinates (decision 1603).
     public var keptWhole: Int = 0
+}
+
+/// What a mesh's material reads of its own values through its `UsdPrimvarReader`s, normals aside.
+private struct MaterialValues {
+    /// The texture coordinates to simplify with, `primvars:st` when the material reads none the mesh has.
+    var coordinates: String
+    /// Whether the material reads more than one of them, or one that is not a pair of numbers.
+    var needsMore: Bool
+
+    static func read(by mesh: USDPrim, in stage: USDStage) -> MaterialValues {
+        var names: [String] = []
+        if let material = material(of: mesh) {
+            for shader in stage.allDescendants where shader.path.hasPrefix(material) {
+                guard shader.hasAttribute(named: USDToken("info:id")),
+                    let id: USDToken = shader.attribute(named: USDToken("info:id")).value(),
+                    id.description.hasPrefix("UsdPrimvarReader"),
+                    shader.hasAttribute(named: USDToken("inputs:varname")),
+                    let varname = text(of: shader.attribute(named: USDToken("inputs:varname")), in: stage)
+                else { continue }
+                let name = "primvars:\(varname)"
+                guard varname != "normals", !names.contains(name), mesh.hasAttribute(named: USDToken(name)),
+                    MeshInput.changesOverMesh(mesh.attribute(named: USDToken(name)))
+                else { continue }
+                names.append(name)
+            }
+        }
+        guard let first = names.first else { return MaterialValues(coordinates: "primvars:st", needsMore: false) }
+        let pairs: USDArray<USDValue.Vec2f>? = mesh.attribute(named: USDToken(first)).value()
+        return MaterialValues(coordinates: first, needsMore: names.count > 1 || pairs == nil)
+    }
+
+    /// The material bound to the mesh or to the nearest prim above it with one.
+    private static func material(of mesh: USDPrim) -> USDLayer.Path? {
+        var node: USDPrim? = mesh
+        while let prim = node, prim.path != .absoluteRoot {
+            if prim.hasRelationship(named: USDToken("material:binding")),
+                let bound = prim.relationship(named: USDToken("material:binding")).targets.first
+            {
+                return bound
+            }
+            node = prim.parent
+        }
+        return nil
+    }
+
+    /// The string or token of an input, its own or that of the input it is connected to.
+    private static func text(of input: USDPrim.Attribute, in stage: USDStage) -> String? {
+        var attribute = input
+        for _ in 0..<8 {
+            guard let source = attribute.connections.first else { break }
+            let prim = stage.prim(at: source.primPath)
+            guard prim.isValid else { break }
+            let next = stage.attribute(at: source)
+            guard next.isValid else { break }
+            attribute = next
+        }
+        if let value: String = attribute.value() { return value }
+        let value: USDToken? = attribute.value()
+        return value?.description
+    }
 }
 
 /// One mesh read for simplifying: welded vertices with their coordinates and normals, and triangles over them.
@@ -92,6 +156,7 @@ struct MeshInput {
     var indices: [UInt32] = []
     var hasCoordinates = false
     var hasNormals = false
+    var coordinatesName = "primvars:st"
     var normalsName = "primvars:normals"
 
     var triangleCount: Int { indices.count / 3 }
@@ -118,14 +183,22 @@ struct MeshInput {
         }
     }
 
-    init?(_ prim: USDPrim) {
+    /// Whether a value differs between the mesh's points, corners or faces, so it belongs to those it was written for.
+    static func changesOverMesh(_ attribute: USDPrim.Attribute) -> Bool {
+        let interpolation: USDToken? = attribute.metadata(USDToken("interpolation"))
+        return ["vertex", "varying", "faceVarying", "uniform"].contains(interpolation?.description ?? "")
+    }
+
+    /// The mesh with the texture coordinates in the primvar `coordinates`.
+    init?(_ prim: USDPrim, coordinates: String = "primvars:st") {
         guard let points: USDArray<USDValue.Vec3f> = prim.attribute(named: USDToken("points")).value(),
             let counts: USDArray<Int32> = prim.attribute(named: USDToken("faceVertexCounts")).value(),
             let faceIndices: USDArray<Int32> = prim.attribute(named: USDToken("faceVertexIndices")).value(),
             !points.isEmpty
         else { return nil }
         let pointList = Array(points)
-        let st = MeshInput.primvar(prim, "primvars:st", as: USDValue.Vec2f.self)
+        let st = MeshInput.primvar(prim, coordinates, as: USDValue.Vec2f.self)
+        coordinatesName = coordinates
         var normals = MeshInput.primvar(prim, "primvars:normals", as: USDValue.Vec3f.self)
         if normals == nil, let plain = MeshInput.primvar(prim, "normals", as: USDValue.Vec3f.self) {
             normals = plain
@@ -259,11 +332,11 @@ struct MeshOutput {
             .setValue(USDArray([Int32](repeating: 3, count: indices.count / 3)))
         prim.attribute(named: USDToken("faceVertexIndices")).setValue(USDArray(indices.map { Int32($0) }))
         if input.hasCoordinates {
-            let st = prim.attribute(named: USDToken("primvars:st"))
+            let st = prim.attribute(named: USDToken(input.coordinatesName))
             st.setValue(USDArray(coordinates))
             try st.setMetadata(USDToken("interpolation"), value: USDToken("vertex"))
-            if prim.hasAttribute(named: USDToken("primvars:st:indices")) {
-                _ = prim.attribute(named: USDToken("primvars:st:indices")).clear()
+            if prim.hasAttribute(named: USDToken("\(input.coordinatesName):indices")) {
+                _ = prim.attribute(named: USDToken("\(input.coordinatesName):indices")).clear()
             }
         }
         if input.hasNormals {
@@ -272,6 +345,18 @@ struct MeshOutput {
             try normals.setMetadata(USDToken("interpolation"), value: USDToken("vertex"))
             if prim.hasAttribute(named: USDToken("\(input.normalsName):indices")) {
                 _ = prim.attribute(named: USDToken("\(input.normalsName):indices")).clear()
+            }
+        }
+        // Any other value of the old points, corners or faces, such as tangents, belongs to none of the new ones.
+        let written = [input.hasCoordinates ? input.coordinatesName : nil, input.hasNormals ? input.normalsName : nil]
+        for attribute in prim.attributes {
+            let name = attribute.name.description
+            guard name.hasPrefix("primvars:"), !name.hasSuffix(":indices"), !written.contains(name),
+                MeshInput.changesOverMesh(attribute)
+            else { continue }
+            _ = attribute.clear()
+            if prim.hasAttribute(named: USDToken("\(name):indices")) {
+                _ = prim.attribute(named: USDToken("\(name):indices")).clear()
             }
         }
         // A mesh's stored extent no longer matches once its points move.
