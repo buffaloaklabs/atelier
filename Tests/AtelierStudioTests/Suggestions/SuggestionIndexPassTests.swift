@@ -342,4 +342,44 @@ struct SuggestionIndexPassTests {
         #expect(summary.calls == 0 && summary.judged == 0 && summary.proposed == 0)
         #expect(recorder.requests.withLock { $0.isEmpty })
     }
+
+    // MARK: Kinds kept as they are proposed (decision 1587)
+
+    @Test func proposedKindsAreInTheIndexBeforeAnythingIsJudged() async throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let kinds = Mutex<[FurnitureKind?]>([])
+        let judge = StandInProductJudge(promptHash: "hash-1", profileVersions: ["japandi": 1]) { _ in
+            let kind = (try? store.products())?.first { $0.name == "Made-Up U1" }?.kind
+            kinds.withLock { $0.append(kind) }
+            return ProductJudgingOutcome(judgment: Self.judgment, errorKind: nil)
+        }
+        _ = try await Self.run(Self.pass(store, judge: judge))
+        #expect(kinds.withLock { $0 } == [.sofa, .sofa, .sofa])
+    }
+
+    @Test func proposedKindsAreWrittenDuringALongRunOfThem() async throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let calls = Mutex(0)
+        let kept = Mutex(0)
+        let proposer = StandInKindProposer { _, _ in
+            let call = calls.withLock {
+                $0 += 1
+                return $0
+            }
+            if call == 250 {
+                let count = ((try? store.products()) ?? []).filter { $0.kind == .sofa }.count
+                kept.withLock { $0 = count }
+            }
+            return KindProposalOutcome(reading: .kind(.sofa), errorKind: nil)
+        }
+        let records = (1...250).map {
+            SuggestionNormalizerTests.record("U\($0)", category: "Furniture > Statement Seating")
+        }
+        let pass = SuggestionIndexPass(
+            store: store, source: TermsSource(keepsPhotos: false), records: records, judge: Recorder().judge(),
+            kindProposer: proposer, transport: nil, limit: 250, sleep: { _ in })
+        let (summary, _) = try await Self.run(pass)
+        #expect(summary.proposed == 250)
+        #expect(kept.withLock { $0 } >= 200)
+    }
 }

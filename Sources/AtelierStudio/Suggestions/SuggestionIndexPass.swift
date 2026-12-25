@@ -28,7 +28,6 @@ public struct SuggestionPassSummary: Sendable, Equatable {
     public var products: Int
     /// Failed calls by their cleaned message, those that gave one (decision 1110).
     public var failureMessages: [String: Int] = [:]
-
     /// The messages most often given, each with its count, ties by text: at most `limit`.
     public func topFailureMessages(_ limit: Int = 5) -> [(message: String, count: Int)] {
         SuggestionPassLog.topMessages(failureMessages, limit: limit)
@@ -121,7 +120,12 @@ public struct SuggestionIndexPass: Sendable {
         self.now = now
     }
 
-    /// Runs the pass, writing `products.json` after normalizing and again when it ends, however it ends.
+    /// Kinds proposed between two writes of the index, so a pass that ends without warning loses at most these
+    /// (decision 1587).
+    static let kindsBetweenWrites = 200
+
+    /// Runs the pass, writing `products.json` after normalizing, every `kindsBetweenWrites` kinds proposed and once more
+    /// before anything is judged, however the pass ends after that (decision 1587).
     public func run(log: SuggestionPassLog) async throws(SuggestionStoreError) -> SuggestionPassSummary {
         var info = SuggestionPassInfo(
             source: source.id, judgeModel: judge.modelName, kindModel: kindProposer?.modelName,
@@ -136,9 +140,9 @@ public struct SuggestionIndexPass: Sendable {
                 records, source: source.id, into: existing, seenAt: seenAt, complete: complete, stamp: stamp)
         }
         let judged = try store.judgments()
-        // Kinds the pass proposed, applied to the index as it is when the pass ends rather than as it was when the
-        // pass began, so another writer's fresher stamps and prices stand and a product it dropped stays dropped
-        // (decision 958).
+        // Kinds the pass proposed and has not written yet, applied to the index as it is when they are written rather
+        // than as it was when the pass began, so another writer's fresher stamps and prices stand and a product it
+        // dropped stays dropped (decision 958).
         var proposedKinds: [String: (reading: SuggestionKindReading, origin: SuggestionKindOrigin)] = [:]
         // A product past its refresh deadline is kept for Show expired only: no model call and no photo fetch on it.
         let passNow = now()
@@ -159,6 +163,21 @@ public struct SuggestionIndexPass: Sendable {
             (place + 1..<names.count).contains { !spent.contains(names[$0]) }
         }
 
+        func writeProposedKinds() throws(SuggestionStoreError) {
+            guard !proposedKinds.isEmpty else { return }
+            let proposals = proposedKinds
+            proposedKinds = [:]
+            _ = try store.updateProducts { current in
+                current.map { product in
+                    guard let proposal = proposals[product.id], product.kindReading == .unmapped,
+                        product.sources.contains(where: { $0.source == source.id })
+                    else { return product }
+                    return SuggestionNormalizer.proposing(proposal.reading, for: product, by: proposal.origin)
+                }
+            }
+        }
+        let recordsByID = Dictionary(records.map { ($0.itemID, $0) }, uniquingKeysWith: { first, _ in first })
+
         // Kinds first: a product the table cannot map is judged only once it has a kind.
         if let kindProposer {
             // Each product's place in the chain, once a model has refused it: 1 for the first fallback, and so on.
@@ -174,11 +193,12 @@ public struct SuggestionIndexPass: Sendable {
                     index += 1
                     continue
                 }
+                if proposedKinds.count >= Self.kindsBetweenWrites { try writeProposedKinds() }
                 if let stop = state.stopBeforeCall(limit: limit) {
                     status = stop
                     break
                 }
-                let record = records.first { $0.itemID == product.sources.first?.itemID }
+                let record = product.sources.first.flatMap { recordsByID[$0.itemID] }
                 // A product a model refused earlier in this pass goes to the next model in the chain; after a throttle,
                 // to the same model again, never back to one that refused it.
                 let place = usable(chainNames, from: stage[product.id] ?? 0)
@@ -248,6 +268,8 @@ public struct SuggestionIndexPass: Sendable {
             }
         }
 
+        try writeProposedKinds()
+
         // Then judging, this source's products alone, as for kinds: another source's photos are on hosts this pass may
         // not reach, and passes over several sources at once would each judge the same products (decision 1417).
         func isJudged(_ product: SuggestionProduct) -> Bool {
@@ -305,7 +327,7 @@ public struct SuggestionIndexPass: Sendable {
             let photo = heldPhoto
             let place = usable(judgeNames, from: judgeStage[product.id] ?? 0)
             let asked = judges[place]
-            let record = records.first { $0.itemID == product.sources.first?.itemID }
+            let record = product.sources.first.flatMap { recordsByID[$0.itemID] }
             let request = ProductJudgingRequest(
                 productID: product.id, name: product.name, maker: product.maker ?? "",
                 text: record?.description ?? "", photoFile: photo?.file)
@@ -365,18 +387,7 @@ public struct SuggestionIndexPass: Sendable {
         releasePhoto()
         if status == .finished, Task.isCancelled { status = .interrupted }
 
-        if !proposedKinds.isEmpty {
-            products = try store.updateProducts { current in
-                current.map { product in
-                    guard let proposal = proposedKinds[product.id], product.kindReading == .unmapped else {
-                        return product
-                    }
-                    return SuggestionNormalizer.proposing(proposal.reading, for: product, by: proposal.origin)
-                }
-            }
-        } else {
-            products = try store.products()
-        }
+        products = try store.products()
         let judgedNow = try store.judgments()
         let remaining = products.filter {
             $0.kind != nil && $0.sources.first?.source == source.id
