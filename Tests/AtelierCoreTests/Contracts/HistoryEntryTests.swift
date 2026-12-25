@@ -78,6 +78,54 @@ struct HistoryEntryTests {
         #expect(try ContractCoding.decoder.decode(HistoryEntry.self, from: Data(expected.utf8)) == line)
     }
 
+    /// `reversal` is written only when there is one and raises no version, on an edit's line and a room type's; a line
+    /// without it has the bytes it had before the field, and a value this build does not know reads as none (decision
+    /// 1773).
+    @Test func aReversalRaisesNoVersion() throws {
+        func text(_ line: HistoryEntry) throws -> String {
+            String(decoding: try ContractCoding.encoder.encode(line), as: UTF8.self)
+        }
+        let kind = RoomTypeChange(from: .bedroom, to: .livingRoom)
+        for reversal in HistoryEntry.Reversal.allCases {
+            let pairs = [
+                (
+                    HistoryEntry(
+                        timestamp: Self.date, variant: "main", operation: .lock(itemID: "a"), actor: .user,
+                        reversal: reversal),
+                    HistoryEntry(
+                        timestamp: Self.date, variant: "main", operation: .lock(itemID: "a"), actor: .user)
+                ),
+                (
+                    HistoryEntry(
+                        timestamp: Self.date, variant: "main", roomType: kind, actor: .user, reversal: reversal),
+                    HistoryEntry(timestamp: Self.date, variant: "main", roomType: kind, actor: .user)
+                ),
+            ]
+            for (marked, plain) in pairs {
+                #expect(marked.schemaVersion == plain.schemaVersion)
+                let field = "  \"reversal\" : \"\(reversal.rawValue)\",\n"
+                let written = try text(marked)
+                #expect(written.contains(field))
+                #expect(try text(plain) == written.replacingOccurrences(of: field, with: ""))
+                #expect(try ContractCoding.decoder.decode(HistoryEntry.self, from: Data(written.utf8)) == marked)
+                #expect(
+                    JSONSchemaValidator.validate(
+                        Data(written.utf8), against: HistoryEntry.jsonSchema, definitions: ContractSchemas.definitions
+                    )
+                    .isEmpty)
+                for unknown in ["\"rewind\"", "7", "{\"type\":\"undo\"}", "null"] {
+                    let later = written.replacingOccurrences(of: "\"\(reversal.rawValue)\"", with: unknown)
+                    #expect(try ContractCoding.decoder.decode(HistoryEntry.self, from: Data(later.utf8)) == plain)
+                }
+            }
+        }
+        let older = """
+            {"actor":"user","operation":{"itemID":"a","type":"lock"},"schemaVersion":1,\
+            "timestamp":"2026-09-21T14:13:20Z","variant":"main"}
+            """
+        #expect(try ContractCoding.decoder.decode(HistoryEntry.self, from: Data(older.utf8)).reversal == nil)
+    }
+
     @Test func aLineNewerThanTheNewestIsRefused() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

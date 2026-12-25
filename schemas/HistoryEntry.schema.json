@@ -2378,6 +2378,14 @@
         "request" : {
           "$ref" : "#/$defs/EditRequestRecord"
         },
+        "reversal" : {
+          "enum" : [
+            "undo",
+            "redo",
+            "restore"
+          ],
+          "type" : "string"
+        },
         "schemaVersion" : {
           "type" : "integer"
         },
@@ -2408,6 +2416,14 @@
             "user",
             "designer",
             "solver"
+          ],
+          "type" : "string"
+        },
+        "reversal" : {
+          "enum" : [
+            "undo",
+            "redo",
+            "restore"
           ],
           "type" : "string"
         },

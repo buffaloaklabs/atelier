@@ -853,8 +853,9 @@ extension HistoryEntry: SchemaDescribed {
                     "operation": EditOperation.reference,
                     "actor": .cases(of: Actor.self),
                     "request": EditRequestRecord.reference,
+                    "reversal": .cases(of: Reversal.self),
                 ],
-                optional: ["request"],
+                optional: ["request", "reversal"],
                 description: "One line of history.jsonl in a <Name>.atelier project package: one applied edit."),
             .record(
                 [
@@ -863,7 +864,9 @@ extension HistoryEntry: SchemaDescribed {
                     "variant": .text,
                     "roomType": RoomTypeChange.reference,
                     "actor": .cases(of: Actor.self),
+                    "reversal": .cases(of: Reversal.self),
                 ],
+                optional: ["reversal"],
                 description: "One line of history.jsonl in a <Name>.atelier project package: a change of the room's "
                     + "type, made while editing the variant named."),
             .record(

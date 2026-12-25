@@ -44,11 +44,16 @@
             await model.apply(.lock(itemID: "sofa-1"))
             #expect(await shown(model) == [["Locked sofa-1"]])
             await model.undo()
-            #expect(await shown(model)?.first == ["Unlocked sofa-1"])
+            #expect(await shown(model)?.first == ["Undid: Locked sofa-1"])
             await model.redo()
-            #expect(await shown(model) == [["Locked sofa-1"], ["Unlocked sofa-1"], ["Locked sofa-1"]])
+            #expect(await shown(model) == [["Redid: Locked sofa-1"], ["Undid: Locked sofa-1"], ["Locked sofa-1"]])
             await model.setRoomType(.bedroom)
-            #expect(await shown(model)?.first == ["Changed the room type from Living room to Bedroom"])
+            let changed = "Changed the room type from Living room to Bedroom"
+            #expect(await shown(model)?.first == [changed])
+            await model.undo()
+            #expect(await shown(model)?.first == ["Undid: \(changed)"])
+            await model.redo()
+            #expect(await shown(model)?.first == ["Redid: \(changed)"])
         }
 
         /// Restore to Here is offered on a layout edit made since the layout was opened, puts it back as one step to
@@ -70,8 +75,9 @@
             #expect(model.session?.layout == locked && model.notice == nil)
             #expect(model.session?.room.room.roomType == .bedroom)
             #expect(await shown(model)?.count == 4)
-            #expect(await shown(model)?.first == ["Added armchair-1"])
+            #expect(await shown(model)?.first == ["Restored an earlier layout"])
             await model.undo()
+            #expect(await shown(model)?.first == ["Undid: Restored an earlier layout"])
             #expect(model.session?.layout.item("armchair-1") == nil)
             await model.undo()
             #expect(model.session?.layout == locked && original != locked)

@@ -268,6 +268,8 @@
         /// `--show-history`: open the inspector's History group after every other edit of the launch, and scroll to it
         /// (decision 1528).
         var showHistory = false
+        /// `--undo`: with `--show-history`, undo the last edit of the launch first (decision 1773).
+        var undoLast = false
         /// `--select-items <id,id,…>`: select several items of the layout after it opens, as Shift-clicks would; with
         /// `--drag` on one of them, the drag moves them together (decision 624).
         var selectItems: [String]?
@@ -1115,6 +1117,7 @@
                 case "--ignore-popover": options.ignorePopover = try value(for: argument)
                 case "--show-ignored": options.showIgnored = true
                 case "--show-history": options.showHistory = true
+                case "--undo": options.undoLast = true
                 case "--select-items":
                     let text = try value(for: argument)
                     let ids = text.split(separator: ",", omittingEmptySubsequences: false).map {
@@ -1292,6 +1295,7 @@
                 if showIgnored { throw .conflicting("--show-ignored", "--compare-all") }
                 if showHistory { throw .conflicting("--show-history", "--compare-all") }
             }
+            if undoLast && !showHistory { throw .conflicting("--undo", "without --show-history") }
             // Each scrolls the inspector to its own part.
             if showIgnored && showHistory { throw .conflicting("--show-ignored", "--show-history") }
             if let ignorePopover, ignoreFindings.contains(where: { $0.ruleID == ignorePopover }) {

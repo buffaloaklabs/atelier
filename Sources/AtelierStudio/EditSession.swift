@@ -16,7 +16,8 @@ import Foundation
 ///   and the error is `unconfirmedSave`: the caller opens the variant again.
 /// - Undo does not replay an inverse operation: `EditApplier` cannot invert exactly (a turn snaps, riders take their
 ///   own yaws, a removal takes riders). Each step keeps the layouts before and after, and undo and redo restore them,
-///   recording what they changed as `LayoutDiff` operations with actor `user`. The history is a record of changes,
+///   recording what they changed as `LayoutDiff` operations with actor `user`, each line marked `undo` or `redo`
+///   (`HistoryEntry.reversal`; decision 1773). The history is a record of changes,
 ///   not a replay log.
 /// - Restore to Here (`restore(toStepAt:at:)`; decision 1772) keeps whole layouts for the same reason: the session holds
 ///   the layout each of its commits left, undo and redo included, by the time of its history lines, as many as it has
@@ -170,7 +171,7 @@ public struct EditSession: Sendable {
 
     /// Applies one operation; on success saves the layout, appends one `HistoryEntry` holding `operation` (and
     /// `request`, when the step came from the designer conversation; decision 1202), pushes an undo step and clears
-    /// redo.
+    /// redo. An edit that leaves the layout as it is writes nothing and pushes no step (decision 1773).
     public mutating func apply(
         _ operation: EditOperation, actor: HistoryEntry.Actor = .user, at date: Date = Date(),
         request: EditRequestRecord? = nil
@@ -178,6 +179,7 @@ public struct EditSession: Sendable {
         let result = applying([operation], request: request)
         if let refusal = result.refused.first { return .refused(refusal) }
         guard let edited = result.layout else { return .invalid(result.issues) }
+        guard edited != layout else { return .applied(ReportDelta(before: report, after: report)) }
         let commit = try commit(edited, operations: [operation], actor: actor, at: date, request: request)
         push(.layout(name: EditSession.stepName(operation), before: commit.previous, after: commit.committed))
         return .applied(commit.change)
@@ -197,7 +199,7 @@ public struct EditSession: Sendable {
         let result = applying(operations, request: request)
         if let refusal = result.refused.first { return .refused(refusal) }
         guard let edited = result.layout else { return .invalid(result.issues) }
-        guard !operations.isEmpty else { return .applied(ReportDelta(before: report, after: report)) }
+        guard edited != layout else { return .applied(ReportDelta(before: report, after: report)) }
         let commit = try commit(edited, operations: operations, actor: actor, at: date, request: request)
         push(.layout(name: name, before: commit.previous, after: commit.committed))
         return .applied(commit.change)
@@ -209,6 +211,13 @@ public struct EditSession: Sendable {
     public mutating func replace(
         with layout: Layout, named name: String, actor: HistoryEntry.Actor, at date: Date = Date()
     ) throws(EditSessionError) -> EditOutcome {
+        try replace(with: layout, named: name, actor: actor, at: date, reversal: nil)
+    }
+
+    private mutating func replace(
+        with layout: Layout, named name: String, actor: HistoryEntry.Actor, at date: Date,
+        reversal: HistoryEntry.Reversal?
+    ) throws(EditSessionError) -> EditOutcome {
         let valid: Layout
         do {
             valid = try layout.validated(in: room.room)
@@ -217,7 +226,7 @@ public struct EditSession: Sendable {
         }
         guard valid != self.layout else { return .applied(ReportDelta(before: report, after: report)) }
         let operations = LayoutDiff.operations(from: self.layout, to: valid)
-        let commit = try commit(valid, operations: operations, actor: actor, at: date)
+        let commit = try commit(valid, operations: operations, actor: actor, at: date, reversal: reversal)
         push(.layout(name: name, before: commit.previous, after: commit.committed))
         return .applied(commit.change)
     }
@@ -271,9 +280,10 @@ public struct EditSession: Sendable {
         if dropUnfitSteps(undoing: true) { return true }
         switch step {
         case .layout(_, let before, _):
-            _ = try commit(before, operations: LayoutDiff.operations(from: layout, to: before), at: date)
+            _ = try commit(
+                before, operations: LayoutDiff.operations(from: layout, to: before), at: date, reversal: .undo)
         case .roomType(let change):
-            guard try swapRoomType(to: change.before, expecting: change.after, at: date) else {
+            guard try swapRoomType(to: change.before, expecting: change.after, at: date, reversal: .undo) else {
                 undoSteps.removeLast()
                 droppedStepNotice = EditSession.staleUndoNotice
                 roomTypeEvent = .dropped(change, now: room.room.roomType)
@@ -296,9 +306,10 @@ public struct EditSession: Sendable {
         if dropUnfitSteps(undoing: false) { return true }
         switch step {
         case .layout(_, _, let after):
-            _ = try commit(after, operations: LayoutDiff.operations(from: layout, to: after), at: date)
+            _ = try commit(
+                after, operations: LayoutDiff.operations(from: layout, to: after), at: date, reversal: .redo)
         case .roomType(let change):
-            guard try swapRoomType(to: change.after, expecting: change.before, at: date) else {
+            guard try swapRoomType(to: change.after, expecting: change.before, at: date, reversal: .redo) else {
                 redoSteps.removeLast()
                 droppedStepNotice = EditSession.staleRedoNotice
                 roomTypeEvent = .dropped(change, now: room.room.roomType)
@@ -324,14 +335,14 @@ public struct EditSession: Sendable {
     }
 
     /// Puts the layout back as it stood after the step dated `date`, as one undoable step named `restoreStepName` that
-    /// history records as any other edit, by what it changes (decision 1772). The room is left as it is, and no line
+    /// history records by what it changes, marked `restore` (decisions 1772 and 1773). The room is left as it is, and no line
     /// is taken from the history. `.invalid`, writing nothing, when the room has changed so that the layout no longer
     /// fits it; `nil`, writing nothing, when the session does not hold that layout.
     public mutating func restore(
         toStepAt date: Date, at now: Date = Date()
     ) throws(EditSessionError) -> EditOutcome? {
         guard let earlier = layout(afterStepAt: date) else { return nil }
-        return try replace(with: earlier, named: EditSession.restoreStepName, actor: .user, at: now)
+        return try replace(with: earlier, named: EditSession.restoreStepName, actor: .user, at: now, reversal: .restore)
     }
 
     /// A date as a history line keeps it, in milliseconds.
@@ -452,10 +463,10 @@ public struct EditSession: Sendable {
     /// A compare-and-swap of the room's type for undo and redo: writes `roomType` when the room holds `expected` and
     /// returns `true`; returns `false`, writing nothing, when it holds another type, which the session then takes.
     private mutating func swapRoomType(
-        to roomType: RoomType, expecting expected: RoomType, at date: Date
+        to roomType: RoomType, expecting expected: RoomType, at date: Date, reversal: HistoryEntry.Reversal
     ) throws(EditSessionError) -> Bool {
         do throws(EditSessionError) {
-            _ = try commitRoomType(roomType, expecting: expected, at: date)
+            _ = try commitRoomType(roomType, expecting: expected, at: date, reversal: reversal)
             return true
         } catch .store(.roomTypeChanged(_, let found)) {
             if let found = RoomType(rawValue: found) { adoptRoomType(found) }
@@ -468,7 +479,7 @@ public struct EditSession: Sendable {
     /// `.store(.roomTypeChanged)` when it holds another. When the line cannot be appended, the earlier type is written
     /// back and the error thrown, or `unconfirmedSave` when that fails too, as a layout's commit does.
     private mutating func commitRoomType(
-        _ roomType: RoomType, expecting expected: RoomType, at date: Date
+        _ roomType: RoomType, expecting expected: RoomType, at date: Date, reversal: HistoryEntry.Reversal? = nil
     ) throws(EditSessionError) -> ReportDelta {
         if let store {
             do throws(ProjectStoreError) {
@@ -480,7 +491,7 @@ public struct EditSession: Sendable {
                 try store.append(
                     HistoryEntry(
                         timestamp: date, variant: variant, roomType: RoomTypeChange(from: expected, to: roomType),
-                        actor: .user))
+                        actor: .user, reversal: reversal))
             } catch {
                 let failure = error
                 do throws(ProjectStoreError) {
@@ -507,12 +518,12 @@ public struct EditSession: Sendable {
     /// Everything that can throw happens before the session changes.
     private mutating func commit(
         _ next: Layout, operations: [EditOperation], actor: HistoryEntry.Actor = .user, at date: Date,
-        request: EditRequestRecord? = nil
+        request: EditRequestRecord? = nil, reversal: HistoryEntry.Reversal? = nil
     ) throws(EditSessionError) -> (previous: Layout, committed: Layout, change: ReportDelta) {
         var committed = next
         if let store {
             committed = try persist(
-                next, operations: operations, actor: actor, at: date, request: request, in: store)
+                next, operations: operations, actor: actor, at: date, request: request, reversal: reversal, in: store)
         }
         let nextProfile = EditSession.profile(for: committed, in: profiles)
         let nextReport = RuleCatalog.standard.evaluate(
@@ -531,7 +542,7 @@ public struct EditSession: Sendable {
     /// Saves `next` and appends the history; returns the layout as the store now holds it.
     private func persist(
         _ next: Layout, operations: [EditOperation], actor: HistoryEntry.Actor, at date: Date,
-        request: EditRequestRecord?, in store: ProjectStore
+        request: EditRequestRecord?, reversal: HistoryEntry.Reversal?, in store: ProjectStore
     ) throws(EditSessionError) -> Layout {
         // A compare-and-swap in the store, under its lock, so nothing can save between the check and the write
         // (decision 750).
@@ -547,7 +558,9 @@ public struct EditSession: Sendable {
             // One write for the step's lines, so a failure records none of them (decision 625).
             try store.append(
                 operations.map {
-                    HistoryEntry(timestamp: date, variant: variant, operation: $0, actor: actor, request: request)
+                    HistoryEntry(
+                        timestamp: date, variant: variant, operation: $0, actor: actor, request: request,
+                        reversal: reversal)
                 })
             return stored
         } catch {

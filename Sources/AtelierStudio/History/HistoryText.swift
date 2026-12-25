@@ -85,20 +85,40 @@ public enum HistoryText {
 
     // MARK: What a step changed
 
-    /// What the step changed, a line for each kind of change: "Moved armchair-1 and side-table-1", "Turned armchair-1 to
+    /// The step in words. An undo or a redo names the step it reversed, "Undid: Moved armchair-1", and one whose step
+    /// cannot be told says "Undid an edit" over what it changed; a restore is "Restored an earlier layout" (decision
+    /// 1773). Any other step is what it changed.
+    public static func lines(_ step: HistoryStep, names: HistoryNames = HistoryNames()) -> [String] {
+        guard let reversal = step.reversal else { return lines(step.changes, names: names) }
+        let verb: String
+        switch reversal {
+        case .restore: return [restored]
+        case .undo: verb = "Undid"
+        case .redo: verb = "Redid"
+        }
+        return switch step.reversed {
+        case .restore: ["\(verb): \(restored)"]
+        case .edit(let changes): lines(changes, names: names).map { "\(verb): \($0)" }
+        case nil: ["\(verb) an edit"] + lines(step.changes, names: names)
+        }
+    }
+
+    private static let restored = "Restored an earlier layout"
+
+    /// What `changes` made, a line for each kind of change: "Moved armchair-1 and side-table-1", "Turned armchair-1 to
     /// 90°". An item removed and placed again in one step, which is how `LayoutDiff` writes a change to anything but its
     /// place, size, piece or lock, is "Changed lamp-1".
-    public static func lines(_ step: HistoryStep, names: HistoryNames = HistoryNames()) -> [String] {
+    private static func lines(_ changes: [HistoryEntry.Change], names: HistoryNames) -> [String] {
         var removed: Set<String> = []
         var placed: Set<String> = []
-        for case .edit(let operation) in step.changes {
+        for case .edit(let operation) in changes {
             if case .remove(let id) = operation { removed.insert(id) }
             if case .place(let item) = operation { placed.insert(item.id) }
         }
         let changed = removed.intersection(placed)
 
         var groups: [Group] = []
-        for change in step.changes {
+        for change in changes {
             var said = phrase(change, names: names)
             if case .edit(.remove(let id)) = change, changed.contains(id) { continue }
             if case .edit(.place(let item)) = change, changed.contains(item.id) {

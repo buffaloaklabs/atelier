@@ -894,6 +894,67 @@ final class EditSessionRestoreTests {
 
     private func date(_ seconds: Double) -> Date { Date(timeIntervalSince1970: 1_800_000_000.1234 + seconds) }
 
+    /// Every line of an undo, a redo or a restore says so, the room type's too, and an ordinary edit's never does; the
+    /// history then names each step (decision 1773).
+    @Test func reversalsAreMarkedOnEveryLine() throws {
+        var session = try open()
+        let edits: [EditOperation] = [
+            .move(itemID: "coffee-table-1", position: Vec2(x: 2.1, z: 2.4)), .lock(itemID: "coffee-table-1"),
+        ]
+        var seen = 0
+        func newest() throws -> [HistoryEntry.Reversal?] {
+            let lines = try store.history()
+            defer { seen = lines.count }
+            return lines.dropFirst(seen).map(\.reversal)
+        }
+        guard case .applied = try session.apply(edits, named: "Two edits", at: date(0)) else {
+            Issue.record("the edits were not applied")
+            return
+        }
+        #expect(try newest() == [nil, nil])
+        #expect(try session.undo(at: date(1)))
+        #expect(try newest() == [.undo, .undo])
+        #expect(try session.redo(at: date(2)))
+        #expect(try newest() == [.redo, .redo])
+        #expect(try session.restore(toStepAt: date(1), at: date(3)) != nil)
+        #expect(try newest() == [.restore, .restore])
+        #expect(try session.setRoomType(.bedroom, at: date(4)) != nil)
+        #expect(try newest() == [nil])
+        #expect(try session.undo(at: date(5)))
+        #expect(try newest() == [.undo])
+        #expect(try session.redo(at: date(6)))
+        #expect(try newest() == [.redo])
+        let kind = "Changed the room type from Living room to Bedroom"
+        let steps = try LayoutHistory.read(variant: "good", in: store).steps
+        #expect(
+            steps.map { HistoryText.lines($0) } == [
+                ["Redid: \(kind)"], ["Undid: \(kind)"], [kind], ["Restored an earlier layout"],
+                ["Redid: Moved coffee-table-1", "Redid: Locked coffee-table-1"],
+                ["Undid: Moved coffee-table-1", "Undid: Locked coffee-table-1"],
+                ["Moved coffee-table-1", "Locked coffee-table-1"],
+            ])
+    }
+
+    /// An edit that changes nothing would leave a line whose undo writes none, so it is no step (decision 1773).
+    @Test func anEditThatChangesNothingIsNoStep() throws {
+        var session = try open()
+        guard case .applied = try session.apply(.lock(itemID: "sofa-1"), at: date(0)) else {
+            Issue.record("the lock was not applied")
+            return
+        }
+        let lines = try store.history()
+        guard case .applied = try session.apply(.lock(itemID: "sofa-1"), at: date(1)),
+            case .applied = try session.apply(
+                [.lock(itemID: "sofa-1"), .lock(itemID: "sofa-1")], named: "Lock twice", at: date(2))
+        else {
+            Issue.record("the second lock was refused")
+            return
+        }
+        #expect(try store.history() == lines)
+        #expect(try session.undo(at: date(3)))
+        #expect(!session.canUndo)
+    }
+
     /// Every kind of change a layout holds, a step each: every step comes back exactly, whatever was done since, and is
     /// itself one step to undo.
     @Test func everyStepComesBackExactly() throws {
