@@ -475,7 +475,7 @@ mac-app-shots:
         ask refusal --lock sofa-1 --ask "Move the sofa left a foot"
         ask kept --ask "Swap the sofa for something narrower" --keep-proposal 1
         # The inspector's History group over the edits the launch made, the kept request among them (decision 1528).
-        ATELIER_DATA_DIR="$PWD/build/conversation-shot-data" shot living-rect-history --fixture-house "$house" --room living-rect --layout good --conversation-script "$conversation" --ignore-finding tvViewingDistance --move armchair-1@3.35,0.75 --lock coffee-table-1 --ask "Swap the sofa for something narrower" --keep-proposal 1 --show-history
+        ATELIER_DATA_DIR="$PWD/build/conversation-shot-data" shot living-rect-history --fixture-house "$house" --room living-rect --layout good --conversation-script "$conversation" --ignore-finding tvViewingDistance --move armchair-1@3.3,3.3 --lock coffee-table-1 --ask "Swap the sofa for something narrower" --keep-proposal 1 --show-history
         # A proposal that fails a hard rule, and a swap that also finds made-up products to import, after two requests, so
         # the transcript is at its cap.
         ask invalid --ask "Push armchair-1 three feet toward the coffee table"
