@@ -74,6 +74,100 @@ struct TileFormTests {
         #expect(abs(Double(form.crop.width) - 84) <= 1 && abs(Double(form.crop.height) - 27) <= 1)
     }
 
+    // MARK: A swatch whose rows step left, and a match the swatch does not show (decisions 1680 and 1683)
+
+    /// `image` mirrored left to right.
+    private func mirrored(_ image: SwatchImage) -> SwatchImage {
+        var bytes = image.rgba
+        for y in 0..<image.height {
+            for x in 0..<image.width {
+                let from = (y * image.width + image.width - 1 - x) * 4
+                let to = (y * image.width + x) * 4
+                bytes.replaceSubrange(to..<to + 4, with: image.rgba[from..<from + 4])
+            }
+        }
+        return SwatchImage(width: image.width, height: image.height, rgba: bytes)
+    }
+
+    /// How many of the unit's pixels differ from the swatch it was cut from.
+    private func wrongPixels(_ form: TileForm, _ swatch: SwatchImage) -> Int {
+        let unit = form.unit(from: swatch)
+        let drawn = swatch.cropped(
+            SurfaceTile.PixelRect(x: form.crop.x, y: form.crop.y, width: unit.width, height: unit.height))
+        guard drawn.width == unit.width, drawn.height == unit.height else { return .max }
+        return stride(from: 0, to: unit.rgba.count, by: 4)
+            .count { unit.rgba[$0..<$0 + 3] != drawn.rgba[$0..<$0 + 3] }
+    }
+
+    /// Rows a third or a quarter of a tile to the left lay as the swatch shows, whether the page names the offset or
+    /// not, and the page's one tile is as tall as one row. A swatch stepping right still builds its offset.
+    @Test(arguments: [3, 4], [false, true])
+    func rowsSteppingLeftLayAsTheSwatchShows(denominator: Int, named: Bool) throws {
+        let right = MadeUpSwatches.lattice(cell: (width: 48, height: 40), shear: denominator, across: 5, down: 9)
+        let reading = SurfacePageReading(
+            product: .tile, match: named ? .offset(denominator: denominator) : nil, tileWidth: 0.36576,
+            tileHeight: 0.3048)
+        let steppingRight = try proposed(right, reading)
+        #expect(steppingRight.match == .offset(denominator: denominator))
+        #expect(wrongPixels(steppingRight, right) == 0)
+        #expect(steppingRight.notes.isEmpty, "\(steppingRight.notes)")
+        let left = mirrored(right)
+        let form = try proposed(left, reading)
+        #expect(wrongPixels(form, left) == 0)
+        #expect(form.match == .straight)
+        #expect(form.crop.width == 48 && form.crop.height == 40 * denominator)
+        #expect(form.widthSource == .page && form.heightSource == .page)
+        let tile = try form.tile().get()
+        #expect(abs(tile.width - 0.36576) < 1e-9 && abs(tile.height - 0.3048 * Double(denominator)) < 1e-9)
+        #expect(form.notes.count == 1 && form.notes[0].contains("left"), "\(form.notes)")
+    }
+
+    /// The page's match is followed only when the swatch shows it.
+    @Test func aPageMatchTheSwatchDoesNotShowIsSaid() throws {
+        let pixels = MadeUpSwatches.lattice(cell: (width: 40, height: 40), shear: 1, across: 6, down: 6)
+        let form = try proposed(
+            pixels,
+            SurfacePageReading(
+                product: .tile, match: .offset(denominator: 3), tileWidth: 0.3048, tileHeight: 0.3048))
+        #expect(form.match == .straight)
+        #expect(form.crop.width == 40 && form.crop.height == 40)
+        #expect(form.notes.count == 1 && form.notes[0].contains("⅓ offset"), "\(form.notes)")
+        let brick = try proposed(Self.halfDrop, SurfacePageReading(product: .tile, match: .straight))
+        #expect(brick.match == .offset(denominator: 2))
+        #expect(brick.notes.contains { $0.contains("straight") }, "\(brick.notes)")
+        // A wallpaper's straight repeat holds whatever is drawn in it, so it is the page's.
+        let paper = try proposed(
+            Self.halfDrop,
+            SurfacePageReading(product: .wallpaper, repeatWidth: 1.0668, repeatHeight: 0.6858, match: .straight))
+        #expect(paper.match == .straight && paper.notes.isEmpty, "\(paper.notes)")
+        #expect(abs(Double(paper.crop.width) - 84) <= 1 && abs(Double(paper.crop.height) - 54) <= 1)
+    }
+
+    /// Choosing another match finds the box again and keeps the swatch's scale; a box drawn by hand is left alone.
+    @Test func choosingAMatchFindsTheBoxAgain() throws {
+        var form = try proposed(
+            Self.halfDrop, SurfacePageReading(product: .wallpaper, repeatWidth: 0.5334, repeatHeight: 0.6858))
+        let before = try form.tile().get()
+        form.choose(.offset(denominator: 2))
+        #expect(form.match == .offset(denominator: 2))
+        #expect(abs(Double(form.crop.width) - 84) <= 1 && abs(Double(form.crop.height) - 27) <= 1)
+        let after = try form.tile().get()
+        #expect(abs(after.width - before.width) < 1e-6 && abs(after.height - before.height) < 1e-6)
+        form.choose(.halfDrop)
+        #expect(try form.tile().get() == before)
+        // A box drawn by hand.
+        var byHand = form
+        byHand.recrop(to: SurfaceTile.PixelRect(x: 3, y: 5, width: 40, height: 50))
+        byHand.choose(.offset(denominator: 2))
+        #expect(byHand.crop == SurfaceTile.PixelRect(x: 3, y: 5, width: 40, height: 50))
+        // One tile of a straight grid, laid as the owner chooses.
+        let grid = MadeUpSwatches.lattice(cell: (width: 40, height: 40), shear: 1, across: 6, down: 6)
+        var tiles = try proposed(grid, SurfacePageReading(product: .tile, tileWidth: 0.3048, tileHeight: 0.3048))
+        tiles.choose(.offset(denominator: 2))
+        #expect(tiles.crop.width == 40 && tiles.crop.height == 40)
+        #expect(abs(try tiles.tile().get().height - 0.6096) < 1e-9)
+    }
+
     @Test func aStraightLatticeIsStraight() throws {
         let pixels = MadeUpSwatches.lattice(cell: (width: 40, height: 40), shear: 1, across: 6, down: 6)
         let form = try proposed(pixels, SurfacePageReading(product: .tile, tileWidth: 0.3048, tileHeight: 0.3048))

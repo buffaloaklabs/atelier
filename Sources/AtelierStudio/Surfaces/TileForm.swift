@@ -49,6 +49,11 @@ public struct TileForm: Sendable, Equatable {
     /// Every seam the plank finder found, across the grain in the original's pixels, so a plank box dragged smaller
     /// can be dragged back out to seams it dropped (decision 1190); empty for a form that is not planks.
     public private(set) var foundSeams: [Double]
+    /// The lattice found in the original, so a match chosen by hand finds its box again (decision 1683); `nil` for
+    /// planks, a swatch with no lattice and a stored tile not read again.
+    private var finding: RepeatFinding?
+    /// The notes about the match proposed, which go once the owner chooses another.
+    private var matchNotes: [String] = []
 
     /// How far the page's repeat and the swatch's may differ in shape, `|page aspect / swatch aspect − 1|`, before the
     /// sheet says so. Changeable.
@@ -82,10 +87,13 @@ public struct TileForm: Sendable, Equatable {
     ///   scale along it, both `counted`, the match straight.
     /// - A plank floor with several widths named, none, or no planks counted: the whole swatch, its size asked of the
     ///   owner with the page's widths as a hint.
-    /// - A lattice: the page's match, else one from the lattice's shear (a wallpaper's shear 2 a half drop, shear 1
-    ///   straight, any other an offset). The repeat's size is the page's (`page`), the horizontal one falling back to
-    ///   a wallpaper's roll width and a tile's to its face size; a side the page lacks follows from the crop's shape,
-    ///   `counted`. A page's shape more than `aspectTolerance` from the crop's is said, and the page's size kept.
+    /// - A lattice: the page's match when the swatch shows it (decision 1683; a wallpaper's straight match always
+    ///   stands), else one from the lattice's shear (a wallpaper's shear 2 a half drop, shear 1 straight, any other an
+    ///   offset), with a note when the page says otherwise. Rows stepping left, which no offset draws, are the whole
+    ///   straight unit, straight, the page's one tile counted once for each row in it (decision 1680). The repeat's
+    ///   size is the page's (`page`), the horizontal one falling back to a wallpaper's roll width and a tile's to its
+    ///   face size; a side the page lacks follows from the crop's shape, `counted`. A page's shape more than
+    ///   `aspectTolerance` from the crop's is said, and the page's size kept.
     /// - No lattice, or too few repeats: the whole swatch, straight, its size asked of the owner with the page's
     ///   numbers as a hint.
     public static func proposed(
@@ -141,26 +149,48 @@ public struct TileForm: Sendable, Equatable {
     }
 
     private mutating func proposeLattice(_ finding: RepeatFinding, reading: SurfacePageReading) {
-        match =
-            reading.match
-            ?? {
-                switch finding.shear {
-                case 1: .straight
-                case 2 where reading.product == .wallpaper: .halfDrop
-                default: .offset(denominator: finding.shear)
-                }
-            }()
+        self.finding = finding
+        let isWallpaper = reading.product == .wallpaper
+        let stepsLeft = finding.step != 1
+        let shown: SurfaceTile.Match =
+            switch finding.shear {
+            case 1: .straight
+            case 2 where isWallpaper: .halfDrop
+            default: .offset(denominator: finding.shear)
+            }
+        // A wallpaper's straight repeat holds whatever is drawn inside it, so the page's word for it stands.
+        let isPageStraight = isWallpaper && reading.match == .straight
+        if isPageStraight || stepsLeft {
+            match = .straight
+        } else if let named = reading.match, RepeatFinder.shows(finding, named) {
+            match = named
+        } else {
+            match = shown
+        }
+        if let named = reading.match, !isPageStraight, named != shown, !RepeatFinder.shows(finding, named) {
+            matchNotes.append(TileText.matchDisagrees(page: named, swatch: shown))
+        }
+        if stepsLeft, !isPageStraight { matchNotes.append(TileText.stepsLeft(rows: finding.shear)) }
+        notes += matchNotes
         crop = RepeatFinder.crop(of: finding, as: match)
         guard crop.width > 0, crop.height > 0 else { return }
         let pixelAspect = Double(crop.width) / Double(crop.height)
+        // The page's repeats in the box: one, but for rows stepping left, whose box holds a tile for each row, or a
+        // wallpaper's strips side by side, each dropped from the last.
+        let held = stepsLeft && !isPageStraight ? Double(finding.shear) : 1
+        let across = isWallpaper ? held : 1
+        let down = isWallpaper ? 1 : held
+        let repeatAspect = pixelAspect * down / across
         var (width, height) = Self.pageSize(reading)
         // A rectangular tile's face size is written either way round: it is turned to the swatch's shape.
         if reading.repeatWidth == nil, reading.repeatHeight == nil, reading.product != .wallpaper,
-            let tileWidth = width, let tileHeight = height, (tileWidth > tileHeight) != (pixelAspect > 1),
+            let tileWidth = width, let tileHeight = height, (tileWidth > tileHeight) != (repeatAspect > 1),
             tileWidth != tileHeight
         {
             (width, height) = (tileHeight, tileWidth)
         }
+        width = width.map { $0 * across }
+        height = height.map { $0 * down }
         switch (width, height) {
         case (let width?, let height?):
             repeatWidth = LengthEntry(width)
@@ -263,6 +293,14 @@ extension TileForm {
             directionDegrees: surface == .floor ? tile.directionDegrees : nil, notes: [])
     }
 
+    /// A stored tile opened again with its original's pixels, which are read again for their lattice, so a match chosen
+    /// by hand finds its box (decision 1683). Reading takes a moment: call it off the main actor.
+    public static func reopened(_ tile: SurfaceTile, pixels: SwatchImage, surface: TileSurface) -> TileForm {
+        var form = TileForm(tile, surface: surface)
+        if tile.plank == nil, case .success(let finding) = RepeatFinder.find(in: pixels) { form.finding = finding }
+        return form
+    }
+
     /// The unit as stored: `unit(from:)` scaled down, its shape kept, to at most `maximumSide` pixels on its long
     /// side; a unit already within it as it is.
     public func storedUnit(from original: SwatchImage, maximumSide: Int = TileForm.maximumUnitSide) -> SwatchImage {
@@ -330,9 +368,26 @@ extension TileForm {
     /// The fewest planks a dragged plank box keeps when the seams found allow it (decision 1190). Changeable.
     public static let minimumPlanks = 2
 
-    /// The match chosen by hand; a plank floor's is straight, and the sheet offers none while it is planks.
+    /// The match chosen by hand; a plank floor's is straight, and the sheet offers none while it is planks. A box still
+    /// as the finder cut it is cut again for the new match, both sides scaled with it whoever set them, so the pattern
+    /// keeps its real size on the wall (decision 1683); a box drawn by hand is left as it is.
     public mutating func choose(_ newMatch: SurfaceTile.Match) {
         guard newMatch != match, plank == nil else { return }
+        notes.removeAll(where: matchNotes.contains)
+        matchNotes = []
+        if let finding {
+            let old = RepeatFinder.cut(of: finding, toLay: match)
+            let new = RepeatFinder.cut(of: finding, toLay: newMatch)
+            if crop == RepeatFinder.crop(of: finding, as: old), old != new {
+                let before = RepeatFinder.repeatSize(of: finding, as: old)
+                let after = RepeatFinder.repeatSize(of: finding, as: new)
+                if let width = repeatWidth?.value { repeatWidth = LengthEntry(width * (after.width / before.width)) }
+                if let height = repeatHeight?.value {
+                    repeatHeight = LengthEntry(height * (after.height / before.height))
+                }
+                crop = RepeatFinder.crop(of: finding, as: new)
+            }
+        }
         match = newMatch
     }
 
