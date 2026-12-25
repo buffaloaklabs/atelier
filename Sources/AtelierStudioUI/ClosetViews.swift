@@ -20,8 +20,7 @@
                     .padding(.leading, 26)
                     .padding(.trailing, 12)
                     .padding(.bottom, 4)
-                    .contentShape(Rectangle())
-                    .onTapGesture { select(proposal.foundIndex) }
+                    .rowButton { select(proposal.foundIndex) }
             }
         }
     }

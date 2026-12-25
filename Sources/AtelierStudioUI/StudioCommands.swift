@@ -103,6 +103,13 @@
                 }
                 .keyboardShortcut("3", modifiers: .command)
                 .disabled(launch.model.map { !$0.showsRoom3D && !$0.canShowRoom3D } ?? true)
+                // The sidebar's rooms by keyboard, as ⌘] and ⌘[ choose a layout (decision 1646).
+                Button("Next Room") { launch.model?.selectAdjacentRoom(1) }
+                    .keyboardShortcut("]", modifiers: [.option, .command])
+                    .disabled(launch.model?.canChooseRoom != true)
+                Button("Previous Room") { launch.model?.selectAdjacentRoom(-1) }
+                    .keyboardShortcut("[", modifiers: [.option, .command])
+                    .disabled(launch.model?.canChooseRoom != true)
             }
             // The pasteboard group, so Delete is one item: the system's own Delete would stand beside it. Cut, Copy,
             // Paste and Select All are always on and go down the key window's responder chain, so they reach the text

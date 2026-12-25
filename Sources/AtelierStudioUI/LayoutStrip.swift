@@ -63,7 +63,19 @@
                                 openProducts: { if let productsCard { model.openCardProducts(productsCard.id) } }
                             )
                             .id(StudioModel.StripItem.variant(variant.id))
-                            .onTapGesture { model.selectVariant(variant.id) }
+                            .rowButton(
+                                isSelected: variant.id == model.activeVariant,
+                                label: LayoutCard.accessibilityLabel(
+                                    variant, isReference: variant.id == model.referenceVariant,
+                                    products: productsCard?.products)
+                            ) {
+                                model.selectVariant(variant.id)
+                            }
+                            .accessibilityActions {
+                                if let productsCard {
+                                    Button("Open Products") { model.openCardProducts(productsCard.id) }
+                                }
+                            }
                             .contextMenu {
                                 Button("Use as Reference") { model.referenceVariant = variant.id }
                                     .disabled(variant.id == model.referenceVariant)
@@ -138,6 +150,17 @@
         /// What the layout's products come to, when a design run saved it (decision 1234), and the click on that line.
         var products: String?
         var openProducts: () -> Void = {}
+
+        /// The card as VoiceOver reads it: "good, score 0.91, reference".
+        static func accessibilityLabel(
+            _ variant: StudioModel.VariantEntry, isReference: Bool, products: String?
+        ) -> String {
+            [
+                variant.id, variant.isValid ? nil : "invalid", "score \(InspectorText.score(variant.softScore))",
+                isReference ? "reference" : nil, products,
+            ].compactMap { $0 }.joined(separator: ", ")
+        }
+
         @Environment(\.studioColors) private var colors
 
         var body: some View {

@@ -35,8 +35,9 @@
                 }
                 ForEach(model.imports, id: \.id) { record in
                     ImportRow(record: record, isSelected: model.importReview?.record.id == record.id)
-                        .contentShape(Rectangle())
-                        .onTapGesture { model.openImport(record.id) }
+                        .rowButton(isSelected: model.importReview?.record.id == record.id) {
+                            model.openImport(record.id)
+                        }
                 }
                 ForEach(model.importProblems, id: \.self) { problem in
                     Label(problem, systemImage: "exclamationmark.triangle.fill")

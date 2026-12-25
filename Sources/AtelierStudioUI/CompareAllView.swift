@@ -356,9 +356,12 @@
             .frame(width: RuleTable.columnWidth, height: RuleTable.headerHeight, alignment: .trailing)
             .background(pinned ? colors.accent.opacity(0.12) : .clear)
             .overlay(alignment: .trailing) { ColumnRule() }
-            .contentShape(Rectangle())
-            .onTapGesture(count: 2) { model.edit(column.id) }
-            .onTapGesture { model.togglePin(column.id) }
+            .rowButton(
+                isSelected: pinned, label: CompareText.columnLabel(column, isPinned: pinned),
+                doubleClick: ("Edit", { model.edit(column.id) })
+            ) {
+                model.togglePin(column.id)
+            }
             .help(
                 "\(column.id): \(pinned ? "click to unpin" : "click to pin"), double-click to edit. Plain score "
                     + "\(InspectorText.score(column.plainScore)), the soft score without a profile's deferrals.")
@@ -387,8 +390,7 @@
                     RuleName(row: row, isSelected: selected)
                         .frame(width: RuleTable.nameWidth, height: RuleTable.rowHeight, alignment: .leading)
                         .overlay(alignment: .trailing) { ColumnRule() }
-                        .contentShape(Rectangle())
-                        .onTapGesture { select() }
+                        .rowButton(isSelected: selected) { select() }
                     ForEach(layout.pinned, id: \.self) { index in cell(index, selected: selected) }
                 }
                 .background(frozenBackground(selected: selected))
