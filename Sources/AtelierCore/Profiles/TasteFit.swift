@@ -143,8 +143,9 @@ public struct TasteFitResult: Sendable, Equatable {
 /// Proposes targets for the owner's personal profile from the layouts they liked and disliked (decision 1241).
 ///
 /// A proposed range runs from the 20th to the 80th percentile of the liked readings, widened by `Tendency.tolerance`,
-/// with a bound at the edge of the measure's unit left open. The arithmetic reads the samples' values and never their
-/// order, so the same samples always give the same result.
+/// with a bound at the edge of the measure's unit left open. A count's bounds are first rounded inward to whole numbers
+/// (decision 1671). The arithmetic reads the samples' values and never their order, so the same samples always give the
+/// same result.
 public enum TasteFit {
     public static func fit(
         samples: [TasteSample], handEdits: [HandEditSample], handWritten: DesignProfile?, learned: LearnedTargets?,
@@ -225,10 +226,18 @@ public enum TasteFit {
     private static func target(
         for measure: TendencyMeasure, liked: [Double], span: ClosedRange<Double>, constants: TasteConstants
     ) -> Tendency? {
-        let lower = percentile(liked, constants.lowerPercentile) - Tendency.tolerance
-        let upper = percentile(liked, constants.upperPercentile) + Tendency.tolerance
+        var lower = percentile(liked, constants.lowerPercentile) - Tendency.tolerance
+        var upper = percentile(liked, constants.upperPercentile) + Tendency.tolerance
         let width = span.upperBound - span.lowerBound
         guard width > 0, upper - lower < constants.indifferenceShare * width else { return nil }
+        // The readings' own spread decides whether they show a preference; a count's target then asks for whole numbers.
+        if measure.unit == .count {
+            let least = Tendency.wholeMinimum(lower)
+            let most = Tendency.wholeMaximum(upper)
+            guard least <= most else { return nil }
+            lower = least - Tendency.tolerance
+            upper = most + Tendency.tolerance
+        }
         // A bound at the edge of what the unit can read asks for nothing, and past it no profile may set one.
         let proposed = Tendency(
             measure: measure,

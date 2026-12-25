@@ -153,4 +153,13 @@ public struct Tendency: Codable, Sendable, Equatable {
         if let maximum, value > maximum + Self.tolerance { return false }
         return true
     }
+
+    /// The least whole number that meets a minimum of `bound`, within `tolerance`: what a count's minimum asks for.
+    public static func wholeMinimum(_ bound: Double) -> Double {
+        // Adding 0 turns the -0 that rounding up can give into 0.
+        (bound - tolerance).rounded(.up) + 0
+    }
+
+    /// The greatest whole number that meets a maximum of `bound`, within `tolerance`.
+    public static func wholeMaximum(_ bound: Double) -> Double { (bound + tolerance).rounded(.down) }
 }
