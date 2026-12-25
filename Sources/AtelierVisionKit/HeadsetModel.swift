@@ -173,6 +173,8 @@ public final class HeadsetModel {
     /// Forgets the paired Mac.
     public func unpair() async {
         await server.unpair()
+        // Nothing listens now, so nothing fails to.
+        networkLine = nil
         pairedMacName = nil
         isConnected = false
         statusLine = Self.unpairedLine

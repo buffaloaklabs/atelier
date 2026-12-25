@@ -228,6 +228,8 @@ struct LinkRobustnessTests {
         #expect(await events.next() == .listenerFailed(.other("The network changed.")))
         #expect(await rig.server.pairingState.isOffered == false)
         _ = try await rig.pair(try await rig.server.offerPairing())
+        // What was said to have failed is taken back once the new code is offered (decision 1625).
+        #expect(await events.next() == .listening)
         #expect(await events.next() == .paired(macName: "Made-up Mac"))
     }
 

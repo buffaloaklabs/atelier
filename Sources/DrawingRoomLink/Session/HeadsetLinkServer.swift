@@ -10,7 +10,8 @@ public enum HeadsetLinkEvent: Sendable, Equatable {
     case pairingLocked
     /// A listener failed to start, or stopped working, and why (decision 861).
     case listenerFailed(ListenerTrouble)
-    /// The session listener runs again after it failed (decision 861).
+    /// What `listenerFailed` said no longer holds: the session listener runs again (decision 861), or with no Mac
+    /// paired the pairing listener does (decision 1625).
     case listening
     case connected(macName: String)
     case disconnected
@@ -89,7 +90,7 @@ public actor HeadsetLinkServer {
     private var running = false
     /// Starting the session listener again after it failed, at most one.
     private var restartTask: Task<Void, Never>?
-    /// The trouble last reported while the session listener is down.
+    /// The trouble last reported and not yet taken back by `listening`.
     private var reported: ListenerTrouble?
     private var pinned: Set<String> = []
     private var pinnedImages: Set<String> = []
@@ -155,10 +156,7 @@ public actor HeadsetLinkServer {
         do {
             sessionEpoch = try await sessionListener.start(
                 kind: .session, keys: [record.preSharedKey], advert: identity)
-            if reported != nil {
-                reported = nil
-                continuation.yield(.listening)
-            }
+            sayListening()
         } catch {
             report(Self.trouble(error))
             scheduleSessionRestart()
@@ -197,8 +195,7 @@ public actor HeadsetLinkServer {
             sessionEpoch = try await sessionListener.start(
                 kind: .session, keys: [record.preSharedKey], advert: identity)
             restartTask = nil
-            reported = nil
-            continuation.yield(.listening)
+            sayListening()
             return false
         } catch {
             // Said again only when the trouble changes, as from a lost service to Local Network access turned off.
@@ -212,6 +209,13 @@ public actor HeadsetLinkServer {
     private func report(_ trouble: ListenerTrouble) {
         reported = trouble
         continuation.yield(.listenerFailed(trouble))
+    }
+
+    /// Takes back the trouble last reported, if any.
+    private func sayListening() {
+        guard reported != nil else { return }
+        reported = nil
+        continuation.yield(.listening)
     }
 
     /// A new code, with the pairing listener holding it alone; throws, offering none, when the listener cannot
@@ -230,9 +234,11 @@ public actor HeadsetLinkServer {
             gate.end()
             pairingEpoch = nil
             await pairingListener.stop()
-            continuation.yield(.listenerFailed(Self.trouble(error)))
+            report(Self.trouble(error))
             throw error
         }
+        // A paired Mac's listener that is still down keeps its line.
+        if sessionEpoch != nil || (try? keys.record()) == nil { sayListening() }
         return code
     }
 
@@ -255,6 +261,7 @@ public actor HeadsetLinkServer {
             sessionEpoch = nil
             await sessionListener.stop()
         }
+        reported = nil
         await closeSession()
     }
 
@@ -352,7 +359,7 @@ public actor HeadsetLinkServer {
                 await stopPairingListener()
             }
             unlockListeners()
-            continuation.yield(.listenerFailed(trouble))
+            report(trouble)
         }
     }
 
@@ -403,6 +410,7 @@ public actor HeadsetLinkServer {
             sessionEpoch = try await Self.updateOrStart(
                 sessionListener, running: sessionEpoch != nil, kind: .session, keys: [record.preSharedKey],
                 advert: identity)
+            sayListening()
         } catch {
             sessionEpoch = nil
             report(Self.trouble(error))
