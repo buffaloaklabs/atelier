@@ -306,7 +306,7 @@
             model.openPiece(piece.id)
             #expect(model.canDeletePiece(piece.id))
             #expect(model.canImportCapture)
-            model.pieceSheet?.isStoringArt = true
+            model.pieceSheet?.isSaving = true
             #expect(!model.canDeletePiece(piece.id))
             #expect(!model.canImportCapture)
         }

@@ -467,6 +467,10 @@
         /// The repair Repair… runs: `LayoutRepairer.repair`. Asynchronous, so a test's stand-in can hold it until an edit
         /// has landed without blocking a thread (decision 1506).
         typealias Repairer = @Sendable (PreparedRoom, Layout, DesignProfile?, RepairOptions) async -> RepairResult
+        /// Reads where each piece stands in the house, by piece ID, called off the main actor; a test may watch it.
+        @ObservationIgnored var placementReader: @Sendable (House) -> [String: [PiecePlacement]] = {
+            PiecePlacements.read(house: $0).byPiece
+        }
         @ObservationIgnored var repairer: Repairer = { room, layout, profile, options in
             LayoutRepairer.repair(layout, in: room, options: options, profile: profile)
         }
