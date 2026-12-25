@@ -38,7 +38,7 @@
             if isRenamingHouse { return "the house's new name" }
             if isDeletingRoom || isDeletingPiece { return "what you deleted" }
             if isCopyingHouse { return "the house's move" }
-            if pieceSheet?.isStoringArt == true { return "the piece's picture" }
+            if pieceSheet?.isSaving == true { return "the piece's changes" }
             if attachesUnderWay > 0 { return "the piece's model" }
             return nil
         }
