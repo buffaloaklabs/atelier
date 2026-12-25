@@ -76,6 +76,16 @@
             model.openPiece(piece.id)
             await model.attachModel(from: dense, to: piece.id)
             #expect(model.pieceSheet?.modelCheck?.triangles == 67_500)
+            model.dismissPieceSheet()
+
+            // A sheet opened before the checks are in, as at a launch, gets its model's when they are.
+            await model.waitForModelChecks()
+            model.modelChecks = [:]
+            model.openPiece(piece.id)
+            #expect(model.pieceSheet?.modelCheck == nil)
+            model.refreshModelChecks()
+            await model.waitForModelChecks()
+            #expect(model.pieceSheet?.modelCheck?.triangles == 67_500)
         }
 
         @Test func aCaptureBecomesANewPieceWithBothModelsAndAnOutline() async throws {

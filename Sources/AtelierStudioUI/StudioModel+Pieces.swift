@@ -153,6 +153,20 @@
                 guard !Task.isCancelled else { return }
                 modelCheckCache = results.entries
                 modelChecks = results.checks
+                fillSheetsModelCheck()
+            }
+        }
+
+        /// Gives a sheet opened before its piece's model was checked the check, so that it shows the model's size and
+        /// notes too (decision 1782). A sheet that has one, or a problem, keeps it.
+        private func fillSheetsModelCheck() {
+            guard let sheet = pieceSheet, let id = sheet.pieceID, !sheet.isAttaching, sheet.modelCheck == nil,
+                sheet.modelProblem == nil
+            else { return }
+            switch modelChecks[id] {
+            case .success(let check): pieceSheet?.modelCheck = check
+            case .failure(let error): pieceSheet?.modelProblem = error.description
+            case nil: break
             }
         }
 
