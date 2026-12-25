@@ -107,6 +107,9 @@
                 importProblem = problem
             }
             forgetRoom(slug)
+            settleProposals(ofRoom: slug)
+            // A room added later may take the slug.
+            designBriefs[slug] = nil
             reloadRooms()
             reloadImports()
             if selectedRoom == slug { selectRoom(after: position) }

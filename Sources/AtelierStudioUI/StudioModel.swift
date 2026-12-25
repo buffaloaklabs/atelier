@@ -637,7 +637,7 @@
         var conversationTargets: [UUID: CommitTarget] = [:]
         /// The room as it was when each turn's proposals were made, by the turn's ID.
         var conversationRooms: [UUID: Room] = [:]
-        /// The proposals kept, discarded or being imported, by ID.
+        /// The proposals kept, discarded, being imported or whose layout was deleted, by ID.
         var settledProposals: [UUID: ProposalState] = [:]
         /// The proposal drawn in the reference's place. `referenceVariant` keeps its value meanwhile, so it is back once
         /// this is `nil`.
@@ -1626,6 +1626,7 @@
             pendingReleases.removeAll { $0.key == key }
             if lastVariant[openRoom.slug] == name { lastVariant[openRoom.slug] = nil }
             cardLayoutDeleted(room: openRoom.slug, variant: name)
+            settleProposals(ofRoom: openRoom.slug, variant: name)
             if selectedRoom == openRoom.slug {
                 variants.removeAll { $0.id == name }
                 thumbnails[name] = nil

@@ -122,6 +122,10 @@
             let roomSame = room == openRoom.room.room
             let namesSame = variants.isEmpty || names == Set(variants.map(\.id))
             guard !(roomSame && namesSame) else { return false }
+            // The proposals of a layout the other Mac deleted (decision 1651).
+            if let names {
+                for gone in variants where !names.contains(gone.id) { settleProposals(ofRoom: slug, variant: gone.id) }
+            }
             forgetSessions(ofRoom: slug)
             selectRoom(slug)
             reloadRooms()

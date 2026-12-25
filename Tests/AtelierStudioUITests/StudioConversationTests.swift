@@ -166,6 +166,53 @@
             #expect(model.shownProposal == proposal)
         }
 
+        /// A request is sent with the turns about its own layout alone: another room's name items it lacks, and "a bit
+        /// more" would take their distance (decision 1650).
+        @Test func aRequestCarriesOnlyItsOwnLayoutsTurns() async throws {
+            let parser = StandInParser(.question("Which piece?"))
+            let model = await open(parser: parser)
+            func ask(_ words: String) async {
+                model.ask(words)
+                await model.waitForAsking()
+            }
+            await ask("Move the made-up sofa 6 inches left")
+            model.selectVariant("no-lamps")
+            await ask("Now this one")
+            model.selectRoom("bedroom-rect")
+            await model.waitForVariants()
+            await ask("A bit more")
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            model.selectVariant("good")
+            await ask("And again")
+            #expect(
+                parser.requests.map { $0.turns.map(\.words) } == [
+                    [], [], [], ["Move the made-up sofa 6 inches left"],
+                ])
+            // The transcript keeps them all.
+            #expect(model.conversation.turns.count == 4)
+        }
+
+        /// A proposal whose layout was deleted cannot be opened, so its card does not ask for it (decision 1651).
+        @Test func aDeletedLayoutsProposalSaysSo() async throws {
+            let model = await open()
+            let proposal = try #require(try await proposals(Self.nudge, of: model).first)
+            model.selectVariant("no-lamps")
+            await model.deleteVariant("good")
+            let words = try #require(ConversationPaneText.state(model.proposalState(proposal)))
+            #expect(!words.contains("Open it"))
+            #expect(words.contains("deleted"))
+            #expect(!model.canKeep(proposal))
+        }
+
+        @Test func aDeletedRoomsProposalSaysSo() async throws {
+            let model = await open()
+            let proposal = try #require(try await proposals(Self.nudge, of: model).first)
+            model.roomTrash = StandInTrash(folder: try temporaryDirectory().appending(path: "Trash"))
+            await model.deleteRoom("living-rect")
+            #expect(model.proposalState(proposal) == .layoutDeleted)
+        }
+
         // MARK: Keeping
 
         @Test func keepIsOneUndoStepNamedForTheRequest() async throws {

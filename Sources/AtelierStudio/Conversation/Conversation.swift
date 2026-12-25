@@ -126,11 +126,11 @@ public struct Conversation: Sendable {
         return next
     }
 
-    /// The last `maximumRecentTurns` turns that were answered, oldest first: a failed or canceled one tells a model
-    /// nothing about the layout.
-    public func recentTurns() -> [ConversationTurn] {
+    /// The last `maximumRecentTurns` turns that were answered and that `isWanted` takes, oldest first: a failed or
+    /// canceled one tells a model nothing about the layout.
+    public func recentTurns(where isWanted: (ConversationTurn) -> Bool = { _ in true }) -> [ConversationTurn] {
         let answered = turns.filter { turn in
-            if case .failed = turn.answer { false } else { true }
+            if case .failed = turn.answer { false } else { isWanted(turn) }
         }
         return Array(answered.suffix(Self.maximumRecentTurns))
     }
