@@ -206,18 +206,7 @@ struct MeshSimplifierTests {
         let root = try denseChair(in: folder)
         let stage = try USDStage.open(root)
         let mesh = try #require(stage.allDescendants.first { $0.isSchema(USDToken("Mesh")) })
-        let st = mesh.attribute(named: USDToken("primvars:st"))
-        let values: USDArray<USDValue.Vec2f> = try #require(st.value())
-        let interpolation: USDToken = try #require(st.metadata(USDToken("interpolation")))
-        let second = mesh.makeAttribute(named: USDToken("primvars:st1"), as: .float2.array, custom: false)
-        second.setValue(values)
-        try second.setMetadata(USDToken("interpolation"), value: interpolation)
-        let material = try #require(mesh.relationship(named: USDToken("material:binding")).targets.first)
-        let reader = stage.definePrim(
-            at: USDLayer.Path("\(material)/SecondCoordinates"), type: USDToken("Shader"))
-        reader.makeAttribute(named: USDToken("info:id"), as: .token, custom: false, variability: .uniform)
-            .setValue(USDToken("UsdPrimvarReader_float2"))
-        reader.makeAttribute(named: USDToken("inputs:varname"), as: .string, custom: false).setValue("st1")
+        let values = try readSecondCoordinates(of: mesh, in: stage)
         try stage.save()
         let result = try MeshSimplifier.simplify(extractedRoot: root, toTriangles: 50_000)
         #expect(result.keptWhole == 1)
@@ -236,4 +225,23 @@ struct MeshSimplifierTests {
         let result = try MeshSimplifier.simplify(extractedRoot: root, toTriangles: 50_000)
         #expect(result == SimplificationResult(before: 12, after: 12, relativeError: 0))
     }
+}
+
+/// Gives `mesh` a second set of texture coordinates, `st1`, a copy of its first, and its material a shader that reads
+/// it; returns the coordinates.
+@discardableResult
+func readSecondCoordinates(of mesh: USDPrim, in stage: USDStage) throws -> USDArray<USDValue.Vec2f> {
+    let st = mesh.attribute(named: USDToken("primvars:st"))
+    let values: USDArray<USDValue.Vec2f> = try #require(st.value())
+    let interpolation: USDToken = try #require(st.metadata(USDToken("interpolation")))
+    let second = mesh.makeAttribute(named: USDToken("primvars:st1"), as: .float2.array, custom: false)
+    second.setValue(values)
+    try second.setMetadata(USDToken("interpolation"), value: interpolation)
+    let material = try #require(mesh.relationship(named: USDToken("material:binding")).targets.first)
+    let reader = stage.definePrim(
+        at: USDLayer.Path("\(material)/SecondCoordinates"), type: USDToken("Shader"))
+    reader.makeAttribute(named: USDToken("info:id"), as: .token, custom: false, variability: .uniform)
+        .setValue(USDToken("UsdPrimvarReader_float2"))
+    reader.makeAttribute(named: USDToken("inputs:varname"), as: .string, custom: false).setValue("st1")
+    return values
 }
