@@ -10,11 +10,19 @@ extension SceneBuilder {
     }
 
     /// The runs of two or more cabinets. One with a single member on the floor is here too, so the wall cabinets over
-    /// it get no label.
-    static func cabinetRunLabels(in room: Room) -> [CabinetRunLabel] {
-        guard room.fixedFeatures.contains(where: \.kind.isCabinetry) else { return [] }
-        let features = Dictionary(room.fixedFeatures.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return CabinetRuns.find(in: room).filter { $0.memberIDs.count > 1 }.map { run in
+    /// it get no label. The room's own first, then each of `closets`', found apart: no run goes through a wall.
+    static func cabinetRunLabels(in room: Room, closets: [Closet]) -> [CabinetRunLabel] {
+        cabinetRunLabels(among: room.fixedFeatures, walls: room.walls)
+            + closets.flatMap { closet in
+                cabinetRunLabels(
+                    among: closet.fixedFeatures ?? [], walls: closet.asRoom(in: room)?.walls ?? [])
+            }
+    }
+
+    private static func cabinetRunLabels(among all: [FixedFeature], walls: [Wall]) -> [CabinetRunLabel] {
+        guard all.contains(where: \.kind.isCabinetry) else { return [] }
+        let features = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return CabinetRuns.find(among: all, walls: walls).filter { $0.memberIDs.count > 1 }.map { run in
             let members = run.memberIDs.compactMap { features[$0] }
             let standing = members.filter { !$0.hangs }
             return CabinetRunLabel(run: run, counted: standing.isEmpty ? members : standing)
@@ -24,7 +32,7 @@ extension SceneBuilder {
     /// The front edges of the features drawn overhead, in scene units. Over a base cabinet one runs along the middle
     /// of the cabinet, where a line of its label would sit on it and read as struck through.
     var overheadFronts: [Segment] {
-        room.fixedFeatures.filter(\.hangs).map {
+        features.filter(\.hangs).map {
             let front = $0.footprint.frontEdge
             return Segment(a: px(front.a), b: px(front.b))
         }

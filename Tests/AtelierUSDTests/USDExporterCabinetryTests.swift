@@ -108,7 +108,7 @@ final class USDExporterCabinetryTests {
         var checked = 0
         for name in catalog.rooms() {
             let room = try catalog.room(name).validated()
-            guard !room.fixedFeatures.contains(where: \.needsCabinetryVersion) else { continue }
+            guard !room.allFixedFeatures.contains(where: \.needsCabinetryVersion) else { continue }
             let (_, stage, notes) = try export(room)
             #expect(notes.isEmpty)
             #expect(has(stage, "Feature") == !room.fixedFeatures.isEmpty, "\(name)")

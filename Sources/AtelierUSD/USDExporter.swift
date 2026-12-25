@@ -134,16 +134,19 @@ public enum USDExporter {
         writer.define("/Room/Looks", type: "Scope")
         writer.material("Floor", color: floorLook.color, roughness: floorLook.roughness)
         writer.materials(wallLooks, opacity: options.wallOpacity)
-        // The features' (decision 1369): `Feature` when one has no finish, then one per distinct look, in feature order.
-        if room.fixedFeatures.contains(where: { $0.bodyFinish == nil }) {
+        // The features' (decision 1369): `Feature` when one has no finish, then one per distinct look, in feature order,
+        // the closets' after the room's (decision 1812).
+        if room.allFixedFeatures.contains(where: { $0.bodyFinish == nil }) {
             writer.material("Feature", color: Palette.feature)
         }
         var featureLooks = LookMaterials(base: "FeatureFinish")
-        let featureMaterials = room.fixedFeatures.map { feature in
+        func featureMaterial(_ feature: FixedFeature) -> String {
             guard let finish = feature.bodyFinish else { return "Feature" }
             if finish.image != nil { notes.append("\(feature.id): its image is not drawn on a built-in yet.") }
             return featureLooks.name(of: Palette.Look(finish, fallback: Palette.feature))
         }
+        let featureMaterials = room.fixedFeatures.map(featureMaterial)
+        let closetFeatureMaterials = closets.map { ($0.fixedFeatures ?? []).map(featureMaterial) }
         writer.materials(featureLooks)
         if options.includeCeiling { writer.material("Ceiling", color: Palette.ceiling) }
         let items = layout?.items ?? []
@@ -277,16 +280,18 @@ public enum USDExporter {
                 imageMaterial: wallImages[index]?.material)
         }
 
-        if !room.fixedFeatures.isEmpty {
-            writer.define("/Room/Features", type: "Xform")
-            for (index, name) in USDNames.primNames(for: room.fixedFeatures.map(\.id)).enumerated() {
-                let feature = room.fixedFeatures[index]
+        func addFeatures(_ features: [FixedFeature], under parent: String, materials: [String]) throws {
+            guard !features.isEmpty else { return }
+            writer.define("\(parent)/Features", type: "Xform")
+            for (index, name) in USDNames.primNames(for: features.map(\.id)).enumerated() {
+                let feature = features[index]
                 var mesh = MeshData()
                 mesh.addPrism(Prism(feature.footprint, bottom: feature.bottom, top: feature.top))
                 try writer.mesh(
-                    "/Room/Features/\(name)", mesh, material: featureMaterials[index], displayName: feature.id)
+                    "\(parent)/Features/\(name)", mesh, material: materials[index], displayName: feature.id)
             }
         }
+        try addFeatures(room.fixedFeatures, under: "/Room", materials: featureMaterials)
 
         if !closets.isEmpty {
             // A tiled floor runs on into a closet; a stretched image covers the room's floor alone.
@@ -319,6 +324,7 @@ public enum USDExporter {
                     for piece in wall.pieces { mesh.addPrism(piece) }
                     try writer.mesh("\(path)/Walls/Wall_\(wall.edge)", mesh, material: closetMaterial)
                 }
+                try addFeatures(closet.fixedFeatures ?? [], under: path, materials: closetFeatureMaterials[index])
             }
         }
 

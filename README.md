@@ -71,6 +71,7 @@ Made-up rooms under `Fixtures/rooms/` and layouts under `Fixtures/layouts/<room>
 | Room | What it is | Layouts |
 |---|---|---|
 | `bedroom-bay` | Bedroom with a bay window | `armchair-blocks-bay-window`, `dresser-before-closet`, `good` |
+| `bedroom-closet-shelves` | Bedroom with shelves and cabinets built into its two closets | `dresser-on-shelves`, `good` |
 | `bedroom-closets` | Bedroom with two closets | `dresser-in-walk-in`, `good` |
 | `bedroom-rect` | Bedroom, rectangular | `bed-25-cm-from-wall`, `bed-against-side-wall`, `bench-at-foot`, `bench-off-the-foot`, `good`, `nightstand-adrift`, `style-classical-symmetry`, `style-eclectic-bohemian`, `style-japandi`, `style-mid-century-modern`, `style-none` |
 | `dining-cabinets` | Dining room with a cabinet run and an island | `good` |

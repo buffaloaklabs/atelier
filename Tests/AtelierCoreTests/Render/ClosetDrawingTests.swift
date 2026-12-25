@@ -503,6 +503,64 @@ struct ClosetDrawingTests {
         for place in places { #expect(texts.contains { $0.contains(place) }, "\(place)") }
     }
 
+    // MARK: What is built into a closet (decision 1812)
+
+    /// The subjects of the elements drawn in `style`.
+    private static func subjects(_ scene: PlanScene, _ style: PlanScene.StyleClass) -> [String] {
+        scene.elements.filter { $0.style == style }.compactMap(\.subject)
+    }
+
+    private static func texts(_ scene: PlanScene) -> [String] {
+        scene.elements.flatMap { element -> [String] in
+            switch element.shape {
+            case .text(let lines, _, _, _, _), .verticalText(let lines, _, _, _, _): [lines.joined(separator: " ")]
+            default: []
+            }
+        }
+    }
+
+    @Test func theBlueprintSceneDrawsAClosetsBuiltIns() throws {
+        let room = try fixtureCatalog.room("bedroom-closet-shelves")
+        let scene = Self.scene(room, try fixtureCatalog.layout(room: room.id, variant: "good"))
+        #expect(Self.subjects(scene, .feature) == ["shelving-2", "shelving-3", "baseCabinet-1"])
+        #expect(Self.subjects(scene, .featureOverhead).compactMap { $0 } == ["shelving-1", "wallCabinet-1"])
+        // The two units along the back wall are one run, with one label; the legend names the dashes.
+        let texts = Self.texts(scene)
+        #expect(texts.filter { $0.contains("shelving · 7′ 2½″") }.count == 1, "\(texts)")
+        #expect(texts.contains("overhead"))
+        #expect(scene.unplacedLabels.isEmpty, "\(scene.unplacedLabels)")
+        let walkIn = try #require(room.closet("closet-2"))
+        let box = try Self.closetBox(scene, walkIn)
+        for points in Self.polygons(scene, .feature) {
+            let drawn = Self.box(points)
+            #expect(drawn.minX >= box.minX - 0.5 && drawn.maxX <= box.maxX + 0.5)
+            #expect(drawn.minY >= box.minY - 0.5 && drawn.maxY <= box.maxY + 0.5)
+        }
+    }
+
+    /// No run goes through a wall: a cabinet in the room, back to back with a closet's, is a run of its own.
+    @Test func aRunStaysInItsCloset() throws {
+        var room = try fixtureCatalog.room("bedroom-closet-shelves")
+        let closets = try #require(room.closets)
+        var beside = try #require(closets[1].fixedFeature("shelving-2"))
+        beside.id = "shelving-9"
+        beside.footprint.center = Vec2(x: 0.55, z: -1.58)
+        room.fixedFeatures = [beside]
+        let labels = SceneBuilder.cabinetRunLabels(in: room, closets: closets)
+        #expect(
+            labels.map { Set($0.run.memberIDs) }
+                == [["baseCabinet-1", "wallCabinet-1"], ["shelving-2", "shelving-3"]])
+    }
+
+    @Test func theClassicLookDrawsNoBuiltInOfACloset() throws {
+        let room = try fixtureCatalog.room("bedroom-closet-shelves")
+        var bare = room
+        bare.closets = nil
+        let layout = try fixtureCatalog.layout(room: room.id, variant: "good")
+        let options = PlanOptions(showTitle: false)
+        #expect(Self.scene(room, layout, options: options) == Self.scene(bare, layout, options: options))
+    }
+
     @Test func theClassicLookStillDrawsNoCloset() throws {
         let room = try fixtureCatalog.room("bedroom-closets")
         let layout = try fixtureCatalog.layout(room: "bedroom-closets", variant: "good")

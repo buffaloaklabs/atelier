@@ -5,8 +5,9 @@ import Synchronization
 
 let fixtureCatalog = FixtureCatalog(root: fixturesRoot)
 
-/// Every fixture room but `bedroom-closets`, the one with closets (decision 1319).
-let fixtureRoomsWithoutClosets = fixtureCatalog.rooms().filter { $0 != "bedroom-closets" }
+/// Every fixture room but `bedroom-closets` and `bedroom-closet-shelves`, the two with closets (decisions 1319 and
+/// 1812).
+let fixtureRoomsWithoutClosets = fixtureCatalog.rooms().filter { !$0.hasPrefix("bedroom-closet") }
 
 /// Every fixture room but `dining-cabinets`, the one with cabinetry (decision 1367).
 let fixtureRoomsWithoutCabinetry = fixtureCatalog.rooms().filter { $0 != "dining-cabinets" }

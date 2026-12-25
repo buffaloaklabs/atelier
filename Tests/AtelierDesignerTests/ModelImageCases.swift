@@ -32,6 +32,7 @@ enum ModelImageCases {
 
     /// The golden SVG cases of `SVGPlanWriterTests.goldenCases`.
     static let goldenCases: [(room: String, variant: String)] = [
+        ("bedroom-closet-shelves", "good"), ("bedroom-closet-shelves", "dresser-on-shelves"),
         ("bedroom-closets", "good"), ("bedroom-closets", "dresser-in-walk-in"),
         ("dining-cabinets", "good"),
         ("bedroom-bay", "good"), ("bedroom-rect", "good"), ("dining-french", "good"), ("dining-rect", "good"),

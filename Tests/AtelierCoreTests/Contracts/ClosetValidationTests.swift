@@ -314,6 +314,6 @@ struct ClosetValidationTests {
     @Test(arguments: FixtureCatalog(root: fixturesRoot).rooms())
     func fixturesStillValidate(name: String) throws {
         let room = try FixtureCatalog(root: fixturesRoot).room(name).validated()
-        #expect(room.closets?.count == (name == "bedroom-closets" ? 2 : nil))
+        #expect(room.closets?.count == (name.hasPrefix("bedroom-closet") ? 2 : nil))
     }
 }

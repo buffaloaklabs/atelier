@@ -79,8 +79,8 @@ struct PendantHeadClearanceRuleTests {
         #expect(broken.isValid, "\(broken.failingHardRules)")
         #expect(broken.failures("pendantHeadClearance").map(\.itemIDs) == [["ceiling-light-1"]])
         for room in [
-            "bedroom-bay", "bedroom-closets", "bedroom-rect", "dining-cabinets", "dining-rect", "living-dining-open",
-            "living-l-shaped", "living-narrow", "living-rect", "office-small",
+            "bedroom-bay", "bedroom-closet-shelves", "bedroom-closets", "bedroom-rect", "dining-cabinets",
+            "dining-rect", "living-dining-open", "living-l-shaped", "living-narrow", "living-rect", "office-small",
         ] {
             let report = try fixtureReport(room, "good")
             for finding in report.findings("pendantHeadClearance") where finding.status != .notApplicable {

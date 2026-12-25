@@ -91,6 +91,7 @@ struct CoveringContractTests {
             // `bedroom-closets` is version 10 for its closets alone, `dining-cabinets` later still for its cabinets.
             switch name {
             case "bedroom-closets": #expect(room.schemaVersion == 10)
+            case "bedroom-closet-shelves": #expect(room.schemaVersion == Room.closetFeaturesSchemaVersion)
             case "dining-cabinets": #expect(room.schemaVersion == Room.cabinetrySchemaVersion)
             default: #expect(room.schemaVersion < 6, "\(name)")
             }

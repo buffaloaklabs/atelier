@@ -38,6 +38,40 @@ final class USDExporterClosetTests {
             bedroom(), catalog.layout(room: "bedroom-closets", variant: "dresser-in-walk-in"), options: options)
     }
 
+    // MARK: What is built into a closet (decision 1812)
+
+    @Test func aClosetsBuiltInsStandInIt() throws {
+        let room = try catalog.room("bedroom-closet-shelves")
+        let geometry = try stage(room, catalog.layout(room: room.id, variant: "good"))
+        #expect(
+            childNames(geometry, "/Room/Closets/closet_2/Features")
+                == ["shelving_2", "shelving_3", "baseCabinet_1", "wallCabinet_1"])
+        #expect(childNames(geometry, "/Room/Closets/closet_1/Features") == ["shelving_1"])
+        expectBounds(
+            bounds(geometry, "/Room/Closets/closet_2/Features/wallCabinet_1"), x: 1.86...2.2, y: 1.4...2.1,
+            z: -1.7...(-0.8))
+        expectBounds(
+            bounds(geometry, "/Room/Closets/closet_2/Features/shelving_2"), x: 0...1.1, y: 0...2.1,
+            z: -2.114...(-1.764))
+        // The room has none of its own.
+        #expect(!childNames(geometry, "/Room").contains("Features"))
+    }
+
+    @Test func aClosetsBuiltInTakesItsFinish() throws {
+        var room = try catalog.room("bedroom-closet-shelves")
+        func material(_ stage: StageGeometry, _ name: String) -> String? {
+            binding(stage.stage, "/Room/Closets/closet_2/Features/\(name)")
+        }
+        #expect(material(try stage(room, nil), "baseCabinet_1") == "/Room/Looks/Feature")
+        let green = SurfaceFinish(
+            kind: .paint, color: LabColor(l: 40, a: -20, b: 10), name: "Made-up Green", source: .lab)
+        room = try room.answering(
+            .featureFinishes(featureIDs: ["baseCabinet-1"], body: .set(green), counter: .keep))
+        let finished = try stage(room, nil)
+        #expect(material(finished, "baseCabinet_1") == "/Room/Looks/FeatureFinish")
+        #expect(material(finished, "wallCabinet_1") == "/Room/Looks/Feature")
+    }
+
     private func bounds(_ geometry: StageGeometry, _ path: String) -> Bounds3 {
         geometry.bounds(under: USDLayer.Path(path))
     }
