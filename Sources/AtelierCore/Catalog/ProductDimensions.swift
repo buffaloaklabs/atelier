@@ -54,8 +54,9 @@ public enum ProductDimensions {
 
     /// An overall dimensions run such as `32.3'' H X 65.8'' W X 32.3'' D` or `30"D x 60"W x 34"H`: each length lands in
     /// the field its letter or word names (W or width; D, depth, L or length for depth; H or height), case ignored. A
-    /// length with no unit takes the unit another length in the run names. A run with no letters yields nothing, since
-    /// the order of an unlettered run is the page's to say.
+    /// length with no unit takes the unit another length in the run names. Feet and inches together (`7'6"W`) are one
+    /// length (decision 1612). A run with no letters yields nothing, since the order of an unlettered run is the
+    /// page's to say.
     public static func overall(_ text: String) -> (width: Double?, depth: Double?, height: Double?) {
         let normalized = normalize(text)
         let segments = normalized.split { "xX×,;".contains($0) }.map(String.init)
@@ -68,10 +69,14 @@ public enum ProductDimensions {
                 let number = segment.firstMatch(of: numberPattern)
             else { continue }
             let letter = match.output.1.lowercased()
-            let unit = number.output.2.map { String($0).lowercased() } ?? runUnit
-            guard let unit,
-                let meters = Length.parse("\(number.output.1) \(unit == "\"" ? "in" : unit)").flatMap(checked)
-            else { continue }
+            let written: String
+            if let inches = number.output.inches {
+                written = "\(number.output.number) ft \(inches) in"
+            } else {
+                guard let unit = number.output.unit.map({ String($0).lowercased() }) ?? runUnit else { continue }
+                written = "\(number.output.number) \(unit == "\"" ? "in" : unit)"
+            }
+            guard let meters = Length.parse(written).flatMap(checked) else { continue }
             switch letter {
             case "w", "width": if width == nil { width = meters }
             case "d", "depth", "l", "length": if depth == nil { depth = meters }
@@ -82,20 +87,67 @@ public enum ProductDimensions {
         return (width, depth, height)
     }
 
+    /// Whose size a line states, by the label before its first number (decision 1611).
+    public enum LineOwner: Sendable, Equatable {
+        /// The product's, in words: "Overall: ", "Product dimensions: ".
+        case product
+        /// A part's or the package's: "Seat: ", "Interior dimensions (W x D x H): ", "Box 1: ".
+        case part
+        /// The line does not say.
+        case unsaid
+    }
+
+    /// Whose size `line` states. The label is what stands before the line's first number, after its last comma,
+    /// semicolon or full stop; it names a part when its last word, words for a size, an axis or a unit aside, is a
+    /// part's or the package's (`Seat dimensions`), so a product named with one ("Arm Chair: ") is not taken for a
+    /// part. What follows "with" or "including" says how the size was taken, and "Overall" is always the product's.
+    public static func owner(of line: String) -> LineOwner {
+        let label = line.prefix { !$0.isNumber }.split { ",;.".contains($0) }.last ?? ""
+        var words = label.lowercased().split { !$0.isLetter }.map(String.init)
+        if words.contains("overall") { return .product }
+        // What the size was taken with is not whose size it is: "Dimensions (with cushions): ".
+        if let end = words.firstIndex(where: { inclusionWords.contains($0) }) { words.removeSubrange(end...) }
+        // A shelf hung on a wall is a product of its own.
+        if words.contains("floating") || words.contains("wall") { words.removeAll { $0.hasPrefix("shel") } }
+        if let last = words.last(where: { !sizeWords.contains($0) }),
+            [last, String(last.dropLast())].contains(where: { partWords.contains($0) || packageWords.contains($0) })
+        {
+            return .part
+        }
+        return words.contains("product") ? .product : .unsaid
+    }
+
+    private static let inclusionWords: Set<String> = [
+        "with", "without", "including", "includes", "incl", "excluding", "excludes", "excl",
+    ]
+    private static let packageWords: Set<String> = [
+        "package", "packaging", "packed", "box", "boxe", "carton", "shipping",
+    ]
+    private static let sizeWords: Set<String> = [
+        "dimension", "dimensions", "size", "sizes", "measurement", "measurements", "width", "depth", "height", "length",
+        "wide", "deep", "high", "tall", "long", "w", "d", "h", "l", "x", "in", "inch", "inches", "cm", "mm", "ft",
+        "feet", "approx", "approximate", "each",
+    ]
+
     /// The bounded, lettered dimension phrases in a product description, in text order, each written as `84 in W`,
     /// so `overall` can read them without splitting a whole paragraph on its commas and x's (decision 868). Two forms
     /// are found: a number then its axis (`84"W`, `84 in. W`, `84 inches wide`, `30 in tall`) and an axis then its
     /// number (`W 84 in`, `Width: 84"`, `Overall height 30 in`); the form with more matches in the text is read, the
     /// second on a tie. An axis named after `seat`, `arm`, `leg`, `back`, `shelf`, `drawer`, `cushion`, `clearance`,
-    /// `opening` or `interior` is a part's, not the product's, and is skipped. An unlettered run (`84 x 38 x 30 in`)
-    /// gives no phrase.
+    /// `opening` or `interior` is a part's, not the product's, and is skipped. Feet and inches together are one length,
+    /// written `7 ft 6 in W` (decision 1612). An unlettered run (`84 x 38 x 30 in`) gives
+    /// no phrase.
     public static func phrases(in description: String) -> [String] {
         let text = normalize(description)
         let after = text.matches(of: numberThenAxis).compactMap {
-            phrase($0.range, number: $0.output.number, unit: $0.output.unit, axis: $0.output.axis, in: text)
+            phrase(
+                $0.range, feet: $0.output.feet, number: $0.output.number, unit: $0.output.unit, axis: $0.output.axis,
+                in: text)
         }
         let before = text.matches(of: axisThenNumber).compactMap {
-            phrase($0.range, number: $0.output.number, unit: $0.output.unit, axis: $0.output.axis, in: text)
+            phrase(
+                $0.range, feet: $0.output.feet, number: $0.output.number, unit: $0.output.unit, axis: $0.output.axis,
+                in: text)
         }
         return (after.count > before.count ? after : before).map { phrase in
             phrase.unit.isEmpty ? "\(phrase.number) \(phrase.axis)" : "\(phrase.number) \(phrase.unit) \(phrase.axis)"
@@ -111,11 +163,11 @@ public enum ProductDimensions {
 
     /// One length named by its axis alone on a short line, as a details list gives one per line: `Height (in): 28½`,
     /// `Width: 84"`, `84" W` (decision 1090). The phrase, as `phrases(in:)` writes it (`27.375 in H`), or `nil` when the
-    /// line holds anything else, names a part (`Seat Height (in): 18½`), or gives no unit. A unit in parentheses after
-    /// the label is moved after the number.
+    /// line holds anything else, names a part or the package (`Seat Height (in): 18½`, `Box Width: 40"`), or gives no unit. A
+    /// unit in parentheses after the label is moved after the number.
     public static func labeledLength(_ line: String) -> String? {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
-        guard trimmed.count <= 60, trimmed.contains(where: \.isNumber) else { return nil }
+        guard trimmed.count <= 60, trimmed.contains(where: \.isNumber), owner(of: trimmed) != .part else { return nil }
         let moved = normalize(trimmed).replacing(labelUnit) { match in
             "\(match.output.label): \(match.output.number) \(match.output.unit)"
         }
@@ -245,18 +297,20 @@ public enum ProductDimensions {
     ]
 
     nonisolated(unsafe) private static let numberThenAxis =
-        /(?i)(?<number>[0-9]+(?:\.[0-9]+)?)\s*(?<unit>"|'|inches\b|inch\b|in\b\.?|cm\b|mm\b|ft\b\.?|feet\b)?\s*(?<axis>wide|deep|high|tall|long|w|d|h|l)\b/
+        /(?i)(?:(?<feet>[0-9]+(?:\.[0-9]+)?)\s*(?:'|ft\b\.?|feet\b)\s*-?\s*(?=[0-9]+(?:\.[0-9]+)?\s*(?:"|in)))?(?<number>[0-9]+(?:\.[0-9]+)?)\s*(?<unit>"|'|inches\b|inch\b|in\b\.?|cm\b|mm\b|ft\b\.?|feet\b)?\s*(?<axis>wide|deep|high|tall|long|w|d|h|l)\b/
     nonisolated(unsafe) private static let axisThenNumber =
-        /(?i)\b(?<axis>width|depth|height|length|w|d|h|l)\b\s*[:=.]?\s*(?<number>[0-9]+(?:\.[0-9]+)?)\s*(?<unit>"|'|inches\b|inch\b|in\b|cm\b|mm\b|ft\b|feet\b)?/
+        /(?i)\b(?<axis>width|depth|height|length|w|d|h|l)\b\s*[:=.]?\s*(?:(?<feet>[0-9]+(?:\.[0-9]+)?)\s*(?:'|ft\b\.?|feet\b)\s*-?\s*(?=[0-9]+(?:\.[0-9]+)?\s*(?:"|in)))?(?<number>[0-9]+(?:\.[0-9]+)?)\s*(?<unit>"|'|inches\b|inch\b|in\b|cm\b|mm\b|ft\b|feet\b)?/
 
     private static func phrase(
-        _ range: Range<String.Index>, number: Substring, unit: Substring?, axis: Substring, in text: String
+        _ range: Range<String.Index>, feet: Substring?, number: Substring, unit: Substring?, axis: Substring,
+        in text: String
     ) -> Phrase? {
         let previous = text[..<range.lowerBound].split { !$0.isLetter }.last.map { $0.lowercased() }
         if let previous, partWords.contains(previous) || partWords.contains(String(previous.dropLast())) {
             return nil
         }
-        return Phrase(number: String(number), unit: unitWord(unit), axis: axisLetter(axis))
+        return Phrase(
+            number: feet.map { "\($0) ft \(number)" } ?? String(number), unit: unitWord(unit), axis: axisLetter(axis))
     }
 
     private static func unitWord(_ unit: Substring?) -> String {
@@ -278,8 +332,9 @@ public enum ProductDimensions {
     }
 
     nonisolated(unsafe) private static let letterPattern = /(?i)\b(width|depth|height|length|w|d|h|l)\b/
+    /// A length: feet and inches together, else a number with its unit, if it has one.
     nonisolated(unsafe) private static let numberPattern =
-        /([0-9]+(?:\.[0-9]+)?)\s*("|(?i:inches|inch|in|cm|mm|ft|m)\b|')?/
+        /(?<number>[0-9]+(?:\.[0-9]+)?)\s*(?:(?:'|(?i:feet|ft)\b\.?)\s*-?\s*(?<inches>[0-9]+(?:\.[0-9]+)?)\s*(?:"|(?i:inches|inch|in)\b)|(?<unit>"|(?i:inches|inch|in|cm|mm|ft|m)\b|'))?/
 
     private static func unitWord(in segment: String) -> String? {
         let units = ["\"", "in", "inches", "inch", "cm", "mm", "m", "ft", "'"]
@@ -320,8 +375,24 @@ public enum ProductDimensions {
             else { return String(match.output.0) }
             return String(match.output.1) + decimal(numerator / denominator)
         }
-        text = text.replacing(/([0-9]),([0-9]{1,2})(?![0-9])/) { match in "\(match.output.1).\(match.output.2)" }
-        return text
+        return plainCommas(text)
+    }
+
+    /// `text` with a decimal comma made a point (`45,5 cm`) and a comma that groups thousands dropped (`1,200 mm`), by
+    /// the one rule every page's lengths are read with (decision 1612). A comma before one or two digits is a decimal
+    /// mark. Before exactly three it is one after a lone 0 (`0,535 m`) or when meters follow, since no page gives
+    /// thousands of meters; it groups thousands when centimeters follow, as in a roll's length (`1,005 cm`), or when the
+    /// line goes on to name millimeters.
+    public static func plainCommas(_ text: String) -> String {
+        guard text.contains(",") else { return text }
+        return text.replacing(/([0-9]),([0-9]{1,2})(?![0-9])/) { "\($0.output.1).\($0.output.2)" }
+            .replacing(/(^|[^0-9.,])0,([0-9]{3})(?![0-9,])/) { "\($0.output.1)0.\($0.output.2)" }
+            .replacing(/(?i)([0-9]),([0-9]{3})(?=\s*(?:m|met(?:er|re)s?)\b)/) { "\($0.output.1).\($0.output.2)" }
+            .replacing(
+                /(?i)(^|[^0-9.,])([0-9]{1,3}),([0-9]{3})(?![0-9,])(?=\s*(?:cm|centimet(?:er|re)s?)\b|(?:|[^\n]*?[0-9])\s*(?:mm|millimet(?:er|re)s?)\b)/
+            ) {
+                "\($0.output.1)\($0.output.2)\($0.output.3)"
+            }
     }
 
     private static func decimal(_ value: Double) -> String {
