@@ -243,19 +243,25 @@ enum ClosetGeometry {
                 ShellGeometry.cornerExtension(incoming: incoming, outgoing: outgoing, thickness: 1) < 4
             else { return [] }
             let corner = walls[index].end
-            func outline(_ first: Double, _ second: Double) -> [Vec2]? {
-                let a = corner - walls[index].inwardNormal * first
-                let b = corner - walls[next].inwardNormal * second
-                // Where the two walls' outer faces meet.
-                let far = a + incoming * ((b - a).cross(outgoing) / incoming.cross(outgoing))
-                let turns = [(corner, a, far), (a, far, b), (far, b, corner), (b, corner, a)]
-                    .map { ($0.1 - $0.0).cross($0.2 - $0.1) }
-                return turns.allSatisfy { $0 > 1e-9 } || turns.allSatisfy { $0 < -1e-9 } ? [corner, a, far, b] : nil
+            let first = -walls[index].inwardNormal * (depths.0 ?? thickness)
+            let second = -walls[next].inwardNormal * (depths.1 ?? thickness)
+            // How far each wall's outer face runs on past its end to meet the other's.
+            let turn = incoming.cross(outgoing)
+            let firstRun = (second - first).cross(outgoing) / turn
+            let secondRun = (second - first).cross(incoming) / turn
+            let base: [Vec2]
+            if firstRun > 1e-9, -secondRun > 1e-9 {
+                base = [corner, corner + first, corner + first + incoming * firstRun, corner + second]
+            } else {
+                // Two walls far apart in depth at a corner far from square: the shallower one's outer face meets the
+                // deeper one's end first, and the rest of that end is seen (decision 1800).
+                let straightness = incoming.dot(outgoing)
+                guard straightness > 1e-9 else { return [] }
+                base =
+                    first.length > second.length
+                    ? [corner, corner + first.normalized * (second.length / straightness), corner + second]
+                    : [corner, corner + first, corner + second.normalized * (first.length / straightness)]
             }
-            // At a corner far from square, two depths far apart have no such shape between them.
-            guard
-                let base = outline(depths.0 ?? thickness, depths.1 ?? thickness) ?? outline(thickness, thickness)
-            else { return [] }
             let filler = Prism(base: base, bottom: 0, top: walls[index].height)
             return WallSolids.pieces([filler], without: spaces.map(column)).map { (index, $0) }
         }

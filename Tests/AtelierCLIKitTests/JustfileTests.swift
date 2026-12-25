@@ -134,6 +134,65 @@
             #expect(text.contains("xcodegen generate --spec Apps/AtelierMac/project.yml"), "\(text)")
         }
 
+        /// Every launch of `just mac-app-shots` gets a data directory under `build/`, whether its line names one or not
+        /// and whatever the shell had, so none reaches the owner's (decision 1802). The whole recipe runs, in a
+        /// temporary folder, against a stand-in app that only notes how it was launched.
+        @Test(.enabled(if: JustfileTests.just != nil, "just is not on the path"))
+        func everyScreenshotLaunchHasADataDirectoryUnderBuild() throws {
+            let standIns = try standIns()
+            defer { try? FileManager.default.removeItem(at: standIns) }
+            let work = standIns.appending(path: "work")
+            let app = standIns.appending(path: "Stand-In.app/Contents/MacOS")
+            for folder in [work, app] {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            }
+            try FileManager.default.createSymbolicLink(
+                at: work.appending(path: "Fixtures"), withDestinationURL: fixturesRoot)
+            let notes = standIns.appending(path: "launches.txt")
+            let scripts = [
+                "just": "#!/bin/sh\n[ \"$1\" = mac-app ] && echo '\(standIns.path)/Stand-In.app'\n",
+                "Stand-In.app/Contents/MacOS/Drawing Room": """
+                #!/bin/sh
+                for last in "$@"; do :; done
+                [ -d "$ATELIER_DATA_DIR" ] && kind=folder || kind=missing
+                echo "$kind|${ATELIER_DATA_DIR-unset}|$last" >> '\(notes.path)'
+
+                """,
+            ]
+            for (name, text) in scripts {
+                let file = standIns.appending(path: name)
+                try Data(text.utf8).write(to: file)
+                try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+            }
+            let process = Process()
+            process.executableURL = try #require(Self.just)
+            process.arguments = [
+                "--justfile", Self.root.appending(path: "justfile").path, "--working-directory", work.path,
+                "mac-app-shots",
+            ]
+            process.environment = [
+                "PATH": "\(standIns.path):/usr/bin:/bin", "HOME": standIns.path,
+                "ATELIER_DATA_DIR": standIns.appending(path: "owner").path,
+            ]
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            try process.run()
+            process.waitUntilExit()
+            #expect(process.terminationStatus == 0)
+
+            let launches = try String(contentsOf: notes, encoding: .utf8).split(separator: "\n")
+                .map { $0.split(separator: "|").map(String.init) }
+            let shots = Set(launches.compactMap(\.last))
+            #expect(shots.count == launches.count, "Two launches write one file.")
+            for name in ["light/living-rect", "dark/living-rect-3d", "accessibility/dark-reduced-transparency"] {
+                #expect(shots.contains { $0.hasSuffix("/build/screenshots/\(name).png") }, "\(name)")
+            }
+            let outside = launches.filter {
+                $0.count != 3 || $0[0] != "folder" || !$0[1].contains("/work/build/") || $0[1].contains("..")
+            }
+            #expect(outside == [])
+        }
+
         @Test(
             .enabled(if: JustfileTests.just != nil, "just is not on the path"),
             arguments: ["eval", "eval-release"])

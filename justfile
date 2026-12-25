@@ -163,11 +163,29 @@ mac-app-shots:
     # One launch per shot, in the appearance of the pass (decision 404). No launch reads or leaves saved window state,
     # so one run killed with no window cannot leave every later launch with none (decision 387), and no argument is a
     # file to open, which would keep the window from opening (decision 388). A function keeps every argument's quoting,
-    # and an environment set before a call reaches the launch.
+    # and an environment set before a call reaches the launch. Every launch goes through `launch`, which gives one that
+    # names no data directory an empty one of its own and refuses one outside `build/`, so none reaches the owner's; a
+    # value set outside the recipe is dropped (decision 1802).
+    unset ATELIER_DATA_DIR
+    launch() {
+        local file="$1"
+        shift
+        local data="${ATELIER_DATA_DIR:-}"
+        if [ -z "$data" ]; then
+            data="$PWD/build/shot-data"
+            rm -r -f "${PWD:?}/build/shot-data"
+        fi
+        case "$data" in
+            "$PWD/build/"*) ;;
+            *) echo "mac-app-shots: $data is not under build/" >&2; exit 1 ;;
+        esac
+        mkdir -p "$data"
+        ATELIER_DATA_DIR="$data" "$app/Contents/MacOS/Drawing Room" -ApplePersistenceIgnoreState YES -NSTreatUnknownArgumentsAsOpen NO "$@" --screenshot "$file"
+    }
     shot() {
         local name="$1"
         shift
-        "$app/Contents/MacOS/Drawing Room" -ApplePersistenceIgnoreState YES -NSTreatUnknownArgumentsAsOpen NO --appearance "$appearance" "$@" --screenshot "$shots/$appearance/$name.png"
+        launch "$shots/$appearance/$name.png" --appearance "$appearance" "$@"
     }
     # Setup that runs once. The style gallery reads made-up libraries under `build/`, never the owner's photos
     # (decision 289); the import reads a made-up MagicPlan plan.xml of two fixture rooms with the real file's traps and a
@@ -569,7 +587,7 @@ mac-app-shots:
         appearance="${variant%%-*}"
         flag="--increase-contrast"
         if [ "$variant" = dark-reduced-transparency ]; then flag="--reduce-transparency"; fi
-        "$app/Contents/MacOS/Drawing Room" -ApplePersistenceIgnoreState YES -NSTreatUnknownArgumentsAsOpen NO --appearance "$appearance" "$flag" --fixture-house "$house" --room living-rect --layout chair-in-door-swing --select-item armchair-1 --screenshot "$shots/accessibility/$variant.png"
+        launch "$shots/accessibility/$variant.png" --appearance "$appearance" "$flag" --fixture-house "$house" --room living-rect --layout chair-in-door-swing --select-item armchair-1
     done
 
 # Run `atelier eval` with the given arguments through the signed CLI, so `pcc` works. Each argument reaches it as given,

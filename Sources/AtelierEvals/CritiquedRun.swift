@@ -48,7 +48,9 @@ public enum CritiquedRun {
     /// (the critic not logged in, a refused flag, a prompt too long), as `eval run` counts them; else
     /// `completed`. The prompt template (`CritiquePrompt.templateText`) and each case's text (`CritiquePrompt.caseText`)
     /// are recorded in `run.json` and stored under `prompts/`. With an `addPlacer` the critic may also add an item
-    /// (decision 1217), and `run.json` says so in `criticAdds`. The source directory is not changed. Throws when the
+    /// (decision 1217), and `run.json` says so in `criticAdds`. When the source was made with `--appearance` or
+    /// `--finishes`, each prompt carries the room's `AppearanceNotes`, as the app's critique does (decision 1801). The
+    /// source directory is not changed. Throws when the
     /// source cannot be read, a candidate's profile is not in `playbook`, or the critic cannot be made.
     public static func make(
         from source: EvalRunStore, into destination: EvalRunStore, fixtures: FixtureCatalog, playbook: Playbook,
@@ -73,12 +75,19 @@ public enum CritiquedRun {
             return prepared
         }
 
+        /// What the critic is told `room` looks like, as `layout` would have it, when the source's designer was told
+        /// too; `nil` otherwise. A run holds no images and no pieces, so an image is described without a color.
+        func notes(_ room: Room, _ layout: Layout?) -> AppearanceNotes? {
+            info.usesAppearance ? AppearanceNotes.make(room: room, layout: layout) : nil
+        }
+
         // The prompt's record, as `EvalRunner` keeps one.
         var texts: [String: String] = [:]
         for evalCase in selectedCases {
+            let room = try room(evalCase.room).room
             texts[evalCase.id] = CritiquePrompt.caseText(
-                room: try room(evalCase.room).room, brief: evalCase.brief, playbook: playbook,
-                allowAdds: addPlacer != nil)
+                room: room, brief: evalCase.brief, playbook: playbook, allowAdds: addPlacer != nil,
+                appearance: notes(room, nil))
         }
         let template = CritiquePrompt.templateText(allowAdds: addPlacer != nil)
         let prompt = PromptRecord(
@@ -144,7 +153,7 @@ public enum CritiquedRun {
                             + "run (\(limitMessage))."))
                 continue
             }
-            let candidates = try self.candidates(
+            var candidates = try self.candidates(
                 group.outcomes, from: source, room: prepared, playbook: playbook, order: info.profileSet)
             guard candidates.count >= 2 else {
                 let named = candidates.map(\.id).joined(separator: ", ")
@@ -163,6 +172,11 @@ public enum CritiquedRun {
                 continue
             }
 
+            // Each review describes the room as its candidate would have it, and the choice as it is (decision 1265).
+            loop.appearance = notes(prepared.room, nil)
+            for index in candidates.indices {
+                candidates[index].appearance = notes(prepared.room, candidates[index].layout)
+            }
             let critique = await loop.run(
                 room: prepared, brief: evalCase.brief, candidates: candidates, playbook: playbook)
             if Task.isCancelled || critique.stopReason == .interrupted {
