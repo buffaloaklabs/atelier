@@ -181,7 +181,7 @@
             case .solving: "Placing with the solver"
             case .repairing: "Repairing"
             case .saved(let isValid, _): isValid ? "Saved" : "Saved · INVALID"
-            case .failed(let words): "Failed: \(words)"
+            case .failed(let failure): "Failed: \(failure.summary)"
             case .refused(let words): "Not made: \(words)"
             case .canceled: "Stopped"
             case .critic(let call, let atMost):
@@ -189,6 +189,13 @@
             case .chose(let variant): "Chose \(variant)"
             case .choseNothing(let why): "Chose nothing: \(why)"
             }
+        }
+
+        /// The card's tooltip: the stage, and after a failure its whole reason, which the card has no room for.
+        static func help(_ stage: DesignRunState.Stage, model: String, now: Date) -> String {
+            let words = self.stage(stage, model: model, now: now)
+            guard case .failed(let failure) = stage else { return words }
+            return "\(words). \(failure.message)"
         }
 
         /// "0:42", "12:05".

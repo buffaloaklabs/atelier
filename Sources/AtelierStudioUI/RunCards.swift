@@ -59,7 +59,7 @@
                 RoundedRectangle(cornerRadius: 9)
                     .strokeBorder(colors.border, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
             )
-            .help(DesignerText.stage(card.stage, model: run.modelName, now: .now))
+            .help(DesignerText.help(card.stage, model: run.modelName, now: .now))
         }
 
         @ViewBuilder

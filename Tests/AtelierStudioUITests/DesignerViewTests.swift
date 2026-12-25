@@ -71,7 +71,8 @@
             let model = await model()
             let stages: [DesignRunState.Stage] = [
                 .queued, .calling(since: Date()), .solving, .repairing, .saved(isValid: true, score: 0.8),
-                .saved(isValid: false, score: 0.4), .failed("answer — Made up."), .refused("Made up."), .canceled,
+                .saved(isValid: false, score: 0.4), .failed(DesignFailure(kind: .answer, message: "Made up.")),
+                .refused("Made up."), .canceled,
                 .critic(call: 3, ofAtMost: 7), .chose("good"), .choseNothing("Made up."),
             ]
             let run = DesignRunState(
@@ -88,6 +89,15 @@
                     == "Asking m · 0:42")
             #expect(
                 DesignerText.stage(.saved(isValid: false, score: 0.4), model: "m", now: Date()) == "Saved · INVALID")
+        }
+
+        /// A failed card says what went wrong in a few words, and its tooltip gives the whole reason.
+        @Test func aFailedCardReadsAsWords() {
+            let failed = DesignRunState.Stage.failed(DesignFailure(kind: .answer, message: "Made-up reason."))
+            #expect(DesignerText.stage(failed, model: "m", now: Date()) == "Failed: unusable answer")
+            #expect(
+                DesignerText.help(failed, model: "m", now: Date()) == "Failed: unusable answer. Made-up reason.")
+            #expect(DesignerText.help(.repairing, model: "m", now: Date()) == "Repairing")
         }
 
         /// The strip is a line taller while a layout's card carries its products (decision 1234).

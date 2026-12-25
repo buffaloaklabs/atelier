@@ -75,6 +75,18 @@ public struct DesignFailure: Codable, Sendable, Equatable {
         self.message = message
     }
 
+    /// What went wrong in a few words, for a card with room for no more; `message` has the reason.
+    public var summary: String {
+        switch kind {
+        case .answer: "unusable answer"
+        case .timeout: "took too long"
+        case .setup: "could not start"
+        case .transport: "call cut off"
+        case .limit: "usage limit"
+        case .canceled: "stopped"
+        }
+    }
+
     /// The failure of a call the run's stop ended.
     public static let stopped = DesignFailure(kind: .canceled, message: "Stopped.")
 }

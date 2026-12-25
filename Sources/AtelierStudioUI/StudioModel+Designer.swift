@@ -33,7 +33,7 @@
             case solving
             case repairing
             case saved(isValid: Bool, score: Double)
-            case failed(String)
+            case failed(DesignFailure)
             case refused(String)
             case canceled
             case critic(call: Int, ofAtMost: Int)
@@ -427,7 +427,7 @@
                 }
                 queueCardProducts(index, variant: variant)
             case .failed(let index, let failure):
-                set(index, .failed("\(failure.kind.rawValue) — \(failure.message)"))
+                set(index, .failed(failure))
             case .refused(let index, let words): set(index, .refused(words))
             case .canceled(let index): set(index, .canceled)
             case .recordNotSaved(let words):
