@@ -212,6 +212,12 @@ public enum RoomUpdateText {
             + plan.closetBuiltIns
     }
 
+    /// Whether the sheet's section on fixed objects has a box: a proposal's, or a removal's, which a plan that proposes
+    /// nothing any more may still have (decision 1576).
+    public static func hasFeatureChoices(_ plan: RoomUpdatePlan) -> Bool {
+        !plan.proposals.isEmpty || !removals(plan).isEmpty
+    }
+
     /// The features gone from the plan that the owner may take out or keep, in the room's order, each with whether it is
     /// taken out.
     public static func removals(_ plan: RoomUpdatePlan) -> [(featureID: String, isRemoved: Bool)] {

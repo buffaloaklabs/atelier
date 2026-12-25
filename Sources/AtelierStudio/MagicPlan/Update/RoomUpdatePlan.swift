@@ -235,6 +235,9 @@ public struct RoomUpdatePlan: Sendable {
     public var proposals: [FeatureProposal]
     public var accepted: Set<String>
     public var features: [FeatureOutcome]
+    /// What the box that takes a feature gone from the plan out shows with no choice made of its removal and every other
+    /// choice as it is, by the feature's ID (decision 1579).
+    public var featureRemovalDefaults: [String: Bool] = [:]
     /// Each placed proposal that is a feature the room already has, to that feature's ID, brought in or not.
     public var matchedFeatures: [String: String]
     /// An added feature's ID to the finish it took from its run, in words (decision 1375).
@@ -632,6 +635,7 @@ public struct RoomUpdatePlan: Sendable {
             match: match, correspondence: correspondence, before: old, room: normalized, issues: issues,
             walls: wallChanges(old: old, correspondence: correspondence), ceiling: ceiling, openings: openingChanges,
             proposals: features.proposals, accepted: features.accepted, features: features.outcomes,
+            featureRemovalDefaults: features.removalDefaults,
             matchedFeatures: features.matches, finishesTaken: features.finishesTaken,
             finishesKept: features.finishesKept,
             movedWithWall: features.movedWithWall, slidIn: features.slidIn, lowered: features.lowered,
