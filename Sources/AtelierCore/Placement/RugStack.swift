@@ -6,9 +6,9 @@ public enum RugStack {
     /// 2 mm: how far a rug's top lies above the top of each rug under it.
     public static let step = 0.002
 
-    /// How far above its own elevation each rug of `items` is drawn, by item ID; a rug that lies on the floor has no
-    /// entry. A rug lies over every earlier one it overlaps, in the order of `items`, which is the order the plan draws
-    /// them in. `height` is how high a rug is drawn: `ItemPose.rugHeight` as a box, its size's height as a model.
+    /// How much higher than alone on the floor the top of each rug of `items` is drawn, by item ID; a rug over none has
+    /// no entry. A rug lies over every earlier one it overlaps, in the order of `items`, which is the order the plan
+    /// draws them in. `height` is how high a rug is drawn: `ItemPose.rugHeight` as a box, its size's height as a model.
     public static func lifts(of items: [PlacedItem], height: (PlacedItem) -> Double) -> [String: Double] {
         var lifts: [String: Double] = [:]
         var laid: [(shape: ConvexShape, top: Double)] = []

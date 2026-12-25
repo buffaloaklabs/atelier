@@ -35,13 +35,20 @@ struct ScenePlacementTests {
         small.id = "rug-2"
         small.size = ItemSize(width: 1, depth: 0.8, height: 0.02)
         scene.layout.items = [rug, small]
-        func heights(_ painted: Set<String>) -> [Double] {
-            ScenePlacement.pieces(of: scene, modelFiles: [:], paintedRugs: painted).map(\.pose.translation.y)
+        func pieces(_ painted: Set<String>) -> [PlacedPiece] {
+            ScenePlacement.pieces(of: scene, modelFiles: [:], paintedRugs: painted)
         }
-        #expect(zip(heights([]), [0, 0.002]).allSatisfy { abs($0 - $1) < 1e-12 })
+        func heights(_ painted: Set<String>) -> [Double] { pieces(painted).map(\.pose.translation.y) }
+        func tops(_ painted: Set<String>) -> [Double] {
+            pieces(painted).map { $0.pose.translation.y + $0.pose.boxHeight }
+        }
+        // Boxes stay on the floor, the second taller, so none of it floats (decision 1607).
+        #expect(heights([]) == [0, 0])
+        #expect(zip(tops([]), [0.01, 0.012]).allSatisfy { abs($0 - $1) < 1e-12 })
         #expect(zip(heights(["rug-1", "rug-2"]), [0, 0.002]).allSatisfy { abs($0 - $1) < 1e-12 })
-        // A box's top is 1 cm above its pose, and an image 3 cm.
-        #expect(zip(heights(["rug-1"]), [0, 0.022]).allSatisfy { abs($0 - $1) < 1e-12 })
+        // An image lies 3 cm above its pose, and the box over it reaches from the floor to 2 mm above that.
+        #expect(heights(["rug-1"]) == [0, 0])
+        #expect(abs(tops(["rug-1"])[1] - 0.032) < 1e-12)
     }
 
     @Test func anchorPoseMapsRoomPointsAsTheTransformDoes() {

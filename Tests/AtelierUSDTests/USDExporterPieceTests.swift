@@ -69,7 +69,12 @@ final class USDExporterPieceTests {
         layout.zones = []
         func tops(_ models: [String: URL] = [:]) throws -> [Double] {
             let geometry = try StageGeometry(url: export(room, layout, models: models).0)
-            return (1...4).map { geometry.bounds(under: USDLayer.Path("/Room/Items/rug_\($0)")).max.y }
+            return (1...4).map { rug in
+                let bounds = geometry.bounds(under: USDLayer.Path("/Room/Items/rug_\(rug)"))
+                // A box reaches down to the floor, so none of it floats where it overhangs (decision 1607).
+                #expect(abs(bounds.min.y) < 1e-6, "rug-\(rug)")
+                return bounds.max.y
+            }
         }
         let boxes = try tops()
         #expect(zip(boxes, [0.01, 0.012, 0.014, 0.01]).allSatisfy { abs($0 - $1) < 1e-6 }, "\(boxes)")
