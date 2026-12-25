@@ -170,6 +170,13 @@
             #expect(model.runCards.isEmpty)
             #expect(model.designRun != nil)
             #expect(model.runStripAnchor == nil)
+            // The strip stays where the run left it, and its last layout, listed as it ends, still shows the run's
+            // results (decision 1750); a layout deleted later, or the room opened again, shows the active one.
+            let count = model.variants.count
+            #expect(model.stripRunAnchor == nil)
+            #expect(model.stripAnchor(countFrom: count - 1, to: count) == .variant("japandi-20261205-1432"))
+            #expect(model.stripAnchor(countFrom: count + 1, to: count) == nil)
+            #expect(model.stripAnchor(countFrom: 0, to: count) == nil)
         }
 
         @Test func oneRunAtATime() async throws {
