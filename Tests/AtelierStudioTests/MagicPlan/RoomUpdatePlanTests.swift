@@ -69,7 +69,10 @@ struct RoomUpdatePlanTests {
         #expect(plan.room.roomType == .livingRoom && plan.carried.contains("the room's type"))
         #expect(plan.room.provenance.worldFromRoom == setup.old.provenance.worldFromRoom)
         #expect(plan.room.sourceUID == SyntheticMagicPlanUpdate.roomUID)
-        #expect(plan.ceiling.map { abs($0.new - $0.old - 0.05) < 1e-9 } == true)
+        // With no earlier import the owner's ceiling stands, so MagicPlan's, 5 cm higher, is only offered (decision 1578).
+        #expect(plan.ceiling == nil)
+        let ceiling = try #require(plan.conflicts.first { $0.value == .ceiling })
+        #expect(ceiling.keepsOld && abs(ceiling.new - ceiling.old - 0.05) < 1e-9)
         #expect(plan.walls.contains { if case .split = $0 { true } else { false } })
         #expect(plan.walls.contains { if case .moved(_, let by) = $0 { abs(by - 0.04) < 1e-6 } else { false } })
         #expect(plan.openings.contains(.added(openingID: "door-2", kind: .door, needsSwing: true)))
