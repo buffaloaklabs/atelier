@@ -146,5 +146,21 @@
             #expect(CanvasKeys.stands(.option) && CanvasKeys.stands([.option, .shift]))
             #expect(!CanvasKeys.stands(.command) && !CanvasKeys.stands([]))
         }
+
+        @Test func theLaunchOptionsParse() throws {
+            let options = try StudioLaunchOptions.parse([
+                "app", "--fixture-house", "/tmp/house", "--room", "living-rect", "--layout", "good", "--stand",
+                "plant-1=coffee-table-1", "--stand", "side-table-1=floor",
+            ])
+            #expect(options.stands.map(\.itemID) == ["plant-1", "side-table-1"])
+            #expect(options.stands.map(\.supportID) == ["coffee-table-1", nil])
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--stand", "plant-1")) {
+                try StudioLaunchOptions.parse(["app", "--stand", "plant-1"])
+            }
+            #expect(try StudioLaunchOptions.parse(["app", "--drag", "plant-1@1.8,3.2", "--option-key"]).holdsOption)
+            #expect(throws: StudioLaunchOptions.ParseError.self) {
+                try StudioLaunchOptions.parse(["app", "--option-key"])
+            }
+        }
     }
 #endif
