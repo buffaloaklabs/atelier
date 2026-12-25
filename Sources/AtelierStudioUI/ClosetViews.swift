@@ -169,7 +169,7 @@
             }
         }
 
-        /// A recognized closet reads "Closet · …"; another room its doors open into, by its name.
+        /// A recognized closet reads as `foundRow` has it; another room its doors open into, by its name.
         static func label(_ proposal: ClosetProposal, in record: ImportRecord, parent: Room) -> String {
             guard !proposal.recognized, record.rooms.indices.contains(proposal.foundIndex) else {
                 return ClosetText.foundRow(proposal, in: parent)

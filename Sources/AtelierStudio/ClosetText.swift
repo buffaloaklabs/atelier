@@ -22,9 +22,13 @@ public enum ClosetText {
         "\(size(closet, in: room)) · through \(closet.openingIDs.joined(separator: ", "))"
     }
 
-    /// A proposal under the found room it opens from: "Closet · 9′ 10″ × 6′ 6½″ · through door-6, door-7".
+    /// A proposal under the found room it opens from: "Linen Closet · 9′ 10″ × 6′ 6½″ · through door-6, door-7", or
+    /// "Closet: Walk-in · …" for a name that does not say it is one.
     public static func foundRow(_ proposal: ClosetProposal, in parent: Room) -> String {
-        "Closet · \(detail(proposal.closet, in: parent))"
+        let name = proposal.closet.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let title =
+            name.isEmpty ? "Closet" : name.localizedCaseInsensitiveContains("closet") ? name : "Closet: \(name)"
+        return "\(title) · \(detail(proposal.closet, in: parent))"
     }
 
     /// "Closet of Made-up Hall".
