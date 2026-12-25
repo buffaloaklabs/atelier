@@ -127,6 +127,8 @@ public struct RoomUpdatePlan: Sendable {
         case moved(openingID: String, by: Double)
         case resized(openingID: String, from: Double, to: Double)
         case added(openingID: String, kind: Opening.Kind, needsSwing: Bool)
+        /// An added opening as tall as MagicPlan's ceiling, cut to the owner's lower one (decision 1577).
+        case cut(openingID: String, from: Double, to: Double)
         /// `why` says why one the owner added by hand could not be kept (decision 1459).
         case removed(openingID: String, kind: Opening.Kind, why: String? = nil)
         case kindChanged(openingID: String, from: Opening.Kind, to: Opening.Kind)
@@ -450,8 +452,16 @@ public struct RoomUpdatePlan: Sendable {
             room.openings[index] = opening
         }
         for id in correspondence.addedOpenings {
-            guard let opening = room.opening(id) else { continue }
+            guard let index = room.openings.firstIndex(where: { $0.id == id }) else { continue }
+            let opening = room.openings[index]
             openingChanges.append(.added(openingID: id, kind: opening.kind, needsSwing: opening.isDoor))
+            // One MagicPlan draws up to its ceiling stops at the owner's when that is lower (decision 1577), but a
+            // window may rise to the room's highest point.
+            let top = opening.sillHeight + opening.height
+            let limit = opening.kind == .window ? max(ceilingValue, old.ceilingPeakHeight ?? 0) : ceilingValue
+            guard abs(top - newCeiling) <= sameValue, top > limit, opening.sillHeight < ceilingValue else { continue }
+            room.openings[index].height = ceilingValue - opening.sillHeight
+            openingChanges.append(.cut(openingID: id, from: opening.height, to: room.openings[index].height))
         }
         // Those the owner added by hand, which no plan has (decision 1459).
         let handAdded = HandAddedOpenings.keep(

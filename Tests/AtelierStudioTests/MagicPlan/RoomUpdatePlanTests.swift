@@ -240,6 +240,62 @@ struct RoomUpdatePlanTests {
         #expect(taking.ceiling?.new == taking.room.ceilingHeight && taking.ceiling?.old == setup.old.ceilingHeight)
     }
 
+    // MARK: A full-height opening under the owner's ceiling (decision 1577)
+
+    /// A room whose ceiling the owner lowered to 2.39 m, MagicPlan's 2.44 m at both imports, and a newer plan with one
+    /// more opening of `kind`, `height` tall from `sill`, on a free stretch of its first wall.
+    private func addedOpening(
+        _ kind: Opening.Kind, sill: Double = 0, height: Double, peak: Double? = nil
+    ) throws -> RoomUpdatePlan {
+        var old = try PartitionSample.room()
+        old.ceilingHeight = 2.39
+        for index in old.walls.indices { old.walls[index].height = 2.39 }
+        old.ceilingPeakHeight = peak
+        var new = try PartitionSample.room()
+        new.ceilingHeight = 2.44
+        for index in new.walls.indices { new.walls[index].height = 2.44 }
+        let previous = new
+        let wall = try #require(new.walls.first { $0.length > 3.9 && $0.length < 4.1 })
+        new.openings = [
+            Opening(
+                id: "\(kind.rawValue)-1", kind: kind, wallID: wall.id, offset: 1, width: 1.2, sillHeight: sill,
+                height: height)
+        ]
+        return closetPlan(old, from: try new.validated(), previous: previous)
+    }
+
+    @Test func aNewFullHeightOpeningStopsAtTheOwnersCeiling() throws {
+        let plan = try addedOpening(.passage, height: 2.44)
+        #expect(plan.issues.isEmpty, "\(plan.issues)")
+        #expect(plan.conflicts.isEmpty && plan.room.ceilingHeight == 2.39)
+        #expect(abs(try #require(plan.room.opening("passage-1")).height - 2.39) < 1e-9)
+        #expect(
+            RoomUpdateText.openings(plan) == [
+                "passage-1 added", "passage-1 cut from 8′ 0″ to 7′ 10″ tall to fit under the ceiling",
+            ])
+    }
+
+    @Test func aNewWindowUpToTheCeilingKeepsItsSill() throws {
+        let plan = try addedOpening(.window, sill: 0.9, height: 1.54)
+        #expect(plan.issues.isEmpty, "\(plan.issues)")
+        let window = try #require(plan.room.opening("window-1"))
+        #expect(abs(window.sillHeight - 0.9) < 1e-9 && abs(window.height - 1.49) < 1e-9)
+    }
+
+    /// A window may rise to a vaulted room's highest point; a passage stops at the walls.
+    @Test func onlyWhatTheRoomCannotHoldIsCut() throws {
+        let window = try addedOpening(.window, sill: 0.9, height: 1.54, peak: 3)
+        #expect(window.issues.isEmpty && window.room.opening("window-1")?.height == 1.54)
+        #expect(window.room.ceilingPeakHeight == 3)
+        let passage = try addedOpening(.passage, height: 2.44, peak: 3)
+        #expect(passage.issues.isEmpty, "\(passage.issues)")
+        #expect(abs(try #require(passage.room.opening("passage-1")).height - 2.39) < 1e-9)
+        // One the owner's ceiling holds is as MagicPlan has it.
+        let low = try addedOpening(.passage, height: 2.1)
+        #expect(low.room.opening("passage-1")?.height == 2.1)
+        #expect(RoomUpdateText.openings(low) == ["passage-1 added"])
+    }
+
     @Test func anUnmeasuredSillTakesMagicPlansQuietly() throws {
         var setup = try setUp()
         let window = try westWindow(setup.old)
