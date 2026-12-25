@@ -184,9 +184,9 @@ public struct SuggestionProduct: Codable, Sendable, Equatable, Identifiable {
     /// Removes the source entries `drop` names, with what the index keeps of each (decisions 1585 and 1590): its
     /// variant, the prices seen on pages no entry left has, and its source's evidence when the source has no other
     /// entry. When the first goes, the product shows the next entry's name, size, page and affiliate address, from its
-    /// variant, and no photo: `photoURL` is the first record's own, and the record that becomes first sets its own when it is next
-    /// indexed (decision 1018). The maker, category, kind and identifiers are kept once for the product and not per
-    /// entry, so they stay until then, as every field does for a product indexed before variants were kept.
+    /// variant, and no photo: `photoURL` is the first record's own, and the record that becomes first sets its own when
+    /// it is next indexed (decision 1018). The maker, category, kind and identifiers are kept once for the product and
+    /// not per entry, so they stay until then, as every field does for a product indexed before variants were kept.
     public mutating func removeSources(where drop: (ProductSourceRef) -> Bool) {
         let gone = sources.filter(drop)
         guard !gone.isEmpty else { return }
