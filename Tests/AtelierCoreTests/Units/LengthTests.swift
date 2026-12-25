@@ -39,13 +39,25 @@ struct LengthTests {
         ("8′ 6½″", 2.6035),
         ("30 in", 0.762),
         ("1200mm", 1.2),
+        ("8¼″", 0.20955),
+        ("8′ 6¾″", 2.60985),
+        ("6⅓ in", 0.0254 * 19 / 3),
+        ("⅔ ft", 0.3048 * 2 / 3),
+        ("⅛″", 0.0254 / 8),
+        ("1⅜″", 0.034925),
+        ("⅝ in", 0.015875),
+        ("2⅞″", 0.073025),
+        ("8 ½″", 0.2159),
+        ("8 ¼ inches", 0.20955),
     ])
     func parseAcceptsCommonForms(text: String, meters: Double) throws {
         let parsed = try #require(Length.parse(text))
         #expect(isClose(parsed, meters, within: 1e-9))
     }
 
-    @Test(arguments: ["", "eight feet", "8", "2m 30cm", "6\" 8'", "8' 6\" 3\"", "1.2.3m", "-2m"])
+    @Test(arguments: [
+        "", "eight feet", "8", "2m 30cm", "6\" 8'", "8' 6\" 3\"", "1.2.3m", "-2m", "8½¼″", "8 ½ ¼″", "8.5 ½″", "¼",
+    ])
     func parseRejectsMalformedText(text: String) {
         #expect(Length.parse(text) == nil)
     }
