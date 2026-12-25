@@ -40,6 +40,8 @@
                 }
             }
             .formStyle(.grouped)
+            // A grouped form draws its fields with no box, so they do not look like fields.
+            .textFieldStyle(.roundedBorder)
             .frame(width: 560)
             .onAppear { model.reload() }
             // Update…'s review (decision 1033), a sheet over the pane: what changed, then one question.

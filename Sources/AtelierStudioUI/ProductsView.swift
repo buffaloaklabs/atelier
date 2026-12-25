@@ -119,6 +119,10 @@
                     Text(line).font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if let problem = state.choiceProblem {
+                    Text(problem).font(.caption).foregroundStyle(colors.hard)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 // With no plan the problem stands in the rows' place.
                 if state.plan != nil, let problem = state.problem {
                     Text(problem).font(.caption).foregroundStyle(colors.hard)

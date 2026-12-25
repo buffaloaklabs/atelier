@@ -78,16 +78,14 @@ public enum SuggestionNormalizer {
             product.removeSources { $0.source == source && !listed.contains($0.itemID) }
             return product.sources.isEmpty ? nil : product
         }
+        var places = Places(products)
         for record in records {
             let ref = ProductSourceRef(source: source, itemID: record.itemID)
             let id = productID(source: source, itemID: record.itemID)
-            let index =
-                products.firstIndex { $0.sources.contains(ref) }
-                ?? products.firstIndex { $0.id == id || $0.aliases.contains(id) }
-                ?? products.firstIndex { ProductIdentifier.sameProduct($0.identifiers, record.identifiers) }
-            guard let index else {
+            guard let index = places.index(of: ref, id: id, identifiers: record.identifiers, in: products) else {
                 var made = newProduct(record, id: id, seenAt: seenAt)
                 applying(stamp, to: &made, ref: ref)
+                places.add(made, at: products.count)
                 products.append(made)
                 continue
             }
@@ -122,9 +120,56 @@ public enum SuggestionNormalizer {
             if product.variants != nil { upsertVariant(record, ref: ref, into: &product) }
             for (field, value) in record.evidence { product.evidence["\(source).\(field)"] = value }
             applying(stamp, to: &product, ref: ref)
+            // Only what this record brought is new to the lookup.
+            places.add(entry: ref, at: index)
+            places.add(id: id, at: index)
+            places.add(identifiers: record.identifiers, at: index)
             products[index] = product
         }
         return products
+    }
+
+    /// Where each product stands in a list, by what a record finds it by: the same product a search of the list from
+    /// its start finds, without one search per record (decision 1763).
+    private struct Places {
+        private var byEntry: [ProductSourceRef: Int] = [:]
+        private var byID: [String: Int] = [:]
+        /// Every product with a strong identifier: two may share one and conflict in another.
+        private var byIdentifier: [ProductIdentifier: Set<Int>] = [:]
+
+        init(_ products: [SuggestionProduct]) {
+            for (index, product) in products.enumerated() { add(product, at: index) }
+        }
+
+        mutating func add(_ product: SuggestionProduct, at index: Int) {
+            for entry in product.sources { add(entry: entry, at: index) }
+            add(id: product.id, at: index)
+            for alias in product.aliases { add(id: alias, at: index) }
+            add(identifiers: product.identifiers, at: index)
+        }
+
+        mutating func add(entry: ProductSourceRef, at index: Int) {
+            byEntry[entry] = min(byEntry[entry] ?? index, index)
+        }
+
+        mutating func add(id: String, at index: Int) { byID[id] = min(byID[id] ?? index, index) }
+
+        mutating func add(identifiers: [ProductIdentifier], at index: Int) {
+            for identifier in identifiers where identifier.isStrong {
+                byIdentifier[identifier, default: []].insert(index)
+            }
+        }
+
+        /// The first product listing `entry`, else the first of that ID or alias, else the first `sameProduct` finds.
+        func index(
+            of entry: ProductSourceRef, id: String, identifiers: [ProductIdentifier], in products: [SuggestionProduct]
+        ) -> Int? {
+            if let index = byEntry[entry] ?? byID[id] { return index }
+            let sharing = identifiers.filter(\.isStrong).reduce(into: Set<Int>()) {
+                $0.formUnion(byIdentifier[$1] ?? [])
+            }
+            return sharing.sorted().first { ProductIdentifier.sameProduct(products[$0].identifiers, identifiers) }
+        }
     }
 
     /// The variant of `product`'s first entry, from the fields it shows, which are that entry's.

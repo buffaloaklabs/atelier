@@ -339,6 +339,7 @@ package struct PlanPainter {
             let halo = halo(of: element)
             let monospaced = scene.look == .blueprint
             let haloWidth = theme.textHalo * scene.textScale
+            drawPlate(under: element, in: context)
             context.withCGContext { cg in
                 PlanPainter.drawText(
                     lines, at: position, anchor: anchor, fontSize: fontSize, bold: bold, color: color, halo: halo,
@@ -349,6 +350,7 @@ package struct PlanPainter {
             let halo = halo(of: element)
             let monospaced = scene.look == .blueprint
             let haloWidth = theme.textHalo * scene.textScale
+            drawPlate(under: element, in: context)
             context.withCGContext { cg in
                 // Turned a quarter turn counterclockwise on the page about its position (decision 408).
                 cg.translateBy(x: position.x, y: position.y)
@@ -376,6 +378,58 @@ package struct PlanPainter {
         drawing.draw(
             Image(decorative: rug.image, scale: 1).interpolation(.medium),
             in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    }
+
+    /// Fills a text's plate, when it has one, in the color of its halo.
+    private func drawPlate(under element: PlanScene.Element, in context: GraphicsContext) {
+        guard let plate = plate(under: element), let color = halo(of: element) else { return }
+        let rect = CGRect(
+            x: plate.minX, y: plate.minY, width: plate.maxX - plate.minX, height: plate.maxY - plate.minY)
+        context.fill(
+            Path(roundedRect: rect, cornerRadius: 2 * scene.textScale), with: .color(PlanPainter.color(color)))
+    }
+
+    /// The box filled behind a text that stands over a rug's drawn image, in scene units; `nil` for any other text. A
+    /// halo alone, a thin outline around each letter, does not set text apart from a dark or busy image (decision
+    /// 1760). Text on an item stands on that item's own fill, and a tag's on its box.
+    func plate(under element: PlanScene.Element) -> PlanScene.Rect? {
+        guard !rugImages.isEmpty, let halo = element.halo, halo != .none else { return nil }
+        let text: PlanScene.Rect
+        switch element.shape {
+        case .text(let lines, let position, let anchor, let fontSize, _):
+            text = PlanScene.textBox(
+                lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: scene.look == .blueprint)
+        case .verticalText(let lines, let position, let anchor, let fontSize, _):
+            text = PlanScene.verticalTextBox(
+                lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: scene.look == .blueprint)
+        default: return nil
+        }
+        return isOverImage(text, of: element) ? text.expanded(by: theme.textHalo * scene.textScale / 2) : nil
+    }
+
+    /// Whether any of `box`, `element`'s text, stands over a rug's drawn image and not over an item on the rug, each
+    /// where the drag has it.
+    private func isOverImage(_ box: PlanScene.Rect, of element: PlanScene.Element) -> Bool {
+        let moved = dragOffset(for: element) ?? .zero
+        /// The part of an outline in the text's box, both in the text's own place.
+        func part(of other: PlanScene.Element) -> CGPath? {
+            guard case .polygon(let outline) = other.shape else { return nil }
+            let offset = dragOffset(for: other) ?? .zero
+            let (dx, dy) = (offset.width - moved.width, offset.height - moved.height)
+            let placed = outline.map { PlanScene.Point(x: $0.x + dx, y: $0.y + dy) }
+            guard PlanPainter.bounds(.polygon(placed))?.intersects(box) == true else { return nil }
+            let rect = CGRect(x: box.minX, y: box.minY, width: box.maxX - box.minX, height: box.maxY - box.minY)
+            return PlanPainter.lines(placed, closed: true).cgPath.intersection(CGPath(rect: rect, transform: nil))
+        }
+        let images = scene.elements.filter { $0.style == .rug && $0.subject.map { rugImages[$0] != nil } == true }
+            .compactMap(part)
+        guard !images.isEmpty else { return false }
+        let items = scene.elements.filter { $0.style == .item }.compactMap(part)
+        return images.contains { image in
+            let seen = items.reduce(image) { $0.subtracting($1) }.boundingBoxOfPath
+            // A sliver along an item's edge is no reason for a plate.
+            return !seen.isNull && min(seen.width, seen.height) > 1
+        }
     }
 
     /// A text's halo: the surface beneath, or the selection's fill on a selected item (decision 411).

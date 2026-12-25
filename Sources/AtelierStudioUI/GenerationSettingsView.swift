@@ -274,6 +274,8 @@
                 }
             }
             .formStyle(.grouped)
+            // A grouped form draws its fields with no box, so they do not look like fields.
+            .textFieldStyle(.roundedBorder)
             .frame(width: 460)
             .task {
                 do throws(GenerationSettingsError) {

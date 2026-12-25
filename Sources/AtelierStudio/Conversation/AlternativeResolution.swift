@@ -19,8 +19,9 @@ enum AlternativeResolution {
     /// `alternativeMinimumDifference` from `base` and from each other (`difference(_:_:of:room:)`), with at least one
     /// scoped item moved `alternativeMinimumMove` or turned `alternativeMinimumTurn` (`isRearranged`), each judged as
     /// `EditApplier` makes it from `base`. The solver is given `base`'s ignored findings, so a kept item's ignored
-    /// failure rules out no layout it finds (decision 1409). Each is `PoseOperations` for the scoped items, kept only when
-    /// `PoseOperations.matches` holds and every other item stands exactly as it did.
+    /// failure rules out no layout it finds (decision 1409), and a layout that makes an ignored finding worse is not
+    /// offered, by the measure repair and improve use (decision 1762). Each is `PoseOperations` for the scoped items,
+    /// kept only when `PoseOperations.matches` holds and every other item stands exactly as it did.
     ///
     /// `held` are items the request's direct edits placed: they are kept as they are, in scope or not.
     ///
@@ -35,7 +36,7 @@ enum AlternativeResolution {
         switch search {
         case .stopped: return .proposals([])
         case .nothingToArrange(let words): return .refusal(words)
-        case .found(let arrangements):
+        case .found(let arrangements, let worsened):
             let over = EditResolver.context(context, over: base)
             let made = proposals(
                 arrangements, after: [], title: ConversationText.anotherArrangement(scope),
@@ -43,7 +44,8 @@ enum AlternativeResolution {
             return made.isEmpty
                 ? .refusal(
                     ConversationText.noAlternative(
-                        scope, isValid: over.report.isValid, sessionIsValid: context.report.isValid))
+                        scope, isValid: over.report.isValid, sessionIsValid: context.report.isValid,
+                        worsening: worsened))
                 : .proposals(made)
         }
     }
@@ -76,13 +78,14 @@ enum AlternativeResolution {
             of: .zone(id: zoneID), in: changed, holding: held, context: context, shouldStop: shouldStop, solve: solve)
         {
         case .stopped: return .proposals([])
-        case .found(let arrangements):
+        case .found(let arrangements, let worsened):
             let made = proposals(
                 arrangements, after: [setPurpose], title: "\(title) and rearrange it", stepName: stepName,
                 requested: requested, in: over)
             if !made.isEmpty { return .proposals(made) }
             note = ConversationText.noArrangement(
-                .zone(id: zoneID), isValid: over.report.isValid, sessionIsValid: context.report.isValid)
+                .zone(id: zoneID), isValid: over.report.isValid, sessionIsValid: context.report.isValid,
+                worsening: worsened)
         case .nothingToArrange(let words): note = words
         }
         switch EditResolver.proposal(
@@ -126,8 +129,9 @@ enum AlternativeResolution {
     }
 
     private enum Search {
-        /// The arrangements that may be offered; none when the solver found no other.
-        case found([Arrangement])
+        /// The arrangements that may be offered, none when the solver found no other, and the rule of the first ignored
+        /// finding one that differed enough was turned down for making worse.
+        case found([Arrangement], worsening: RuleID?)
         /// Why the scope holds nothing the solver may place.
         case nothingToArrange(String)
         case stopped
@@ -176,6 +180,7 @@ enum AlternativeResolution {
         let order = derived.scopedItemIDs.filter { !seats.contains($0) } + seats
         let leastScore = ConversationConstants.alternativeScoreShare * PieceFit.plainScore(over.report)
         var found: [Arrangement] = []
+        var worsening: RuleID?
         var offered = [layout]
         for candidate in output.layouts where found.count < ConversationConstants.maximumAlternatives {
             if shouldStop() { return .stopped }
@@ -195,12 +200,17 @@ enum AlternativeResolution {
             else { continue }
             let report = RuleCatalog.standard.evaluate(
                 prepared: room, layout: applied, mode: .scores, profile: over.profile)
+            // Read before the validity: an ignored hard failure that got worse is what makes the layout fail.
+            if let worse = IgnoredFindings.worsened(before: over.report.ignores, after: report.ignores) {
+                worsening = worsening ?? worse.identity.ruleID
+                continue
+            }
             guard report.isValid, PieceFit.plainScore(report) >= leastScore - 1e-9 else { continue }
             offered.append(applied)
             let moved = derived.scopedItemIDs.filter { !PoseOperations.matches(applied, layout, itemIDs: [$0]) }
             found.append(Arrangement(operations: operations, movedItemIDs: moved))
         }
-        return .found(found)
+        return .found(found, worsening: worsening)
     }
 
     /// The items of `held` that rest on `scope`'s item, itself not held, in layout order: what keeps it in place.

@@ -19,6 +19,8 @@
             /// A size was kept while a build was under way: one more build follows it (decision 1232).
             var rebuildsForSizes = false
             var problem: String?
+            /// Why the last pin or dismissal could not be written, kept past the plan built after it (decision 1761).
+            var choiceProblem: String?
             var selectedRowID: String?
             /// The row the list scrolls to, for a screenshot of one below the first (decision 1235).
             var revealedRowID: String?
@@ -158,7 +160,7 @@
         /// Products as it opens on a layout: no plan yet, and the layout's own budget in the field.
         private func openingProductsState(room: String, variant: String, store: SuggestionStore) -> ProductsState {
             var state = ProductsState(roomSlug: room, variant: variant)
-            if let budget = try? store.roomBudget(for: productsLayoutKey(room: room, variant: variant)) {
+            if let budget = roomBudget(for: productsLayoutKey(room: room, variant: variant), in: store) {
                 state.roomBudgetText = SuggestionSheetText.budget(budget)
             }
             return state
@@ -217,11 +219,12 @@
         }
 
         /// Forgets the pins and the budgets of a deleted layout, or of every layout of a deleted room, off the main
-        /// actor; a file that cannot be written is left, and the deletion stands (decisions 1220, 1221 and 1485).
+        /// actor and after every choice asked for before; a file that cannot be written is left, and the deletion stands
+        /// (decisions 1220, 1221, 1485 and 1761).
         func forgetProductChoices(room: String, variant: String? = nil) async {
             guard let store = suggestionStore else { return }
             let house = house.url.lastPathComponent
-            await Task.detached(priority: .utility) {
+            await writeChoice(.other, in: store) { store in
                 store.forgetChoices(house: house, room: room, variant: variant)
             }.value
         }
@@ -256,7 +259,8 @@
         /// pins that no longer hold are deleted. A change cancels the build under way, and waits `productsEditDelay`
         /// before it reads anything, so a run of edits costs one build; the plan shown acts on nothing from the change
         /// on. A size read waits for the build under way, so sizes kept faster than plans build never keep every plan
-        /// from landing (decision 1232).
+        /// from landing (decision 1232). It reads the pins, budgets and dismissals once those asked for are written
+        /// (decision 1761).
         func rebuildProductPlan(after cause: ProductPlanRebuild = .change) {
             guard var state = products, let store = suggestionStore, let openRoom, let layout = session?.layout,
                 openRoom.slug == state.roomSlug, activeVariant == state.variant
@@ -276,11 +280,13 @@
                 room: openRoom.room, slug: openRoom.slug, variant: state.variant, layout: layout, store: store,
                 thumbnails: true)
             let sleep = cause == .change ? productsEditSleep : nil
+            let choices = choicesTask
             productsTask = Task.detached(priority: .userInitiated) { [weak self] in
                 if let sleep {
                     // Canceled by the next change, or by leaving Products.
                     guard (try? await sleep(StudioModel.productsEditDelay)) != nil else { return }
                 }
+                await choices?.value
                 let built: Result<ProductPlanBuild, SuggestionStoreError>
                 do throws(SuggestionStoreError) {
                     guard let build = try StudioModel.buildProductPlan(context) else { return }
@@ -344,40 +350,34 @@
             guard let store = suggestionStore, !build.plan.stalePins.isEmpty else { return }
             let pins = build.plan.stalePins
             let layout = productsLayoutKey(room: room, variant: variant)
-            let before = stalePinsTask
-            stalePinsTask = Task { [weak self] in
-                await before?.value
-                let result = await Task.detached(
-                    priority: .utility
-                ) { () -> Result<[String: String], SuggestionStoreError> in
-                    Result { () throws(SuggestionStoreError) in try store.removePins(pins, of: layout) }
-                }.value
-                guard let self else { return }
+            writeChoice(.other, in: store) { store throws(SuggestionStoreError) in
+                try store.removePins(pins, of: layout)
+            } then: { model, result in
                 switch result {
                 case .success(let removed):
                     // A notice that offers to read the layout again is not put away for this one.
-                    guard !removed.isEmpty, self.notice?.offersReload != true else { return }
-                    self.notice = Notice(
+                    guard !removed.isEmpty, model.notice?.offersReload != true else { return }
+                    model.notice = Notice(
                         message: removed.sorted { $0.key < $1.key }.map { itemID, productID in
                             ProductPlanText.pinRemoved(
                                 product: build.stalePinNames[productID] ?? productID, itemID: itemID,
                                 isListed: build.stalePinNames[productID] != nil)
                         }.joined(separator: " "))
                 case .failure(let error):
-                    if self.products?.roomSlug == room, self.products?.variant == variant {
-                        self.products?.problem = error.description
+                    if model.products?.roomSlug == room, model.products?.variant == variant {
+                        model.products?.problem = error.description
                     }
                 }
             }
         }
 
-        /// Waits until the plan's build ends, its wait after a change, the pins it deletes and a build started
-        /// meanwhile included; for tests and screenshots.
+        /// Waits until the plan's build ends, its wait after a change, the choices it waits for, the pins it deletes
+        /// and a build started meanwhile included; for tests and screenshots.
         func waitForProductPlan() async {
             while true {
                 let generation = productsGeneration
                 await productsTask?.value
-                await stalePinsTask?.value
+                await choicesTask?.value
                 if generation == productsGeneration { return }
             }
         }
@@ -537,6 +537,8 @@
             room slug: String, variant: String, from read: (room: PreparedRoom, source: ProductsSource)
         ) async -> ProductPlan? {
             guard let store = suggestionStore, !Task.isCancelled else { return nil }
+            await choicesTask?.value
+            guard !Task.isCancelled else { return nil }
             let context = productPlanContext(
                 room: read.room, slug: slug, variant: variant, layout: read.source.layout, store: store,
                 thumbnails: false)
@@ -612,18 +614,24 @@
         private func setPins(_ pins: [(itemID: String, productID: String?)]) {
             guard let state = products, let store = suggestionStore, let layout = session?.layout else { return }
             let kept = Set(layout.items.map(\.id))
-            do throws(SuggestionStoreError) {
+            let layoutKey = productsLayoutKey(room: state.roomSlug, variant: state.variant)
+            products?.choiceProblem = nil
+            writeChoice(.other, in: store) { store throws(SuggestionStoreError) in
                 for pin in pins {
-                    try store.setPin(
-                        pin.productID,
-                        for: productsItemKey(room: state.roomSlug, variant: state.variant, itemID: pin.itemID),
-                        keepingItems: kept)
+                    try store.setPin(pin.productID, for: layoutKey.item(pin.itemID), keepingItems: kept)
                 }
-            } catch {
-                products?.problem = error.description
-                return
+            } then: { model, result in
+                guard case .failure(let error) = result else { return }
+                model.productChoiceFailed(error, room: state.roomSlug, variant: state.variant)
             }
             rebuildProductPlan()
+        }
+
+        /// Says why a pin or a dismissal was not written, while Products shows the layout it was for. The plan built
+        /// after it reads the files as they are.
+        private func productChoiceFailed(_ error: SuggestionStoreError, room: String, variant: String) {
+            guard products?.roomSlug == room, products?.variant == variant else { return }
+            products?.choiceProblem = error.description
         }
 
         /// Not Interested: the product hidden under the layout's profile, as Suggest… dismisses, and the plan built
@@ -631,16 +639,23 @@
         func dismissProduct(_ productID: String) {
             guard let state = products, !state.awaitsPlan, let store = suggestionStore, let layout = session?.layout
             else { return }
-            let candidate = state.plan?.rows.lazy.flatMap { StudioModel.candidates(of: $0) }
-                .first { $0.product.id == productID }
+            let taste = state.plan?.rows.lazy.flatMap { StudioModel.candidates(of: $0) }
+                .first { $0.product.id == productID }.flatMap(dismissalEvent(of:))
             cancelSizeRead(productID)
-            do throws(SuggestionStoreError) {
-                try store.dismiss(productID: productID, profileID: productsProfile(for: layout)?.id)
-            } catch {
-                products?.problem = error.description
-                return
+            let profileID = productsProfile(for: layout)?.id
+            let date = Date()
+            products?.choiceProblem = nil
+            writeChoice(.dismissal(productID: productID, profileID: profileID), in: store) {
+                store throws(SuggestionStoreError) in
+                try store.dismiss(productID: productID, profileID: profileID, date: date)
+            } then: { model, result in
+                switch result {
+                case .success:
+                    if let taste { model.recordDismissal(taste) }
+                case .failure(let error):
+                    model.productChoiceFailed(error, room: state.roomSlug, variant: state.variant)
+                }
             }
-            if let candidate { recordDismissal(of: candidate) }
             rebuildProductPlan()
         }
 
@@ -809,12 +824,14 @@
                 products = state
                 return
             }
-            do throws(SuggestionStoreError) {
-                try store.setRoomBudget(budget, for: productsLayoutKey(room: state.roomSlug, variant: state.variant))
-            } catch {
-                state.budgetProblem = error.description
-                products = state
-                return
+            let key = productsLayoutKey(room: state.roomSlug, variant: state.variant)
+            writeChoice(.budget(budget, key: key.key), in: store) { store throws(SuggestionStoreError) in
+                try store.setRoomBudget(budget, for: key)
+            } then: { model, result in
+                guard case .failure(let error) = result, model.products?.roomSlug == key.room,
+                    model.products?.variant == key.variant, model.pendingBudget(key.key) == nil
+                else { return }
+                model.products?.budgetProblem = error.description
             }
             state.budgetProblem = nil
             products = state

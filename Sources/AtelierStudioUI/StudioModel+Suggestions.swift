@@ -55,6 +55,8 @@
             var isLoading = true
             var isChecking = false
             var problem: String?
+            /// Why the last dismissal could not be written; the product is listed again (decision 1761).
+            var choiceProblem: String?
         }
 
         /// A piece saved from a suggestion's import, offered for the item it was imported for (decision 873).
@@ -109,7 +111,7 @@
             let target = SuggestionTarget(roomSlug: openRoom.slug, variant: activeVariant, itemID: itemID)
             var state = SuggestionSheetState(target: target, item: item)
             setProfiles(of: &state, for: layout)
-            if let budget = try? store.budget(for: suggestionItemKey(target)) {
+            if let budget = budget(for: suggestionItemKey(target), in: store) {
                 state.budget = budget
                 state.budgetText = SuggestionSheetText.budget(budget)
             }
@@ -165,6 +167,8 @@
             let pieces = pieces
             let checker = pieceFitChecker
             let scripted = thumbnailBinding?.scripted ?? false
+            // Those whose write still waits are dismissed as much as the stored ones (decision 1761).
+            let pendingDismissals = pendingDismissals(profileID: query.profile?.id)
             suggestionTask = Task.detached(priority: .userInitiated) { [weak self] in
                 let read: Result<SuggestionList, SuggestionStoreError>
                 var annotations = SuggestionAnnotations()
@@ -175,7 +179,7 @@
                     let products = SuggestionSources.showable(
                         try store.products(), registry: registry, now: now, includeExpired: query.showExpired)
                     let judgments = try store.judgments()
-                    let dismissed = try store.dismissed(profileID: query.profile?.id)
+                    let dismissed = try store.dismissed(profileID: query.profile?.id).union(pendingDismissals)
                     let (pageSizes, pageSizesProblem) = store.pageSizesForMatching()
                     annotations.pageSizesProblem = pageSizesProblem
                     read = .success(
@@ -310,7 +314,8 @@
         }
 
         /// The budget typed into the sheet: dollars, written for the item, or cleared when empty; anything else is
-        /// refused with words and nothing changes.
+        /// refused with words and nothing changes. The list follows at once; the write waits its turn off the main actor
+        /// (decision 1761).
         func setSuggestionBudget(_ text: String) {
             guard var state = suggestionSheet, let store = suggestionStore else { return }
             state.budgetText = text
@@ -325,12 +330,18 @@
                 suggestionSheet = state
                 return
             }
-            do throws(SuggestionStoreError) {
-                try store.setBudget(budget, for: suggestionItemKey(state.target))
-            } catch {
-                state.budgetProblem = error.description
-                suggestionSheet = state
-                return
+            let key = suggestionItemKey(state.target)
+            let target = state.target
+            writeChoice(.budget(budget, key: key.key), in: store) { store throws(SuggestionStoreError) in
+                try store.setBudget(budget, for: key)
+            } then: { model, result in
+                // The list goes back to the budget that is kept, unless another was typed since.
+                guard case .failure(let error) = result, model.suggestionSheet?.target == target,
+                    model.pendingBudget(key.key) == nil
+                else { return }
+                model.suggestionSheet?.budget = model.budget(for: key, in: store)
+                model.suggestionSheet?.budgetProblem = error.description
+                model.refreshSuggestions()
             }
             state.budget = budget
             state.budgetProblem = nil
@@ -338,18 +349,30 @@
             refreshSuggestions()
         }
 
-        /// Not Interested: the product hidden under the layout's style, written to the index's feedback.
+        /// Not Interested: the product hidden under the layout's style at once, and written to the index's feedback off
+        /// the main actor (decision 1761).
         func dismissSuggestion(_ productID: String) {
             guard var state = suggestionSheet, let store = suggestionStore else { return }
             cancelSizeRead(productID)
-            do throws(SuggestionStoreError) {
-                try store.dismiss(productID: productID, profileID: state.profile?.id)
-            } catch {
-                state.problem = error.description
-                suggestionSheet = state
-                return
+            let profileID = state.profile?.id
+            let target = state.target
+            let date = Date()
+            let taste = (state.candidates + state.sizeUnknown).first { $0.product.id == productID }
+                .flatMap(dismissalEvent(of:))
+            state.choiceProblem = nil
+            writeChoice(.dismissal(productID: productID, profileID: profileID), in: store) {
+                store throws(SuggestionStoreError) in
+                try store.dismiss(productID: productID, profileID: profileID, date: date)
+            } then: { model, result in
+                switch result {
+                case .success:
+                    if let taste { model.recordDismissal(taste) }
+                case .failure(let error):
+                    guard model.suggestionSheet?.target == target else { return }
+                    model.suggestionSheet?.choiceProblem = error.description
+                    model.refreshSuggestions()
+                }
             }
-            recordDismissal(of: productID, in: state)
             if state.sizeUnknown.contains(where: { $0.product.id == productID }) {
                 state.sizeUnknown.removeAll { $0.product.id == productID }
                 state.hidden.sizeUnknown -= 1

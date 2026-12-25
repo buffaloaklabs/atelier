@@ -691,19 +691,18 @@
         // MARK: Products and pieces
 
         /// A suggested product dismissed: its kind, its maker and the profiles it was judged typical of.
-        func recordDismissal(of productID: String, in state: SuggestionSheetState) {
-            guard let candidate = (state.candidates + state.sizeUnknown).first(where: { $0.product.id == productID })
-            else { return }
-            recordDismissal(of: candidate)
+        func recordDismissal(_ event: TasteEvent) {
+            writeTaste { try $0.append(event) }
         }
 
-        /// As above, for a product dismissed in Suggest… or in Products (decision 1246).
-        func recordDismissal(of candidate: SuggestionCandidate) {
-            guard let kind = candidate.product.kind else { return }
+        /// What `recordDismissal(_:)` records once the dismissal is written, in the room open as it was chosen.
+        func dismissalEvent(of candidate: SuggestionCandidate) -> TasteEvent? {
+            guard let kind = candidate.product.kind else { return nil }
             let typical = (candidate.judgment?.verdicts ?? [:]).filter { $0.value == .typical }.keys.sorted()
-            recordTaste(
-                .suggestionDismissed(
-                    TasteEvent.Product(kind: kind, maker: candidate.product.maker, typicalOf: typical)))
+            return tastePlace(room: openRoom?.slug ?? "", type: openRoom?.room.room.roomType ?? .unspecified)
+                .event(
+                    .suggestionDismissed(
+                        TasteEvent.Product(kind: kind, maker: candidate.product.maker, typicalOf: typical)))
         }
 
         /// A suggested product's piece put on its item. Its styles are the piece's own, the owner's choice first, since

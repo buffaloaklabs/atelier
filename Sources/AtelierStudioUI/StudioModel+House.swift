@@ -27,8 +27,9 @@
                 || isWritingCoverings
         }
 
-        /// What the window is still writing into the house, in the words a quit says it with; `nil` for nothing. Opening
-        /// another house downloads and writes nothing, so it is not one (decision 1565).
+        /// What the window is still writing into the house, or of the owner's choices of products, in the words a quit
+        /// says it with; `nil` for nothing. Opening another house downloads and writes nothing, so it is not one
+        /// (decision 1565).
         var houseWriteUnderWay: String? {
             if queuedCommitCount > 0 || !pendingReleases.isEmpty { return "your last edit" }
             if isWritingFinishes { return "the room's finish" }
@@ -40,6 +41,8 @@
             if isCopyingHouse { return "the house's move" }
             if pieceSheet?.isSaving == true { return "the piece's changes" }
             if attachesUnderWay > 0 { return "the piece's model" }
+            // Not in the house but in the suggestion index's files, and as easily lost (decision 1761).
+            if !pendingChoices.isEmpty { return "your last choice of products" }
             return nil
         }
 

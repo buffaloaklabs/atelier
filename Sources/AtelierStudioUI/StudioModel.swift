@@ -902,8 +902,11 @@
         var products: ProductsState?
         @ObservationIgnored var productsTask: Task<Void, Never>?
         @ObservationIgnored var productsGeneration = 0
-        /// The deletion of pins that no longer hold, off the main actor (decision 1231).
-        @ObservationIgnored var stalePinsTask: Task<Void, Never>?
+        /// The owner's choices in Suggest… and Products not written yet, oldest first, and the last one's write
+        /// (`StudioModel+ProductChoices`, decision 1761).
+        @ObservationIgnored var pendingChoices: [PendingChoice] = []
+        @ObservationIgnored var choicesTask: Task<Void, Never>?
+        @ObservationIgnored var lastChoiceID = 0
         /// The index's products as last decoded, for Products' builds and the cards' alike; dropped once Products is
         /// closed and no card waits.
         @ObservationIgnored let productCache = SuggestionProductCache()

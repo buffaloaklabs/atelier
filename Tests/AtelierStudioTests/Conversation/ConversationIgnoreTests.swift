@@ -167,6 +167,81 @@ struct ConversationIgnoreTests {
         }
     }
 
+    /// `living-rect/good` with `rule`'s first finding ignored, and a solver that returns it with `item` moved to each of
+    /// `places`.
+    private func searching(
+        ignoring rule: RuleID, moving item: String, to places: [Vec2]
+    ) throws -> (context: EditResolverContext, solve: AlternativeResolution.Solve) {
+        let (room, plain) = try IgnoredFixture.livingRect("good")
+        var ignored = plain
+        ignored.ignoredFindings = [try IgnoredFixture.ignore(rule, in: room, plain, note: "private note")]
+        let index = try #require(ignored.items.firstIndex { $0.id == item })
+        let layouts = places.map { place in
+            var layout = ignored
+            layout.items[index].position = place
+            return ScoredLayout(
+                layout: layout, report: IgnoredFixture.report(room, layout), repairLog: [], droppedItemIDs: [],
+                preferencesMet: 0, preferencesTotal: 0)
+        }
+        return (
+            try context(room, ignored),
+            { input in
+                SolverOutput(
+                    layouts: layouts, unplaced: [], failedRelationships: [], roomProblem: nil, evaluations: 0,
+                    seed: input.seed)
+            }
+        )
+    }
+
+    /// A search offers no arrangement that makes an ignored finding worse, valid and near enough in score as it is, and
+    /// goes on to one that does not (decision 1762).
+    @Test func anArrangementThatMakesAnIgnoredFindingWorseIsNotOffered() async throws {
+        let clear = Vec2(x: 0.25, z: 4.6)
+        let (context, solve) = try searching(
+            ignoring: "primaryWalkway", moving: "plant-1", to: [Vec2(x: 1.4, z: 1.9), clear])
+        let made = try proposals(
+            await EditResolver.resolve(
+                [.tryAlternative(scope: .item(id: "plant-1"))], in: context, shouldStop: { false }, solve: solve))
+        #expect(made.map { $0.layout.item("plant-1")?.position } == [clear])
+    }
+
+    /// With every arrangement turned down for it, the answer says so and names the rule, and tells a later prompt
+    /// nothing of an ignore (decision 1762).
+    @Test func theAnswerSaysAnAcceptedProblemWouldGetWorse() async throws {
+        let (context, solve) = try searching(
+            ignoring: "primaryWalkway", moving: "plant-1", to: [Vec2(x: 1.4, z: 1.9)])
+        let answer = await EditResolver.resolve(
+            [.tryAlternative(scope: .item(id: "plant-1"))], in: context, shouldStop: { false }, solve: solve)
+        guard case .refusal(let words) = answer else {
+            Issue.record("Expected a refusal, got \(answer)")
+            return
+        }
+        let name = RuleCatalog.displayName(of: "primaryWalkway")
+        #expect(
+            words
+                == "I found no other arrangement of plant-1 that differs enough, scores within 5% of this one and keeps a "
+                + "problem you accepted from getting worse (\(name)). Ask again to try more.")
+        for hidden in ["private note", "ignore", "worse than", "it was "] {
+            #expect(!words.contains(hidden))
+        }
+    }
+
+    /// So with a zone's new purpose, which is then offered alone with the reason (decisions 1211 and 1762).
+    @Test func aNewPurposeAloneSaysAnAcceptedProblemWouldGetWorse() async throws {
+        let (context, solve) = try searching(
+            ignoring: "balance", moving: "reading-chair-1", to: [Vec2(x: 0.4, z: 1.65)])
+        let made = try proposals(
+            await EditResolver.resolve(
+                [.changeZoneIntent(zoneID: "reading", purpose: .work)], in: context, shouldStop: { false }, solve: solve
+            ))
+        #expect(made.count == 1)
+        #expect(made.first?.layout.item("reading-chair-1") == context.layout.item("reading-chair-1"))
+        #expect(
+            made.first?.notes.contains {
+                $0.contains("a problem you accepted from getting worse (\(RuleCatalog.displayName(of: "balance")))")
+            } == true)
+    }
+
     /// A removal asked for forgets the ignores that name the item, as every edit's does (decision 1404).
     @Test func removingTheItemForgetsItsIgnore() async throws {
         let (room, _, ignored) = try IgnoredFixture.ignoredSwing()
