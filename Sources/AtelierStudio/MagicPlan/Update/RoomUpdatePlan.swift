@@ -440,6 +440,11 @@ public struct RoomUpdatePlan: Sendable {
                         DroppedAnswer(what: "\(id)'s swing", why: "MagicPlan made it a \(opening.kind.rawValue)"))
                 }
             }
+            // Only a door has glass (decision 1580).
+            if previous.glazed != nil, !opening.isDoor {
+                dropped.append(
+                    DroppedAnswer(what: "\(id)'s glass", why: "MagicPlan made it a \(noun(opening.kind))"))
+            }
             if previous.origin != .inferred { opening.origin = previous.origin ?? opening.origin }
             opening.sillHeight = settle(
                 .sill(openingID: id), old: previous.sillHeight, new: opening.sillHeight, was: earlier?.sillHeight)

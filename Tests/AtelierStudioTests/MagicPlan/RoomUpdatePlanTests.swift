@@ -462,13 +462,30 @@ struct RoomUpdatePlanTests {
         let raw = try #require(
             setup.found.room.openings.firstIndex { $0.sourceUID == (try? door(setup.old))?.sourceUID })
         setup.found.room.openings[raw].kind = .passage
+        let index = try #require(setup.old.openings.firstIndex { $0.id == "door-1" })
+        setup.old.openings[index].glazed = true
         let plan = plan(setup, previous: previous)
+        #expect(plan.issues.isEmpty, "\(plan.issues)")
         #expect(try door(plan.room).kind == .passage)
+        // Its glass goes with the door, and is named (decision 1580).
+        #expect(plan.dropped.contains(DroppedAnswer(what: "door-1's glass", why: "MagicPlan made it a passage")))
         #expect(plan.openings.contains(.kindChanged(openingID: "door-1", from: .door, to: .passage)))
         // Without an earlier import to compare, the owner's door stands, and the difference is named.
         let kept = self.plan(setup)
         #expect(try door(kept.room).kind == .door)
         #expect(kept.carried.contains("door-1 as a door, though MagicPlan calls it a passage"))
+    }
+
+    @Test func aGlassDoorMagicPlanMadeAWindowIsNamed() throws {
+        var setup = try setUp()
+        let index = try #require(setup.old.openings.firstIndex { $0.id == "door-1" })
+        setup.old.openings[index].glazed = true
+        let uid = setup.old.openings[index].sourceUID
+        let raw = try #require(setup.found.room.openings.firstIndex { $0.sourceUID == uid })
+        setup.found.room.openings[raw].kind = .window
+        let plan = plan(setup)
+        #expect(try door(plan.room).kind == .window)
+        #expect(plan.dropped.contains(DroppedAnswer(what: "door-1's glass", why: "MagicPlan made it a window")))
     }
 
     @Test func aRoomThatWouldNotValidateSaysWhy() throws {
