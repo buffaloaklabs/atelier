@@ -211,6 +211,13 @@ public actor HeadsetLinkServer {
         continuation.yield(.listenerFailed(trouble))
     }
 
+    /// Tells the app the pairing listener failed, which ends the code shown. With the paired Mac's listener running the
+    /// headset can still be reached, and nothing tries the pairing listener again, so the trouble is taken back at once.
+    private func reportPairing(_ trouble: ListenerTrouble) {
+        report(trouble)
+        if sessionEpoch != nil { sayListening() }
+    }
+
     /// Takes back the trouble last reported, if any.
     private func sayListening() {
         guard reported != nil else { return }
@@ -234,7 +241,7 @@ public actor HeadsetLinkServer {
             gate.end()
             pairingEpoch = nil
             await pairingListener.stop()
-            report(Self.trouble(error))
+            reportPairing(Self.trouble(error))
             throw error
         }
         // A paired Mac's listener that is still down keeps its line.
@@ -353,13 +360,13 @@ public actor HeadsetLinkServer {
             // The code can no longer be reached: pairing ends, and a new code starts the listener again.
             guard epoch == pairingEpoch else { return }
             await lockListeners()
-            if epoch == pairingEpoch {
-                gate.end()
-                pairingTask?.task.cancel()
-                await stopPairingListener()
-            }
-            unlockListeners()
-            report(trouble)
+            defer { unlockListeners() }
+            // A code ended, replaced or used meanwhile has nothing left to fail.
+            guard epoch == pairingEpoch else { return }
+            gate.end()
+            pairingTask?.task.cancel()
+            await stopPairingListener()
+            reportPairing(trouble)
         }
     }
 

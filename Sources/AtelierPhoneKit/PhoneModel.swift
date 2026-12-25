@@ -270,14 +270,12 @@ public final class PhoneModel {
                 Result { try OpenRoom.read(house: house.url, slug: slug, variant: variant, absent: absent) }
             }.value
             guard !Task.isCancelled else { return }
-            opening = nil
+            defer { if !Task.isCancelled { opening = nil } }
             switch result {
             case .success(let read):
                 roomProblem = nil
                 layoutProblem = nil
-                open = read
-                fetchPictures(of: read)
-                if look == .room3D { drawScene() }
+                show(read)
             case .failure(let error):
                 guard let open, open.slug == slug else {
                     roomProblem = String(describing: error)
@@ -288,9 +286,20 @@ public final class PhoneModel {
                     layoutProblem =
                         error is NotArrived
                         ? NotArrived(what: variant).description : "\(variant) can’t be shown. \(error)"
+                    // The one shown meanwhile goes on following the Mac.
+                    let shown = await Task.detached {
+                        try? OpenRoom.read(house: house.url, slug: slug, variant: open.variant, absent: absent)
+                    }.value
+                    if let shown, !Task.isCancelled { show(shown) }
                 }
             }
         }
+    }
+
+    private func show(_ read: OpenRoom) {
+        open = read
+        fetchPictures(of: read)
+        if look == .room3D { drawScene() }
     }
 
     /// Brings the rugs' images, which the plan draws once they are here.

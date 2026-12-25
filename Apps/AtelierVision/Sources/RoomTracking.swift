@@ -66,15 +66,22 @@ final class RoomTracking {
             return
         }
         problem = nil
+        // An update already on its way when the room closes must not bring back a place `stop()` forgot.
         tasks = [
             Task { [weak self] in
-                for await update in planes.anchorUpdates { self?.plane(update, model: model) }
+                for await update in planes.anchorUpdates {
+                    guard !Task.isCancelled else { return }
+                    self?.plane(update, model: model)
+                }
             },
             Task { [weak self] in
                 for await update in reconstruction.anchorUpdates { await self?.mesh(update) }
             },
             Task { [weak self] in
-                for await update in world.anchorUpdates { self?.anchor(update, model: model) }
+                for await update in world.anchorUpdates {
+                    guard !Task.isCancelled else { return }
+                    self?.anchor(update, model: model)
+                }
             },
         ]
     }
@@ -146,8 +153,8 @@ final class RoomTracking {
         switch update.event {
         case .added, .updated:
             switch anchor.surfaceClassification {
-            // Not said yet, or not at the moment: the plane stays what it was.
-            case .notAvailable, .undetermined:
+            // ARKit does not name it, for now or for good: the plane stays what it was.
+            case .none:
                 return
             case .wall:
                 let points = AnchorPose.floorPoints(

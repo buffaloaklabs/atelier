@@ -308,7 +308,8 @@ struct PhoneModelTests {
         #expect(model.open?.variant == "good")
     }
 
-    /// Left alone, the choice is kept: the layout opens when it arrives and the line goes.
+    /// Left alone, the choice is kept: the layout opens when it arrives and the line goes. Until then the layout shown
+    /// follows the Mac's edits.
     @Test func aChosenLayoutOpensWhenItArrives() async throws {
         source.unreachable = ["no-lamps.json"]
         let model = model()
@@ -317,6 +318,15 @@ struct PhoneModelTests {
         await model.settle()
         model.select(variant: "no-lamps")
         await model.settle()
+        let store = try house.store(forRoom: "living-rect")
+        var edited = try store.layout(variant: "good")
+        edited.items.removeAll { $0.id == "armchair-1" }
+        try store.save(layout: edited, variant: "good")
+        source.onChange?()
+        await model.settle()
+        #expect(model.open?.variant == "good")
+        #expect(model.open?.layout.items.map(\.id) == edited.items.map(\.id))
+        #expect(model.layoutProblem != nil)
         source.unreachable = []
         source.onChange?()
         await model.settle()

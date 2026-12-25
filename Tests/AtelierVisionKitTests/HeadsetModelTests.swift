@@ -176,6 +176,24 @@ final class HeadsetModelTests {
         #expect(!model.isConnected)
     }
 
+    /// A pairing that fails while the paired Mac can still reach the headset is said by the pairing's own words alone
+    /// (decision 1625).
+    @Test func aFailedPairingBesideAPairedMacLeavesNoLine() async throws {
+        let model = model()
+        _ = try await paired(model)
+        network.refuseListenerStarts(1)
+        await model.pairWithAMac()
+        #expect(model.pairingMessage != nil)
+        #expect(try await eventually { model.networkLine == nil })
+        await model.pairWithAMac()
+        #expect(model.pairingCode != nil)
+        await network.failListeners(
+            kind: .pairing, advertID: identity.id, trouble: .serviceLost("DefunctConnection (made up)"))
+        #expect(try await eventually { model.pairingCode == nil })
+        #expect(model.pairingMessage?.contains("Pairing stopped") == true)
+        #expect(try await eventually { model.networkLine == nil })
+    }
+
     /// With no Mac paired nothing listens, so nothing can fail to (decision 1625).
     @Test func unpairingClearsTheNetworkLine() async throws {
         let model = model(restartDelays: [.seconds(600)])
