@@ -1,6 +1,10 @@
 import Foundation
 
 /// Fits vertical wall planes to a room anchor's wall-classified triangles.
+///
+/// Offsets are measured from the triangles' own middle, not the capture's origin: a triangle's normal is a degree or
+/// so off its wall's, and that error times the distance to the point offsets are measured from would split one wall
+/// into several when the capture started far from the room (decision 1685).
 enum MeshWallFitter {
     /// Triangles within this angle of each other…
     static let angleDegrees = 5.0
@@ -11,7 +15,7 @@ enum MeshWallFitter {
         guard let worldFromAnchor = Transform4(anchor.worldFromAnchor) else { return [] }
         struct Triangle {
             var normal: Vec2
-            var offset: Double
+            var centroid: Vec2
             var area: Double
             var points: [Point3]
         }
@@ -33,21 +37,25 @@ enum MeshWallFitter {
                 let normal = planPoint(n).normalized
                 let centroid = Vec2(x: (a.x + b.x + c.x) / 3, z: (a.z + b.z + c.z) / 3)
                 triangles.append(
-                    Triangle(normal: normal, offset: normal.dot(centroid), area: doubleArea / 2, points: [a, b, c]))
+                    Triangle(normal: normal, centroid: centroid, area: doubleArea / 2, points: [a, b, c]))
             }
         }
+
+        guard !triangles.isEmpty else { return [] }
+        let middle = triangles.reduce(Vec2.zero) { $0 + $1.centroid } * (1 / Double(triangles.count))
 
         // Group by normal and offset, largest triangles first, treating opposite normals as the same plane.
         let cosine = cos(angleDegrees * .pi / 180)
         var groups: [(normal: Vec2, offset: Double, area: Double, triangles: [Triangle])] = []
         for triangle in triangles.sorted(by: { $0.area > $1.area }) {
+            let ownOffset = triangle.normal.dot(triangle.centroid - middle)
             var matched = false
             for index in groups.indices {
                 let group = groups[index]
                 let alignment = group.normal.dot(triangle.normal)
                 guard abs(alignment) >= cosine else { continue }
                 let sign = alignment < 0 ? -1.0 : 1.0
-                let offset = triangle.offset * sign
+                let offset = ownOffset * sign
                 guard abs(offset - group.offset) <= offsetTolerance else { continue }
                 let total = group.area + triangle.area
                 groups[index].normal = (group.normal * group.area + triangle.normal * (sign * triangle.area)).normalized
@@ -58,7 +66,7 @@ enum MeshWallFitter {
                 break
             }
             if !matched {
-                groups.append((triangle.normal, triangle.offset, triangle.area, [triangle]))
+                groups.append((triangle.normal, ownOffset, triangle.area, [triangle]))
             }
         }
 
@@ -67,7 +75,7 @@ enum MeshWallFitter {
         var walls: [WallObservation] = []
         for (groupIndex, group) in groups.enumerated() where group.area >= 0.1 {
             let direction = Vec2(x: group.normal.z, z: -group.normal.x)
-            let base = group.normal * group.offset
+            let base = middle + group.normal * group.offset
             let spans = group.triangles.map { triangle -> (low: Double, high: Double, top: Double) in
                 let along = triangle.points.map { (planPoint($0) - base).dot(direction) }
                 return (along.min() ?? 0, along.max() ?? 0, triangle.points.map(\.y).max() ?? 0)
