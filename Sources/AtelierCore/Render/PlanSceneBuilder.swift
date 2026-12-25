@@ -1010,7 +1010,7 @@ struct SceneBuilder {
     }
 
     /// Places a label on the far side of a wall from the room, pushed away from the wall and slid along it until it
-    /// fits.
+    /// fits; at `lastResort`'s spot, already known to be clear, when it fits nowhere there.
     mutating func placeOutside(
         _ lines: [String],
         subject: String,
@@ -1019,7 +1019,8 @@ struct SceneBuilder {
         outward: Vec2,
         slides: [Double],
         offsets: [Double] = SceneBuilder.outsideOffsets,
-        style: PlanScene.StyleClass = .label
+        style: PlanScene.StyleClass = .label,
+        lastResort: () -> LabelPlacer.Candidate? = { nil }
     ) {
         var fallback: LabelPlacer.Candidate?
         for size in labelSizes {
@@ -1030,6 +1031,10 @@ struct SceneBuilder {
                 addLabel(chosen, subject: subject, style: style)
                 return
             }
+        }
+        if let last = lastResort() {
+            addLabel(last, subject: subject, style: style)
+            return
         }
         guard let fallback else { return }
         unplacedLabels.append(subject)
