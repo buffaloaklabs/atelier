@@ -302,7 +302,7 @@
         /// its first was drawn, still opens on that room (decision 1604).
         @Test func aNewRoomNeverOpensFromTheLastRoomsCamera() async throws {
             let view = SCNView(frame: NSRect(x: 0, y: 0, width: 200, height: 150))
-            let coordinator = RoomSceneCanvas.Coordinator()
+            let coordinator = RoomSceneCanvas.Coordinator(request: nil)
             let drawn = DrawnFiles()
             func show(_ room: (file: URL, key: StudioModel.Room3DRoomKey)) {
                 coordinator.show(
@@ -342,7 +342,7 @@
             await model.waitForRoom3D()
             let scene = try #require(model.room3D.scene)
             let view = SCNView(frame: NSRect(x: 0, y: 0, width: 200, height: 150))
-            let coordinator = RoomSceneCanvas.Coordinator()
+            let coordinator = RoomSceneCanvas.Coordinator(request: nil)
             coordinator.show(
                 scene, in: view, loading: { model.room3DLoadingFile = $0 }, drawn: { model.room3DDrawnFile = $0 },
                 failed: { model.room3DLoadFailed($0) })

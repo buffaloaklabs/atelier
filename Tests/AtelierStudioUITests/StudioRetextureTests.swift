@@ -444,7 +444,7 @@
 
         var service: String { base.service }
         func estimate(_ quality: GenerationOptions.TextureQuality) -> Money { base.estimate(quality) }
-        func checkUpload(_ model: URL) throws(GenerationError) { try base.checkUpload(model) }
+        func checkUpload(_ model: URL) async throws(GenerationError) { try await base.checkUpload(model) }
         func submit(_ request: RetextureRequest) async throws(GenerationError) -> SubmittedGeneration {
             started.open()
             await released.wait()
