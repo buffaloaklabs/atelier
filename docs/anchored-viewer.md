@@ -1,11 +1,11 @@
 # Checking the anchored viewer on Vision Pro
 
-These are the owner's steps for the first check of Drawing Room for Vision Pro on a real headset: the anchored
-viewer that the Mac sends rooms to (decisions 519 to 532), from step 16 the finishes it paints over the real room
-(decisions 840 to 848), and from step 23 the guide to placing the real furniture (decisions 1290 to 1305). No agent has
-installed the app or run it on a headset, so this check is the first time it runs. Follow the steps in order. Each says
-what a pass looks like and what to send back when it fails. Write down the exact words each device shows: the words are
-how a failure is traced.
+These are the owner's steps for checking Drawing Room for Vision Pro on a real headset: the anchored viewer that the
+Mac sends rooms to (decisions 519 to 532), from step 16 the finishes it paints over the real room (decisions 840 to
+848), and from step 23 the guide to placing the real furniture (decisions 1290 to 1305). The owner's first check, on
+2026-12-12, paired the two, sent a layout and aligned it to the room (decision 864). No check of the finishes or of
+the placing guide is recorded yet. Follow the steps in order. Each says what a pass looks like and what to send back
+when it fails. Write down the exact words each device shows: the words are how a failure is traced.
 
 You need the Mac and the Vision Pro on the same network, a tape measure, and a room you know: one whose plan is in a
 house in Drawing Room, ideally with one piece that has a model.
@@ -60,8 +60,8 @@ lost, being confirmed or waiting for its two corners, and after 10 seconds of lo
      now", say whether it goes away after allowing access and reopening the app.
 
 4. **Pair.** On the headset, choose Pair with a Mac. On the Mac, choose Send to Vision Pro, then Anchored in the room,
-   and type the code. Before the real code, type a wrong one once. Then, on a second pairing later or now, type five
-   wrong codes.
+   and type the code. Before the real code, type a wrong one once. Then, on a second pairing later or now (the
+   button then reads Pair with Another Mac), type five wrong codes.
    - Pass: the headset shows a six-digit code in large type. A wrong code makes the Mac say "That code did not match"
      and the headset name the tries left. Five wrong codes make the headset say "Too many wrong codes. Choose New
      Code to try again."; New Code shows a fresh code that works. The right code makes the headset say "Paired with
