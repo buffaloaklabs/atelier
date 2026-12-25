@@ -721,6 +721,77 @@
         }
       ]
     },
+    "FixedFeature" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "blocksFloor" : {
+          "type" : "boolean"
+        },
+        "bodyFinish" : {
+          "$ref" : "#/$defs/SurfaceFinish"
+        },
+        "counterFinish" : {
+          "$ref" : "#/$defs/SurfaceFinish"
+        },
+        "elevation" : {
+          "description" : "Meters, zero or more.",
+          "minimum" : 0,
+          "type" : "number"
+        },
+        "footprint" : {
+          "$ref" : "#/$defs/OrientedBox"
+        },
+        "height" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        },
+        "id" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "kind" : {
+          "enum" : [
+            "fireplace",
+            "radiator",
+            "builtIn",
+            "column",
+            "closet",
+            "vent",
+            "outlet",
+            "other",
+            "baseCabinet",
+            "wallCabinet",
+            "tallCabinet",
+            "island",
+            "shelving"
+          ],
+          "type" : "string"
+        },
+        "origin" : {
+          "description" : "Where the element came from: detected by the capture, inferred by the extractor, or annotated (entered or confirmed) by a person. Absent when unknown. Nothing that measures reads it.",
+          "enum" : [
+            "detected",
+            "inferred",
+            "annotated"
+          ],
+          "type" : "string"
+        },
+        "sourceUID" : {
+          "description" : "The source's own ID for the feature.",
+          "pattern" : "\\S",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "blocksFloor",
+        "footprint",
+        "height",
+        "id",
+        "kind"
+      ],
+      "type" : "object"
+    },
     "IgnoredFinding" : {
       "additionalProperties" : false,
       "description" : "A finding the owner chose to ignore in this layout, and what it was when they did.",
@@ -1010,6 +1081,38 @@
       "required" : [
         "openingID",
         "sourceUID"
+      ],
+      "type" : "object"
+    },
+    "OrientedBox" : {
+      "additionalProperties" : false,
+      "description" : "A footprint: width along local x, depth along local z, front facing local +z.",
+      "properties" : {
+        "center" : {
+          "$ref" : "#/$defs/Vec2"
+        },
+        "depth" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        },
+        "width" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        },
+        "yawDegrees" : {
+          "description" : "Degrees counterclockwise as seen from above, in [0, 360).",
+          "exclusiveMaximum" : 360,
+          "minimum" : 0,
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "center",
+        "depth",
+        "width",
+        "yawDegrees"
       ],
       "type" : "object"
     },
@@ -1565,6 +1668,56 @@
             "body",
             "counter",
             "featureIDs",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "features" : {
+              "items" : {
+                "$ref" : "#/$defs/FixedFeature"
+              },
+              "minItems" : 1,
+              "type" : "array"
+            },
+            "type" : {
+              "const" : "setFixedFeatures"
+            }
+          },
+          "required" : [
+            "features",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "featureIDs" : {
+              "items" : {
+                "pattern" : "^\\S+$",
+                "type" : "string"
+              },
+              "minItems" : 1,
+              "type" : "array"
+            },
+            "sourceUIDs" : {
+              "additionalProperties" : true,
+              "description" : "A feature's ID to the source's own ID for it, a string.",
+              "properties" : {
+
+              },
+              "type" : "object"
+            },
+            "type" : {
+              "const" : "removeFixedFeatures"
+            }
+          },
+          "required" : [
+            "featureIDs",
+            "sourceUIDs",
             "type"
           ],
           "type" : "object"

@@ -952,6 +952,17 @@ extension RoomAnswer: SchemaDescribed {
                     "featureIDs": .array(items: .identifier, minItems: 1), "body": FinishChange.reference,
                     "counter": FinishChange.reference,
                 ]),
+            // Fixed features added, changed or taken out by hand (decision 1725).
+            .tagged(
+                Tag.setFixedFeatures.rawValue, ["features": .array(items: FixedFeature.reference, minItems: 1)]),
+            .tagged(
+                Tag.removeFixedFeatures.rawValue,
+                [
+                    "featureIDs": .array(items: .identifier, minItems: 1),
+                    "sourceUIDs": .object(
+                        properties: [:], required: [], additionalProperties: true,
+                        description: "A feature's ID to the source's own ID for it, a string."),
+                ]),
         ])
     }
 }
