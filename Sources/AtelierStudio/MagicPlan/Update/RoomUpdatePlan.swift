@@ -127,7 +127,7 @@ public struct RoomUpdatePlan: Sendable {
         case moved(openingID: String, by: Double)
         case resized(openingID: String, from: Double, to: Double)
         case added(openingID: String, kind: Opening.Kind, needsSwing: Bool)
-        /// An added opening as tall as MagicPlan's ceiling, cut to the owner's lower one (decision 1577).
+        /// An opening MagicPlan draws up to its ceiling, `from` tall, cut to fit under the room's (decision 1577).
         case cut(openingID: String, from: Double, to: Double)
         /// `why` says why one the owner added by hand could not be kept (decision 1459).
         case removed(openingID: String, kind: Opening.Kind, why: String? = nil)
@@ -400,6 +400,17 @@ public struct RoomUpdatePlan: Sendable {
 
         // Openings.
         var openingChanges: [OpeningChange] = []
+        /// Cuts `opening`, whose height is MagicPlan's, to the settled ceiling when MagicPlan draws it up to its own, from
+        /// `sill`, and validation would refuse it (decision 1577). A window may rise to the room's highest point.
+        func cutToCeiling(_ opening: inout Opening, magicPlansSill sill: Double) {
+            let height = opening.height
+            let limit = opening.kind == .window ? max(ceilingValue, old.ceilingPeakHeight ?? 0) : ceilingValue
+            guard abs(sill + height - newCeiling) <= sameValue, opening.sillHeight + height > limit + 1e-6,
+                opening.sillHeight < ceilingValue
+            else { return }
+            opening.height = ceilingValue - opening.sillHeight
+            openingChanges.append(.cut(openingID: opening.id, from: height, to: opening.height))
+        }
         for index in room.openings.indices {
             let id = room.openings[index].id
             guard let previous = old.opening(id) else { continue }
@@ -446,10 +457,15 @@ public struct RoomUpdatePlan: Sendable {
                     DroppedAnswer(what: "\(id)'s glass", why: "MagicPlan made it a \(noun(opening.kind))"))
             }
             if previous.origin != .inferred { opening.origin = previous.origin ?? opening.origin }
+            let magicPlans = (sill: opening.sillHeight, height: opening.height)
             opening.sillHeight = settle(
                 .sill(openingID: id), old: previous.sillHeight, new: opening.sillHeight, was: earlier?.sillHeight)
             opening.height = settle(
                 .height(openingID: id), old: previous.height, new: opening.height, was: earlier?.height)
+            // Never a height of the owner's that stands.
+            if opening.height == magicPlans.height, abs(previous.height - magicPlans.height) > sameValue {
+                cutToCeiling(&opening, magicPlansSill: magicPlans.sill)
+            }
             if let before = previous.segment(in: old), let after = opening.segment(in: room) {
                 let distance = before.midpoint.distance(to: after.midpoint)
                 if distance > unchanged { openingChanges.append(.moved(openingID: id, by: distance)) }
@@ -463,13 +479,7 @@ public struct RoomUpdatePlan: Sendable {
             guard let index = room.openings.firstIndex(where: { $0.id == id }) else { continue }
             let opening = room.openings[index]
             openingChanges.append(.added(openingID: id, kind: opening.kind, needsSwing: opening.isDoor))
-            // One MagicPlan draws up to its ceiling stops at the owner's when that is lower (decision 1577), but a
-            // window may rise to the room's highest point.
-            let top = opening.sillHeight + opening.height
-            let limit = opening.kind == .window ? max(ceilingValue, old.ceilingPeakHeight ?? 0) : ceilingValue
-            guard abs(top - newCeiling) <= sameValue, top > limit, opening.sillHeight < ceilingValue else { continue }
-            room.openings[index].height = ceilingValue - opening.sillHeight
-            openingChanges.append(.cut(openingID: id, from: opening.height, to: room.openings[index].height))
+            cutToCeiling(&room.openings[index], magicPlansSill: opening.sillHeight)
         }
         // Those the owner added by hand, which no plan has (decision 1459).
         let handAdded = HandAddedOpenings.keep(

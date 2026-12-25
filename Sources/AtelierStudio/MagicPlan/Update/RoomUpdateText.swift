@@ -179,8 +179,8 @@ public enum RoomUpdateText {
                 "\(id) \(Length.feetAndInches(from)) → \(Length.feetAndInches(to)) wide"
             case .added(let id, _, let needsSwing): "\(id) added" + (needsSwing ? " (needs its swing)" : "")
             case .cut(let id, let from, let to):
-                "\(id) cut from \(Length.feetAndInches(from)) to \(Length.feetAndInches(to)) tall to fit under the "
-                    + "ceiling"
+                "\(id) is \(Length.feetAndInches(to)) tall: MagicPlan's \(Length.feetAndInches(from)) is cut to fit under "
+                    + "the ceiling"
             case .removed(let id, _, let why): "\(id) removed" + (why.map { " (\($0))" } ?? "")
             case .kindChanged(let id, let from, let to):
                 "\(id) is now a \(RoomUpdatePlan.noun(to)), not a \(RoomUpdatePlan.noun(from))"
