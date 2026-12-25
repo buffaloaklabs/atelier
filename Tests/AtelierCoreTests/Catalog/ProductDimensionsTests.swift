@@ -99,6 +99,10 @@ struct ProductDimensionsLineFormTests {
         #expect(ProductDimensions.labeledLength("Width (cm): 210") == "210 cm W")
         #expect(ProductDimensions.labeledLength("Depth: 38\"") == "38 in D")
         #expect(ProductDimensions.labeledLength("38\" D") == "38 in D")
+        // A note of what the size was taken with is passed over; the seat's stays the seat's (decision 1611).
+        #expect(ProductDimensions.labeledLength("Width (with 2 arms): 30\"") == "30 in W")
+        #expect(ProductDimensions.labeledLength("Height (with back cushions) (in): 34") == "34 in H")
+        #expect(ProductDimensions.labeledLength("Seat height (with cushion): 18\"") == nil)
         // A part's length, another measure, no unit or a whole run are not one labeled length.
         #expect(ProductDimensions.labeledLength("Seat Height (in): 18") == nil)
         #expect(ProductDimensions.labeledLength("Weight (lbs): 300.5") == nil)

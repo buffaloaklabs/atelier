@@ -138,6 +138,7 @@ struct ListingSizeFormatsTests {
         "Made-Up Arm Chair: 30\"W x 32\"D x 30\"H", "It has a deep seat, 30\"W x 32\"D x 30\"H",
         "Overall (with back cushions): 30\"W x 32\"D x 30\"H", "Dimensions (with cushions): 30\"W x 32\"D x 30\"H",
         "Dimensions with legs: 30\"W x 32\"D x 30\"H", "Product dimensions (including legs): 30\"W x 32\"D x 30\"H",
+        "Width (with arms): 30\"\nDepth (with back cushions): 32\"",
         "Made-Up Floating Shelf: 30\"W x 8\"D x 2\"H",
     ])
     func aProductNamedWithAPartsWordIsRead(_ line: String) throws {

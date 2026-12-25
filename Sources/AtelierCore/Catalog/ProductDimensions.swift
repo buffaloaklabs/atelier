@@ -120,6 +120,9 @@ public enum ProductDimensions {
     private static let inclusionWords: Set<String> = [
         "with", "without", "including", "includes", "incl", "excluding", "excludes", "excl",
     ]
+    /// A note between the label and its number of what the size was taken with: `Width (with arms): 30"`.
+    nonisolated(unsafe) private static let inclusionNote =
+        /(?i)\s*\((?:with|without|including|includes|incl|excluding|excludes|excl)\b[^)]*\)/
     private static let packageWords: Set<String> = [
         "package", "packaging", "packed", "box", "boxe", "carton", "shipping",
     ]
@@ -164,11 +167,12 @@ public enum ProductDimensions {
     /// One length named by its axis alone on a short line, as a details list gives one per line: `Height (in): 28½`,
     /// `Width: 84"`, `84" W` (decision 1090). The phrase, as `phrases(in:)` writes it (`27.375 in H`), or `nil` when the
     /// line holds anything else, names a part or the package (`Seat Height (in): 18½`, `Box Width: 40"`), or gives no unit. A
-    /// unit in parentheses after the label is moved after the number.
+    /// unit in parentheses after the label is moved after the number, and a note there of what the size was taken with
+    /// is passed over (`Width (with arms): 30"`).
     public static func labeledLength(_ line: String) -> String? {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         guard trimmed.count <= 60, trimmed.contains(where: \.isNumber), owner(of: trimmed) != .part else { return nil }
-        let moved = normalize(trimmed).replacing(labelUnit) { match in
+        let moved = normalize(trimmed.replacing(inclusionNote, with: "")).replacing(labelUnit) { match in
             "\(match.output.label): \(match.output.number) \(match.output.unit)"
         }
         guard moved.matches(of: /[0-9]+(?:\.[0-9]+)?/).count == 1 else { return nil }
