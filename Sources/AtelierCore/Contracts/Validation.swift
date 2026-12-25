@@ -189,12 +189,23 @@ extension Room {
         var rebuilt: [Wall] = []
         var placements: [String: WallPlacement] = [:]
         var placed = Set<Int>()
-        for edge in polygon.edges {
+        // A wall whose ends are an edge's ends is that edge's alone: one shorter than the tolerance also lies along its
+        // neighbors, and would leave its own edge without a wall (decision 1684).
+        let edges = polygon.edges
+        var edgeOfWall: [Int: Int] = [:]
+        for index in usableWalls {
+            let wall = walls[index]
+            func matches(_ a: Vec2, _ b: Vec2) -> Bool {
+                a.distance(to: wall.start) <= 1e-6 && b.distance(to: wall.end) <= 1e-6
+            }
+            edgeOfWall[index] = edges.firstIndex { matches($0.a, $0.b) || matches($0.b, $0.a) }
+        }
+        for (edgeIndex, edge) in edges.enumerated() {
             func along(_ wall: Wall) -> Double {
                 min((wall.start - edge.a).dot(edge.direction), (wall.end - edge.a).dot(edge.direction))
             }
             let pieces = usableWalls.filter { index in
-                !placed.contains(index)
+                !placed.contains(index) && (edgeOfWall[index] ?? edgeIndex) == edgeIndex
                     && edge.distance(to: walls[index].start) <= geometryTolerance
                     && edge.distance(to: walls[index].end) <= geometryTolerance
             }
