@@ -26,7 +26,8 @@ public enum ProblemText {
         ("nearer the wall's end ", "nearer the wall's left end "),
     ]
 
-    /// `text` with each length in meters, "1.93 m" standing as a word, in feet and inches; everything else as it is.
+    /// `text` with each length in meters, "1.93 m" standing as a word, in feet and inches; everything else as it is. A
+    /// length that is not 0 but rounds to it, one under about 6 mm, reads "under ½″" (decision 1547).
     public static func inFeet(_ text: String) -> String {
         guard text.contains(" m") else { return text }
         let characters = Array(text)
@@ -40,7 +41,8 @@ public enum ProblemText {
             }
             let number = String(characters[index..<end])
             if isMeters(in: characters, at: end), let meters = Double(number) {
-                words += Length.feetAndInches(meters)
+                let feet = Length.feetAndInches(meters)
+                words += meters != 0 && feet == Length.feetAndInches(0) ? "under ½″" : feet
                 index = end + 2
             } else {
                 words += number

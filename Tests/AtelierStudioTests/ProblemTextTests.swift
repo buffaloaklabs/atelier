@@ -33,6 +33,15 @@ struct ProblemTextTests {
         #expect(ProblemText.inFeet(text) == text)
     }
 
+    /// A length that rounds to 0 is not said to be 0 (decision 1547).
+    @Test(arguments: [
+        ("moved the bottom 0.004 m to the floor", "moved the bottom under ½″ to the floor"),
+        ("0.0063 m", "under ½″"), ("-0.002 m", "under ½″"), ("0.0064 m", "0′ ½″"), ("0.000 m", "0′ 0″"),
+    ])
+    func aLengthTooShortToReadIsNotZero(text: String, expected: String) {
+        #expect(ProblemText.inFeet(text) == expected)
+    }
+
     /// The capture's own warnings, as the import view shows them: the end a length is measured from is named as the
     /// field beside it names it (decision 1546).
     @Test func aWarningNamesAWallsEndsAsTheFieldsDo() throws {
