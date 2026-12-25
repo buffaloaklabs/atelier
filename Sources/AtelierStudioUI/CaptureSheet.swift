@@ -129,6 +129,10 @@
                 } else if placing.skippedPhotos > 0 {
                     Text(CaptureSheetText.skippedLine(placing.skippedPhotos)).font(.caption).foregroundStyle(.secondary)
                 }
+                if let note = LevelsOfDetail.heavyNote(triangles: placing.triangles) {
+                    Text(note).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let listing = state.listing {
                     HStack(spacing: 8) {
                         if let line = SelectionText.handLine(

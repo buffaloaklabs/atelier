@@ -114,7 +114,7 @@ public enum PieceModelNormalizer {
         let measured:
             (
                 min: SIMD3<Double>, max: SIMD3<Double>, bounds: ItemSize, zUp: Bool, root: USDLayer.Path,
-                usedFirstRoot: Bool
+                usedFirstRoot: Bool, triangles: Int
             )
         let shape: PieceModelShape
         do throws(PieceModelError) {

@@ -451,7 +451,7 @@ public enum USDExporter {
         let measured:
             (
                 min: SIMD3<Double>, max: SIMD3<Double>, bounds: ItemSize, zUp: Bool, root: USDLayer.Path,
-                usedFirstRoot: Bool
+                usedFirstRoot: Bool, triangles: Int
             )
         do throws(PieceModelError) {
             measured = try PieceModelCheck.measure(modelAt: url)

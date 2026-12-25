@@ -115,6 +115,16 @@ struct LevelsOfDetailTests {
         #expect(kept.full == nil)
         let note = try #require(kept.notes.first { $0.contains("could not be simplified") })
         #expect(note.contains("67,500 triangles, over the usual 60,000"))
+        // However such a model comes to a piece, its measurement counts the triangles, and the sheets say so.
+        let check = PieceModelCheck(
+            try PieceModelCheck.measurement(modelAt: kept.working),
+            against: ItemSize(width: 1, depth: 1, height: 1))
+        #expect(check.triangles == 67_500)
+        #expect(
+            LevelsOfDetail.heavyNote(triangles: check.triangles)
+                == "This model has 67,500 triangles, over the usual 60,000. The room may draw slowly in 3D and on "
+                + "Vision Pro.")
+        #expect(LevelsOfDetail.heavyNote(triangles: LevelsOfDetail.simplifyAbove) == nil)
     }
 
     @Test func modelWithAllPointsInOnePlaceIsRefused() throws {

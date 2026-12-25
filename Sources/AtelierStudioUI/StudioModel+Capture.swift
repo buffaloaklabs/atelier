@@ -30,6 +30,8 @@
                 /// Set when the working model is the phone's own reduced-detail one.
                 var isPhoneModel = false
                 var skippedPhotos = 0
+                /// How many triangles the working model draws (decision 1782).
+                var triangles = 0
                 /// The preview at `yawDegrees`, once drawn.
                 var preview: CGImage?
                 /// A listing's model before its finishes at `yawDegrees`, once drawn (decision 547).
@@ -41,7 +43,8 @@
                 static func == (lhs: Placing, rhs: Placing) -> Bool {
                     lhs.working == rhs.working && lhs.full == rhs.full && lhs.footprint == rhs.footprint
                         && lhs.yawDegrees == rhs.yawDegrees && lhs.isPhoneModel == rhs.isPhoneModel
-                        && lhs.skippedPhotos == rhs.skippedPhotos && (lhs.preview === rhs.preview)
+                        && lhs.skippedPhotos == rhs.skippedPhotos && lhs.triangles == rhs.triangles
+                        && (lhs.preview === rhs.preview)
                         && (lhs.before === rhs.before)
                 }
             }
@@ -103,6 +106,8 @@
             var outlineBounds: BoundsBox?
             var isPhoneModel: Bool
             var workFolder: URL
+            /// How many triangles the working model draws (decision 1782).
+            var triangles = 0
             /// Set for a model from a product page, whose house copies are written scaled to the saved piece's size.
             var listing: ListingAttachment? = nil
 
@@ -269,7 +274,7 @@
                 case .success(let shape):
                     var placing = CaptureSheetState.Placing(
                         working: working, full: full, footprint: shape.footprint, isPhoneModel: isPhoneModel,
-                        skippedPhotos: skippedPhotos)
+                        skippedPhotos: skippedPhotos, triangles: shape.triangles.count)
                     placing.yawDegrees = startingYaw.map(Angle.normalized) ?? shape.footprint.startingTurn()
                     captureSheet?.phase = .placing(placing)
                     // The preview shows the model as the normalizer will stand it, Z up turned to Y up and in meters,
@@ -367,7 +372,8 @@
                     return .success(
                         PendingModel(
                             working: working, full: full, size: measured.bounds, outline: outline,
-                            outlineBounds: bounds, isPhoneModel: placing.isPhoneModel, workFolder: folder))
+                            outlineBounds: bounds, isPhoneModel: placing.isPhoneModel, workFolder: folder,
+                            triangles: placing.triangles))
                 } catch {
                     return .failure(error)
                 }

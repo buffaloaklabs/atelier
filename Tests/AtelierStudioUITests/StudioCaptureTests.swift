@@ -53,6 +53,31 @@
             return nil
         }
 
+        /// A model over the usual count is counted at each step a sheet notes it: while it is placed, while it waits for
+        /// the piece's Save, and as a file dropped on a piece (decision 1782).
+        @Test func aModelWithManyTrianglesIsCountedHoweverItComes() async throws {
+            let glb = directory.appending(path: "dense.glb")
+            // 12 × 75² = 67,500.
+            try SyntheticGLB.write(
+                [SyntheticPieceModel.chair[0]], subdivisions: 75,
+                texture: SyntheticGLB.png(red: 120, green: 80, blue: 60), to: glb)
+            let dense = directory.appending(path: "dense.usdz")
+            try ModelConverter.package(
+                root: try ModelConverter.extract(glb, into: directory.appending(path: "extracted")), to: dense)
+            let (model, _) = model(.done)
+            model.importCapture(from: dense)
+            await model.waitForCapture()
+            #expect(placing(model)?.triangles == 67_500)
+            await model.finishCapture()
+            #expect(model.pieceSheet?.pendingModel?.triangles == 67_500)
+            model.dismissPieceSheet()
+
+            let piece = try #require(model.pieces.first)
+            model.openPiece(piece.id)
+            await model.attachModel(from: dense, to: piece.id)
+            #expect(model.pieceSheet?.modelCheck?.triangles == 67_500)
+        }
+
         @Test func aCaptureBecomesANewPieceWithBothModelsAndAnOutline() async throws {
             let (model, processor) = model(.done)
             model.importCapture(from: try objectCapture())

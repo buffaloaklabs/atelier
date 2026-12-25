@@ -413,7 +413,8 @@
                         working: working, full: nil, size: measured.bounds,
                         outline: shape.flatMap { PlanOutline.trace(triangles: $0.triangles) },
                         outlineBounds: shape.map { PendingModel.BoundsBox(min: $0.bounds.min, max: $0.bounds.max) },
-                        isPhoneModel: false, workFolder: folder, listing: attachment)
+                        isPhoneModel: false, workFolder: folder, triangles: shape?.triangles.count ?? 0,
+                        listing: attachment)
                 }.value
                 guard pieceSheet?.pieceID == id else {
                     try? FileManager.default.removeItem(at: folder)
