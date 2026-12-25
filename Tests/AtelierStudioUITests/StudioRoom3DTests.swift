@@ -285,7 +285,7 @@
             func show(_ room: (file: URL, key: StudioModel.Room3DRoomKey)) {
                 coordinator.show(
                     StudioModel.Room3DScene(file: room.file, notes: [], room: room.key), in: view,
-                    loading: { _ in }, drawn: { drawn.append($0) })
+                    loading: { _ in }, drawn: { drawn.append($0) }, failed: { _ in Issue.record("not read") })
             }
             func place() throws -> SIMD3<Float> { try #require(view.pointOfView).simdWorldPosition }
             show(try drawnRoom("small", width: 3))
@@ -305,6 +305,29 @@
             show(try drawnRoom("wide", width: 12))
             await coordinator.loading?.value
             #expect(simd_distance(try place(), moved) < 1e-4)
+        }
+
+        /// A file SceneKit cannot read is told, and is no longer held as loading (decision 1606).
+        @Test func aSceneThatDoesNotLoadSaysSo() async throws {
+            let (model, _) = await open()
+            model.room3DWriter = { _, _, url, _ in
+                do { try Data("not a scene".utf8).write(to: url) } catch {
+                    return .failure(StudioModel.WriteFailure(words: "\(error)"))
+                }
+                return .success([])
+            }
+            model.showRoom3D()
+            await model.waitForRoom3D()
+            let scene = try #require(model.room3D.scene)
+            let view = SCNView(frame: NSRect(x: 0, y: 0, width: 200, height: 150))
+            let coordinator = RoomSceneCanvas.Coordinator()
+            coordinator.show(
+                scene, in: view, loading: { model.room3DLoadingFile = $0 }, drawn: { model.room3DDrawnFile = $0 },
+                failed: { model.room3DLoadFailed($0) })
+            await coordinator.loading?.value
+            #expect(model.room3D.failure != nil)
+            #expect(model.room3DLoadingFile == nil)
+            #expect(model.room3DDrawnFile == nil)
         }
 
         @Test func theLaunchFlagNeedsARoom() throws {

@@ -118,11 +118,13 @@
             }
         }
 
-        /// Waits until the view has drawn the scene last exported, at most `bound`; for `--screenshot`.
+        /// Waits until the view has drawn the scene last exported or said why not, at most `bound`; for `--screenshot`.
         func waitForRoom3DDrawn(bound: Duration = .seconds(20)) async {
             let clock = ContinuousClock()
             let deadline = clock.now + bound
-            while showsRoom3D, let file = room3D.scene?.file, room3DDrawnFile != file, clock.now < deadline {
+            while showsRoom3D, let file = room3D.scene?.file, room3DDrawnFile != file, room3D.failure == nil,
+                clock.now < deadline
+            {
                 try? await Task.sleep(for: .milliseconds(50))
             }
         }
@@ -233,6 +235,14 @@
                 let missing = named.filter { plan.imageFiles[$0.fileName] == nil }
                 watchForRoom3DImages(missing)
             }
+        }
+
+        /// SceneKit could not read `file`: the scene drawn stays, with the reason as a failed export shows it, and the
+        /// next change, or showing the view again, exports again (decision 1606).
+        func room3DLoadFailed(_ file: URL) {
+            if room3DLoadingFile == file { room3DLoadingFile = nil }
+            guard room3D.scene?.file == file else { return }
+            room3D.failure = "The room could not be drawn in 3D: the exported scene could not be read."
         }
 
         /// Looks every `room3DRecheckInterval` for `missing`, the images the scene drew in their colors, as the plan's
