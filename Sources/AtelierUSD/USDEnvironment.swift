@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import USDKit
 
 /// USD's start, finished before a child process is started (decision 651).
@@ -10,9 +11,13 @@ import USDKit
 /// first, which starts USD once and waits for a start under way on another thread, so no launch overlaps it.
 public enum USDEnvironment {
     private static let started: Void = { _ = USDStage() }()
+    private static let isReady = Atomic(false)
 
     /// Starts USD if it has not started, waiting for it to finish; afterwards it returns at once.
     public static func prepare() {
-        started
+        guard !isReady.load(ordering: .acquiring) else { return }
+        // The turn before the lazy static, never the other way, so no two threads wait for each other (decision 1720).
+        USDWork.exclusively { started }
+        isReady.store(true, ordering: .releasing)
     }
 }

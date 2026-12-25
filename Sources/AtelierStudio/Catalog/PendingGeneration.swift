@@ -25,9 +25,13 @@ public struct PendingGeneration: Codable, Sendable, Equatable {
     /// Written before the task was created, and kept when the service's answer was lost: the task's ID is unknown,
     /// so it cannot be waited for, and its reservation stays counted as charged (decision 453). Absent otherwise.
     public var unconfirmed: Bool?
-    /// The reservation was settled with what the task cost, though the model could not be prepared, so discarding
-    /// the record charges nothing more. Absent otherwise.
+    /// The task's model was downloaded and could not be prepared, so it is not downloaded again; its cost was settled,
+    /// so discarding the record charges nothing more. Absent otherwise.
     public var settled: Bool?
+    /// What the task cost, once the ledger's reservation was settled with it: a second download and a discard settle
+    /// nothing more. Kept apart from `settled`, since a model paid for can still be downloaded again (decision 1610).
+    /// Absent before, and in a record an earlier build wrote.
+    public var chargedCost: Money?
     /// The hand the photo's words named, which the generated model shows; absent when they named none (decision 543).
     public var photoHand: Handedness?
     /// What was paid for: absent for a generation from a photo, `retexture` for a catalog entry's model retextured
@@ -84,6 +88,9 @@ public struct PendingGeneration: Codable, Sendable, Equatable {
 
     /// Whether downloading it again may help: its task is known and its model was not already found unusable.
     public var canRetry: Bool { isConfirmed && settled != true }
+
+    /// Whether the ledger holds what the task cost, so nothing more is settled for it (decision 1610).
+    public var isCostSettled: Bool { chargedCost != nil || settled == true }
 
     /// Whether `taskID` can name a file: 1 to 128 letters, digits, `-` and `_`.
     public static func isValidTaskID(_ taskID: String) -> Bool {

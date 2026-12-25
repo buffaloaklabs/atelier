@@ -45,10 +45,11 @@
             .onAppear {
                 guard let request else { return }
                 cache.want(request)
-                if cache.opensLarger == request {
-                    cache.opensLarger = nil
-                    showsLarger = true
-                }
+            }
+            .onChange(of: request.map { cache.slot(for: $0).opensLarger } ?? false, initial: true) { _, opens in
+                guard opens, let request else { return }
+                cache.slot(for: request).opensLarger = false
+                showsLarger = true
             }
             .onDisappear { if let request { cache.release(request) } }
             .onChange(of: request) { old, new in

@@ -14,7 +14,7 @@
     struct Room3DTextureTests {
         /// The diffuse contents of each material SceneKit reads from `url`, by the material's name.
         private static func diffuseContents(of url: URL) throws -> [(name: String, contents: Any?)] {
-            let scene = try SCNScene(url: url, options: nil)
+            let scene = try USDWork.exclusively { () throws in try SCNScene(url: url, options: nil) }
             var found: [(name: String, contents: Any?)] = []
             scene.rootNode.enumerateHierarchy { node, _ in
                 for material in node.geometry?.materials ?? [] {
@@ -119,7 +119,7 @@
             try USDExporter.export(
                 room: room, layout: layout, to: url,
                 options: USDExportOptions(imageFiles: [wallImage.fileName: imageFile]))
-            let scene = try SCNScene(url: url, options: nil)
+            let scene = try USDWork.exclusively { () throws in try SCNScene(url: url, options: nil) }
             var tiled: [SCNMaterial] = []
             scene.rootNode.enumerateHierarchy { node, _ in
                 tiled += (node.geometry?.materials ?? []).filter { $0.name?.hasPrefix("TiledImage") == true }

@@ -12,20 +12,22 @@
                 .appending(path: ".tint-\(UUID().uuidString)", directoryHint: .isDirectory)
             defer { try? FileManager.default.removeItem(at: folder) }
             let root = try ModelConverter.extract(source, into: folder)
-            let stage = try USDStage.open(root)
-            func near(_ color: USDValue.Vec3f, _ reference: SIMD3<Double>) -> Bool {
-                abs(Double(color.x) - reference.x) < 0.01 && abs(Double(color.y) - reference.y) < 0.01
-                    && abs(Double(color.z) - reference.z) < 0.01
+            try USDWork.exclusively { () throws in
+                let stage = try USDStage.open(root)
+                func near(_ color: USDValue.Vec3f, _ reference: SIMD3<Double>) -> Bool {
+                    abs(Double(color.x) - reference.x) < 0.01 && abs(Double(color.y) - reference.y) < 0.01
+                        && abs(Double(color.z) - reference.z) < 0.01
+                }
+                for prim in stage.allDescendants where prim.hasAttribute(named: USDToken("inputs:diffuseColor")) {
+                    let attribute = prim.attribute(named: USDToken("inputs:diffuseColor"))
+                    guard let color: USDValue.Vec3f = attribute.value() else { continue }
+                    let tint: SIMD3<Double>? =
+                        fabric && near(color, chairFabric)
+                        ? tintedFabric : wood && near(color, chairWood) ? tintedWood : nil
+                    if let tint { attribute.setValue(USDValue.Vec3f(Float(tint.x), Float(tint.y), Float(tint.z))) }
+                }
+                try stage.save()
             }
-            for prim in stage.allDescendants where prim.hasAttribute(named: USDToken("inputs:diffuseColor")) {
-                let attribute = prim.attribute(named: USDToken("inputs:diffuseColor"))
-                guard let color: USDValue.Vec3f = attribute.value() else { continue }
-                let tint: SIMD3<Double>? =
-                    fabric && near(color, chairFabric)
-                    ? tintedFabric : wood && near(color, chairWood) ? tintedWood : nil
-                if let tint { attribute.setValue(USDValue.Vec3f(Float(tint.x), Float(tint.y), Float(tint.z))) }
-            }
-            try stage.save()
             try? FileManager.default.removeItem(at: target)
             try ModelConverter.package(root: root, to: target)
         }

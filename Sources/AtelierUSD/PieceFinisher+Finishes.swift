@@ -30,6 +30,8 @@
         /// material at it. A model with more than one material, no base color texture, or one ImageIO cannot read is
         /// left as it is, with a sentence.
         static func finish(layerAt root: URL, request: PieceFinishRequest) throws(PieceFinishError) -> Finishing {
+            USDWork.begin()
+            defer { USDWork.end() }
             let stage: USDStage
             do {
                 stage = try USDStage.open(root)

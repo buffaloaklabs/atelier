@@ -28,6 +28,9 @@ public struct SuggestionPassSummary: Sendable, Equatable {
     public var products: Int
     /// Failed calls by their cleaned message, those that gave one (decision 1110).
     public var failureMessages: [String: Int] = [:]
+    /// Why the pass stopped when its source was removed or its terms became stricter; the status is `interrupted`
+    /// (decision 1593).
+    public var withdrawn: String?
 
     /// The messages most often given, each with its count, ties by text: at most `limit`.
     public func topFailureMessages(_ limit: Int = 5) -> [(message: String, count: Int)] {
@@ -121,7 +124,13 @@ public struct SuggestionIndexPass: Sendable {
         self.now = now
     }
 
-    /// Runs the pass, writing `products.json` after normalizing and again when it ends, however it ends.
+    /// Kinds proposed between two writes of the index, so a pass that ends without warning loses at most these
+    /// (decision 1587).
+    static let kindsBetweenWrites = 200
+
+    /// Runs the pass, writing `products.json` after normalizing, every `kindsBetweenWrites` kinds proposed and once more
+    /// before anything is judged, however the pass ends after that (decision 1587). It stops when its source is removed
+    /// or its terms allow less than they did (decision 1593).
     public func run(log: SuggestionPassLog) async throws(SuggestionStoreError) -> SuggestionPassSummary {
         var info = SuggestionPassInfo(
             source: source.id, judgeModel: judge.modelName, kindModel: kindProposer?.modelName,
@@ -136,9 +145,9 @@ public struct SuggestionIndexPass: Sendable {
                 records, source: source.id, into: existing, seenAt: seenAt, complete: complete, stamp: stamp)
         }
         let judged = try store.judgments()
-        // Kinds the pass proposed, applied to the index as it is when the pass ends rather than as it was when the
-        // pass began, so another writer's fresher stamps and prices stand and a product it dropped stays dropped
-        // (decision 958).
+        // Kinds the pass proposed and has not written yet, applied to the index as it is when they are written rather
+        // than as it was when the pass began, so another writer's fresher stamps and prices stand and a product it
+        // dropped stays dropped (decision 958).
         var proposedKinds: [String: (reading: SuggestionKindReading, origin: SuggestionKindOrigin)] = [:]
         // A product past its refresh deadline is kept for Show expired only: no model call and no photo fetch on it.
         let passNow = now()
@@ -159,6 +168,32 @@ public struct SuggestionIndexPass: Sendable {
             (place + 1..<names.count).contains { !spent.contains(names[$0]) }
         }
 
+        func writeProposedKinds() throws(SuggestionStoreError) {
+            guard !proposedKinds.isEmpty else { return }
+            let proposals = proposedKinds
+            proposedKinds = [:]
+            _ = try store.updateProducts { current in
+                current.map { product in
+                    guard let proposal = proposals[product.id], product.kindReading == .unmapped,
+                        product.sources.contains(where: { $0.source == source.id })
+                    else { return product }
+                    return SuggestionNormalizer.proposing(proposal.reading, for: product, by: proposal.origin)
+                }
+            }
+        }
+        // Why the source's data may no longer be read or kept, once that is so.
+        var withdrawn: String?
+        /// Whether the pass may still read and keep its source's data; when it may not, the pass stops.
+        func sourceStands() -> Bool {
+            if withdrawn == nil, let why = withdrawal() {
+                withdrawn = why
+                info.problems.append(why)
+                status = .interrupted
+            }
+            return withdrawn == nil
+        }
+        let recordsByID = Dictionary(records.map { ($0.itemID, $0) }, uniquingKeysWith: { first, _ in first })
+
         // Kinds first: a product the table cannot map is judged only once it has a kind.
         if let kindProposer {
             // Each product's place in the chain, once a model has refused it: 1 for the first fallback, and so on.
@@ -174,11 +209,13 @@ public struct SuggestionIndexPass: Sendable {
                     index += 1
                     continue
                 }
+                if proposedKinds.count >= Self.kindsBetweenWrites { try writeProposedKinds() }
+                guard sourceStands() else { break }
                 if let stop = state.stopBeforeCall(limit: limit) {
                     status = stop
                     break
                 }
-                let record = records.first { $0.itemID == product.sources.first?.itemID }
+                let record = product.sources.first.flatMap { recordsByID[$0.itemID] }
                 // A product a model refused earlier in this pass goes to the next model in the chain; after a throttle,
                 // to the same model again, never back to one that refused it.
                 let place = usable(chainNames, from: stage[product.id] ?? 0)
@@ -248,6 +285,8 @@ public struct SuggestionIndexPass: Sendable {
             }
         }
 
+        try writeProposedKinds()
+
         // Then judging, this source's products alone, as for kinds: another source's photos are on hosts this pass may
         // not reach, and passes over several sources at once would each judge the same products (decision 1417).
         func isJudged(_ product: SuggestionProduct) -> Bool {
@@ -270,12 +309,15 @@ public struct SuggestionIndexPass: Sendable {
         var photoProduct: String?
         var heldPhoto: (file: URL, sha256: String)?
         func releasePhoto() {
-            if let heldPhoto, !source.terms.mayKeepPhotos { try? FileManager.default.removeItem(at: heldPhoto.file) }
+            if let heldPhoto, !source.terms.mayKeepPhotos || withdrawn != nil {
+                try? FileManager.default.removeItem(at: heldPhoto.file)
+            }
             heldPhoto = nil
             photoProduct = nil
         }
         var downloaded = 0
         while let index = queue.first, status == .finished {
+            guard sourceStands() else { break }
             if let stop = state.stopBeforeCall(limit: limit) {
                 status = stop
                 break
@@ -295,6 +337,8 @@ public struct SuggestionIndexPass: Sendable {
                     if heldPhoto == nil { state.photosFailed += 1 }
                 }
                 photoProduct = product.id
+                // The pause and the download take time, in which the source may have gone.
+                guard sourceStands() else { break }
             }
             // Judged already on its text, and its photo is still not to be had: a second judgment would say no more.
             if heldPhoto == nil, isJudged(product) {
@@ -305,7 +349,7 @@ public struct SuggestionIndexPass: Sendable {
             let photo = heldPhoto
             let place = usable(judgeNames, from: judgeStage[product.id] ?? 0)
             let asked = judges[place]
-            let record = records.first { $0.itemID == product.sources.first?.itemID }
+            let record = product.sources.first.flatMap { recordsByID[$0.itemID] }
             let request = ProductJudgingRequest(
                 productID: product.id, name: product.name, maker: product.maker ?? "",
                 text: record?.description ?? "", photoFile: photo?.file)
@@ -324,6 +368,8 @@ public struct SuggestionIndexPass: Sendable {
                     errorKind: outcome.judgment == nil ? (outcome.errorKind ?? .other) : nil,
                     errorMessage: outcome.judgment == nil ? outcome.errorMessage : nil))
             if let judgment = outcome.judgment {
+                // A judgment of a product whose source went during the call is not kept.
+                guard sourceStands() else { break }
                 try store.appendJudgment(
                     SuggestionJudgmentLine(
                         productID: product.id, judgment: judgment, model: asked.modelName,
@@ -365,18 +411,7 @@ public struct SuggestionIndexPass: Sendable {
         releasePhoto()
         if status == .finished, Task.isCancelled { status = .interrupted }
 
-        if !proposedKinds.isEmpty {
-            products = try store.updateProducts { current in
-                current.map { product in
-                    guard let proposal = proposedKinds[product.id], product.kindReading == .unmapped else {
-                        return product
-                    }
-                    return SuggestionNormalizer.proposing(proposal.reading, for: product, by: proposal.origin)
-                }
-            }
-        } else {
-            products = try store.products()
-        }
+        products = try store.products()
         let judgedNow = try store.judgments()
         let remaining = products.filter {
             $0.kind != nil && $0.sources.first?.source == source.id
@@ -398,7 +433,22 @@ public struct SuggestionIndexPass: Sendable {
             limitReached: state.limitReached, proposed: state.proposed,
             proposedByFallback: state.proposedByFallback, proposedByKeywords: state.proposedByKeywords,
             failed: state.failed, photosFailed: state.photosFailed, remaining: remaining, products: products.count,
-            failureMessages: state.messages)
+            failureMessages: state.messages, withdrawn: withdrawn)
+    }
+
+    /// Why the pass may no longer read or keep its source's data, or `nil` while it may (decision 1593): the source is
+    /// gone from the store, or its effective terms, the owner's tightenings included, allow less than when the pass
+    /// began. Only a catalog's source is asked; the made-up feed is built in and its terms never change.
+    private func withdrawal() -> String? {
+        guard source is PluginSource else { return nil }
+        guard let now = SourceRegistry.loadInstalled(store: store).source(id: source.id)?.terms else {
+            return "The source \(source.id) was removed during the pass, so the pass stopped."
+        }
+        let before = source.terms
+        let lost =
+            (before.mayStoreProducts && !now.mayStoreProducts) || (before.mayKeepPhotos && !now.mayKeepPhotos)
+            || (before.automatedAccess != .none && now.automatedAccess == .none)
+        return lost ? "The terms of \(source.id) became stricter during the pass, so the pass stopped." : nil
     }
 
     /// Downloads a product's photo into `photos/<id>.<ext>` and hashes it; nil when it does not download.

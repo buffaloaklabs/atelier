@@ -140,16 +140,21 @@ public struct PluginRunner: Sendable {
 
         let limits = PluginManifestValidator.effectiveLimits(manifest.network)
         let counting = CountingTransport(base: transport)
-        let policed = PolicedTransport(
-            base: counting, gate: URLGate(hosts: manifest.network.hosts),
-            pacer: RequestPacer(requestsPerSecond: limits.requestsPerSecond, sleep: sleep),
-            limits: (limits.maxBytes, limits.timeoutSeconds), redactor: redactor,
-            secretHeaderNames: Self.secretHeaderNames(feed, settings: settings, manifest: manifest),
-            allowsPost: feed.method == .post)
+        let pacer = RequestPacer(requestsPerSecond: limits.requestsPerSecond, sleep: sleep)
+        func policedTransport(hopCheck: (any FetchHopChecking)?) -> PolicedTransport {
+            PolicedTransport(
+                base: counting, gate: URLGate(hosts: manifest.network.hosts), pacer: pacer,
+                limits: (limits.maxBytes, limits.timeoutSeconds), redactor: redactor,
+                secretHeaderNames: Self.secretHeaderNames(feed, settings: settings, manifest: manifest),
+                allowsPost: feed.method == .post, hopCheck: hopCheck)
+        }
+        let policed = policedTransport(hopCheck: nil)
+        let robots = CrawlRobots(transport: policed, limits: limits)
         let fetchedAt = now()
         let previous = Self.previousSnapshot(in: store.sourceFolder(id), source: id)
         var fetcher = FeedFetcher(
-            transport: policed, manifest: manifest, feed: feed, settings: settings, limits: limits,
+            transport: policed, pageTransport: policedTransport(hopCheck: robots), robots: robots, manifest: manifest,
+            feed: feed, settings: settings, limits: limits,
             gate: URLGate(hosts: manifest.network.hosts), redactor: redactor,
             secretHeaderNames: Self.secretHeaderNames(feed, settings: settings, manifest: manifest), now: now,
             limit: limit, fetchedAt: fetchedAt)

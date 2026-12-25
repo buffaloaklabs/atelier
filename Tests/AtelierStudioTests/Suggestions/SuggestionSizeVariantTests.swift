@@ -99,6 +99,141 @@ struct SuggestionSizeVariantTests {
         let one = SuggestionNormalizer.normalize(
             [Self.lines[0]], source: "example-rugs", into: products, seenAt: Self.seen)
         #expect(one.first?.variants == nil)
+        // The price is the size left's, not the dropped size's (decision 1585).
+        #expect(one.first?.usdPrice?.amount == 300)
+        #expect(one.first?.prices.map(\.price.amount) == [300])
+    }
+
+    @Test func thePriceIsTheOneSeenOnTheProductsOwnPage() throws {
+        let rug = try #require(Self.rugs().first)
+        #expect(rug.pageURL.hasSuffix("size=R-5-8") && rug.usdPrice?.amount == 300)
+    }
+
+    // MARK: Entries a list may not show (decision 1586)
+
+    /// One rug listed by two sources: 5' x 8' by `first`, 6' x 9' by `other`, whose entry expires at `otherExpiresAt`.
+    static func sharedRug(
+        _ other: String, otherExpiresAt: Date?, first firstSource: String = "example-furniture"
+    ) -> [SuggestionProduct] {
+        var small = lines[0]
+        small.source = firstSource
+        var big = lines[1]
+        big.source = other
+        let first = SuggestionNormalizer.normalize([small], source: small.source, into: [], seenAt: seen)
+        var both = SuggestionNormalizer.normalize([big], source: other, into: first, seenAt: seen)
+        for index in both[0].sources.indices where both[0].sources[index].source == other {
+            both[0].sources[index].expiresAt = otherExpiresAt
+        }
+        return both
+    }
+
+    static func hiddenRegistry() throws -> SourceRegistry {
+        SourceRegistry.load(
+            store: try SourceRegistryTests.store([
+                "example-furniture/2026-12-01.catalog.jsonl": SourceRegistryTests.header(source: "example-furniture"),
+                "example-hidden/2026-12-01.catalog.jsonl": SourceRegistryTests.header(source: "example-hidden")
+                    .replacingOccurrences(of: "\"mayShowInApp\":true", with: "\"mayShowInApp\":false"),
+                "example-credit/2026-12-01.catalog.jsonl":
+                    SourceRegistryTests.header(source: "example-credit", attribution: "Example Co."),
+            ]))
+    }
+
+    static func bigRugCandidate(_ products: [SuggestionProduct]) -> SuggestionCandidate? {
+        SuggestionMatcher.candidates(
+            SuggestionQuery(item: rugItem(width: 2.65, depth: 1.8), profile: nil), products: products, judgments: [:]
+        ).candidates.first
+    }
+
+    @Test func aSizeOfASourceTheStudioMayNotShowIsNeverSuggested() throws {
+        let registry = try Self.hiddenRegistry()
+        let products = Self.sharedRug("example-hidden", otherExpiresAt: nil)
+        #expect(products.count == 1 && products[0].variants?.count == 2)
+        let shown = SuggestionSources.showable(products, registry: registry, now: Self.seen, includeExpired: true)
+        #expect(shown.count == 1 && shown[0].id == products[0].id)
+        #expect(shown[0].sources.map(\.source) == ["example-furniture"])
+        #expect(shown[0].sizeVariants.allSatisfy { $0.entry.source == "example-furniture" })
+        #expect(shown[0].usdPrice?.amount == 300)
+        #expect(Self.bigRugCandidate(shown)?.product.pageURL.hasSuffix("size=R-6-9") != true)
+    }
+
+    @Test func anExpiredSizeIsNotSuggestedWhileAnotherIsCurrent() throws {
+        let registry = try Self.hiddenRegistry()
+        let now = Self.seen.addingTimeInterval(86_400)
+        let products = Self.sharedRug("example-credit", otherExpiresAt: Self.seen)
+        for shown in [
+            SuggestionSources.showable(products, registry: registry, now: now),
+            SuggestionSources.showable(products, registry: registry, now: now, includeExpired: true),
+            SuggestionSources.unexpired(products, now: now),
+        ] {
+            #expect(shown.first?.sources.map(\.source) == ["example-furniture"])
+            #expect(shown.first?.usdPrice?.amount == 300)
+            // The expired size itself is gone, with its price, though a variant's own entry holds no `expiresAt`.
+            #expect(shown.first?.variants == nil && shown.first?.sizeVariants.isEmpty == true)
+            #expect(shown.first?.prices.map(\.price.amount) == [300])
+            #expect(Self.bigRugCandidate(shown)?.product.pageURL.hasSuffix("size=R-6-9") != true)
+        }
+    }
+
+    /// With expired products asked for, a hidden first entry gives way to the expired one, which the row then shows.
+    @Test func anExpiredEntryIsShownInPlaceOfAHiddenFirstOne() throws {
+        let registry = try Self.hiddenRegistry()
+        let now = Self.seen.addingTimeInterval(86_400)
+        let products = Self.sharedRug("example-credit", otherExpiresAt: Self.seen, first: "example-hidden")
+        #expect(SuggestionSources.showable(products, registry: registry, now: now).isEmpty)
+        let shown = try #require(
+            SuggestionSources.showable(products, registry: registry, now: now, includeExpired: true).first)
+        #expect(shown.sources.map(\.source) == ["example-credit"])
+        #expect(shown.name == Self.lines[1].name && shown.pageURL == Self.lines[1].pageURL)
+        #expect(abs((shown.size?.width ?? 0) - feet(9)) < 1e-6)
+        #expect(shown.prices.map(\.price.amount) == [420])
+        #expect(shown.shownEntry?.source == "example-credit" && shown.variants == nil)
+        #expect(SuggestionAttribution.isExpired(shown, now: now, registry: registry))
+    }
+
+    @Test func aPurgeTakesTheExpiredEntrysSize() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        try store.write(products: Self.sharedRug("example-credit", otherExpiresAt: Self.seen))
+        let summary = try store.purgeExpired(now: Self.seen.addingTimeInterval(86_400), graceDays: { _ in 0 })
+        #expect(summary.sourceEntriesDropped == 1 && summary.productsDropped == 0)
+        let left = try #require(try store.products().first)
+        #expect(left.variants == nil && left.prices.map(\.price.amount) == [300])
+        #expect(left.name == Self.lines[0].name && left.pageURL == Self.lines[0].pageURL)
+    }
+
+    /// An index an earlier version purged holds the size of an entry that is gone; no list offers it.
+    @Test func aSizeWithNoEntryIsNeverSuggested() throws {
+        var products = Self.sharedRug("example-credit", otherExpiresAt: nil)
+        products[0].sources.removeLast()
+        #expect(products[0].variants?.count == 2)
+        let shown = SuggestionSources.showable(products, registry: try Self.hiddenRegistry(), now: Self.seen)
+        #expect(shown.count == 1 && shown.first?.variants == nil)
+        #expect(shown.first?.prices.map(\.price.amount) == [300])
+    }
+
+    @Test func theChosenSizesSourceIsCredited() throws {
+        let registry = try Self.hiddenRegistry()
+        let candidate = try #require(Self.bigRugCandidate(Self.sharedRug("example-credit", otherExpiresAt: nil)))
+        #expect(candidate.sizeChoice?.variant.entry.source == "example-credit")
+        #expect(
+            SuggestionAttribution.credits(
+                for: candidate.product, registry: registry, now: Self.seen, includeExpired: false) == ["Example Co."])
+    }
+
+    // MARK: A source removed (decision 1590)
+
+    @Test func aRemovedSourceLeavesNothingAnotherSourceHas() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        var products = Self.sharedRug("example-credit", otherExpiresAt: nil)
+        products[0].evidence = ["example-furniture.style": "Calm", "example-credit.style": "Bold"]
+        try store.write(products: products)
+        _ = try store.removeSource("example-furniture")
+        let left = try #require(try store.products().first)
+        #expect(left.id == products[0].id)
+        #expect(left.name == Self.lines[1].name && left.pageURL == Self.lines[1].pageURL)
+        #expect(left.usdPrice?.amount == 420 && left.prices.count == 1)
+        #expect(abs((left.size?.width ?? 0) - feet(9)) < 1e-6)
+        #expect(left.evidence == ["example-credit.style": "Bold"])
+        #expect(left.variants == nil)
     }
 
     @Test func aFileOfVersionOneIsStillRead() throws {

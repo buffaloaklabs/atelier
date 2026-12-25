@@ -356,7 +356,11 @@
                     throw RequestFailure(
                         error: .outcomeUnknown("the service answered with status \(response.status)"))
                 }
-                let code = tripoCode ?? (response.status == 200 ? 0 : -1)
+                // A create call answered 2xx without a code is not a refusal: it may name the task it started, and when
+                // it does not, `createTask` counts it as charged (decision 1615).
+                let isAccepted =
+                    response.status == 200 || (answerMayBeLost && (200..<300).contains(response.status))
+                let code = tripoCode ?? (isAccepted ? 0 : -1)
                 guard (200..<300).contains(response.status), code == 0 else {
                     if answerMayBeLost, code == Self.busyCode { throw RequestFailure(error: .busy) }
                     let message =

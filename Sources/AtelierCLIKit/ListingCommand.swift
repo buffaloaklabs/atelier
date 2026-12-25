@@ -504,10 +504,12 @@ public struct ListingCommand: AsyncParsableCommand {
                 } catch {
                     switch error {
                     case .ended:
-                        if let reservation { await spending.release(reservation) }
+                        if !pending.isCostSettled, let reservation { await spending.release(reservation) }
                         try? catalog.removePending(taskID: pending.taskID)
                     case .expired:
-                        if let reservation { await spending.settle(reservation, cost: pending.estimate) }
+                        if !pending.isCostSettled, let reservation {
+                            await spending.settle(reservation, cost: pending.estimate)
+                        }
                         try? catalog.removePending(taskID: pending.taskID)
                     default:
                         console.error(
@@ -517,7 +519,9 @@ public struct ListingCommand: AsyncParsableCommand {
                     console.error(error.description)
                     throw ExitCode(1)
                 }
-                if let reservation { await spending.settle(reservation, cost: generated.cost) }
+                if !pending.isCostSettled, let reservation {
+                    await spending.settle(reservation, cost: generated.cost)
+                }
                 try? catalog.removePending(taskID: pending.taskID)
                 console.output("Downloaded \(generated.file.path); it cost \(generated.cost.words).")
                 let work = FileManager.default.temporaryDirectory.appending(

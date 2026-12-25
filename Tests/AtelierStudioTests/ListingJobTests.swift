@@ -682,6 +682,96 @@ final class ListingJobTests {
         #expect(catalog.pendingGenerations(now: Date()).isEmpty)
     }
 
+    /// A model that cannot be cataloged keeps its record, whose discard and retry settle nothing more: the ledger holds
+    /// what Tripo charged, not the estimate (decision 1613).
+    @Test func aDiscardAfterCatalogingFailedKeepsTheActualCost() async throws {
+        var setup = try setup(page: .success(try pageWithoutModel()))
+        let actual = Money(amount: Decimal(string: "0.37")!, currency: "USD")
+        setup.services.generator = CostlyGenerator(base: setup.generator, cost: actual)
+        setup.services.catalog = RecordingCatalog(base: catalog, calls: CallRecorder(), addFails: true)
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        _ = await job.findModel()
+        let consent = try #require(await job.confirm(photo: 1))
+        await #expect(throws: ListingFailure.self) { _ = try await job.generate(consent) }
+        #expect(setup.spending.settled == [actual])
+        let pending = try #require(catalog.pendingGenerations(now: Date()).first)
+        #expect(pending.canRetry)
+        await #expect(throws: ListingFailure.self) { _ = try await job.retryPending(pending) }
+        #expect(setup.spending.settled == [actual])
+        #expect(await job.discardPending(pending))
+        #expect(setup.spending.settled == [actual])
+    }
+
+    /// Canceled while its model is prepared, a generation whose files are gone can still be downloaded (decision 1610).
+    @Test func aCancelDuringAFailedPreparationKeepsTheGeneration() async throws {
+        var setup = try setup(page: .success(try pageWithoutModel()))
+        let preparer = HeldPreparer(
+            base: StandInPreparer(working: try fakeModel("working.usdz"), full: nil), succeeds: false)
+        setup.services.preparer = preparer
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        _ = await job.findModel()
+        let consent = try #require(await job.confirm(photo: 1))
+        let running = Task { try await job.generate(consent) }
+        while !preparer.hasStarted { try await Task.sleep(for: .milliseconds(5)) }
+        running.cancel()
+        preparer.release()
+        await #expect(throws: ListingFailure.canceledAfterCharge) { _ = try await running.value }
+        #expect(catalog.pendingGenerations(now: Date()).first?.canRetry == true)
+    }
+
+    /// A generation found only by the page's address may be another variant's: it is said, and the entry takes nothing
+    /// from the variant on the page now (decision 1614).
+    @Test func aGenerationFoundByItsPageTakesNothingFromThisVariant() async throws {
+        let page = try pageWithoutModel()
+        let first = try setup(page: .success(page), generator: .timingOut)
+        let firstJob = job(first)
+        _ = try await firstJob.read(extractionModel: nil)
+        _ = await firstJob.findModel()
+        let consent = try #require(await firstJob.confirm(photo: 1))
+        _ = try? await firstJob.generate(consent)
+
+        var other = page
+        other.selectedControls = [ProductPage.SelectedControl(group: "Color", value: "Made-Up Blue")]
+        let job = job(try setup(page: .success(other)))
+        let review = try await job.read(extractionModel: nil)
+        #expect(review.listing.selection != nil && !review.listing.photos.isEmpty)
+        let search = await job.findModel()
+        let entry = try #require(search.entry)
+        #expect(search.notes.contains { $0.hasPrefix("It may be another size or color's") })
+        #expect(entry.selection == nil && entry.dimensions == nil && entry.photoURLs.isEmpty && entry.prices.isEmpty)
+    }
+
+    /// The same job's own generation, finished later, keeps the page's details.
+    @Test func aJobsOwnGenerationKeepsThePagesDetails() async throws {
+        let setup = try setup(page: .success(try pageWithoutModel()), generator: .timingOut)
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        _ = await job.findModel()
+        let consent = try #require(await job.confirm(photo: 1))
+        _ = try? await job.generate(consent)
+        let pending = try #require(catalog.pendingGenerations(now: Date()).first)
+        #expect(await job.isThisProducts(pending))
+    }
+
+    /// What a task cost is an optional field: a record an earlier build wrote reads without it, and one without it is
+    /// written as before (decision 1610).
+    @Test func aPendingRecordsCostIsOptional() throws {
+        var record = PendingGeneration(
+            taskID: "t-1", service: "tripo", identifiers: [], name: "Made-Up", maker: nil,
+            productURL: "https://shop.example.com/p/made-up", photoURL: "0-a.jpg",
+            estimate: Money(amount: 0.3, currency: "USD"), ledgerReservationID: nil,
+            submittedAt: Date(timeIntervalSince1970: 1_800_000_000))
+        let before = try ContractCoding.encoder.encode(record)
+        #expect(!String(decoding: before, as: UTF8.self).contains("chargedCost"))
+        #expect(try !ContractCoding.decoder.decode(PendingGeneration.self, from: before).isCostSettled)
+        record.chargedCost = Money(amount: Decimal(string: "0.37")!, currency: "USD")
+        let after = try ContractCoding.decoder.decode(
+            PendingGeneration.self, from: try ContractCoding.encoder.encode(record))
+        #expect(after.chargedCost == record.chargedCost && after.isCostSettled && after.canRetry)
+    }
+
     @Test func failedGenerationIsFree() async throws {
         let setup = try setup(page: .success(try pageWithoutModel()), generator: .failing)
         let job = job(setup)
@@ -1151,6 +1241,8 @@ private final class CallRecorder: Sendable {
 private struct RecordingCatalog: ProductCatalogStoring {
     let base: LocalProductCatalog
     let calls: CallRecorder
+    /// Whether every new entry is refused, as on a full disk.
+    var addFails = false
 
     func entry(matching identifiers: [ProductIdentifier]) throws(CatalogError) -> CatalogEntry? {
         calls.record("entry(matching:)")
@@ -1168,6 +1260,7 @@ private struct RecordingCatalog: ProductCatalogStoring {
         -> CatalogEntry
     {
         calls.record("add")
+        if addFails { throw .writeFailed(path: "catalog", reason: "made-up full disk") }
         return try base.add(draft, workingModel: workingModel, fullModel: fullModel, photos: photos)
     }
     func record(identifiers: [ProductIdentifier], price: PriceSighting?, in id: String) throws(CatalogError)
@@ -1269,5 +1362,24 @@ private final class ProgressRecorder: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return stored
+    }
+}
+
+/// `base`, its tasks charged `cost` rather than the estimate.
+private struct CostlyGenerator: ModelGenerating {
+    let base: StandInGenerator
+    let cost: Money
+
+    var service: String { base.service }
+    func estimate(_ options: GenerationOptions) -> Money { base.estimate(options) }
+    func submit(photo: URL, options: GenerationOptions) async throws(GenerationError) -> SubmittedGeneration {
+        try await base.submit(photo: photo, options: options)
+    }
+    func wait(
+        for task: SubmittedGeneration, into folder: URL, progress: @escaping @Sendable (GenerationProgress) -> Void
+    ) async throws(GenerationError) -> GeneratedModel {
+        let made = try await base.wait(for: task, into: folder, progress: progress)
+        return GeneratedModel(
+            file: made.file, taskID: made.taskID, cost: cost, frontTurnDegrees: made.frontTurnDegrees)
     }
 }

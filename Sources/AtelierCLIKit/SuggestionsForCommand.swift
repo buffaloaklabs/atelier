@@ -131,12 +131,10 @@ extension SuggestionsCommand {
                 console.output(
                     "   \(SuggestionText.size(candidate)) (\(SuggestionText.difference(candidate, item: item.size)))"
                         + " · \(SuggestionText.price(product))\(Self.expiredMark(product, now: now))"
-                        + " · \(product.sources.first?.source ?? "")")
+                        + " · \(product.shownEntry?.source ?? "")")
                 if let chosen = SuggestionText.sizeChoice(candidate) { console.output("   \(chosen)") }
                 if let read = SuggestionText.pageSize(candidate) { console.output("   \(read)") }
-                if let credit = product.sources.first.flatMap({ registry.source(id: $0.source)?.terms.attribution }) {
-                    console.output("   \(credit)")
-                }
+                for credit in Self.credits(product, registry: registry) { console.output("   \(credit)") }
                 console.output("   \(SuggestionText.why(candidate, profile: chosen))")
                 console.output("   \(candidate.fit.map(PieceFitText.verdict) ?? "Not checked")")
                 console.output("   \(product.pageURL)")
@@ -160,14 +158,21 @@ extension SuggestionsCommand {
                 console.output("\(index + 1). \(product.name)\(product.maker.map { " · \($0)" } ?? "")")
                 console.output(
                     "   \(SuggestionText.size(candidate)) · \(SuggestionText.price(product))"
-                        + "\(Self.expiredMark(product, now: now)) · \(product.sources.first?.source ?? "")")
+                        + "\(Self.expiredMark(product, now: now)) · \(product.shownEntry?.source ?? "")")
                 if let read = SuggestionText.pageSize(candidate) { console.output("   \(read)") }
-                if let credit = product.sources.first.flatMap({ registry.source(id: $0.source)?.terms.attribution }) {
-                    console.output("   \(credit)")
-                }
+                for credit in Self.credits(product, registry: registry) { console.output("   \(credit)") }
                 console.output("   \(SuggestionText.why(candidate, profile: profile))")
                 console.output("   \(product.pageURL)")
             }
+        }
+
+        /// The credits of the sources whose data the row shows, each once (decision 1586). Unlike the studio's, they
+        /// include those of a source the studio may not show, since the CLI lists it (decision 874).
+        static func credits(_ product: SuggestionProduct, registry: SourceRegistry) -> [String] {
+            var seen = Set<String>()
+            return SuggestionAttribution.shownEntries(of: product)
+                .compactMap { registry.source(id: $0.source)?.terms.attribution }
+                .filter { seen.insert($0).inserted }
         }
 
         /// " (expired)" when every source entry of `product` has expired, so its price is not current.

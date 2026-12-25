@@ -40,6 +40,21 @@ public protocol ProductCatalogStoring: Sendable {
     func input(sha256: String) -> URL?
 }
 
+extension ProductCatalogStoring {
+    /// The pending record of task `taskID` as it is stored now, expired or not; `nil` when there is none.
+    public func storedPending(taskID: String) -> PendingGeneration? {
+        pendingGenerations(now: .distantPast).first { $0.taskID == taskID }
+    }
+
+    /// Removes `pending`'s record, and the one written before its task had an ID, if it is still there.
+    public func forgetPending(_ pending: PendingGeneration) {
+        try? removePending(taskID: pending.taskID)
+        if let id = pending.ledgerReservationID {
+            try? removePending(taskID: "unconfirmed-\(id.uuidString.lowercased())")
+        }
+    }
+}
+
 /// What a new catalog entry is made from; the store assigns the ID, the files and the dates.
 public struct CatalogEntryDraft: Sendable, Equatable {
     public var identifiers: [ProductIdentifier]

@@ -256,7 +256,7 @@
             guard let id = captureSheet?.id else { return }
             captureSheet?.phase = .finishing
             capturePlacingTask = Task {
-                let shape = await Task.detached(priority: .userInitiated) {
+                let shape = await Task.detached(executorPreference: USDWork.executor, priority: .userInitiated) {
                     () -> Result<PieceModelShape, PieceModelError> in
                     do throws(PieceModelError) {
                         return .success(try PieceModelCheck.shape(modelAt: working))
@@ -276,7 +276,7 @@
                     // not as SceneKit reads the source's axis; at no turn, so the sheet's turn is the only one; and
                     // with its textures where SceneKit reads them (decision 680).
                     let folder = captureSheet?.workFolder ?? FileManager.default.temporaryDirectory
-                    let previews = await Task.detached(priority: .userInitiated) {
+                    let previews = await Task.detached(executorPreference: USDWork.executor, priority: .userInitiated) {
                         () -> (ModelPreview?, ModelPreview?) in
                         (
                             ModelPreview.upright(modelAt: working, in: folder),
@@ -349,7 +349,7 @@
             guard let sheet = captureSheet, case .placing(let placing) = sheet.phase else { return }
             captureSheet?.phase = .finishing
             let folder = sheet.workFolder
-            let outcome = await Task.detached(priority: .userInitiated) {
+            let outcome = await Task.detached(executorPreference: USDWork.executor, priority: .userInitiated) {
                 () -> Result<PendingModel, PieceModelNormalizeError> in
                 do throws(PieceModelNormalizeError) {
                     let working = folder.appending(path: "piece.usdz")
@@ -417,14 +417,24 @@
         /// Closes the capture sheet: stops the processing, removes its files, and goes back to the piece sheet it
         /// came from, if any.
         func cancelCapture() {
-            if retexture?.target == .placing { dismissRetexture() }
+            let ending = retexture?.target == .placing ? dismissRetexture() : nil
             let processing = captureTask
             processing?.cancel()
             guard let sheet = captureSheet else { return }
             captureSheet = nil
             capturePreview = nil
             // While the session winds down the watcher removes the folder; otherwise it goes now.
-            if processing == nil { try? FileManager.default.removeItem(at: sheet.workFolder) }
+            if processing == nil {
+                if let ending {
+                    // A retexture still ending works in the sheet's folder (decision 1610).
+                    Task {
+                        await ending.value
+                        try? FileManager.default.removeItem(at: sheet.workFolder)
+                    }
+                } else {
+                    try? FileManager.default.removeItem(at: sheet.workFolder)
+                }
+            }
             if let returnTo = sheet.returnTo {
                 pieceSheet = returnTo
                 resumePieceSheetArt()
@@ -468,7 +478,8 @@
         func attachPending(_ pending: PendingModel, to piece: Piece) async {
             let catalog = pieceCatalog
             let services = listingServices
-            let outcome = await Task.detached(priority: .userInitiated) { () -> String? in
+            let outcome = await Task.detached(executorPreference: USDWork.executor, priority: .userInitiated) {
+                () -> String? in
                 // The work folder goes whatever happens: what failed to attach is said, and the capture can be
                 // imported again.
                 defer { try? FileManager.default.removeItem(at: pending.workFolder) }
@@ -511,6 +522,8 @@
             // until a model attaches again, as well as in the notice (decision 835).
             if let outcome { notice = Notice(message: outcome) }
             attachProblems[piece.id] = outcome
+            // The house has the retexture kept, so it need not be downloaded again (decision 1610).
+            if outcome == nil, let paid = pending.listing?.retexturePending { services?.catalog.forgetPending(paid) }
             reloadPieces(readingPlacements: false)
             await waitForModelChecks()
         }

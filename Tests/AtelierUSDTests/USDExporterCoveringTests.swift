@@ -6,6 +6,7 @@ import USDKit
 @testable import AtelierUSD
 
 /// Each window's covering drawn as thin panels in its color (decision 884).
+@Suite(.usesUSD)
 final class USDExporterCoveringTests {
     private let directory: URL
 

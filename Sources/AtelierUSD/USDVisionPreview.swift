@@ -210,8 +210,18 @@
         ) async throws -> USDVisionPreviewRoute {
             try await start(routes: routes) { route in
                 switch route {
-                case .usdStage: LiveStageSession(stage: try self.makeStage(), endpoint: endpoint)
+                case .usdStage: try await self.stageSession(endpoint: endpoint)
                 case .document: LiveDocumentSession(name: self.name, file: self.file, endpoint: endpoint)
+                }
+            }
+        }
+
+        /// The stage route's session, its stage built in a turn of `USDWork` off the concurrency pool (decision 1721). The
+        /// session then holds the stage and closes it in its own time, outside any turn.
+        private func stageSession(endpoint: SpatialPreviewEndpoint) async throws -> any PreviewSessionDriving {
+            try await withTaskExecutorPreference(USDWork.executor) { () async throws -> any PreviewSessionDriving in
+                try USDWork.exclusively { () throws -> any PreviewSessionDriving in
+                    LiveStageSession(stage: try self.makeStage(), endpoint: endpoint)
                 }
             }
         }

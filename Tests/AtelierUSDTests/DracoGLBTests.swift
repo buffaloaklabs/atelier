@@ -7,7 +7,7 @@ import Testing
 
 /// A Draco GLB rewritten as a plain one (decision 516), over the made-up stool in `Resources/draco/`, whose README says
 /// how it was made: two boxes, 24 triangles, 0.8 m wide, 0.9 m tall and 0.5 m deep.
-@Suite(.serialized)
+@Suite(.serialized, .usesUSD)
 struct DracoGLBTests {
     static func fixture() throws -> URL {
         try #require(

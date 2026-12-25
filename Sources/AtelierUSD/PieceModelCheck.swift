@@ -70,6 +70,8 @@ public struct PieceModelCheck: Sendable, Equatable {
     static func measure(modelAt url: URL) throws(PieceModelError) -> (
         min: SIMD3<Double>, max: SIMD3<Double>, bounds: ItemSize, zUp: Bool, root: USDLayer.Path, usedFirstRoot: Bool
     ) {
+        USDWork.begin()
+        defer { USDWork.end() }
         let outside = outsideReferences(of: url)
         if !outside.isEmpty { throw .referencesOutside(outside) }
         let stage: USDStage
@@ -143,6 +145,8 @@ public struct PieceModelCheck: Sendable, Equatable {
     /// relative layers inside, so nothing outside is ever opened.
     /// The packager would copy such a file into an exported USDZ (decision 315).
     public static func outsideReferences(of url: URL) -> [String] {
+        USDWork.begin()
+        defer { USDWork.end() }
         let folder = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path
         let isPackage = url.pathExtension.lowercased() == "usdz"
         var outside: [String] = []

@@ -6,6 +6,7 @@ import USDKit
 @testable import AtelierUSD
 
 /// A class, so each test's temporary directory is removed when the test's instance goes away.
+@Suite(.usesUSD)
 final class USDExporterTests {
     /// Where this test writes; removed in `deinit`.
     private let directory: URL

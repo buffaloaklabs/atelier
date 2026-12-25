@@ -217,7 +217,7 @@
             #expect(clock.now - began < .seconds(20))
         }
 
-        @Test func aRoomThatCannotBeStagedThrowsBeforeAnyConnection() throws {
+        @Test(.usesUSD) func aRoomThatCannotBeStagedThrowsBeforeAnyConnection() throws {
             var room = try catalog.room("living-rect")
             room.ceilingHeight = -1
             let layout = try catalog.layout(room: "living-rect", variant: "good")
@@ -229,7 +229,7 @@
             }
         }
 
-        @Test func aLayoutThatDoesNotFitTheRoomIsNotStaged() throws {
+        @Test(.usesUSD) func aLayoutThatDoesNotFitTheRoomIsNotStaged() throws {
             let room = try catalog.room("living-rect")
             var layout = try catalog.layout(room: "living-rect", variant: "good")
             layout.roomID = "some-other-room"
@@ -238,7 +238,7 @@
             }
         }
 
-        @Test func aValidRoomIsStagedWithItsCeiling() throws {
+        @Test(.usesUSD) func aValidRoomIsStagedWithItsCeiling() throws {
             let room = try catalog.room("living-rect")
             let layout = try catalog.layout(room: "living-rect", variant: "good")
             let stage = try preview(room: room, layout: layout).makeStage()

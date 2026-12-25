@@ -126,6 +126,7 @@ public enum StyleJudge {
     ) async -> StyleJudgeOutcome {
         let words = StyleJudgment.materialWords(profiles: profiles)
         let ids = profiles.map(\.id)
+        let personal = Set(profiles.filter { $0.kind == .personal }.map(\.id))
         let images = withPhoto ? product.photo.map { [$0] } ?? [] : []
         // A model that cannot see is never sent an image (decision 1073): refused before any call.
         if !images.isEmpty, !model.capabilities.contains(.vision) {
@@ -149,7 +150,8 @@ public enum StyleJudge {
             text: StyleJudgePrompt.request(product: product, profiles: profiles, withPhoto: !images.isEmpty),
             images: images,
             validate: { wire in
-                if case .failure(let problem) = wire.converted(profiles: ids, materialWords: words) {
+                if case .failure(let problem) = wire.converted(profiles: ids, optional: personal, materialWords: words)
+                {
                     return problem.description
                 }
                 return nil
@@ -172,7 +174,7 @@ public enum StyleJudge {
                 errorMessage: call.record.failure?.message, counted: call.counted,
                 refused: refused.withLock { $0 })
         }
-        switch wire.converted(profiles: ids, materialWords: words) {
+        switch wire.converted(profiles: ids, optional: personal, materialWords: words) {
         case .success(let judgment):
             return StyleJudgeOutcome(judgment: judgment, record: call.record, errorKind: nil, counted: call.counted)
         case .failure(let problem):

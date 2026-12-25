@@ -7,6 +7,7 @@ import USDKit
 
 /// Tiled wall and floor images, repeated at their real size, and a floor's image stretched over its box (decision
 /// 1185). Every file is read back with USDKit.
+@Suite(.usesUSD)
 final class USDExporterTiledTests {
     private let directory: URL
 

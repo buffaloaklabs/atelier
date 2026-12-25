@@ -147,4 +147,23 @@ struct SurfacePageReaderTests {
         #expect(abs((reading.repeatHeight ?? 0) - 0.64) < 1e-9)
         #expect(reading.match == .straight)
     }
+
+    /// A decimal comma and a thousands comma are read as a product page's are (decision 1612).
+    @Test(arguments: [("53,5 cm", 0.535), ("1,200 mm", 1.2), ("0,53 m", 0.53), ("10,05 m", 10.05), ("1,005 cm", 10.05)])
+    func commasAreReadAsAProductPagesAre(_ text: String, _ meters: Double) {
+        let found = SurfacePageReader.lengths(in: text)
+        #expect(found.count == 1 && abs((found.first ?? 0) - meters) < 1e-9, "\(text): \(found)")
+    }
+
+    /// A roll's size gives its width by its mark, else the shorter length, whichever comes first (decision 1612).
+    @Test(arguments: [
+        ("Roll size: 5 m x 53 cm", 0.53), ("Roll size: 53 cm x 10,05 m", 0.53), ("Roll size: 53 cm x 1,005 cm", 0.53),
+        ("Roll size: 33' L x 20.5\" W", 0.5207), ("Roll dimensions: 1' 8.5\" W x 33' L", 0.5207),
+        ("Roll size: 27 in x 27 ft", 0.6858), ("Roll size: 20.5 in (52 cm) x 33 ft (10 m)", 0.5207),
+        ("Roll size: 1 m W x 0.9 m L", 1), ("Roll width: 20.5 in (52 cm)", 0.5207),
+    ])
+    func aRollsSizeGivesItsWidth(_ line: String, _ meters: Double) {
+        let reading = SurfacePageReader.read(page("Wallpaper\n\(line)"), kind: nil)
+        #expect(abs((reading.rollWidth ?? 0) - meters) < 1e-6, "\(line): \(reading.rollWidth ?? 0)")
+    }
 }

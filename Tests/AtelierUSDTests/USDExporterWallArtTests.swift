@@ -7,6 +7,7 @@ import USDKit
 
 /// Wall art's picture drawn on its front face (decision 1194): a panel at the art's size, the image over the face
 /// toward the room, upright and unmirrored as seen from the front, and over any model the piece has.
+@Suite(.usesUSD)
 final class USDExporterWallArtTests {
     private let directory: URL
 

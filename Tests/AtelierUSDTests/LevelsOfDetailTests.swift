@@ -6,7 +6,7 @@ import USDKit
 @testable import AtelierUSD
 
 /// `LevelsOfDetail`: which candidate is the working model and which the full one (decision 438).
-@Suite(.serialized)
+@Suite(.serialized, .usesUSD)
 struct LevelsOfDetailTests {
     /// A made-up GLB of one box with `subdivisions` quads a side: 12 × subdivisions² triangles.
     private func box(_ subdivisions: Int, in folder: URL, named name: String) throws -> URL {

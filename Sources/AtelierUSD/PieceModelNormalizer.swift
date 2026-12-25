@@ -30,6 +30,8 @@ public struct PieceModelShape: Sendable {
 extension PieceModelCheck {
     /// The model's shape from above: the prim the export references, as `measurement(modelAt:)` reads it.
     public static func shape(modelAt url: URL) throws(PieceModelError) -> PieceModelShape {
+        USDWork.begin()
+        defer { USDWork.end() }
         let outside = outsideReferences(of: url)
         if !outside.isEmpty { throw .referencesOutside(outside) }
         let stage: USDStage
@@ -107,6 +109,8 @@ public enum PieceModelNormalizer {
         modelAt source: URL, turnedBy yawDegrees: Double, scaledTo size: ItemSize? = nil, to url: URL
     ) throws(PieceModelNormalizeError) -> PieceModelMeasurement {
         guard url.pathExtension.lowercased() == "usdz" else { throw .writeFailed(url.path, "it does not end .usdz") }
+        USDWork.begin()
+        defer { USDWork.end() }
         let measured:
             (
                 min: SIMD3<Double>, max: SIMD3<Double>, bounds: ItemSize, zUp: Bool, root: USDLayer.Path,
