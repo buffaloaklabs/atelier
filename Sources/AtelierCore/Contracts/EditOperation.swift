@@ -46,7 +46,8 @@ public enum EditOperation: Sendable, Equatable {
     case setZonePurpose(zoneID: String, purpose: ZonePurpose)
     /// Stand an item on top of the item `on`, or back on the floor with `nil`: its `mount` and `elevation` change, and
     /// what rests on it goes with it (decision 1830). `position` also moves its center there, as a drag does; without it
-    /// the item stays where it is. A center that is not over the support goes to the support's center.
+    /// the item stays where it is. A center that is not over the support goes to the support's center. `on` may also name
+    /// a fixed feature of the room or a closet, such as a base cabinet; an item with that ID comes first (decision 1843).
     case stand(itemID: String, on: String?, position: Vec2? = nil)
 }
 

@@ -37,13 +37,14 @@ public enum ItemFactory {
         public var description: String {
             switch self {
             case .noSupport(let kind):
-                "Click on a table, shelf or other piece to stand the \(sentenceWords(kind)) on."
+                "Click on a table, shelf, counter or other piece to stand the \(sentenceWords(kind)) on."
             }
         }
     }
 
     /// A new item of a mounted kind placed by a click at `point` (decision 314): art, a mirror or a wall lamp on the nearest wall;
-    /// a lamp on the piece clicked, which must be one of `MountedPlacement.surfaceKinds`; a TV on such a piece, or on
+    /// a lamp on the piece clicked, which must be one of `MountedPlacement.surfaceKinds`, or on a base cabinet or
+    /// another built-in that holds things (decision 1843); a TV on such a piece, or on
     /// the nearest wall when no piece is under the click; a ceiling light at the drop `pendantHeadClearance` scores
     /// ideal. Sized at the middle of `kind.typicalSize` (the ceiling light's height cut to the room), with the ID,
     /// name, `placedBy` and lock `item(kind:at:in:)` gives.
@@ -86,7 +87,19 @@ public enum ItemFactory {
             item.mount = .surface
             return .success(item)
         case .tableLamp, .tv:
-            guard let support = MountedPlacement.support(at: point, among: layout.items) else {
+            let support = MountedPlacement.support(at: point, among: layout.items)
+            // A counter over the stool under it, or with nothing on it there (decision 1843).
+            if let builtIn = Stacking.builtIn(at: point, in: room.room),
+                support.map({ Stacking.top(of: $0) < builtIn.top - 1e-9 }) ?? true
+            {
+                item.elevation = builtIn.top
+                item.yawDegrees = builtIn.footprint.yawDegrees
+                item.mount = .surface
+                let held = Resting.builtIns(
+                    under: layout.items + [item], in: room.room, tolerance: constants.restingTolerance)
+                return held[item.id] == nil ? .failure(.noSupport(kind)) : .success(item)
+            }
+            guard let support else {
                 return kind == .tv ? .success(hang()) : .failure(.noSupport(kind))
             }
             guard MountedPlacement.surfaceKinds.contains(support.kind) else { return .failure(.noSupport(kind)) }

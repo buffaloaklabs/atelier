@@ -17,16 +17,27 @@
                 if menu.offersFloor {
                     choice("Floor", isChosen: menu.isOnFloor, on: nil)
                 }
-                ForEach(menu.choices, id: \.supportID) { option in
-                    if let refusal = option.refusal {
-                        Button(Self.title(option)) {}
-                            .disabled(true)
-                            .help(refusal)
-                    } else {
-                        choice(option.supportID, isChosen: option.supportID == menu.supportID, on: option.supportID)
-                    }
+                choices(menu.choices.filter { !$0.isBuiltIn })
+                let builtIns = menu.choices.filter(\.isBuiltIn)
+                if !builtIns.isEmpty {
+                    Section(Self.builtIns) { choices(builtIns) }
                 }
-                if menu.choices.isEmpty { Text("No piece here can hold it") }
+                if menu.choices.isEmpty { Text("Nothing here can hold it") }
+            }
+        }
+
+        /// Over the cabinets and other built-ins, after the pieces (decision 1843).
+        static let builtIns = "Built-ins"
+
+        private func choices(_ choices: [Stacking.Choice]) -> some View {
+            ForEach(choices, id: \.supportID) { option in
+                if let refusal = option.refusal {
+                    Button(Self.title(option)) {}
+                        .disabled(true)
+                        .help(refusal)
+                } else {
+                    choice(option.supportID, isChosen: option.supportID == menu.supportID, on: option.supportID)
+                }
             }
         }
 
@@ -65,8 +76,8 @@
                     .disabled(menu.held != nil || model.isDragging)
                     .help(
                         menu.held
-                            ?? "Stand it on top of another piece, on its whole height, not on a shelf inside; or on "
-                            + "the floor. Option-drag does it on the plan."
+                            ?? "Stand it on top of another piece or a built-in cabinet, on its whole height, not on a "
+                            + "shelf inside; or on the floor. Option-drag does it on the plan."
                     )
                     .accessibilityLabel("Stands on")
                     .accessibilityValue(InspectorText.standsOn(menu))

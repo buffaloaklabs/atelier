@@ -94,17 +94,24 @@ public enum GroupMove: Sendable {
 
     /// One edit per item, each to where it stands in `layout` plus `offset`; an item `layout` does not hold is left
     /// out. It is a `move`, but an item standing on another whose center leaves that piece comes down to the floor, a
-    /// `stand` there (decision 1833). A lamp, a TV and a ceiling light never come down: they belong on no floor.
+    /// `stand` there (decision 1833). One on a built-in stays up while its center is over one at that height, so it slides
+    /// along a counter (decision 1846). A lamp, a TV and a ceiling light never come down: they belong on no floor.
     public static func operations(
-        moving itemIDs: [String], by offset: Vec2, in layout: Layout, tolerance: Double
+        moving itemIDs: [String], by offset: Vec2, in layout: Layout, room: Room, tolerance: Double
     ) -> [EditOperation] {
         let supports = Resting.supports(of: layout.items, tolerance: tolerance)
+        let builtIns = Resting.builtIns(under: layout.items, in: room, tolerance: tolerance)
         return itemIDs.compactMap { id in
             guard let item = layout.item(id) else { return nil }
             let position = item.position + offset
             guard item.mount == .surface, Stacking.canStand(item), !Stacking.needsSupport.contains(item.kind),
                 supports[id].flatMap({ layout.item($0) })?.footprint.shape.contains(position) != true
             else { return .move(itemID: id, position: position) }
+            if builtIns[id] != nil, let under = Stacking.builtIn(at: position, in: room),
+                abs(under.top - item.elevation) <= tolerance + 1e-9
+            {
+                return .move(itemID: id, position: position)
+            }
             return .stand(itemID: id, on: nil, position: position)
         }
     }
@@ -112,18 +119,23 @@ public enum GroupMove: Sendable {
     /// What a drag with Option held does to `itemID`, whose center would go to `position` with the pointer at
     /// `pointer` (decision 1834).
     public static func standing(
-        _ itemID: String, at position: Vec2, pointer: Vec2, in layout: Layout, tolerance: Double
+        _ itemID: String, at position: Vec2, pointer: Vec2, in layout: Layout, room: Room, tolerance: Double
     ) -> StandingDrag {
         guard let item = layout.item(itemID), Stacking.canStand(item) else { return .nothingUnder }
         let own = Set([itemID] + Resting.riders(of: itemID, in: layout, tolerance: tolerance))
-        switch Stacking.target(at: pointer, for: item, centeredAt: position, among: layout.items, excluding: own) {
+        switch Stacking.target(
+            at: pointer, for: item, centeredAt: position, among: layout.items, in: room, excluding: own)
+        {
         case .nothingUnder: return .nothingUnder
         case .unsuitable(let reason): return .unsuitable(reason)
         case .support(let id):
-            let supports = Resting.supports(of: layout.items, tolerance: tolerance)
+            let now =
+                Resting.supports(of: layout.items, tolerance: tolerance)[itemID]
+                ?? Resting.builtIns(under: layout.items, in: room, tolerance: tolerance)[itemID]
             // Slid about on the piece it already stands on, it only moves.
             let slides =
-                supports[itemID] == id && layout.item(id)?.footprint.shape.contains(position) == true
+                now == id
+                && Stacking.footprint(of: id, in: layout, room: room)?.shape.contains(position) == true
             return .support(
                 id,
                 slides
@@ -139,6 +151,6 @@ public enum StandingDrag: Sendable, Equatable {
     case nothingUnder
     /// A piece, but none the item can stand on: an ordinary drag, with the reason shown.
     case unsuitable(String)
-    /// The piece the item stands on when dropped, and the edit that stands it there.
+    /// The piece or built-in the item stands on when dropped, and the edit that stands it there.
     case support(String, EditOperation)
 }

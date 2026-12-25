@@ -16,7 +16,7 @@
         /// The choices of one item's Stands on menu.
         struct StandingMenu: Equatable, Sendable {
             var itemID: String
-            /// The piece it rests on, as the rules read it (`Resting.supports`).
+            /// The piece or built-in it rests on, as the rules read it (`Resting.supports`, `Resting.builtIns`).
             var supportID: String?
             /// Whether the menu offers the floor: not for a lamp or a TV.
             var offersFloor: Bool
@@ -40,7 +40,9 @@
                 ? "\(itemID) is locked. Unlock it to stand it elsewhere."
                 : lockedRider.map { "\(itemID) carries the locked \($0). Unlock \($0) first." }
             return StandingMenu(
-                itemID: itemID, supportID: Resting.supports(of: layout.items, tolerance: tolerance)[itemID],
+                itemID: itemID,
+                supportID: Resting.supports(of: layout.items, tolerance: tolerance)[itemID]
+                    ?? Resting.builtIns(under: layout.items, in: session.room.room, tolerance: tolerance)[itemID],
                 offersFloor: !Stacking.needsSupport.contains(item.kind), isOnFloor: item.mount == .floor,
                 choices: held == nil && !isDragging
                     ? Stacking.choices(for: itemID, in: layout, room: session.room) : [],
@@ -66,6 +68,18 @@
             guard canPlacePiece, let piece = pieces.first(where: { $0.id == pieceID }), let layout = session?.layout
             else { return [] }
             return PiecePlacing.standingChoices(for: piece, in: layout)
+        }
+
+        /// The built-ins a new item of `pieceID` could stand on (decision 1843).
+        func builtInChoices(forPiece pieceID: String) -> [String] {
+            guard canPlacePiece, let piece = pieces.first(where: { $0.id == pieceID }), let session else { return [] }
+            return PiecePlacing.builtInChoices(for: piece, in: session.layout, room: session.room.room)
+        }
+
+        /// The outline of the piece or built-in an Option-drag would stand its item on; empty for none.
+        var standingOutline: [Vec2] {
+            guard let id = standingHover?.supportID, let session, let layout = displayedLayout else { return [] }
+            return Stacking.footprint(of: id, in: layout, room: session.room.room)?.corners ?? []
         }
 
         /// Adds a new item of `pieceID` in the middle of `supportID`, as one step ("Add <id>"), and selects it.

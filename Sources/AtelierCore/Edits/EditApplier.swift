@@ -79,7 +79,9 @@ import Foundation
 ///   (`lockedItem`), is the item or rests on it (`supportCycle`), when either is a rug, a ceiling light or hung on a
 ///   wall (`cannotStand`), when a lamp or a TV is put on the floor (`needsSupport`), when the item or what it carries
 ///   would pass the ceiling (`aboveCeiling`), and when it would rest on another item even from the support's center
-///   (`notOnSupport`). Its refusals are in words for a person.
+///   (`notOnSupport`). Its refusals are in words for a person. The support may also be a built-in of the room or a
+///   closet that holds things (`Stacking.holdsThings`), named by its ID; an item of that ID comes first. The item is
+///   then `placedBy` `user` (decisions 1843 and 1844).
 ///
 /// The edited layout's provenance is `edited`, keeping the input's `model`, `profileID` (or the last `setProfile`'s)
 /// and `createdAt`, so the same operations on the same layout always give the same result. When it does not validate
@@ -766,6 +768,9 @@ private struct Editing {
             refuse(index, .sameItemTwice, "stands '\(itemID)' on '\(supportID)', which operation \(by) removed")
             return false
         }
+        if layout.item(supportID) == nil, let builtIn = room.room.placedFeature(supportID) {
+            return stand(item, onBuiltIn: builtIn, position: position, at: index)
+        }
         guard let support = layout.item(supportID) else {
             refuse(index, .unknownItem, "stands '\(itemID)' on '\(supportID)', which is not in the layout")
             return false
@@ -803,6 +808,41 @@ private struct Editing {
         }
         refusePlainly(
             index, .notOnSupport, "\(itemID) would rest on another piece beside \(supportID), not on \(supportID).")
+        return false
+    }
+
+    /// `stand` on a built-in (decision 1843), whose top must be open where the item's center goes: the place asked for,
+    /// else the built-in's center. The item becomes the person's, `placedBy` `user`, as one `place` adds is, since only
+    /// those rest on a built-in (`Resting.builtIn(under:in:tolerance:)`).
+    private mutating func stand(
+        _ item: PlacedItem, onBuiltIn builtIn: FixedFeature, position: Vec2?, at index: Int
+    ) -> Bool {
+        guard Stacking.holdsThings(builtIn) else {
+            refusePlainly(
+                index, .cannotStand,
+                "\(builtIn.id) is \(Stacking.builtInWords(builtIn)), so nothing stands on it.")
+            return false
+        }
+        for center in [position ?? item.position, builtIn.footprint.center]
+        where Stacking.isOpen(builtIn, at: center, in: room.room) {
+            var trial = self
+            guard trial.stand(item, at: center, elevation: builtIn.top, mount: .surface, index: index) else {
+                refused = trial.refused
+                return false
+            }
+            if let itemIndex = trial.layout.items.firstIndex(where: { $0.id == item.id }) {
+                trial.layout.items[itemIndex].placedBy = .user
+            }
+            let held = Resting.builtIns(
+                under: trial.layout.items, in: room.room, tolerance: room.constants.restingTolerance)
+            if held[item.id] != nil {
+                self = trial
+                return true
+            }
+        }
+        refusePlainly(
+            index, .notOnSupport,
+            "\(item.id) would rest on something else beside or over \(builtIn.id), not on \(builtIn.id).")
         return false
     }
 

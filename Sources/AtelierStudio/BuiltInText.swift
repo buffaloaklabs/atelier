@@ -138,6 +138,18 @@ public enum BuiltInText {
         return note
     }
 
+    /// What a removal leaves with nothing under it, since no layout is changed (decision 1845): "lamp-1 in the layout
+    /// “good” stands on it. It stays where it is with nothing underneath until you move it."
+    public static func strands(_ standing: [(layout: String, itemIDs: [String])], count: Int) -> String? {
+        guard !standing.isEmpty else { return nil }
+        let itemCount = standing.map(\.itemIDs.count).reduce(0, +)
+        let names = RoomUpdateText.list(
+            standing.map { "\(RoomUpdateText.list($0.itemIDs)) in the layout “\($0.layout)”" })
+        return "\(names) \(itemCount == 1 ? "stands" : "stand") on \(count == 1 ? "it" : "them"). "
+            + "\(itemCount == 1 ? "It stays where it is" : "They stay where they are") with nothing underneath until you "
+            + "move \(itemCount == 1 ? "it" : "them")."
+    }
+
     /// Why Remove is off: "The layout “good” has its focal point here, so this can't be removed."
     public static func faced(by layouts: [String]) -> String? {
         guard !layouts.isEmpty else { return nil }

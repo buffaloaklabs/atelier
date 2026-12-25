@@ -193,12 +193,13 @@
             state.standing = standing
             let tolerance = session.room.constants.restingTolerance
             var operations = GroupMove.operations(
-                moving: state.movers, by: roomPoint - state.grab, in: state.base, tolerance: tolerance)
+                moving: state.movers, by: roomPoint - state.grab, in: state.base, room: session.room.room,
+                tolerance: tolerance)
             var hover: StandingHover?
             if standing, state.movers.count == 1, let item = state.base.item(state.movers[0]) {
                 let found = GroupMove.standing(
                     item.id, at: item.position + (roomPoint - state.grab), pointer: roomPoint, in: state.base,
-                    tolerance: tolerance)
+                    room: session.room.room, tolerance: tolerance)
                 switch found {
                 case .nothingUnder: break
                 case .unsuitable(let reason): hover = StandingHover(supportID: nil, message: reason)
@@ -727,7 +728,7 @@
                 guard session?.layout.item(id) != nil else { return }
                 await apply(computing: { session in
                     GroupMove.operations(
-                        moving: [id], by: offset, in: session.layout,
+                        moving: [id], by: offset, in: session.layout, room: session.room.room,
                         tolerance: session.room.constants.restingTolerance
                     ).first
                 })
@@ -745,7 +746,8 @@
                 let movers = GroupMove.movers(of: ids, in: session.layout, tolerance: tolerance)
                 guard !movers.isEmpty else { return nil }
                 return (
-                    GroupMove.operations(moving: movers, by: offset, in: session.layout, tolerance: tolerance),
+                    GroupMove.operations(
+                        moving: movers, by: offset, in: session.layout, room: session.room.room, tolerance: tolerance),
                     GroupMove.stepName("Move", count: movers.count)
                 )
             })

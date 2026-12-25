@@ -18,7 +18,8 @@ public enum QuickChecks {
     /// their footprints penetrate by more than `containmentTolerance` of depth. The other four read only floor-occupying
     /// items: `fixedFeatureClear` the features that block the floor, `doorApproachClear` every door, passage and closet
     /// door (never a fixed feature), and `fireplaceClear` the fireplaces' clear areas. `surfaceSupported` reads only
-    /// surface items: a ceiling light does not pass through the ceiling, and any other rests on a piece among `others`.
+    /// surface items: a ceiling light does not pass through the ceiling, and any other rests on a piece among `others`
+    /// or on a built-in.
     public static func rejects(_ item: PlacedItem, among others: [PlacedItem], in room: PreparedRoom) -> RuleID? {
         let c = room.constants
         let shape = item.footprint.shape
@@ -76,7 +77,8 @@ public enum QuickChecks {
     }
 
     /// `surfaceSupported`'s reading for one surface item: a ceiling light's top at most `restingTolerance` above the
-    /// ceiling, at any drop below it; any other surface item resting on a piece among `others` (`Resting.supports`).
+    /// ceiling, at any drop below it; any other surface item resting on a piece among `others` (`Resting.supports`) or,
+    /// placed by a person, on a built-in (`Resting.builtIn`, decision 1843).
     private static func supported(_ item: PlacedItem, among others: [PlacedItem], in room: PreparedRoom) -> Bool {
         let tolerance = room.constants.restingTolerance
         if item.kind == .ceilingLight {
@@ -84,6 +86,7 @@ public enum QuickChecks {
         }
         let items = others.filter { $0.id != item.id } + [item]
         return Resting.supports(of: items, tolerance: tolerance)[item.id] != nil
+            || Resting.builtIn(under: item, in: room.room, tolerance: tolerance) != nil
     }
 
     /// `containment`'s reading for one item.

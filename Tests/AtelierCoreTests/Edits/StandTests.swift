@@ -353,9 +353,11 @@ struct StackingTests {
 
     @Test func thePointerFindsTheTableThroughTheLampOnIt() throws {
         let layout = try Stack.loose()
+        let room = try Stack.room().room
         let basket = try #require(layout.item("basket-1"))
         func target(_ point: Vec2, _ item: PlacedItem) -> Stacking.Target {
-            Stacking.target(at: point, for: item, centeredAt: point, among: layout.items, excluding: [item.id])
+            Stacking.target(
+                at: point, for: item, centeredAt: point, among: layout.items, in: room, excluding: [item.id])
         }
         #expect(target(Vec2(x: 0.2, z: 1.1), basket) == .support("nightstand-1"))
         #expect(target(Vec2(x: 1.0, z: 2.1), basket) == .unsuitable("Nothing stands on bed-1."))

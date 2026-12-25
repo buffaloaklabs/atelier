@@ -64,7 +64,7 @@ final class EditSessionTests {
         var session = try openGood()
         let original = session.layout
         let operations = GroupMove.operations(
-            moving: ["sofa-1", "armchair-1"], by: Vec2(x: -0.1, z: -0.2), in: original,
+            moving: ["sofa-1", "armchair-1"], by: Vec2(x: -0.1, z: -0.2), in: original, room: session.room.room,
             tolerance: RuleConstants.standard.restingTolerance)
         #expect(operations.count == 2)
         let request = EditRequestRecord(
@@ -140,7 +140,7 @@ final class EditSessionTests {
         let original = session.layout
         let offset = Vec2(x: -0.1, z: -0.2)
         let operations = GroupMove.operations(
-            moving: ["sofa-1", "armchair-1"], by: offset, in: original,
+            moving: ["sofa-1", "armchair-1"], by: offset, in: original, room: session.room.room,
             tolerance: RuleConstants.standard.restingTolerance)
         let date = Date(timeIntervalSince1970: 1_800_000_000)
         _ = try requireApplied(try session.apply(operations, named: "Move 2 items", at: date))
@@ -368,7 +368,7 @@ final class EditSessionTests {
             store: failing, variant: "good", room: try PreparedRoom(good.room()), profiles: [])
         let original = session.layout
         let operations = GroupMove.operations(
-            moving: ["sofa-1", "armchair-1"], by: Vec2(x: -0.1, z: -0.2), in: original,
+            moving: ["sofa-1", "armchair-1"], by: Vec2(x: -0.1, z: -0.2), in: original, room: session.room.room,
             tolerance: RuleConstants.standard.restingTolerance)
         #expect(throws: EditSessionError.self) {
             try session.apply(operations, named: "Move 2 items")

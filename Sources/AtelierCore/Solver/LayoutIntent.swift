@@ -28,7 +28,8 @@ public struct DerivedIntent: Sendable, Equatable {
 ///   zone takes a zone the intent adds, `unzoned` (a number added while that ID is taken), with purpose `storage`,
 ///   which no rule's set of purposes names, since the solver validates its intent and an item's zone must name one.
 /// - **An item standing in a closet** is never scoped: it is held as a locked one is, kept as it stands, and no
-///   relation names it, since the solver places items in the room alone and refuses one that does (decision 1316).
+///   relation names it, since the solver places items in the room alone and refuses one that does (decision 1316). One
+///   standing on a built-in is held too, with what it carries, since the solver stands nothing on one (decision 1844).
 /// - **Relations** come from a fixed list of candidates, and one is kept only when `RelationGeometry.check` finds it
 ///   holds in the layout, so a derived intent never states a relation the layout breaks: `againstWall` with no wall
 ///   named, for each scoped item; `facesFocalPoint` for a seat in a zone with a focal point; `seatedAt` for a desk chair
@@ -50,7 +51,11 @@ public enum LayoutIntent {
         from layout: Layout, scope: AlternativeScope, in room: PreparedRoom, profile: DesignProfile?
     ) -> DerivedIntent? {
         let tolerance = room.constants.restingTolerance
-        let setApart = Set(ClosetRegions.closetItems(of: layout, in: room.room).map(\.id))
+        var setApart = Set(ClosetRegions.closetItems(of: layout, in: room.room).map(\.id))
+        for id in Resting.builtIns(under: layout.items, in: room.room, tolerance: tolerance).keys {
+            setApart.insert(id)
+            setApart.formUnion(Resting.riders(of: id, in: layout, tolerance: tolerance))
+        }
         var holding = layout
         for index in holding.items.indices where setApart.contains(holding.items[index].id) {
             holding.items[index].locked = true

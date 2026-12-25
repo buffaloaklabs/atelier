@@ -239,6 +239,11 @@ mac-app-shots:
         shot living-rect-stack-drag --fixture-house "$house" --room living-rect --layout good --drag plant-1@1.8,3.2 --option-key
         shot living-rect-stack-hover --fixture-house "$house" --room living-rect --layout good --hover-piece paper-shade-lamp@1.8,3.2 --option-key
         shot living-rect-stack-3d --fixture-house "$house" --room living-rect --layout good --stand side-table-1=coffee-table-1 --show-3d
+        # A lamp on a run of base cabinets (decision 1843): added by a click over the run, on the plan with the inspector and
+        # in 3D, and the plant dragged onto the island with Option held.
+        shot dining-counter-lamp --fixture-house "$house" --room dining-cabinets --layout good --add tableLamp@0.3,2.0
+        shot dining-counter-lamp-3d --fixture-house "$house" --room dining-cabinets --layout good --add tableLamp@0.3,2.0 --show-3d
+        shot dining-counter-drag --fixture-house "$house" --room dining-cabinets --layout good --drag plant-1@2.13,1.5 --option-key
         shot living-rect-compare --fixture-house "$house" --room living-rect --layout good --compare-all --rule primaryWalkway
         shot living-l-shaped-style --fixture-house "$house" --room living-l-shaped --layout style-classical-symmetry --reference style-none
         shot living-rect-room-type --fixture-house "$house" --room living-rect --layout good --room-type unspecified

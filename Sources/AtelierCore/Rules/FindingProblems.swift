@@ -47,7 +47,7 @@ public enum FindingProblems {
     ) -> [FindingProblem] {
         switch finding.ruleID.rawValue {
         case "containment": containment(finding, room.room, layout)
-        case "surfaceSupported": surfaceSupported(finding, layout)
+        case "surfaceSupported": surfaceSupported(finding, room.room, layout)
         case "passageConnectivity": passageConnectivity(finding, identity, room.constants, layout)
         case "focalPointDefined": focalPointDefined(identity, layout)
         case "deskGlare": deskGlare(finding, room, layout)
@@ -114,12 +114,12 @@ public enum FindingProblems {
         }
     }
 
-    /// The piece a surface item misses, and on which side of its top it is.
-    private static func surfaceSupported(_ finding: RuleFinding, _ layout: Layout) -> [FindingProblem] {
+    /// The piece or built-in a surface item misses, and on which side of its top it is.
+    private static func surfaceSupported(_ finding: RuleFinding, _ room: Room, _ layout: Layout) -> [FindingProblem] {
         guard let item = finding.itemIDs.first.flatMap(layout.item), item.kind != .ceilingLight,
-            let nearest = SurfaceSupportedRule.nearestUnder(item, in: layout.items)?.item
+            let nearest = SurfaceSupportedRule.nearestUnder(item, in: layout.items, room: room)
         else { return [] }
-        let isBelow = nearest.elevation + nearest.size.height > item.elevation
+        let isBelow = nearest.top > item.elevation
         return [
             FindingProblem(
                 "\(isBelow ? "below" : "above") \(nearest.id)",
