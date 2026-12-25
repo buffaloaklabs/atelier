@@ -15,6 +15,14 @@ public enum RoomUpdateText {
     /// The label of the section on the plan's fixed objects.
     public static let featuresLabel = "Fixed objects"
 
+    /// Under a found room's name while its plan is previewed: "14 fixed objects, such as cabinets. Choose which to bring
+    /// in under Add to House… or Update." `nil` with none (decision 1841).
+    public static func foundFeatures(_ count: Int) -> String? {
+        guard count > 0 else { return nil }
+        return "\(count) fixed \(count == 1 ? "object" : "objects"), such as cabinets. "
+            + "Choose which to bring in when you add or update the room."
+    }
+
     /// "Update Made-up Living from the plan of Dec 18", or "Built-ins in Made-up Living's plan".
     public static func title(_ review: RoomUpdateReview) -> String {
         review.isRereading

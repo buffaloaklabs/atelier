@@ -57,9 +57,9 @@ struct MagicPlanPlanFile: Sendable {
         var height: Double?
         /// A width or depth missing or not a finite number.
         var problems: [String] = []
-        /// `x` and `y`: its center, from the room's origin in the room's own axes for a room's furniture
-        /// (`FurnitureFrame`), in the floor's frame for the floor's own; `nil` when missing or not finite. An
-        /// interpretation, unconfirmed on a real file (decisions 1045 and 1372).
+        /// `x` and `y`: its center, from the room's origin in the floor's axes for a room's furniture
+        /// (`FurnitureFrame`), in the floor's frame for the floor's own; `nil` when missing or not finite. Read
+        /// so on a real file (decision 1840).
         var position: Vec2? = nil
         /// `angle`, read as radians like a room's `rotation`; `nil` when missing or not finite.
         var angle: Double? = nil
@@ -74,8 +74,8 @@ struct MagicPlanPlanFile: Sendable {
         var label: String?
         /// `floorRoom@x`, `@y`.
         var origin: Vec2
-        /// Radians as written. Never applied to the points, which are already in floor axes; only a fixed object's
-        /// position and angle are turned by it (`FurnitureFrame`).
+        /// Radians as written. Never applied to the points, which are already in floor axes, nor to a
+        /// fixed object's position and angle (`FurnitureFrame`; decision 1840).
         var rotation: Double
         /// `interior_x`, `interior_y`, room-relative, in file order.
         var points: [Vec2]

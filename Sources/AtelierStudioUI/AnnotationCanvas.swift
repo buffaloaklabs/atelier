@@ -7,9 +7,17 @@
     /// and what is still open, the open rows numbered as in the checklist, the selected row's subject outlined, and a
     /// door's proposed or previewed swing drawn dashed. A click within 0.3 m of a wall or opening, or inside a closet,
     /// selects its row. A found room's checked closets are drawn dashed until it is added (decision 1325), and what
-    /// the closet sheet describes while it is open (decision 1440).
+    /// the closet sheet describes while it is open (decision 1440). The plan's fixed objects are drawn dashed there too,
+    /// with a line on how to bring them in (decision 1841).
     struct AnnotationCanvas: View {
         @Bindable var model: StudioModel
+        /// The fixed objects of the found room shown, and which room they are of.
+        @State private var foundFeatures: (subject: FoundSubject, boxes: [OrientedBox])?
+
+        private struct FoundSubject: Equatable {
+            var importID: String
+            var index: Int
+        }
 
         var body: some View {
             if let state = model.annotation {
@@ -20,11 +28,22 @@
                     preview: state.preview, title: state.room.name, caption: "Filling in",
                     proposedClosets: sheet?.preview.map { [$0] } ?? [], newDoor: sheet?.previewDoor)
             } else if let review = model.importReview {
+                let subject = FoundSubject(importID: review.record.id, index: review.selectedRoom)
                 plan(
                     scene: review.scene, room: review.found.room, marks: review.marks, checklist: review.checklist,
                     selected: nil, proposals: review.found.proposals, preview: nil, title: review.found.name,
                     caption: review.found.floor.map { "Found on \($0)" } ?? "Found",
-                    proposedClosets: review.closets)
+                    proposedClosets: review.closets,
+                    proposedFeatures: foundFeatures?.subject == subject ? foundFeatures?.boxes ?? [] : []
+                )
+                .task(id: subject) {
+                    let reading = await model.foundFeatures(
+                        subject.index, ceilingHeight: review.found.room.ceilingHeight
+                    ).room
+                    guard !Task.isCancelled else { return }
+                    let placed = reading.proposals.filter { $0.placement == .placed }
+                    foundFeatures = (subject, placed.map(\.feature.footprint))
+                }
             } else {
                 ContentUnavailableView("Nothing Imported", systemImage: "square.and.arrow.down")
             }
@@ -33,7 +52,7 @@
         private func plan(
             scene: PlanScene, room: Room, marks: AnnotationMarks, checklist: AnnotationChecklist, selected: String?,
             proposals: MagicPlanProposals, preview: Room?, title: String, caption: String,
-            proposedClosets: [Closet] = [], newDoor: NewClosetDoor? = nil
+            proposedClosets: [Closet] = [], newDoor: NewClosetDoor? = nil, proposedFeatures: [OrientedBox] = []
         ) -> some View {
             VStack(spacing: 0) {
                 GeometryReader { geometry in
@@ -42,7 +61,8 @@
                         MarksLayer(
                             scene: scene, room: room, marks: marks, checklist: checklist,
                             selectedSubject: selected.flatMap { checklist.row($0)?.subject }, proposals: proposals,
-                            preview: preview, selectedRow: selected, proposedClosets: proposedClosets)
+                            preview: preview, selectedRow: selected, proposedClosets: proposedClosets,
+                            proposedFeatures: proposedFeatures)
                         // The closet sheet's new door; its closet is drawn with the marks.
                         ClosetPreview(
                             closet: nil, door: newDoor, room: room,
@@ -50,6 +70,9 @@
                         VStack(alignment: .leading, spacing: 8) {
                             PaneTitle(title: title, caption: caption)
                             MarksLegend(marks: marks)
+                            if let line = RoomUpdateText.foundFeatures(proposedFeatures.count) {
+                                CanvasPill { Text(line).font(.caption) }
+                            }
                         }
                         .padding(14)
                     }
@@ -80,6 +103,8 @@
         let selectedRow: String?
         /// The closets a found room would be added with, or the one the closet sheet describes.
         var proposedClosets: [Closet] = []
+        /// The fixed objects of a found room's plan, not in the room yet.
+        var proposedFeatures: [OrientedBox] = []
 
         @Environment(\.colorScheme) private var colorScheme
 
@@ -92,6 +117,13 @@
                     context.stroke(
                         MarksLayer.path(closet, map: map), with: .color(wall),
                         style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                }
+                for box in proposedFeatures {
+                    var path = Path()
+                    path.addLines(box.corners.map(map))
+                    path.closeSubpath()
+                    context.fill(path, with: .color(wall.opacity(0.12)))
+                    context.stroke(path, with: .color(wall), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
                 }
                 for closet in room.closets ?? [] { draw(closet, number: numbers[closet.id], map: map, in: &context) }
                 for wall in room.walls {
