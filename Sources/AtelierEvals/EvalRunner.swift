@@ -319,7 +319,7 @@ public struct EvalRunner: Sendable {
             }
         }
         var mergedModels = previous?.models ?? []
-        mergedModels += models.map(\.name).filter { !mergedModels.contains($0) }
+        for model in models where !mergedModels.contains(model.name) { mergedModels.append(model.name) }
 
         var rooms: [String: Result<Room, any Error>] = [:]
         for evalCase in cases where rooms[evalCase.room] == nil {
