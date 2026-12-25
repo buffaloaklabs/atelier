@@ -71,6 +71,7 @@ public struct RuleContext: Sendable {
     }
 
     init(prepared: PreparedRoom, layout: Layout, buildsDetail: Bool, runsSoftRules: Bool = true) {
+        let layout = layout.measurable
         let room = prepared.room
         let constants = prepared.constants
         self.room = room
