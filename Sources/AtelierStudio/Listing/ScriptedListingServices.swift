@@ -53,6 +53,8 @@ public struct ListingScript: Codable, Sendable, Equatable {
     /// Whether the photo's paid edit is offered, through `StandInPhotoEditor`, whose every edit is the assets' made-up
     /// one; none by default, as in the app (decision 1339). Shown only with `subjects`, which bring the box.
     public var editor: Bool?
+    /// Whether every edit is paid for and its image cannot be downloaded (decision 1791).
+    public var losesEdit: Bool?
 
     /// A made-up reading of a photo's instruction (decision 1336).
     public struct ScriptedReading: Codable, Sendable, Equatable {
@@ -74,9 +76,10 @@ public struct ListingScript: Codable, Sendable, Equatable {
         page: String?, pageFailure: PageFailure? = nil, withoutPageModels: Bool = false, generator: Generator = .done,
         photoStats: [PhotoStats] = [], spentUSD: Decimal = 0, capUSD: Decimal = 10, cataloged: Bool = false,
         texturedModels: Bool = false, robots: [String: String] = [:], kind: FurnitureKind? = nil, artPhoto: Int? = nil,
-        subjects: [[PhotoSubject]]? = nil, reading: ScriptedReading? = nil, editor: Bool? = nil
+        subjects: [[PhotoSubject]]? = nil, reading: ScriptedReading? = nil, editor: Bool? = nil, losesEdit: Bool? = nil
     ) {
         self.editor = editor
+        self.losesEdit = losesEdit
         self.subjects = subjects
         self.reading = reading
         self.robots = robots
@@ -95,7 +98,7 @@ public struct ListingScript: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case page, pageFailure, withoutPageModels, generator, photoStats, spentUSD, capUSD, cataloged, texturedModels
-        case robots, kind, artPhoto, subjects, reading, editor
+        case robots, kind, artPhoto, subjects, reading, editor, losesEdit
     }
 
     /// Every key but `page` or `pageFailure` may be left out, for its default.
@@ -116,6 +119,7 @@ public struct ListingScript: Codable, Sendable, Equatable {
         subjects = try container.decodeIfPresent([[PhotoSubject]].self, forKey: .subjects)
         reading = try container.decodeIfPresent(ScriptedReading.self, forKey: .reading)
         editor = try container.decodeIfPresent(Bool.self, forKey: .editor)
+        losesEdit = try container.decodeIfPresent(Bool.self, forKey: .losesEdit)
     }
 }
 
@@ -290,7 +294,9 @@ public struct ScriptedListingServices: Sendable {
             instructor: script.subjects == nil || script.reading == nil
                 ? nil : StandInPhotoInstructor(readings, modelNames: [Self.modelName]),
             editor: script.editor == true
-                ? StandInPhotoEditor(.done(assets.busy?.edited ?? assets.productPhoto)) : nil)
+                ? StandInPhotoEditor(
+                    script.losesEdit == true
+                        ? .losesTheImage : .done(assets.busy?.edited ?? assets.productPhoto)) : nil)
     }
 
     /// With `cataloged`, reads the page at `url` and takes its own model into the catalog, as a listing would, so the

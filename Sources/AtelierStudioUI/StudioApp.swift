@@ -1624,7 +1624,8 @@
                 model.thumbnailBinding = .drawn()
             } else if let plugins = services.plugins {
                 model.thumbnailBinding = .live(
-                    transport: plugins.transport, dataDirectory: dataFolder ?? DataDirectory.url())
+                    transport: plugins.transport, dataDirectory: dataFolder ?? DataDirectory.url(),
+                    pacers: plugins.pacers)
             }
             if options.catalogsDemo, let folder = dataFolder, let store = model.suggestionStore {
                 do {

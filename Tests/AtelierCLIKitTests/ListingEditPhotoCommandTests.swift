@@ -178,6 +178,79 @@
             }
         }
 
+        private var catalog: LocalProductCatalog {
+            LocalProductCatalog(url: LocalProductCatalog.standardURL(environment: environment.variables))
+        }
+
+        /// An edit paid for and not downloaded is finished with `--resume`, settled once and never asked for again;
+        /// the same command without it is refused rather than paid for twice (decision 1791).
+        @Test func anEditNotDownloadedIsResumedWithoutPayingAgain() async throws {
+            let spending = StandInSpending()
+            let lost = CapturedConsole()
+            await #expect(throws: ExitCode(1)) {
+                try await edit(
+                    arguments(), editor: { _ in StandInPhotoEditor(.losesTheImage) }, spending: spending,
+                    console: lost)
+            }
+            #expect(lost.errorText.contains("finish it with --resume made-up-edit-1 within seven days"))
+            #expect(spending.reservations == 1 && spending.settled.isEmpty)
+
+            let editor = StandInPhotoEditor(.done(try edited()))
+            let again = CapturedConsole()
+            await #expect(throws: ExitCode(1)) {
+                try await edit(arguments(), editor: { _ in editor }, spending: spending, console: again)
+            }
+            #expect(again.errorText.contains("paid for already") && again.errorText.contains("--resume made-up-edit-1"))
+            #expect(editor.submissions.isEmpty && spending.reservations == 1)
+
+            // The generation command does not take an edit for a model.
+            await #expect(throws: ExitCode(2)) {
+                try await CommandEnvironment.$current.withValue(environment) {
+                    try await ListingCommand.$generator.withValue(StandInGenerator(.failing)) {
+                        try await ListingCommand.$spending.withValue(spending) {
+                            try await ListingCommand.Generate.parse([
+                                "--resume", "made-up-edit-1", "--output", output.path,
+                            ]).execute(console: CapturedConsole().console)
+                        }
+                    }
+                }
+            }
+
+            let console = CapturedConsole()
+            let resume = ["--resume", "made-up-edit-1", "--output", output.path]
+            try await edit(resume, editor: { _ in editor }, spending: spending, console: console, answer: false)
+            let file = output.appending(path: "edited-made-up-edit.png")
+            #expect(FileManager.default.fileExists(atPath: file.path))
+            #expect(console.outputText.contains("Edited photo: \(file.path), 8 × 8 pixels"))
+            #expect(!console.outputText.contains("This edit costs"))
+            #expect(editor.submissions.isEmpty && spending.reservations == 1)
+            #expect(spending.settled.map(\.words) == ["$0.05"])
+            #expect(catalog.pendingGenerations(now: .distantPast).isEmpty)
+            await #expect(throws: ExitCode(2)) {
+                try await edit(resume, editor: { _ in editor }, spending: spending)
+            }
+        }
+
+        /// A lost answer is counted and cannot be resumed.
+        @Test func aLostAnswerCannotBeResumed() async throws {
+            let spending = StandInSpending()
+            let first = CapturedConsole()
+            await #expect(throws: ExitCode(1)) {
+                try await edit(
+                    arguments(), editor: { _ in StandInPhotoEditor(.losesItsAnswer) }, spending: spending,
+                    console: first)
+            }
+            #expect(!first.errorText.contains("--resume"))
+            let record = try #require(catalog.pendingGenerations(now: .distantPast).first)
+            let editor = StandInPhotoEditor(.done(try edited()))
+            await #expect(throws: ExitCode(1)) {
+                try await edit(
+                    ["--resume", record.taskID, "--output", output.path], editor: { _ in editor }, spending: spending)
+            }
+            #expect(editor.submissions.isEmpty && spending.settled.isEmpty)
+            #expect(try await spending.monthToDate().words == "$0.05")
+        }
+
         /// With no key saved, the live editor is refused before the price is shown (decision 447).
         @Test func anEditWithoutAKeyIsRefused() async throws {
             let spending = StandInSpending()
@@ -201,6 +274,9 @@
             for arguments in [
                 base + ["--instruction", "Remove the books.", "--model", "chat_image_1.5"],
                 base + ["--instruction", " "], base + ["--instruction", String(repeating: "a", count: 501)],
+                base, ["--instruction", "Remove the books.", "--output", output.path],
+                base + ["--resume", "made-up-edit-1"],
+                ["--resume", "made-up-edit-1", "--instruction", "Remove the books.", "--output", output.path],
             ] {
                 #expect(throws: (any Error).self) { try ListingCommand.EditPhoto.parse(arguments) }
             }

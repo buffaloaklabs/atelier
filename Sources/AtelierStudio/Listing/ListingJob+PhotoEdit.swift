@@ -47,34 +47,126 @@ extension ListingJob {
     }
 
     /// Edits the photo the owner consented to and returns the result as a prepared photo: `PaidPhotoEdit` reserves the
-    /// price, sends the original with the owner's words, waits and accounts for every way out. Unlike a generation, an
-    /// edit leaves no pending record, so it never stops a later offer and is never fetched again. A consent is used
-    /// once it reaches the reservation, whatever comes of it; using it again, even at the same time, reserves and sends
-    /// nothing and throws `.photoEditRepeated`.
+    /// price, records the edit, sends the original with the owner's words, waits and accounts for every way out. Its
+    /// record never stops a later offer; an edit not downloaded is fetched by `recoverEdit` (decision 1791). A consent
+    /// is used once it reaches the reservation, whatever comes of it; using it again, even at the same time, reserves
+    /// and sends nothing and throws `.photoEditRepeated`.
     public func edit(_ consent: PhotoEditConsent) async throws(ListingFailure) -> PreparedPhoto {
         guard let editor = services.editor, let spending = services.spending else {
             throw .photoEdit(.noKey(.missing(.tripo)), submitted: false)
         }
         // Read before any money is reserved, since the record of a paid edit needs it.
-        guard digest(of: consent.photo) != nil else {
+        guard let digest = digest(of: consent.photo) else {
             throw .photoEdit(.unsuitablePhoto(PhotoPreparationError.unreadable.description), submitted: false)
         }
         // Before the first suspension, so a second call with this consent finds it used however close behind it is.
         guard photoPreparation.usedEditConsents.insert(consent.id).inserted else { throw .photoEditRepeated }
-        // Numbered before the edit runs, so two edits at once never share a folder.
-        let folder = workFolder.appending(path: "edited-\(photoPreparation.editedCount)")
-        photoPreparation.editedCount += 1
+        let address = downloadedSources[consent.photo]?.absoluteString
         let edited = try await PaidPhotoEdit.run(
-            photo: consent.photo, instruction: consent.instruction, estimate: consent.estimate, editor: editor,
-            spending: spending, into: folder)
+            PaidPhotoEdit.Request(
+                photo: consent.photo, sha256: digest, sourceURL: address, instruction: consent.instruction,
+                product: RecordedSubmission.Product(
+                    identifiers: identifiers, name: productName, maker: review?.listing.maker,
+                    productURL: review?.listing.productURL ?? url.absoluteString)),
+            estimate: consent.estimate, editor: editor, spending: spending, catalog: services.catalog,
+            into: nextEditFolder(), now: now())
+        return try preparedPhoto(
+            edited, source: consent.photo, sourceSHA256: digest, address: address, instruction: consent.instruction,
+            service: editor.service, model: editor.model)
+    }
+
+    /// A folder of its own for each edit, so two at once never share one.
+    private func nextEditFolder() -> URL {
+        defer { photoPreparation.editedCount += 1 }
+        return workFolder.appending(path: "edited-\(photoPreparation.editedCount)")
+    }
+
+    private func preparedPhoto(
+        _ edited: EditedPhoto, source: URL, sourceSHA256: String, address: String?, instruction: String,
+        service: String, model: String
+    ) throws(ListingFailure) -> PreparedPhoto {
         guard
             let input = generationInput(
-                from: consent.photo, prepared: edited.file, method: .edit, instruction: consent.instruction,
+                sourceSHA256: sourceSHA256, address: address, prepared: edited.file, method: .edit,
+                instruction: instruction,
                 edit: GenerationInput.Edit(
-                    service: editor.service, model: editor.model, requestID: edited.taskID, cost: edited.cost))
+                    service: service, model: model, requestID: edited.taskID, cost: edited.cost))
         else { throw .editedPhotoUnreadable }
         return PreparedPhoto(
-            source: consent.photo, file: edited.file, instruction: consent.instruction,
-            notes: [PhotoInstructionText.editedLine], input: input)
+            source: source, file: edited.file, instruction: instruction, notes: [PhotoInstructionText.editedLine],
+            input: input)
+    }
+
+    // MARK: Edits paid for earlier (decision 1791)
+
+    /// The edits on record for this product or for one of the last offer's photos, oldest first: those a quit, a
+    /// dropped connection or a canceled import left, and those done and not generated from yet. An edit whose answer
+    /// was lost is among them, though it cannot be fetched (`PendingGeneration.canRetry`). None with no editor or offer.
+    public func pendingEdits() -> [PendingPhotoEdit] {
+        guard let editor = services.editor, services.spending != nil, let offer = lastOffer else { return [] }
+        let records = services.catalog.pendingGenerations(now: now()).filter {
+            $0.isPhotoEdit && $0.service == editor.service
+        }
+        let identifiers = identifiers
+        return records.compactMap { record in
+            let theirs = record.identifiers.compactMap(ProductIdentifier.init(key:))
+            let photo = photo(of: record, in: offer)
+            guard
+                photo != nil || ProductIdentifier.sameProduct(identifiers, theirs)
+                    || ProductIdentifier.samePage(identifiers, theirs)
+            else { return nil }
+            return PendingPhotoEdit(record: record, photo: photo)
+        }.sorted { $0.record.submittedAt < $1.record.submittedAt }
+    }
+
+    /// The offer's photo `record`'s edit was made from: the same bytes, else the same address on the page.
+    private func photo(of record: PendingGeneration, in offer: GenerationOffer) -> URL? {
+        if let same = offer.photos.first(where: { digest(of: $0) == record.photoSHA256 }) { return same }
+        guard let address = record.photoSourceURL else { return nil }
+        return offer.photos.first { downloadedSources[$0]?.absoluteString == address }
+    }
+
+    /// Downloads the picture of an edit paid for earlier; the task on record is waited for and none is ever started.
+    /// Its cost is settled once, however often it is fetched. `placeEdit(_:of:)` then puts it in the offer.
+    public func fetchEdit(_ record: PendingGeneration) async throws(ListingFailure) -> EditedPhoto {
+        guard let editor = services.editor, let spending = services.spending else {
+            throw .photoEdit(.noKey(.missing(.tripo)), submitted: true)
+        }
+        guard record.isPhotoEdit, record.canRetry else { throw .modelUnusable(Self.unfinishableReason(record)) }
+        return try await PaidPhotoEdit.fetch(
+            record, editor: editor, spending: spending, catalog: services.catalog, into: nextEditFolder())
+    }
+
+    /// A fetched edit as a prepared photo of the offer's photo it was made from. An original the offer lacks, such as
+    /// the owner's own from an earlier import, is added after the offer's photos as theirs, from the copy kept with the
+    /// record, and the photo preselected stays so. The offer returned is the latest.
+    public func placeEdit(_ edited: EditedPhoto, of record: PendingGeneration) async throws(ListingFailure)
+        -> (photo: PreparedPhoto, offer: GenerationOffer)
+    {
+        guard let sent = record.photoSHA256, let instruction = record.prompt, let offer = lastOffer else {
+            throw .editedPhotoUnreadable
+        }
+        var source = photo(of: record, in: offer)
+        if source == nil {
+            // With no copy left, the picture itself stands in for the photo it was made from.
+            let original = services.catalog.input(sha256: sent) ?? edited.file
+            source = await self.offer(adding: [original], selectsFirst: false)?.photos.last
+        }
+        guard let source, let latest = lastOffer else { throw .editedPhotoUnreadable }
+        let photo = try preparedPhoto(
+            edited, source: source, sourceSHA256: sent, address: record.photoSourceURL, instruction: instruction,
+            service: record.service, model: record.editModel ?? "unknown")
+        return (photo, latest)
+    }
+}
+
+/// An edit on record, and the offer's photo it was made from, when the offer has it (decision 1791).
+public struct PendingPhotoEdit: Sendable, Equatable {
+    public var record: PendingGeneration
+    public var photo: URL?
+
+    public init(record: PendingGeneration, photo: URL?) {
+        self.record = record
+        self.photo = photo
     }
 }

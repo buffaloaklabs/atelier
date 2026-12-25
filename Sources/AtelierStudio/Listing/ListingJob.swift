@@ -175,6 +175,9 @@ public enum ListingFailure: Error, Sendable, Equatable, CustomStringConvertible 
     case photoEdit(GenerationError, submitted: Bool)
     /// A consent to a paid edit was used already, so nothing more is reserved or sent (decision 1337).
     case photoEditRepeated
+    /// An edit of the same photo from the same words is paid for and not downloaded yet, so nothing more is reserved or
+    /// sent (decision 1791).
+    case photoEditPending(taskID: String)
     /// A paid edit's image arrived and could not be read; its cost is settled (decision 1337).
     case editedPhotoUnreadable
 
@@ -198,6 +201,7 @@ public enum ListingFailure: Error, Sendable, Equatable, CustomStringConvertible 
             "A model of this product is being generated already; Drawing Room uses it rather than pay again."
         case .photoEdit(let error, let submitted): PhotoInstructionText.editFailure(error, submitted: submitted)
         case .photoEditRepeated: PhotoInstructionText.editRepeatedLine
+        case .photoEditPending: PhotoInstructionText.editPendingLine
         case .editedPhotoUnreadable: PhotoInstructionText.editUnreadableLine
         }
     }
@@ -216,7 +220,7 @@ public actor ListingJob {
     /// The job's work folder, which the placing step's end may move (decision 644).
     private let folder: Mutex<URL>
     var workFolder: URL { folder.withLock { $0 } }
-    private let now: @Sendable () -> Date
+    let now: @Sendable () -> Date
     var review: ListingReview?
     /// What the extraction read of the page, for `wallArtReview(of:)`.
     private var extracted: PieceFormProposal?
@@ -358,7 +362,7 @@ public actor ListingJob {
     }
 
     /// The product's identifiers: the page's, else the pasted address's canonical form.
-    private var identifiers: [ProductIdentifier] {
+    var identifiers: [ProductIdentifier] {
         if let found = review?.listing.identifiers, !found.isEmpty { return found }
         if let droppedIdentifiers { return droppedIdentifiers }
         return ProductIdentifier.canonicalURL(url.absoluteString).map { [$0] } ?? []
@@ -532,17 +536,18 @@ public actor ListingJob {
     /// page's photos give way from their end before the owner's earlier ones do. With no offer yet the owner's photos
     /// are offered alone, as `offer(droppedPhotos:)` offers them. `nil` when no file could be used. Additions are taken
     /// one after another, each starting from the offer the one before it made, so none is lost.
-    public func offer(adding ownPhotos: [URL]) async -> GenerationOffer? {
+    /// With `selectsFirst` false the photo preselected before stays so.
+    public func offer(adding ownPhotos: [URL], selectsFirst: Bool = true) async -> GenerationOffer? {
         let previous = ownPhotoAddition
         let addition = Task { () -> GenerationOffer? in
             _ = await previous?.value
-            return await self.addOwnPhotos(ownPhotos)
+            return await self.addOwnPhotos(ownPhotos, selectsFirst: selectsFirst)
         }
         ownPhotoAddition = addition
         return await addition.value
     }
 
-    private func addOwnPhotos(_ ownPhotos: [URL]) async -> GenerationOffer? {
+    private func addOwnPhotos(_ ownPhotos: [URL], selectsFirst: Bool) async -> GenerationOffer? {
         let copies = await copyOwnPhotos(ownPhotos)
         guard !copies.isEmpty else { return nil }
         // Read after the copies are sampled, so the offer is the latest.
@@ -557,7 +562,11 @@ public actor ListingJob {
                 kept.removeLast()
             }
         }
-        return await makeOffer(kept + copies, own: own.union(copies), selecting: copies[0])
+        let before = existing.preselected.flatMap {
+            existing.photos.indices.contains($0) ? existing.photos[$0] : nil
+        }
+        return await makeOffer(
+            kept + copies, own: own.union(copies), selecting: selectsFirst ? copies[0] : before)
     }
 
     /// The owner's files copied into the work folder's `dropped-photos/`, at most `maximumPhotos`, each a file of at
@@ -829,6 +838,12 @@ public actor ListingJob {
             maker: pending.maker, productURL: pending.productURL, modelHand: pending.photoHand,
             generationInput: pending.input, withPageDetails: isThisProducts(pending))
         services.catalog.forgetPending(pending)
+        // The entry holds the edited photo it was made from, so the edit's own record has done its work.
+        if let edit = pending.input?.edit?.requestID,
+            services.catalog.storedPending(taskID: edit)?.isPhotoEdit == true
+        {
+            try? services.catalog.removePending(taskID: edit)
+        }
         return entry
     }
 

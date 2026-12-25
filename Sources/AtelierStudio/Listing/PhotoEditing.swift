@@ -58,6 +58,8 @@ public struct StandInPhotoEditor: PhotoEditing {
         case losesItsAnswer
         /// Every edit ends without an image.
         case endsWithoutAnImage
+        /// Every edit is done and its image cannot be downloaded.
+        case losesTheImage
     }
 
     /// A photo and the words sent with it.
@@ -100,7 +102,7 @@ public struct StandInPhotoEditor: PhotoEditing {
         case .refuses: throw .rejected(code: 2010, message: "made-up refusal")
         case .busy: throw .busy
         case .losesItsAnswer: throw .outcomeUnknown("made-up dropped connection")
-        case .done, .endsWithoutAnImage:
+        case .done, .endsWithoutAnImage, .losesTheImage:
             return SubmittedGeneration(taskID: "made-up-edit-\(number)", submittedAt: Date())
         }
     }
@@ -119,6 +121,7 @@ public struct StandInPhotoEditor: PhotoEditing {
             }
             return EditedPhoto(file: file, taskID: task.taskID, cost: cost)
         case .endsWithoutAnImage: throw .ended(status: "failed")
+        case .losesTheImage: throw .downloadFailed("the connection was lost")
         case .refuses: throw .rejected(code: 2010, message: "made-up refusal")
         case .busy: throw .busy
         case .losesItsAnswer: throw .outcomeUnknown("made-up dropped connection")

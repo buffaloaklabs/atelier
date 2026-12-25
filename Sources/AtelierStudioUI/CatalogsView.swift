@@ -40,7 +40,8 @@
                 }
             }
             .formStyle(.grouped)
-            // A grouped form draws its fields with no box, so they do not look like fields.
+            // A grouped form draws its fields with no box, so they do not look like fields. A field with its label sits
+            // high beside a button when the two are centered, so those rows align on their text.
             .textFieldStyle(.roundedBorder)
             .frame(width: 560)
             .onAppear { model.reload() }
@@ -86,7 +87,7 @@
                 if let install = model.install {
                     installFlow(install)
                 } else {
-                    HStack {
+                    HStack(alignment: .firstTextBaseline) {
                         TextField(
                             model.canInstallFromGit ? "Folder or https address" : "Folder", text: $address
                         )
@@ -236,7 +237,7 @@
         {
             let key = "\(row.id).\(setting.key)"
             if setting.secret {
-                HStack {
+                HStack(alignment: .firstTextBaseline) {
                     SecureField(
                         setting.label + (setting.isSet ? " (saved)" : setting.required ? " (needed)" : ""),
                         text: Binding(get: { secretEntries[key] ?? "" }, set: { secretEntries[key] = $0 })
@@ -249,7 +250,7 @@
                 }
                 Text("Kept in this Mac's keychain and never shown.").font(.caption).foregroundStyle(.secondary)
             } else {
-                HStack {
+                HStack(alignment: .firstTextBaseline) {
                     TextField(
                         setting.label + (setting.required ? " (needed)" : ""),
                         text: Binding(
@@ -294,7 +295,7 @@
                         set: { if !$0 { model.tighten(row.id, .init(noStore: true)) } })
                 )
                 .disabled(!row.terms.mayStoreProducts)
-                HStack {
+                HStack(alignment: .firstTextBaseline) {
                     TextField(
                         "Refresh within days",
                         text: Binding(

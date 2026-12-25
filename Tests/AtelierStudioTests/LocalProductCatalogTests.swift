@@ -224,6 +224,45 @@ struct LocalProductCatalogTests {
         }
     }
 
+    /// A photo's edit is read back whole, is never taken for the product's model, and an earlier record without its
+    /// fields, or one of a purpose this build does not know, does not stop the others being read (decision 1791).
+    @Test func anEditsRecordStandsBesideOlderOnes() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let catalog = LocalProductCatalog(url: root.appending(path: "catalog"))
+        let now = LocalProductCatalogTests.date
+        var edit = PendingGeneration(
+            taskID: "made-up-edit-1", service: "tripo", identifiers: [url], name: "Made-Up Lounge Chair", maker: nil,
+            productURL: "https://shop.example.com/p/made-up-lounge-chair", photoURL: "https://images.example.com/1.jpg",
+            estimate: Money(amount: 1, currency: "USD"), ledgerReservationID: nil, submittedAt: now)
+        edit.purpose = .photoEdit
+        edit.prompt = "Remove the books."
+        edit.editModel = "seedream_v5"
+        edit.photoSHA256 = String(repeating: "a", count: 64)
+        try catalog.addPending(edit)
+        #expect(try catalog.pending(matching: [url], now: now) == nil)
+
+        var earlier = edit
+        (earlier.taskID, earlier.purpose, earlier.prompt) = ("earlier", nil, nil)
+        (earlier.editModel, earlier.photoSHA256) = (nil, nil)
+        try catalog.addPending(earlier)
+        let folder = root.appending(path: "catalog/pending")
+        let written = try String(contentsOf: folder.appending(path: "earlier.json"), encoding: .utf8)
+        for field in ["purpose", "editModel", "photoSHA256", "photoSourceURL"] {
+            #expect(!written.contains("\"\(field)\""))
+        }
+        let unknown = try String(contentsOf: folder.appending(path: "made-up-edit-1.json"), encoding: .utf8)
+            .replacingOccurrences(of: "photoEdit", with: "madeUpPurpose")
+        try Data(unknown.utf8).write(to: folder.appending(path: "later.json"))
+        let read = catalog.pendingGenerations(now: now)
+        #expect(read.map(\.taskID) == ["earlier", "made-up-edit-1"])
+        #expect(read.last == edit && read.last?.isUnfinishedEdit == true)
+        #expect(read.first?.isGeneration == true && read.first?.photoSHA256 == nil)
+
+        edit.photoSHA256 = "../escape"
+        #expect(throws: CatalogError.self) { try catalog.addPending(edit) }
+    }
+
     @Test func setFrontKeepsTheTurnAndOutline() throws {
         let root = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }

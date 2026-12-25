@@ -58,11 +58,10 @@ public final class ProgramFetchPolicy: FetchHopChecking {
     /// and that policy, whose own `robots.txt` requests share the gate and the pace (decisions 1152 and 1153).
     static func transport(
         base: any HTTPTransport, manifest: PluginManifest, access: CatalogTerms.AutomatedAccess,
-        settings: ResolvedSettings, redactor: SecretRedactor, sleep: @escaping @Sendable (Duration) async throws -> Void
+        settings: ResolvedSettings, redactor: SecretRedactor, pacer: RequestPacer
     ) -> (PolicedTransport, ProgramFetchPolicy) {
         let limits = PluginManifestValidator.effectiveLimits(manifest.network)
         let gate = URLGate(hosts: manifest.network.hosts)
-        let pacer = RequestPacer(requestsPerSecond: limits.requestsPerSecond, sleep: sleep)
         let robots = PolicedTransport(
             base: base, gate: gate, pacer: pacer, limits: (limits.maxBytes, limits.timeoutSeconds),
             redactor: redactor, secretHeaderNames: ["*"])

@@ -29,12 +29,12 @@ public protocol ProductCatalogStoring: Sendable {
     func removePending(taskID: String) throws(CatalogError)
     /// The retextures of entry `entryID` paid for and not yet downloaded, not expired by `now` (decision 568).
     func pendingRetextures(of entryID: String, now: Date) throws(CatalogError) -> [PendingGeneration]
-    /// Every pending generation and retexture that reads and has not expired by `now`, which a launch resumes
-    /// (decision 613).
+    /// Every pending generation, retexture and photo's edit that reads and has not expired by `now`. A launch resumes
+    /// the generations (decision 613).
     func pendingGenerations(now: Date) -> [PendingGeneration]
-    /// Keeps a prepared photo, `file`, whose bytes' SHA-256 is `sha256`, until the last pending record naming it is
-    /// removed: `catalog/pending/inputs/<sha256>.png` (decision 1331). Refuses a digest that is not 64 lowercase
-    /// hexadecimal characters, so the name cannot leave `inputs/`.
+    /// Keeps a prepared photo or an edit's original, `file`, whose bytes' SHA-256 is `sha256`, until the last
+    /// pending record naming it is removed: `catalog/pending/inputs/<sha256>.png` (decision 1331). Refuses a
+    /// digest that is not 64 lowercase hexadecimal characters, so the name cannot leave `inputs/`.
     func keepInput(_ file: URL, sha256: String) throws(CatalogError)
     /// The kept prepared photo whose SHA-256 is `sha256`; `nil` when none is kept.
     func input(sha256: String) -> URL?

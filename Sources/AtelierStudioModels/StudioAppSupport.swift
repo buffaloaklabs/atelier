@@ -27,7 +27,8 @@
                 fileCoordinator: SystemFileCoordinator(), makeHouseWatcher: { SystemHouseWatcher(house: $0) },
                 appCloudContainer: SystemAppCloudContainer(), scanText: VisionScanTextReader(),
                 plugins: PluginServices(
-                    transport: URLSessionTransport(), secrets: KeychainPluginSecrets(), fetcher: GitCheckout()),
+                    transport: URLSessionTransport(), secrets: KeychainPluginSecrets(), fetcher: GitCheckout(),
+                    pacers: PluginPacers()),
                 pieceStyleJudge: StudioPieceStyleJudge(budget: .shared), claudeAccount: LiveClaudeAccountReader(),
                 taste: TasteLog.live(), editParser: StudioEditParser(budget: .shared))
         }

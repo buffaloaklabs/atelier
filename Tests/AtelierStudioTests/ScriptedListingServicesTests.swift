@@ -70,12 +70,26 @@ final class ScriptedListingServicesTests {
         #expect(try String(contentsOf: edited.file, encoding: .utf8) == "edited.png")
     }
 
+    /// The script that loses its edit starts it and never gives its image (decision 1791).
+    @Test func aScriptThatLosesItsEditNeverGivesTheImage() async throws {
+        let editor = try #require(try services("listing-script-offer-edit-lost.json").editor)
+        let task = try await editor.submit(photo: folder.appending(path: "0-1.jpg"), instruction: "Made up.")
+        await #expect(throws: GenerationError.downloadFailed("the connection was lost")) {
+            _ = try await editor.waitForEdit(task, into: folder.appending(path: "edited"))
+        }
+    }
+
     /// Every other script names no parts, so its sheet shows no box and its screenshots do not change.
     @Test func aScriptWithoutThemLeavesTheBoxHidden() throws {
         let studio = fixtureCatalog.root.appending(path: "studio")
         let names = try FileManager.default.contentsOfDirectory(atPath: studio.path)
             .filter { $0.hasPrefix("listing-script") }
-            .filter { !["listing-script-offer-busy.json", "listing-script-offer-edit.json"].contains($0) }
+            .filter {
+                ![
+                    "listing-script-offer-busy.json", "listing-script-offer-edit.json",
+                    "listing-script-offer-edit-lost.json",
+                ].contains($0)
+            }
         #expect(names.count >= 11)
         for name in names {
             let services = try services(name)

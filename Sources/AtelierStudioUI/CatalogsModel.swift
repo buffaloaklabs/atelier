@@ -393,7 +393,7 @@
             runResults[id] = nil
             let runner = PluginRunner(
                 store: suggestions, plugins: store, transport: services.transport, secrets: services.secrets, now: now,
-                sleep: sleep, programs: services.programs)
+                sleep: sleep, programs: services.programs, pacers: services.pacers)
             let suggestionStore = suggestions
             let clock = now
             let indexer = indexer

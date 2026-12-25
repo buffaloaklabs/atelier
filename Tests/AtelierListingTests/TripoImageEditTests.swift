@@ -444,9 +444,16 @@
         }
 
         private func run(_ client: TripoClient, spending: StandInSpending) async throws -> EditedPhoto {
-            try await PaidPhotoEdit.run(
-                photo: try photo(), instruction: "Remove the books.", estimate: client.estimate(), editor: client,
-                spending: spending, into: folder.appending(path: "out"))
+            let photo = try photo()
+            // A catalog of its own each time, so no run finds another's edit (decision 1791).
+            let catalog = LocalProductCatalog(url: folder.appending(path: "catalog-\(UUID().uuidString)"))
+            return try await PaidPhotoEdit.run(
+                PaidPhotoEdit.Request(
+                    photo: photo, sha256: SHA256Digest.hex(of: try Data(contentsOf: photo)),
+                    instruction: "Remove the books.",
+                    product: RecordedSubmission.Product(identifiers: [], name: "Made up", maker: nil, productURL: "")),
+                estimate: client.estimate(), editor: client, spending: spending, catalog: catalog,
+                into: folder.appending(path: "out"))
         }
 
         private func count(_ url: String, in transport: StandInTransport) -> Int {

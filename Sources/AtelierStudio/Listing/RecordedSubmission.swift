@@ -68,6 +68,25 @@ public enum RecordedSubmission {
         }
     }
 
+    /// What a photo edit's pending record says besides the product (decision 1791).
+    public struct Edit: Sendable, Equatable {
+        /// The owner's words, cleaned, without the sentence sent after them.
+        public var instruction: String
+        /// The service's model asked for.
+        public var model: String
+        /// The SHA-256 of the photo sent, which is kept in the catalog before the pending record is written.
+        public var photoSHA256: String
+        /// The photo's address on the product's page; `nil` for the owner's own.
+        public var photoSourceURL: String?
+
+        public init(instruction: String, model: String, photoSHA256: String, photoSourceURL: String?) {
+            self.instruction = instruction
+            self.model = model
+            self.photoSHA256 = photoSHA256
+            self.photoSourceURL = photoSourceURL
+        }
+    }
+
     public static func submit(
         photo: URL, options: GenerationOptions, estimate: Money, product: Product, generator: any ModelGenerating,
         spending: any GenerationSpending, catalog: any ProductCatalogStoring, now: Date = Date()
@@ -80,14 +99,15 @@ public enum RecordedSubmission {
         }
     }
 
-    /// The same for any paid task `create` starts, a generation's or a retexture's (decision 568). With
-    /// `product.input`, `preparedPhoto` is the prepared image sent, kept in the catalog under its digest immediately
-    /// before the pending record naming it is written, so no removal of another record can slip between them
-    /// (decision 1334); when it cannot be kept, nothing is recorded or submitted and the reservation is released.
+    /// The same for any paid task `create` starts, a generation's, a retexture's (decision 568) or a photo edit's
+    /// (decision 1791). With `product.input` or `edit`, `preparedPhoto` is the image sent, kept in the catalog under its
+    /// digest immediately before the pending record naming it is written, so no removal of another record can slip
+    /// between them (decision 1334); when it cannot be kept, nothing is recorded or submitted and the reservation is
+    /// released.
     public static func submit(
         service: String, imageName: String, estimate: Money, product: Product, retexture: Retexture? = nil,
-        preparedPhoto: URL? = nil, spending: any GenerationSpending, catalog: any ProductCatalogStoring,
-        now: Date = Date(),
+        edit: Edit? = nil, preparedPhoto: URL? = nil, spending: any GenerationSpending,
+        catalog: any ProductCatalogStoring, now: Date = Date(),
         create: () async throws(GenerationError) -> SubmittedGeneration
     ) async throws(SubmissionFailure) -> (pending: PendingGeneration, reservation: SpendingReservation) {
         let reservation: SpendingReservation
@@ -106,6 +126,13 @@ public enum RecordedSubmission {
                 record.entryID = retexture.entryID
                 record.prompt = retexture.prompt
             }
+            if let edit {
+                record.purpose = .photoEdit
+                record.prompt = edit.instruction
+                record.editModel = edit.model
+                record.photoSHA256 = edit.photoSHA256
+                record.photoSourceURL = edit.photoSourceURL
+            }
             return record
         }
         let placeholder = marked(
@@ -113,11 +140,11 @@ public enum RecordedSubmission {
                 reservation: reservation.id, service: service, identifiers: product.identifiers, name: product.name,
                 maker: product.maker, productURL: product.productURL, photoURL: imageName, estimate: estimate, at: now))
         do throws(CatalogError) {
-            if let input = product.input {
+            if let digest = product.input?.preparedSHA256 ?? edit?.photoSHA256 {
                 guard let preparedPhoto else {
                     throw CatalogError.invalid("the prepared photo to keep was not given")
                 }
-                try catalog.keepInput(preparedPhoto, sha256: input.preparedSHA256)
+                try catalog.keepInput(preparedPhoto, sha256: digest)
             }
             try catalog.addPending(placeholder)
         } catch {
