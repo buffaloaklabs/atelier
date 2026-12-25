@@ -7,10 +7,22 @@ import Foundation
 /// made-up plans can test the counting. It holds counts, MagicPlan's symbol and attribute names and nothing else of the
 /// plan: no position, size, angle, room, uid or catalog name.
 ///
-/// `FurnitureFrame.sign` sets two things, which way a position turns and how a yaw is read, and a plan may agree with it
+/// `SignedFrame`'s sign sets two things, which way a position turns and how a yaw is read, and a plan may agree with it
 /// on one and not the other. So the two are judged apart, and a sign is named only when both fit it.
 struct CabinetPlanCounts {
-    /// How many times a room's `rotation` turns a position, as `FurnitureFrame.position(_:rotation:sign:)` does.
+    /// The readings tried before decision 1840, by sign: 1 or -1 turns both parts by the room's `rotation`, and 0
+    /// leaves a position unturned, as `FurnitureFrame` now does.
+    enum SignedFrame {
+        static func position(_ position: Vec2, rotation: Double, sign: Double) -> Vec2 {
+            position.rotated(byDegrees: -sign * rotation * 180 / .pi)
+        }
+
+        static func yawDegrees(angle: Double, rotation: Double, sign: Double) -> Double {
+            Angle.normalized(-sign * (angle + rotation) * 180 / .pi)
+        }
+    }
+
+    /// How many times a room's `rotation` turns a position, as `SignedFrame.position(_:rotation:sign:)` does.
     static let turns: [Double] = [0, 1, -1]
 
     /// A yaw as `direction` × the file's angle + `turn` × the room's `rotation` + `offset` degrees, which is where a
@@ -26,7 +38,7 @@ struct CabinetPlanCounts {
             }
         }
 
-        /// The yaw `FurnitureFrame` reads under `sign`, 1 or -1, which has no offset.
+        /// The yaw `SignedFrame` reads under `sign`, 1 or -1, which has no offset.
         static func frame(sign: Double) -> Yaw { Yaw(direction: -sign, turn: -sign) }
 
         func degrees(angle: Double, rotation: Double) -> Double {
@@ -65,7 +77,7 @@ struct CabinetPlanCounts {
     }
 
     enum Verdict: Equatable {
-        /// One turn and one yaw lead, and they are what `FurnitureFrame` reads under this sign, which backs most
+        /// One turn and one yaw lead, and they are what `SignedFrame` reads under this sign, which backs most
         /// cabinets.
         case sign(Double)
         /// One turn and one yaw lead, and no sign of `FurnitureFrame` reads both so: another pair, or a yaw with an
@@ -176,7 +188,7 @@ struct CabinetPlanCounts {
             let tally = Self.tally(
                 proposal.feature, at: position, angle: furniture.angle ?? 0, room: room, found: found)
             if isTurned { turned.add(tally) } else { unturned.add(tally) }
-            let own = FurnitureFrame.yawDegrees(angle: furniture.angle ?? 0, rotation: room.rotation)
+            let own = FurnitureFrame.yawDegrees(angle: furniture.angle ?? 0)
             let turn = abs(remainder(proposal.feature.footprint.yawDegrees - own, 360))
             if turn >= 45 { turnedByBacking += 1 }
             if turn >= 135 { turnedAboutByBacking += 1 }
@@ -194,7 +206,7 @@ struct CabinetPlanCounts {
         var box = feature.footprint
         for turn in turns {
             box.center =
-                room.origin + FurnitureFrame.position(position, rotation: room.rotation, sign: turn) - world
+                room.origin + SignedFrame.position(position, rotation: room.rotation, sign: turn) - world
             if found.outlinePolygon.contains(box.center) { tally.inside[turn] = 1 }
             guard !isIsland else { continue }
             for yaw in Yaw.all {
@@ -350,10 +362,10 @@ struct CabinetPlanCounts {
         switch verdict {
         case .sign(let sign):
             let yaw = Yaw.frame(sign: sign)
-            return "verdict: FurnitureFrame.sign \(Self.words(sign: sign)) fits both parts, in turned rooms: "
+            return "verdict: SignedFrame sign \(Self.words(sign: sign)) fits both parts, in turned rooms: "
                 + "positions \(Self.words(turn: sign)), \(insideWords(sign)); \(yaw.words), \(backedWords(yaw))"
         case .noSign(let turn, let yaw):
-            return "verdict: no FurnitureFrame.sign fits both parts, in turned rooms: positions "
+            return "verdict: no SignedFrame sign fits both parts, in turned rooms: positions "
                 + "\(Self.words(turn: turn)), \(insideWords(turn)); \(yaw.words), \(backedWords(yaw)); "
                 + [1.0, -1].map { Self.misfit($0, turn: turn, yaw: yaw) }.joined(separator: "; ")
         case .unsettled(let turns, let yaws, let signs):
@@ -371,8 +383,8 @@ struct CabinetPlanCounts {
                     : yaws.map { "\($0.words), \(backedWords($0))" }.joined(separator: ", or ")
             let left =
                 signs.isEmpty
-                ? "no FurnitureFrame.sign is shown to fit"
-                : "FurnitureFrame.sign \(signs.map(Self.words(sign:)).joined(separator: " and ")) is not ruled out, "
+                ? "no SignedFrame sign is shown to fit"
+                : "SignedFrame sign \(signs.map(Self.words(sign:)).joined(separator: " and ")) is not ruled out, "
                     + "nor is any other reading listed"
             return "verdict: too little evidence, in turned rooms: positions: \(position); angles: \(angle); \(left)"
         case .noCabinetInATurnedRoom:
@@ -400,7 +412,7 @@ struct CabinetPlanCounts {
         lines.append("cabinet proposals: \(cabinets); without a position: \(withoutPosition)")
         lines.append("proposals with a uid repeated in their room: \(repeatedUIDs)")
         lines.append(
-            "under the current reading, \(Self.words(sign: FurnitureFrame.sign)): turned 45° or more by backing onto a wall: "
+            "under the current reading: turned 45° or more by backing onto a wall: "
                 + "\(turnedByBacking), of them 135° or more: \(turnedAboutByBacking); slid in: \(slidIn); "
                 + "outside: \(outside)")
         lines.append("rooms: \(rooms); turned: \(turnedRooms); turned with a cabinet: \(turnedRoomsWithCabinets)")
