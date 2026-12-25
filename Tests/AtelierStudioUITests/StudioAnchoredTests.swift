@@ -168,6 +168,20 @@
             #expect(model.anchoredSession == nil)
         }
 
+        /// Once Drawing Room is open on the headset, Try Again connects from the same sheet (decision 1826).
+        @Test func tryAgainConnectsOnceTheHeadsetIsThere() async {
+            let (model, viewer) = await open(viewer: .none)
+            await model.sendToVisionPro()
+            #expect(model.sendState?.phase == .noAnchoredHeadset && model.canSendAgain)
+            viewer.mode = .paired
+            await model.sendAgain()
+            #expect(model.sendState?.phase == .anchored(StandInAnchoredViewer.deviceWords))
+            #expect(!model.canSendAgain)
+            await model.waitForAnchoredSends()
+            await model.sendAgain()
+            #expect(viewer.stops == 0 && viewer.sent.count == 1)
+        }
+
         @Test func aHangingConnectionCanBeCanceled() async {
             let (model, _) = await open(viewer: .hanging)
             let send = Task { await model.sendToVisionPro() }

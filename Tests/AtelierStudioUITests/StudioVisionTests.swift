@@ -233,6 +233,27 @@
             #expect(model.notice?.message.contains("could not be written") == true)
         }
 
+        /// A file that could not be written is written and sent by Try Again, once it can be (decision 1826).
+        @Test func tryAgainWritesTheFileThatFailed() async throws {
+            let (model, _) = await open()
+            let folder = house.url.appending(path: "exports")
+            try? FileManager.default.removeItem(at: folder)
+            try Data().write(to: folder)
+            await model.sendToVisionPro()
+            guard case .exportFailed? = model.sendState?.phase else {
+                Issue.record("expected the export to fail, got \(String(describing: model.sendState?.phase))")
+                return
+            }
+            #expect(model.canSendAgain)
+            try FileManager.default.removeItem(at: folder)
+            await model.sendAgain()
+            guard case .sent? = model.sendState?.phase else {
+                Issue.record("expected the send, got \(String(describing: model.sendState?.phase))")
+                return
+            }
+            #expect(!model.canSendAgain)
+        }
+
         @Test func closingTheWindowClosesTheSession() async throws {
             let (model, sender) = await open()
             await model.sendToVisionPro()
