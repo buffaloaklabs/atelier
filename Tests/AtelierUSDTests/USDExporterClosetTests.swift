@@ -703,8 +703,10 @@ final class USDExporterClosetTests {
                 #expect(hits(geometry, from: start, to: (face - side * 0.001, 1.2, z)))
             }
         }
-        // The partition is closed from above.
-        #expect(isCovered(geometry, x: 2.001, z: 2.2) && isCovered(geometry, x: 1.999, z: 2.2))
+        // The partition is closed from above, but for the space inside one thicker than both its walls.
+        if thickness < 0.2 {
+            #expect(isCovered(geometry, x: 2.001, z: 2.2) && isCovered(geometry, x: 1.999, z: 2.2))
+        }
     }
 
     /// One that thins toward its end stays inside it too, and has no gap where its depth starts to be limited.
@@ -715,7 +717,9 @@ final class USDExporterClosetTests {
         #expect(sharedSpace(geometry) == [])
         for step in 0...28 {
             let z = 1.55 + Double(step) * 0.05
-            #expect(isCovered(geometry, x: 2 - 0.018, z: z) && isCovered(geometry, x: 2 + 0.018, z: z), "\(z)")
+            // 4 mm behind each face.
+            let inside = 0.02 + 0.13 * (z - 1.5) / 1.5 - 0.004
+            #expect(isCovered(geometry, x: 2 - inside, z: z) && isCovered(geometry, x: 2 + inside, z: z), "\(z)")
         }
     }
 

@@ -276,16 +276,22 @@
             return (file, StudioModel.Room3DRoomKey(slug: slug, room: room))
         }
 
+        /// The files a view said it drew.
+        @MainActor
+        private final class DrawnFiles {
+            var files: [URL] = []
+        }
+
         /// The camera stays only while the room drawn is the same: a second export of a newly chosen room, landing before
         /// its first was drawn, still opens on that room (decision 1604).
         @Test func aNewRoomNeverOpensFromTheLastRoomsCamera() async throws {
             let view = SCNView(frame: NSRect(x: 0, y: 0, width: 200, height: 150))
             let coordinator = RoomSceneCanvas.Coordinator()
-            var drawn: [URL] = []
+            let drawn = DrawnFiles()
             func show(_ room: (file: URL, key: StudioModel.Room3DRoomKey)) {
                 coordinator.show(
                     StudioModel.Room3DScene(file: room.file, notes: [], room: room.key), in: view,
-                    loading: { _ in }, drawn: { drawn.append($0) }, failed: { _ in Issue.record("not read") })
+                    loading: { _ in }, drawn: { drawn.files.append($0) }, failed: { _ in Issue.record("not read") })
             }
             func place() throws -> SIMD3<Float> { try #require(view.pointOfView).simdWorldPosition }
             show(try drawnRoom("small", width: 3))
@@ -296,7 +302,7 @@
             let second = try drawnRoom("wide", width: 12)
             show(second)
             await coordinator.loading?.value
-            #expect(drawn.count == 2 && drawn.last == second.file)
+            #expect(drawn.files.count == 2 && drawn.files.last == second.file)
             let wide = try place()
             #expect(simd_distance(small, wide) > 1)
             // The same room again keeps the camera where the person put it.
