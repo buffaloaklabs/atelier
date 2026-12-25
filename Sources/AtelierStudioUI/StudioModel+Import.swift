@@ -43,7 +43,8 @@
             !isDragging && repairProposal == nil && improvementProposal == nil && mode != .compareAll
                 && !isReadingImport && piecePicker == nil && pieceSheet == nil && !showsStyleGallery
                 && sendState == nil && finishSheet == nil && coveringSheet == nil
-                && closetAttachRequest == nil && closetSheet == nil && addRoomForm == nil
+                && closetAttachRequest == nil && closetSheet == nil && builtInSheet == nil
+                && addRoomForm == nil
         }
 
         var importLibrary: ImportLibrary { ImportLibrary(house: house) }

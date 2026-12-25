@@ -15,7 +15,7 @@
                 && piecePicker == nil && pieceSheet == nil && !showsStyleGallery && sendState == nil
                 && designerSheet == nil && critiqueSheet == nil && !showsModelCalls && !showsCritiqueResult
                 && (designRun.map(\.isFinished) ?? true) && finishSheet == nil && coveringSheet == nil
-                && closetAttachRequest == nil && closetSheet == nil
+                && closetAttachRequest == nil && closetSheet == nil && builtInSheet == nil
         }
 
         /// Whether a write that reaches the house is under way: an import being read, a found room being added or an

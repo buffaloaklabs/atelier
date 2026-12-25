@@ -107,6 +107,7 @@
         var canChooseLayout: Bool {
             !variants.isEmpty && !isDragging && mode == .edit && !showsStyleGallery && sendState == nil
                 && finishSheet == nil && coveringSheet == nil && closetAttachRequest == nil && closetSheet == nil
+                && builtInSheet == nil
         }
 
         /// A layout is open, the terms of `canChangeStyle` hold, and no other sheet is up.

@@ -38,12 +38,18 @@
         /// `--room`; it excludes each mode, sheet, run and drag that would hold the sheet or be held by it.
         func checkClosetSheetOption() throws(ParseError) {
             guard closetSheet != nil else { return }
-            let name = "--closet-sheet"
+            try checkRoomSheet("--closet-sheet", besides: (builtInSheet != nil, "--built-in-sheet"))
+        }
+
+        /// Refuses `name`, a sheet that writes the room, without the made-up house and a room, beside `other`, or beside
+        /// any mode, sheet, run or drag.
+        func checkRoomSheet(_ name: String, besides other: (Bool, String)) throws(ParseError) {
             if house != nil || fixtureHouse == nil {
                 throw .conflicting(name, house != nil ? "--house" : "without --fixture-house")
             }
             if room == nil { throw .conflicting(name, "without --room") }
             let others: [(Bool, String)] = [
+                other,
                 (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
                 (drag != nil, "--drag"), (hoverPiece != nil, "--hover-piece"),
                 (editPiece != nil, "--edit-piece"), (deletePiece != nil, "--delete-piece"),
@@ -60,7 +66,7 @@
                 (judgeAllStyles != nil, "--judge-all-styles"), (catalogsPane, "--catalogs-pane"),
                 (tastePane, "--taste-pane"), (products.opens, "--products"), (!asks.isEmpty, "--ask"),
             ]
-            if let other = others.first(where: \.0) { throw .conflicting(name, other.1) }
+            if let clash = others.first(where: \.0) { throw .conflicting(name, clash.1) }
         }
     }
 

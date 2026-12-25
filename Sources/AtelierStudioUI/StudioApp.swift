@@ -778,6 +778,18 @@
                     model.openClosetSheet(for: sheet)
                 }
             }
+            if let sheet = options.builtInSheet {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.waitForVariants()
+                    model.openBuiltInSheet(for: sheet)
+                    // So the picture holds what the sheet says of the layouts.
+                    if let state = model.builtInSheet {
+                        await model.checkBuiltIns(state.draft?.answer(in: state.room))
+                    }
+                }
+            }
             if options.styleGallery {
                 let previous = pendingEdit
                 pendingEdit = Task {
