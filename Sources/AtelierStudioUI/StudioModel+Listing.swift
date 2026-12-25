@@ -274,6 +274,22 @@
             }
         }
 
+        /// Whether row `id` failed before its page was read, so reading the page again may do better: not a page sent from
+        /// Safari, whose captured file reads the same every time, nor a row whose generation failed (decision 1821).
+        func canReadListingAgain(_ id: UUID) -> Bool {
+            guard !isStoppingToQuit, let row = listingRow(id), case .failed = row.phase, row.review == nil,
+                row.confirmedOffer == nil, listingJobs[id] != nil, let services = listingRowServices[id]
+            else { return false }
+            return !services.pageLoader.isCapturedPage
+        }
+
+        /// Try Again, on a page that could not be read: row `id`'s page is read again, its address and the suggestion it
+        /// was imported for kept (decision 1821).
+        func readListingAgain(_ id: UUID) {
+            guard canReadListingAgain(id) else { return }
+            readListingPage(id)
+        }
+
         private func leavePageReadLine(_ id: UUID) {
             for next in pageReadLine.finish(id) { readListingPage(next) }
         }

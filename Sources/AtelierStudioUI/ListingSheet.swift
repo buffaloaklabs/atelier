@@ -237,6 +237,10 @@
                 case .failed:
                     Button("Stop Importing", role: .destructive) { model.cancelListing() }
                     Button("Close") { model.closeListingSheet() }.keyboardShortcut(.cancelAction)
+                    if model.canReadListingAgain(state.id) {
+                        Button("Try Again") { model.readListingAgain(state.id) }
+                            .help("Read the page again, once what stopped it is fixed")
+                    }
                     Button("Paste a Description…") { model.continueToPlacing() }
                         .keyboardShortcut(.defaultAction)
                 }
