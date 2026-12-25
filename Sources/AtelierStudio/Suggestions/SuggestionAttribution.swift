@@ -4,17 +4,35 @@ import Foundation
 /// What Suggest… owes a source (decisions 951 and 952): the credit its terms require near its products, and the mark on
 /// a product whose every listing has expired. Read from the registry's effective terms, never from a file's words.
 public enum SuggestionAttribution {
-    /// The credits to show with `product`: the credit of the source whose data the row shows, which is the product's
-    /// first source entry (the normalizer keeps the first source's name, price and photo), when that source may be shown
-    /// and has a credit; none otherwise. A product merged from a credited and an uncredited source is credited only
-    /// when its first entry's source is the credited one.
+    /// The credits to show with `product`: those of the sources whose data the row shows, each once: the source of the
+    /// size, price and page (`shownEntry`, the chosen size's own), then that of the name and photo, the product's first
+    /// source entry; each only when the source may be shown and has a credit (decision 1586).
     public static func credits(
         for product: SuggestionProduct, registry: SourceRegistry, now: Date, includeExpired: Bool
     ) -> [String] {
-        guard let entry = product.sources.first, let source = registry.source(id: entry.source),
-            source.terms.showableInStudio, let credit = source.terms.attribution
-        else { return [] }
-        return [credit]
+        var credits: [String] = []
+        for entry in shownEntries(of: product) {
+            guard let terms = registry.source(id: entry.source)?.terms, terms.showableInStudio,
+                let credit = terms.attribution, !credits.contains(credit)
+            else { continue }
+            credits.append(credit)
+        }
+        return credits
+    }
+
+    /// The entries whose data a row of `product` shows: the size, price and page's, then the name and photo's when it is
+    /// another.
+    public static func shownEntries(of product: SuggestionProduct) -> [ProductSourceRef] {
+        guard let shown = product.shownEntry, let first = product.sources.first else { return [] }
+        return shown == first ? [shown] : [shown, first]
+    }
+
+    /// `credits` as one line of text, `nil` when there are none.
+    static func creditLine(
+        for product: SuggestionProduct, registry: SourceRegistry, now: Date, includeExpired: Bool
+    ) -> String? {
+        let credits = credits(for: product, registry: registry, now: now, includeExpired: includeExpired)
+        return credits.isEmpty ? nil : credits.joined(separator: " · ")
     }
 
     /// The footer's credits for a list of products: each distinct credit once, in order of first appearance.
@@ -34,7 +52,7 @@ public enum SuggestionAttribution {
         var seen = Set<String>()
         var uncredited: [String] = []
         for product in products {
-            guard let id = product.sources.first?.source, seen.insert(id).inserted else { continue }
+            guard let id = product.shownEntry?.source, seen.insert(id).inserted else { continue }
             if registry.source(id: id)?.terms.attribution == nil { uncredited.append(id) }
         }
         return uncredited

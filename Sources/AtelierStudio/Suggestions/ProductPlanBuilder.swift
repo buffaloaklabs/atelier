@@ -23,11 +23,8 @@ public enum ProductPlanBuilder {
     public static func build(
         _ input: ProductPlanInput, fitCheck: @escaping ProductFitChecking = standardFitCheck
     ) -> ProductPlan {
-        let products = input.products.filter { product in
-            product.sources.contains {
-                SuggestionSources.isShown($0, registry: input.registry, now: input.now, includeExpired: true)
-            }
-        }
+        let products = SuggestionSources.showable(
+            input.products, registry: input.registry, now: input.now, includeExpired: true)
         var rows: [ProductPlanRow] = []
         var notCovered: [String] = []
         var grouped: [PlacedItem] = []

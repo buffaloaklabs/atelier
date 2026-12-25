@@ -6,6 +6,9 @@ import Foundation
 /// failing ends it incomplete with a problem, so a partial read never stands as a complete snapshot.
 struct FeedFetcher {
     let transport: any HTTPTransport
+    /// Fetches the pages a crawl reads, each redirect held to `robots` (decision 1588).
+    let pageTransport: any HTTPTransport
+    let robots: CrawlRobots
     let manifest: PluginManifest
     let feed: PluginFeed
     let settings: ResolvedSettings
@@ -144,7 +147,8 @@ struct FeedFetcher {
         let result = accumulator.finish(paginationEnded: ended)
         guard let pages = feed.pages else { return result }
         return await PageCrawler(
-            transport: transport, manifest: manifest, feed: feed, pages: pages, gate: gate, redactor: redactor,
+            transport: transport, pageTransport: pageTransport, robots: robots, manifest: manifest, feed: feed,
+            pages: pages, gate: gate, redactor: redactor,
             limits: limits, now: now, limit: limit, fetchedAt: fetchedAt, sitemapIndexSeen: accumulator.sawSitemapIndex,
             started: started, previousPages: previousPages
         ).crawl(result)

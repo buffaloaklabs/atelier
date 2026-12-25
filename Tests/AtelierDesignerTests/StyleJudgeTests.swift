@@ -78,6 +78,26 @@ struct StyleJudgeTests {
         #expect(outcome.record.failure?.kind == .answer)
     }
 
+    /// The personal profile's verdict alone may be left out: the style verdicts are still good (decision 1594).
+    @Test func anAnswerWithoutThePersonalProfileIsKept() async throws {
+        var owner = Self.profile(id: "owner", title: "Made-Up Owner", materials: ["oak"], version: 2)
+        owner.kind = .personal
+        func judge(_ verdicts: [(String, String)]) async -> StyleJudgeOutcome {
+            await StyleJudge.judge(
+                Self.product, profiles: Self.profiles + [owner], withPhoto: true,
+                model: ScriptedLanguageModel(responses: [Self.answer(verdicts: verdicts)]), modelName: "pcc",
+                billing: .privateCloudCompute)
+        }
+        let outcome = await judge([("made-up-calm", "typical"), ("made-up-bold", "off")])
+        let judgment = try #require(outcome.judgment)
+        #expect(judgment.verdicts == ["made-up-calm": .typical, "made-up-bold": .off])
+        #expect(outcome.errorKind == nil && outcome.record.failure == nil)
+        // A style left out is still an answer failure, and a personal verdict given is kept.
+        #expect(await judge([("made-up-calm", "typical"), ("owner", "typical")]).errorKind == .answer)
+        let full = await judge([("made-up-calm", "typical"), ("made-up-bold", "off"), ("owner", "compatible")])
+        #expect(full.judgment?.verdicts["owner"] == .compatible)
+    }
+
     @Test func unknownProfileIsAnAnswerFailure() async {
         let outcome = await Self.judge(
             ScriptedLanguageModel(responses: [

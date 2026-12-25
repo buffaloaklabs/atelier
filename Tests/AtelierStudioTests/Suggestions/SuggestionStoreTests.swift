@@ -17,6 +17,14 @@ struct SuggestionStoreTests {
             photoSHA256: nil, date: Date(timeIntervalSince1970: 1_797_000_000))
     }
 
+    /// A profile the judge was asked about and gave no verdict for is on record (decision 1594).
+    @Test func aMissingPersonalVerdictIsOnRecord() {
+        var line = Self.judgment("p1")
+        #expect(line.unjudgedProfiles.isEmpty)
+        line.profileVersions["owner"] = 2
+        #expect(line.unjudgedProfiles == ["owner"])
+    }
+
     /// A stand-in's judgment is current only for a stand-in's pass; a real model's pass judges the product again
     /// (decision 934).
     @Test func aStandInsJudgmentIsNotARealModelsToSkip() {
