@@ -23,6 +23,11 @@ public struct HistoryStep: Sendable, Equatable, Identifiable {
         self.request = request
         self.changes = changes
     }
+
+    /// Whether the step edited the layout, and did not change its room.
+    public var editsLayout: Bool {
+        changes.allSatisfy { if case .edit = $0 { true } else { false } }
+    }
 }
 
 /// The newest steps of one layout's history, read from its room's `history.jsonl` (decisions 1525 and 1526).

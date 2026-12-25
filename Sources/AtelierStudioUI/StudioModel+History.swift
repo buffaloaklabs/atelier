@@ -61,6 +61,44 @@
             refreshHistory()
         }
 
+        // MARK: Restore to Here
+
+        /// Whether `step` offers Restore to Here: an edit of the layout shown whose session holds the layout it left,
+        /// other than the layout as it is (decision 1772).
+        func offersRestore(_ step: HistoryStep) -> Bool {
+            guard step.editsLayout, let session, let earlier = session.layout(afterStepAt: step.date) else {
+                return false
+            }
+            return earlier != session.layout
+        }
+
+        /// Whether any of `steps` edited the layout and cannot be gone back to.
+        func hasStepsNotRestorable(_ steps: [HistoryStep]) -> Bool {
+            guard let session else { return false }
+            return steps.contains { $0.editsLayout && session.layout(afterStepAt: $0.date) == nil }
+        }
+
+        /// Whether Restore to Here may be pressed: when a finding may be ignored.
+        var canRestoreHistory: Bool {
+            canIgnoreFindings
+        }
+
+        /// Puts the layout back as it stood after `step`, as one undoable step, after the edits asked for before it. When
+        /// it cannot be put back exactly nothing is written, and the notice says why.
+        func restoreHistory(to step: HistoryStep) async {
+            guard canRestoreHistory, let target = activeTarget else { return }
+            let date = step.date
+            let outcome = await commit(to: target) { session throws(EditSessionError) in
+                try session.restore(toStepAt: date)
+            }
+            guard activeTarget == target else { return }
+            if case .invalid = outcome { notice = Notice(message: HistoryText.restoreNoLongerFits) }
+            // No outcome also comes of a save that failed, whose own notice stands: the layout is still held then.
+            if outcome == nil, session?.layout(afterStepAt: date) == nil {
+                notice = Notice(message: HistoryText.notRestorable)
+            }
+        }
+
         /// Returns once the last read asked for has landed; for screenshots and tests.
         func waitForHistory() async {
             while let task = historyTask {

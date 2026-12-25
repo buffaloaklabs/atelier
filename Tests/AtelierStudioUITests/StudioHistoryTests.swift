@@ -51,6 +51,74 @@
             #expect(await shown(model)?.first == ["Changed the room type from Living room to Bedroom"])
         }
 
+        /// Restore to Here is offered on a layout edit made since the layout was opened, puts it back as one step to
+        /// undo, and says why when it cannot (decision 1772).
+        @Test func aStepIsRestored() async throws {
+            let model = await open()
+            model.showsHistory = true
+            let original = try #require(model.session?.layout)
+            await model.apply(.lock(itemID: "sofa-1"))
+            let locked = try #require(model.session?.layout)
+            await model.setRoomType(.bedroom)
+            await model.apply(.remove(itemID: "armchair-1"))
+            _ = await shown(model)
+            let steps = try #require(model.shownHistory?.history?.steps)
+            // The newest is the layout as it is, and the second the room's.
+            #expect(steps.map(model.offersRestore) == [false, false, true])
+            #expect(!model.hasStepsNotRestorable(steps))
+            await model.restoreHistory(to: steps[2])
+            #expect(model.session?.layout == locked && model.notice == nil)
+            #expect(model.session?.room.room.roomType == .bedroom)
+            #expect(await shown(model)?.count == 4)
+            #expect(await shown(model)?.first == ["Added armchair-1"])
+            await model.undo()
+            #expect(model.session?.layout.item("armchair-1") == nil)
+            await model.undo()
+            #expect(model.session?.layout == locked && original != locked)
+        }
+
+        @Test func aStepOfAnEarlierLaunchIsNotOffered() async throws {
+            let first = await open()
+            await first.apply(.lock(itemID: "sofa-1"))
+            await first.apply(.lock(itemID: "armchair-1"))
+            let model = await open()
+            model.showsHistory = true
+            _ = await shown(model)
+            let steps = try #require(model.shownHistory?.history?.steps)
+            #expect(steps.count == 2 && !steps.contains(where: model.offersRestore))
+            #expect(model.hasStepsNotRestorable(steps))
+            let layout = model.session?.layout
+            await model.restoreHistory(to: steps[1])
+            #expect(model.session?.layout == layout)
+            #expect(model.notice?.message == HistoryText.notRestorable)
+        }
+
+        @Test func aStepTheRoomNoLongerFitsSaysSo() async throws {
+            let store = try house.store(forRoom: "living-rect")
+            func glass(_ glazed: Bool) throws -> PreparedRoom {
+                let room = try store.room()
+                let answer = RoomAnswer.glazed(openingID: "door-1", glazed: glazed)
+                try store.replaceRoom(
+                    with: try room.answering(answer), expecting: room,
+                    recording: HistoryEntry(timestamp: Date(), variant: "good", roomAnswer: answer, actor: .user))
+                return try PreparedRoom(try store.room())
+            }
+            _ = try glass(true)
+            let model = await open()
+            let covering = OpeningCovering(
+                openingID: "door-1", covering: WindowCovering(type: .roller, mount: .outside, source: .lab))
+            await model.apply(.setCoverings([covering]))
+            await model.apply(.setCoverings(nil))
+            await model.roomChanged(to: try glass(false), slug: "living-rect")
+            model.showsHistory = true
+            _ = await shown(model)
+            let step = try #require(model.shownHistory?.history?.steps.first(where: model.offersRestore))
+            let layout = model.session?.layout
+            await model.restoreHistory(to: step)
+            #expect(model.session?.layout == layout)
+            #expect(model.notice?.message == HistoryText.restoreNoLongerFits)
+        }
+
         /// Another layout's steps are never shown for the one selected, not even until its own are read.
         @Test func anotherLayoutsHistoryIsNotShown() async {
             let model = await open()

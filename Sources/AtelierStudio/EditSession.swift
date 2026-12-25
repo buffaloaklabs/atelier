@@ -18,6 +18,10 @@ import Foundation
 ///   own yaws, a removal takes riders). Each step keeps the layouts before and after, and undo and redo restore them,
 ///   recording what they changed as `LayoutDiff` operations with actor `user`. The history is a record of changes,
 ///   not a replay log.
+/// - Restore to Here (`restore(toStepAt:at:)`; decision 1772) keeps whole layouts for the same reason: the session holds
+///   the layout each of its commits left, undo and redo included, by the time of its history lines, as many as it has
+///   undo steps, and puts one back as an ordinary step. A step made before the session was opened is not held: its line
+///   says what changed and not what the layout was.
 /// - The profile follows the layout: it is the one of `profiles` whose ID the layout's `provenance.profileID` names,
 ///   else `nil`, so a layout naming a profile the session was not given is judged as none. A `setProfile` edit, and an
 ///   undo or redo across one, rescores the layout under the profile it then names (decision 285).
@@ -61,6 +65,8 @@ public struct EditSession: Sendable {
     public var persistedLayout: Layout { persisted }
     private var undoSteps: [Step] = []
     private var redoSteps: [Step] = []
+    /// The layouts this session's commits left, oldest first, at most `undoLimit` of them.
+    private var leftLayouts: [(time: Int64, layout: Layout)] = []
     /// `maximumUndoSteps`, smaller in tests.
     var undoLimit = EditSession.maximumUndoSteps
 
@@ -305,6 +311,34 @@ public struct EditSession: Sendable {
         return true
     }
 
+    // MARK: Going back to a step
+
+    /// The Edit menu's name for a layout put back as it stood after an earlier step.
+    public static let restoreStepName = "Restore Earlier Layout"
+
+    /// The layout as it stood after the step of this session whose history lines are dated `date`; `nil` for a step the
+    /// session did not make, or made too many steps ago.
+    public func layout(afterStepAt date: Date) -> Layout? {
+        let time = EditSession.historyTime(date)
+        return leftLayouts.last { $0.time == time }?.layout
+    }
+
+    /// Puts the layout back as it stood after the step dated `date`, as one undoable step named `restoreStepName` that
+    /// history records as any other edit, by what it changes (decision 1772). The room is left as it is, and no line
+    /// is taken from the history. `.invalid`, writing nothing, when the room has changed so that the layout no longer
+    /// fits it; `nil`, writing nothing, when the session does not hold that layout.
+    public mutating func restore(
+        toStepAt date: Date, at now: Date = Date()
+    ) throws(EditSessionError) -> EditOutcome? {
+        guard let earlier = layout(afterStepAt: date) else { return nil }
+        return try replace(with: earlier, named: EditSession.restoreStepName, actor: .user, at: now)
+    }
+
+    /// A date as a history line keeps it, in milliseconds.
+    private static func historyTime(_ date: Date) -> Int64 {
+        Int64((date.timeIntervalSince1970 * 1000).rounded())
+    }
+
     // MARK: The room's type
 
     /// Gives the room the type `roomType` as one undoable step, "Change Room Type": writes it to `room.json` and
@@ -489,6 +523,8 @@ public struct EditSession: Sendable {
         profile = nextProfile
         report = nextReport
         persisted = committed
+        leftLayouts.append((EditSession.historyTime(date), committed))
+        if leftLayouts.count > undoLimit { leftLayouts.removeFirst(leftLayouts.count - undoLimit) }
         return (previous, committed, change)
     }
 

@@ -25,6 +25,16 @@ public enum HistoryText {
     /// Where the list ends with older lines in the file and no more to ask for.
     public static let capped = "Older changes are not shown."
 
+    // Restore to Here (decision 1772).
+    public static let restore = "Restore to Here"
+    public static let restoreHelp = "Put the layout back as it was after this step. You can undo it."
+    /// Under the steps, when some of them have no Restore to Here.
+    public static let someNotRestorable = "Steps made before this layout was opened can't be restored."
+    /// The layout was read again, from another Mac's change, between the list and the click.
+    public static let notRestorable = "That step can't be restored: the layout was read again after it was made."
+    public static let restoreNoLongerFits =
+        "The room has changed since that step, so the layout can't be put back as it was."
+
     /// The most lines a step takes before the rest are counted.
     static let maximumLines = 5
     /// The most names a line lists before the rest are counted.
