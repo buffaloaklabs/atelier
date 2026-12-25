@@ -301,6 +301,8 @@
             var stored = try #require(try other.piece("harbor-sofa"))
             stored.size.width = 2.1234
             try other.update(stored)
+            // Read again: the update stretched the plan outline with the width (decision 421).
+            stored = try #require(try other.piece("harbor-sofa"))
             let model = StudioModel(house: house, playbook: nil)
             model.openPiece("harbor-sofa")
             stored.price = Money(amount: 1234, currency: "USD")
