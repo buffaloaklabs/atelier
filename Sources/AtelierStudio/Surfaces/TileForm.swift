@@ -90,7 +90,8 @@ public struct TileForm: Sendable, Equatable {
     /// - A lattice: the page's match when the swatch shows it (decision 1683; a wallpaper's straight match always
     ///   stands), else one from the lattice's shear (a wallpaper's shear 2 a half drop, shear 1 straight, any other an
     ///   offset), with a note when the page says otherwise. Rows stepping left, which no offset draws, are the whole
-    ///   straight unit, straight, the page's one tile counted once for each row in it (decision 1680). The repeat's
+    ///   straight unit, straight, the page's one tile counted once for each row in it; so are a wallpaper's strips
+    ///   dropped by a third or a quarter either way, its width counted once for each strip (decision 1680). The repeat's
     ///   size is the page's (`page`), the horizontal one falling back to a wallpaper's roll width and a tile's to its
     ///   face size; a side the page lacks follows from the crop's shape, `counted`. A page's shape more than
     ///   `aspectTolerance` from the crop's is said, and the page's size kept.
@@ -151,7 +152,6 @@ public struct TileForm: Sendable, Equatable {
     private mutating func proposeLattice(_ finding: RepeatFinding, reading: SurfacePageReading) {
         self.finding = finding
         let isWallpaper = reading.product == .wallpaper
-        let stepsLeft = finding.step != 1
         let shown: SurfaceTile.Match =
             switch finding.shear {
             case 1: .straight
@@ -160,7 +160,10 @@ public struct TileForm: Sendable, Equatable {
             }
         // A wallpaper's straight repeat holds whatever is drawn inside it, so the page's word for it stands.
         let isPageStraight = isWallpaper && reading.match == .straight
-        if isPageStraight || stepsLeft {
+        // Rows stepping left, which no offset draws, and a wallpaper's strips dropped by a third or a quarter, whose one
+        // repeat is a strip and not a row, are kept whole: the straight unit, holding `shear` of them.
+        let holdsSeveral = !isPageStraight && (finding.step != 1 || (isWallpaper && finding.shear > 2))
+        if isPageStraight || holdsSeveral {
             match = .straight
         } else if let named = reading.match, RepeatFinder.shows(finding, named) {
             match = named
@@ -170,14 +173,16 @@ public struct TileForm: Sendable, Equatable {
         if let named = reading.match, !isPageStraight, named != shown, !RepeatFinder.shows(finding, named) {
             matchNotes.append(TileText.matchDisagrees(page: named, swatch: shown))
         }
-        if stepsLeft, !isPageStraight { matchNotes.append(TileText.stepsLeft(rows: finding.shear)) }
+        if holdsSeveral {
+            matchNotes.append(
+                isWallpaper ? TileText.stripsDrop(strips: finding.shear) : TileText.stepsLeft(rows: finding.shear))
+        }
         notes += matchNotes
         crop = RepeatFinder.crop(of: finding, as: match)
         guard crop.width > 0, crop.height > 0 else { return }
         let pixelAspect = Double(crop.width) / Double(crop.height)
-        // The page's repeats in the box: one, but for rows stepping left, whose box holds a tile for each row, or a
-        // wallpaper's strips side by side, each dropped from the last.
-        let held = stepsLeft && !isPageStraight ? Double(finding.shear) : 1
+        // The page's repeats in the box: one, or several, a tile for each row or a wallpaper's strips side by side.
+        let held = holdsSeveral ? Double(finding.shear) : 1
         let across = isWallpaper ? held : 1
         let down = isWallpaper ? 1 : held
         let repeatAspect = pixelAspect * down / across

@@ -122,6 +122,36 @@ struct TileFormTests {
         #expect(form.notes.count == 1 && form.notes[0].contains("left"), "\(form.notes)")
     }
 
+    /// A wallpaper whose strips drop by a third or a quarter, either way, is its strips side by side at the page's roll
+    /// width each and one repeat tall; a side the page lacks is counted at the same scale.
+    @Test(arguments: [3, 4], [false, true])
+    func aWallpapersDroppedStripsKeepTheirSize(denominator: Int, dropsLeft: Bool) throws {
+        // Rows stepping right, turned on their side: strips 36 pixels wide with a 60-pixel repeat, 0.54 × 0.9 m.
+        let rows = MadeUpSwatches.lattice(cell: (width: 60, height: 36), shear: denominator, across: 4, down: 9)
+        var bytes = [UInt8]()
+        for y in 0..<rows.width {
+            for x in 0..<rows.height {
+                let from = (x * rows.width + y) * 4
+                bytes += rows.rgba[from..<from + 4]
+            }
+        }
+        let strips = SwatchImage(width: rows.height, height: rows.width, rgba: bytes)
+        let swatch = dropsLeft ? mirrored(strips) : strips
+        for (roll, tall) in [(0.54, 0.9), (0.54, nil), (nil, 0.9)] as [(Double?, Double?)] {
+            let form = try proposed(
+                swatch, SurfacePageReading(product: .wallpaper, repeatHeight: tall, rollWidth: roll))
+            #expect(form.match == .straight)
+            #expect(form.crop.width == 36 * denominator && form.crop.height == 60)
+            #expect(wrongPixels(form, swatch) == 0)
+            #expect(form.widthSource == (roll == nil ? .counted : .page))
+            #expect(form.heightSource == (tall == nil ? .counted : .page))
+            let tile = try form.tile().get()
+            #expect(abs(tile.width - 0.54 * Double(denominator)) < 1e-9, "\(tile.width)")
+            #expect(abs(tile.height - 0.9) < 1e-9, "\(tile.height)")
+            #expect(form.notes == [TileText.stripsDrop(strips: denominator)], "\(form.notes)")
+        }
+    }
+
     /// The page's match is followed only when the swatch shows it.
     @Test func aPageMatchTheSwatchDoesNotShowIsSaid() throws {
         let pixels = MadeUpSwatches.lattice(cell: (width: 40, height: 40), shear: 1, across: 6, down: 6)

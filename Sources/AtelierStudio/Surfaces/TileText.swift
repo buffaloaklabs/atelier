@@ -67,6 +67,12 @@ public enum TileText {
         "The swatch's rows step to the left, so \(rows) of them are kept together as one straight repeat."
     }
 
+    /// A wallpaper's strips dropped by a third or a quarter are stored as one straight repeat (decision 1680).
+    public static func stripsDrop(strips: Int) -> String {
+        "Each strip in the swatch hangs part of a repeat from the last, so \(strips) strips are kept together as one "
+            + "straight repeat."
+    }
+
     /// "Herringbone is drawn as its swatch repeated straight, not as laid."
     public static func notDrawnAsLaid(_ layout: String) -> String {
         "\(layout.prefix(1).uppercased())\(layout.dropFirst()) is drawn as its swatch repeated straight, not as laid."
