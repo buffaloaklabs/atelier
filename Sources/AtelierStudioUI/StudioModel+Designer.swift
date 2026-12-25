@@ -925,7 +925,7 @@
             // So is a retexture from a piece's sheet, which no import holds (decision 1494).
             let listings =
                 Array(listingTasks.values) + listingPromptWork.values.compactMap(\.edit)
-                + [retextureTask].compactMap { $0 }
+                + [retextureTask].compactMap { $0 } + Array(endingRetextures.values)
             for task in listings { task.cancel() }
             let judging = stopStyleJudging()
             let asking = askTask

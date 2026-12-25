@@ -417,14 +417,24 @@
         /// Closes the capture sheet: stops the processing, removes its files, and goes back to the piece sheet it
         /// came from, if any.
         func cancelCapture() {
-            if retexture?.target == .placing { dismissRetexture() }
+            let ending = retexture?.target == .placing ? dismissRetexture() : nil
             let processing = captureTask
             processing?.cancel()
             guard let sheet = captureSheet else { return }
             captureSheet = nil
             capturePreview = nil
             // While the session winds down the watcher removes the folder; otherwise it goes now.
-            if processing == nil { try? FileManager.default.removeItem(at: sheet.workFolder) }
+            if processing == nil {
+                if let ending {
+                    // A retexture still ending works in the sheet's folder (decision 1610).
+                    Task {
+                        await ending.value
+                        try? FileManager.default.removeItem(at: sheet.workFolder)
+                    }
+                } else {
+                    try? FileManager.default.removeItem(at: sheet.workFolder)
+                }
+            }
             if let returnTo = sheet.returnTo {
                 pieceSheet = returnTo
                 resumePieceSheetArt()
@@ -511,6 +521,8 @@
             // until a model attaches again, as well as in the notice (decision 835).
             if let outcome { notice = Notice(message: outcome) }
             attachProblems[piece.id] = outcome
+            // The house has the retexture kept, so it need not be downloaded again (decision 1610).
+            if outcome == nil, let paid = pending.listing?.retexturePending { services?.catalog.forgetPending(paid) }
             reloadPieces(readingPlacements: false)
             await waitForModelChecks()
         }
