@@ -373,7 +373,8 @@ extension TileForm {
     /// keeps its real size on the wall (decision 1683); a box drawn by hand is left as it is.
     public mutating func choose(_ newMatch: SurfaceTile.Match) {
         guard newMatch != match, plank == nil else { return }
-        notes.removeAll(where: matchNotes.contains)
+        let outdated = matchNotes
+        notes.removeAll { outdated.contains($0) }
         matchNotes = []
         if let finding {
             let old = RepeatFinder.cut(of: finding, toLay: match)

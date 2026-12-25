@@ -74,7 +74,7 @@ struct ProposalConversionTests {
 
     /// An item centered far outside the room is dropped with an issue, before any rule builds a grid over it (decision
     /// 1682); one just outside stays, for the rules and repair to judge.
-    @Test(arguments: [(1e20, 1.0), (3500, 4200), (1.0, -7.0), (-1e300, 1e300)])
+    @Test(arguments: [(1e20, 1.0), (3500.0, 4200.0), (1.0, -7.0), (-1e300, 1e300)])
     func anItemFarOutsideTheRoomIsDropped(x: Double, z: Double) throws {
         let result = convert(proposal(items: [item("sofa-1", x: x, z: z), item("sofa-2")]))
         #expect(result.droppedItemIDs == ["sofa-1"])

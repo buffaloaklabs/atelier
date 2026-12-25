@@ -154,7 +154,8 @@ struct TileFormTests {
         let after = try form.tile().get()
         #expect(abs(after.width - before.width) < 1e-6 && abs(after.height - before.height) < 1e-6)
         form.choose(.halfDrop)
-        #expect(try form.tile().get() == before)
+        let again = try form.tile().get()
+        #expect(again == before)
         // A box drawn by hand.
         var byHand = form
         byHand.recrop(to: SurfaceTile.PixelRect(x: 3, y: 5, width: 40, height: 50))
@@ -165,7 +166,8 @@ struct TileFormTests {
         var tiles = try proposed(grid, SurfacePageReading(product: .tile, tileWidth: 0.3048, tileHeight: 0.3048))
         tiles.choose(.offset(denominator: 2))
         #expect(tiles.crop.width == 40 && tiles.crop.height == 40)
-        #expect(abs(try tiles.tile().get().height - 0.6096) < 1e-9)
+        let brick = try tiles.tile().get()
+        #expect(abs(brick.height - 0.6096) < 1e-9)
     }
 
     @Test func aStraightLatticeIsStraight() throws {
