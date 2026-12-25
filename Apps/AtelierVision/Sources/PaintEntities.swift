@@ -78,7 +78,7 @@ enum PaintEntities {
         return entity
     }
 
-    /// A rug's image on a quad `ScenePaint.rugLift` above the floor at its item's pose: the image's top at the rug's
+    /// A rug's image on a quad `ScenePaint.rugLift` above its item's pose, which is raised over another rug: the image's top at the rug's
     /// back (local −z), its left at local −x, turned by its quarter turns.
     static func rug(_ rug: PaintedRug, piece: PlacedPiece, textures: TextureStore) async -> Entity? {
         let width = piece.size.width
@@ -103,7 +103,7 @@ enum PaintEntities {
             color: nil, roughness: SurfaceKind.carpet.roughness, imageFile: rug.imageFile, textures: textures)
         let entity = ModelEntity(mesh: mesh, materials: [material])
         entity.name = "rug-\(rug.itemID)"
-        entity.position = SIMD3<Float>(Float(piece.pose.translation.x), 0, Float(piece.pose.translation.z))
+        entity.position = SIMD3<Float>(piece.pose.translation)
         entity.orientation = simd_quatf(angle: Float(piece.pose.yawDegrees * .pi / 180), axis: [0, 1, 0])
         return entity
     }

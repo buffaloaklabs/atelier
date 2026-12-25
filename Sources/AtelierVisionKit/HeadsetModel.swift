@@ -260,7 +260,6 @@ public final class HeadsetModel {
         let previousRoomID = scene?.message.room.id
         if previousRoomID != complete.message.room.id { stopPlacing() }
         scene = complete
-        pieces = ScenePlacement.pieces(of: complete.message, modelFiles: complete.modelFiles)
         missingModelsLine = nil
         scenePaint = ScenePaint.make(scene: complete.message, imageFiles: complete.imageFiles)
         imageProblems = complete.imageProblems
@@ -338,10 +337,16 @@ public final class HeadsetModel {
     }
 
     /// The paint, its panels on the walls seen and its words, from the scene, the switch, the depth, the alignment and
-    /// the walls detected; and the placement mode's ghosts, which ride the same walls.
+    /// the walls detected; the pieces, whose rugs lie over the painted ones; and the placement mode's ghosts, which ride
+    /// the same walls.
     private func placePaint() {
         hasProposals = scenePaint.hasProposals
         paint = showsFinishes ? scenePaint : .none
+        if let scene {
+            let placed = ScenePlacement.pieces(
+                of: scene.message, modelFiles: scene.modelFiles, paintedRugs: Set(paint.rugs.map(\.itemID)))
+            if placed != pieces { pieces = placed }
+        }
         if placement != nil || !paint.walls.isEmpty { snapWalls() }
         updatePlacement()
         guard let room = scene?.message.room, !paint.walls.isEmpty else {

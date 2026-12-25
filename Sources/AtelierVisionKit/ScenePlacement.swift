@@ -24,11 +24,20 @@ public struct PlacedPiece: Sendable, Equatable {
 /// A scene's items placed through Core's `ItemPose`, the same pose the USDZ exporter uses (decision 522).
 public enum ScenePlacement {
     /// Every item of `scene`, in the layout's order, each with its file from `modelFiles` (by item ID) when it has one.
-    public static func pieces(of scene: SceneMessage, modelFiles: [String: URL]) -> [PlacedPiece] {
-        scene.layout.items.map { item in
-            PlacedPiece(
-                itemID: item.id, kind: item.kind, size: item.size, pose: ItemPose(item: item),
-                model: modelFiles[item.id])
+    /// A rug over another is raised to lie on it (`RugStack`, decision 1601), those in `paintedRugs` counted as high as
+    /// their image is drawn.
+    public static func pieces(
+        of scene: SceneMessage, modelFiles: [String: URL], paintedRugs: Set<String> = []
+    ) -> [PlacedPiece] {
+        let lifts = RugStack.lifts(of: scene.layout.items) { rug in
+            if paintedRugs.contains(rug.id) { return ScenePaint.rugLift }
+            return modelFiles[rug.id] == nil ? ItemPose.rugHeight : rug.size.height
+        }
+        return scene.layout.items.map { item in
+            var pose = ItemPose(item: item)
+            pose.translation.y += lifts[item.id] ?? 0
+            return PlacedPiece(
+                itemID: item.id, kind: item.kind, size: item.size, pose: pose, model: modelFiles[item.id])
         }
     }
 }
