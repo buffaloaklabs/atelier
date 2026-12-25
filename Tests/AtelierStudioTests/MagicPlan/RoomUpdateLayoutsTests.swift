@@ -101,6 +101,28 @@ struct RoomUpdateLayoutsTests {
         #expect(remap.changes == ["\(south.id)'s proposed finish dropped (the wall split)"])
     }
 
+    /// An opening that is gone, and a door that is a passage now (decision 1581).
+    @Test func aProposedCoveringThatGoesSaysWhy() throws {
+        let fixture = try UpdateTestHouse.make(layouts: false)
+        defer { fixture.remove() }
+        var plan = try plan(fixture)
+        let index = try #require(plan.room.openings.firstIndex { $0.id == "door-1" })
+        plan.room.openings[index].kind = .passage
+        plan.room.openings[index].swing = nil
+        plan.room.openings[index].glazed = nil
+        let removed = try #require(plan.correspondence.removedOpenings.first)
+        let shade = WindowCovering(type: .roller, source: .lab)
+        var layout = SyntheticMagicPlanUpdate.sampleLayouts(for: plan.before)[0].layout
+        layout.proposedCoverings = ["door-1", removed].map { OpeningCovering(openingID: $0, covering: shade) }
+        let remap = LayoutRemap.remap(layout, plan: plan)
+        #expect(remap.layout.proposedCoverings == nil)
+        #expect(
+            remap.changes == [
+                "door-1's proposed covering dropped (it can no longer take a covering)",
+                "\(removed)'s proposed covering dropped (it is gone)",
+            ])
+    }
+
     @Test func newNamesAreNumberedPastTakenOnesAndCut() {
         #expect(RoomUpdateLayouts.variantName(for: "good", taken: ["good"]) == "good-updated")
         #expect(

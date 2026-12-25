@@ -127,6 +127,8 @@ public struct RoomUpdatePlan: Sendable {
         case moved(openingID: String, by: Double)
         case resized(openingID: String, from: Double, to: Double)
         case added(openingID: String, kind: Opening.Kind, needsSwing: Bool)
+        /// An opening MagicPlan draws up to its ceiling, `from` tall, cut to fit under the room's (decision 1577).
+        case cut(openingID: String, from: Double, to: Double)
         /// `why` says why one the owner added by hand could not be kept (decision 1459).
         case removed(openingID: String, kind: Opening.Kind, why: String? = nil)
         case kindChanged(openingID: String, from: Opening.Kind, to: Opening.Kind)
@@ -225,13 +227,17 @@ public struct RoomUpdatePlan: Sendable {
     /// Why the updated room does not validate; Update is off until it does.
     public var issues: [ValidationIssue]
     public var walls: [WallChange]
-    /// The old and new ceiling, when they differ by more than a millimeter.
+    /// The house room's ceiling and the updated room's, when they differ by more than a millimeter: not MagicPlan's where
+    /// the owner's stands (decision 1578).
     public var ceiling: (old: Double, new: Double)?
     public var openings: [OpeningChange]
     /// Every proposal MagicPlan places, in its order, and whether it is brought in.
     public var proposals: [FeatureProposal]
     public var accepted: Set<String>
     public var features: [FeatureOutcome]
+    /// What the box that takes a feature gone from the plan out shows with no choice made of its removal and every other
+    /// choice as it is, by the feature's ID (decision 1579).
+    public var featureRemovalDefaults: [String: Bool] = [:]
     /// Each placed proposal that is a feature the room already has, to that feature's ID, brought in or not.
     public var matchedFeatures: [String: String]
     /// An added feature's ID to the finish it took from its run, in words (decision 1375).
@@ -390,10 +396,21 @@ public struct RoomUpdatePlan: Sendable {
             .ceiling, old: old.ceilingHeight, new: newCeiling, was: previousImport?.room.ceilingHeight)
         room.ceilingHeight = ceilingValue
         for index in room.walls.indices { room.walls[index].height = ceilingValue }
-        let ceiling = abs(old.ceilingHeight - newCeiling) > sameValue ? (old.ceilingHeight, newCeiling) : nil
+        let ceiling = abs(old.ceilingHeight - ceilingValue) > sameValue ? (old.ceilingHeight, ceilingValue) : nil
 
         // Openings.
         var openingChanges: [OpeningChange] = []
+        /// Cuts `opening`, whose height is MagicPlan's, to the settled ceiling when MagicPlan draws it up to its own, from
+        /// `sill`, and validation would refuse it (decision 1577). A window may rise to the room's highest point.
+        func cutToCeiling(_ opening: inout Opening, magicPlansSill sill: Double) {
+            let height = opening.height
+            let limit = opening.kind == .window ? max(ceilingValue, old.ceilingPeakHeight ?? 0) : ceilingValue
+            guard abs(sill + height - newCeiling) <= sameValue, opening.sillHeight + height > limit + 1e-6,
+                opening.sillHeight < ceilingValue
+            else { return }
+            opening.height = ceilingValue - opening.sillHeight
+            openingChanges.append(.cut(openingID: opening.id, from: height, to: opening.height))
+        }
         for index in room.openings.indices {
             let id = room.openings[index].id
             guard let previous = old.opening(id) else { continue }
@@ -434,11 +451,21 @@ public struct RoomUpdatePlan: Sendable {
                         DroppedAnswer(what: "\(id)'s swing", why: "MagicPlan made it a \(opening.kind.rawValue)"))
                 }
             }
+            // Only a door has glass (decision 1580).
+            if previous.glazed != nil, !opening.isDoor {
+                dropped.append(
+                    DroppedAnswer(what: "\(id)'s glass", why: "MagicPlan made it a \(noun(opening.kind))"))
+            }
             if previous.origin != .inferred { opening.origin = previous.origin ?? opening.origin }
+            let magicPlans = (sill: opening.sillHeight, height: opening.height)
             opening.sillHeight = settle(
                 .sill(openingID: id), old: previous.sillHeight, new: opening.sillHeight, was: earlier?.sillHeight)
             opening.height = settle(
                 .height(openingID: id), old: previous.height, new: opening.height, was: earlier?.height)
+            // Never a height of the owner's that stands.
+            if opening.height == magicPlans.height, abs(previous.height - magicPlans.height) > sameValue {
+                cutToCeiling(&opening, magicPlansSill: magicPlans.sill)
+            }
             if let before = previous.segment(in: old), let after = opening.segment(in: room) {
                 let distance = before.midpoint.distance(to: after.midpoint)
                 if distance > unchanged { openingChanges.append(.moved(openingID: id, by: distance)) }
@@ -449,8 +476,10 @@ public struct RoomUpdatePlan: Sendable {
             room.openings[index] = opening
         }
         for id in correspondence.addedOpenings {
-            guard let opening = room.opening(id) else { continue }
+            guard let index = room.openings.firstIndex(where: { $0.id == id }) else { continue }
+            let opening = room.openings[index]
             openingChanges.append(.added(openingID: id, kind: opening.kind, needsSwing: opening.isDoor))
+            cutToCeiling(&room.openings[index], magicPlansSill: opening.sillHeight)
         }
         // Those the owner added by hand, which no plan has (decision 1459).
         let handAdded = HandAddedOpenings.keep(
@@ -621,6 +650,7 @@ public struct RoomUpdatePlan: Sendable {
             match: match, correspondence: correspondence, before: old, room: normalized, issues: issues,
             walls: wallChanges(old: old, correspondence: correspondence), ceiling: ceiling, openings: openingChanges,
             proposals: features.proposals, accepted: features.accepted, features: features.outcomes,
+            featureRemovalDefaults: features.removalDefaults,
             matchedFeatures: features.matches, finishesTaken: features.finishesTaken,
             finishesKept: features.finishesKept,
             movedWithWall: features.movedWithWall, slidIn: features.slidIn, lowered: features.lowered,

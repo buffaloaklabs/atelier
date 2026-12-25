@@ -195,6 +195,86 @@
                     == "Remove baseCabinet-1, finished in Hale Navy: no longer in the plan")
         }
 
+        /// A removal's box checked and unchecked again leaves the cabinet as it was, to be asked about next time; one
+        /// that starts checked and is unchecked makes the cabinet the owner's (decision 1579).
+        @Test func aRemovalSetBackIsNoChoice() async throws {
+            let gone = SyntheticMagicPlanUpdate.CabinetUID.gone
+            let model = try await cabinetReview([gone])
+            model.setRoomUpdateRemoval("baseCabinet-1", removed: true)
+            await model.waitForRoomUpdate()
+            #expect(model.roomUpdate?.choices.removals == ["baseCabinet-1": true])
+            #expect(model.roomUpdate?.review?.plan.room.fixedFeatures.isEmpty == true)
+            model.setRoomUpdateRemoval("baseCabinet-1", removed: false)
+            await model.waitForRoomUpdate()
+            #expect(model.roomUpdate?.choices == .defaults)
+            #expect(model.roomUpdate?.review?.plan.room.fixedFeatures.map(\.sourceUID) == [gone])
+
+            // With the new cabinets brought in the box starts checked, so unchecking it is a choice.
+            let plan = try plan(model)
+            model.setRoomUpdateFeatures(
+                plan.proposals.filter { $0.feature.kind == .baseCabinet }.map(\.id), included: true)
+            await model.waitForRoomUpdate()
+            #expect(RoomUpdateText.removals(try self.plan(model)).map(\.isRemoved) == [true])
+            model.setRoomUpdateRemoval("baseCabinet-1", removed: false)
+            await model.waitForRoomUpdate()
+            #expect(model.roomUpdate?.choices.removals == ["baseCabinet-1": false])
+            let kept = try #require(try self.plan(model).room.fixedFeature("baseCabinet-1"))
+            #expect(kept.sourceUID == nil)
+            model.setRoomUpdateRemoval("baseCabinet-1", removed: true)
+            await model.waitForRoomUpdate()
+            #expect(model.roomUpdate?.choices.removals.isEmpty == true)
+        }
+
+        /// The room's only cabinet deleted in MagicPlan and a passage up to its ceiling drawn, in a room whose ceiling the
+        /// owner measured lower (decisions 1576 to 1578).
+        @Test func theLastCabinetKeepsItsBoxAndANewPassageFitsTheOwnersCeiling() async throws {
+            typealias UID = SyntheticMagicPlanUpdate.CabinetUID
+            let folder = try temporaryDirectory()
+            let before = try SyntheticMagicPlanUpdate.pair(
+                of: try fixtureCatalog.room("living-rect").validated(), cabinets: true
+            ).before
+            var after = before
+            var spec = after.floors[0].rooms[0]
+            spec.furniture = [.plain("sofa", width: 2, depth: 0.9, height: 0.85, at: Vec2(x: 2, z: 3), uid: "mu-sofa")]
+            // The south wall has no opening.
+            let south = try #require(spec.points.map(\.z).max())
+            let index = try #require(
+                spec.points.indices.first { index in
+                    let next = spec.points[(index + 1) % spec.points.count]
+                    return abs(spec.points[index].z - south) < 1e-6 && abs(next.z - south) < 1e-6
+                })
+            spec.items.append(
+                .init(element: .wideOpening, symbolID: "dooropening", wallIndex: index, u: 0.5, width: 1.2))
+            after.floors[0].rooms[0] = spec
+            try before.write(to: folder.appending(path: "before"))
+            try after.write(to: folder.appending(path: "after"))
+            let library = ImportLibrary(house: house)
+            let record = try library.create(from: folder.appending(path: "before"))
+            let magicPlans = record.rooms[0].room.ceilingHeight
+            let slug = try library.add(
+                0, of: record.id, name: "Made-up Living", ceilingHeight: magicPlans - 0.05, roomType: .livingRoom,
+                features: [UID.gone]
+            ).slug
+            let model = StudioModel(house: house, playbook: nil)
+            await model.importFile(at: folder.appending(path: "after"))
+            model.openRoomUpdate(foundRoom: 0, slug: slug, how: .sourceUID)
+            await model.waitForRoomUpdate()
+            var plan = try plan(model)
+            #expect(plan.issues.isEmpty, "\(plan.issues)")
+            #expect(model.roomUpdate?.review?.canApply == true)
+            #expect(plan.ceiling == nil && plan.conflicts.isEmpty)
+            #expect(abs(try #require(plan.room.opening("passage-1")).height - (magicPlans - 0.05)) < 1e-6)
+            #expect(plan.proposals.isEmpty && RoomUpdateText.hasFeatureChoices(plan))
+            #expect(RoomUpdateText.removals(plan).map(\.isRemoved) == [true])
+            let host = NSHostingView(rootView: RoomUpdateSheet(model: model, state: try #require(model.roomUpdate)))
+            host.frame = CGRect(x: 0, y: 0, width: 560, height: 700)
+            host.layoutSubtreeIfNeeded()
+            model.setRoomUpdateRemoval("baseCabinet-1", removed: false)
+            await model.waitForRoomUpdate()
+            plan = try self.plan(model)
+            #expect(plan.room.fixedFeatures.map(\.id) == ["baseCabinet-1"])
+        }
+
         @Test func theReviewSaysWhichCabinetTakesItsRunsFinish() async throws {
             typealias UID = SyntheticMagicPlanUpdate.CabinetUID
             let model = try await cabinetReview([UID.kept, UID.moved])
