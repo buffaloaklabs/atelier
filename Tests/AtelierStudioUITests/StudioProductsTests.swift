@@ -581,8 +581,8 @@
             gate.open()
             await model.waitForProductPlan()
             model.pinProduct(alternate.product.id, row: "sofa-1")
-            #expect(try store.pins(for: layoutKey) == ["sofa-1": alternate.product.id])
             await model.waitForProductPlan()
+            #expect(try store.pins(for: layoutKey) == ["sofa-1": alternate.product.id])
         }
 
         /// Resize to Fit It is one undoable step, so Undo and Redo work in Products, and nothing else `editsAreOff`
@@ -1294,7 +1294,10 @@
             #expect(model.products?.pinsProblem?.hasPrefix("Pinned products are ignored: ") == true)
             let sofa = try #require(proposal(model, "sofa-1"))
             model.pinProduct(sofa.chosen.product.id, row: "sofa-1")
+            await model.waitForProductPlan()
             #expect(try Data(contentsOf: store.pinsFile) == bytes)
+            // Still said once the plan after it has landed (decision 1761).
+            #expect(model.products?.plan != nil && model.products?.choiceProblem != nil)
         }
 
         /// A deleted layout's pins and room budget go with it, so a new one of its name starts with neither.

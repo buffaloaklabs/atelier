@@ -126,6 +126,7 @@
             let first = try #require(model.suggestionSheet?.candidates.first)
             model.dismissSuggestion(first.product.id)
             #expect(!(model.suggestionSheet?.candidates.contains { $0.id == first.id } ?? true))
+            await model.waitForChoices()
             #expect(try store.dismissed(profileID: nil).contains(first.product.id))
             model.closeSuggestions()
             model.openSuggestions()

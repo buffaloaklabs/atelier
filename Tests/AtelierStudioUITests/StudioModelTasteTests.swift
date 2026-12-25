@@ -1202,6 +1202,7 @@
             let candidate = try #require(
                 model.suggestionSheet?.candidates.first { $0.judgment?.verdicts["japandi"] == .typical })
             model.dismissSuggestion(candidate.product.id)
+            await model.waitForChoices()
             model.closeSuggestions()
 
             let piece = try #require(model.pieces.first { $0.id == "harbor-sofa" })

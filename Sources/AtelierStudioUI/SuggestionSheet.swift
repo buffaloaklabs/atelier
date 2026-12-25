@@ -84,6 +84,9 @@
                 if let problem = state.budgetProblem {
                     Text(problem).font(.caption).foregroundStyle(colors.hard)
                 }
+                if let problem = state.choiceProblem {
+                    Text(problem).font(.caption).foregroundStyle(colors.hard)
+                }
             }
         }
 
