@@ -64,6 +64,15 @@
             await model.undo()
             await model.waitForQueuedCommits()
             #expect(model.session?.layout == original)
+            // The sidebar's placements follow the layout, whatever changed it.
+            await model.waitForPlacements()
+            #expect(model.piecePlacements["harbor-sofa"] == nil)
+            await model.redo()
+            await model.waitForPlacements()
+            #expect(model.piecePlacements["harbor-sofa"]?.map(\.itemID) == ["sofa-1"])
+            _ = await model.commit { session throws(EditSessionError) in try session.apply(.remove(itemID: "sofa-1")) }
+            await model.waitForPlacements()
+            #expect(model.piecePlacements["harbor-sofa"] == nil)
         }
 
         /// Real repairs for two sofas in a debug build: several seconds.

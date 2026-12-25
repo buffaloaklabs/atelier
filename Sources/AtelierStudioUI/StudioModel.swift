@@ -2373,6 +2373,10 @@
                 if session.layout != updated.layout {
                     self.cardLayoutChanged(room: selectedRoom, variant: activeVariant)
                 }
+                // The sidebar says where each piece stands, whatever moved it there: an undo, a restore, a removal.
+                if PiecePlacements.differ(session.layout, updated.layout) {
+                    self.refreshPlacements(ofRoom: selectedRoom)
+                }
                 self.tasteCommitted(
                     from: session, to: updated, room: selectedRoom, variant: activeVariant, source: source)
                 // The selection never names an item the layout shown no longer holds (decision 620).

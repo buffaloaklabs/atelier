@@ -22,6 +22,15 @@ public struct PiecePlacement: Sendable, Equatable {
 /// Where each piece stands across the house: every item naming a piece in every layout of every room, read from the
 /// rooms' packages. It decodes every layout of the house, so the studio runs it off the main actor.
 public enum PiecePlacements {
+    /// Whether the items that name a piece, or the pieces they name, are not the same in the two layouts.
+    public static func differ(_ before: Layout, _ after: Layout) -> Bool {
+        func pieces(_ layout: Layout) -> [String: String] {
+            Dictionary(
+                layout.items.compactMap { item in item.pieceID.map { (item.id, $0) } }, uniquingKeysWith: { $1 })
+        }
+        return pieces(before) != pieces(after)
+    }
+
     /// Every item naming a piece in every variant of every room of the house, by piece ID: each piece's placements in
     /// active layouts first, then the rest, each group in the house's room order and each project's variant order. A
     /// room or variant that cannot be read is skipped and listed in `problems`.

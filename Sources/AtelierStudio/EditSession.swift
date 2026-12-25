@@ -335,9 +335,9 @@ public struct EditSession: Sendable {
     }
 
     /// Puts the layout back as it stood after the step dated `date`, as one undoable step named `restoreStepName` that
-    /// history records by what it changes, marked `restore` (decisions 1772 and 1773). The room is left as it is, and no line
-    /// is taken from the history. `.invalid`, writing nothing, when the room has changed so that the layout no longer
-    /// fits it; `nil`, writing nothing, when the session does not hold that layout.
+    /// history records by what it changes, marked `restore` (decisions 1772 and 1773). The room is left as it is, and no
+    /// line is taken from the history. `.invalid`, writing nothing, when the room has changed so that the layout no
+    /// longer fits it; `nil`, writing nothing, when the session does not hold that layout.
     public mutating func restore(
         toStepAt date: Date, at now: Date = Date()
     ) throws(EditSessionError) -> EditOutcome? {
