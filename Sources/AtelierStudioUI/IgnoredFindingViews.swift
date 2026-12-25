@@ -5,7 +5,7 @@
 
     /// A part of the inspector a screenshot launch can scroll to (decision 1415).
     enum InspectorSection: Hashable, Sendable {
-        case findings, ignored
+        case findings, ignored, history
     }
 
     /// The question Ignore… asks, anchored to the finding's line (decision 1413): what will be ignored, what that does,

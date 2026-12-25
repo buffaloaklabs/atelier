@@ -83,7 +83,13 @@
         private(set) var selectedRoom: String?
         /// The selected room's variants in the project's order, once evaluated; empty until then.
         private(set) var variants: [VariantEntry] = []
-        private(set) var activeVariant: String?
+        private(set) var activeVariant: String? {
+            didSet {
+                guard activeVariant != oldValue else { return }
+                historyLimit = LayoutHistory.pageSize
+                refreshHistory()
+            }
+        }
         /// The variant drawn beside the active one; its session is opened when it is set.
         var referenceVariant: String? {
             didSet {
@@ -210,6 +216,15 @@
         var ignoreRequest: IgnoreRequest?
         /// Whether the inspector's Ignored group is open.
         var showsIgnoredFindings = false
+        /// Whether the inspector's History group is open; its history is read only while it is (decision 1527).
+        var showsHistory = false {
+            didSet { if showsHistory != oldValue { refreshHistory() } }
+        }
+        /// The history last read, of whichever layout; the group shows `shownHistory`.
+        var historyReading: HistoryReading?
+        /// How many steps the History group reads: `LayoutHistory.pageSize`, and more after Show Earlier Steps.
+        @ObservationIgnored var historyLimit = LayoutHistory.pageSize
+        @ObservationIgnored var historyTask: Task<Void, Never>?
         /// A message for the person: a refusal, a store error, a changed-on-disk offer.
         var notice: Notice?
         /// Compare All's table of every rule against every layout of the room; `nil` outside Compare All and while it
@@ -321,7 +336,11 @@
         /// Every session opened in this window, by `slug/variant`.
         var sessions: [String: EditSession] = [:] {
             // A proposal drawn over a layout that has changed would compare it with one no longer there.
-            didSet { hideStaleProposal() }
+            didSet {
+                hideStaleProposal()
+                // Every edit, undo, redo, answer and reload sets a session, once its history lines are written.
+                refreshHistory()
+            }
         }
         /// Bumped when a variant's session is replaced by reading it again, or deleted. A commit reads it when it
         /// starts to run, after the commits queued before it, and drops its result when it changed meanwhile: so a
@@ -1658,7 +1677,7 @@
         }
 
         /// The active variant's key, `slug/variant`.
-        private var activeKey: String? {
+        var activeKey: String? {
             selectedRoom.flatMap { room in activeVariant.map { StudioModel.key(room, $0) } }
         }
 

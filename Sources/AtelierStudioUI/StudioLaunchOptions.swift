@@ -261,6 +261,9 @@
         var ignorePopover: String?
         /// `--show-ignored`: open the inspector's Ignored group and scroll to it.
         var showIgnored = false
+        /// `--show-history`: open the inspector's History group after every other edit of the launch, and scroll to it
+        /// (decision 1528).
+        var showHistory = false
         /// `--select-items <id,id,…>`: select several items of the layout after it opens, as Shift-clicks would; with
         /// `--drag` on one of them, the drag moves them together (decision 624).
         var selectItems: [String]?
@@ -1092,6 +1095,7 @@
                     options.ignoreFindings.append(finding)
                 case "--ignore-popover": options.ignorePopover = try value(for: argument)
                 case "--show-ignored": options.showIgnored = true
+                case "--show-history": options.showHistory = true
                 case "--select-items":
                     let text = try value(for: argument)
                     let ids = text.split(separator: ",", omittingEmptySubsequences: false).map {
@@ -1242,7 +1246,8 @@
     }
 
     extension StudioLaunchOptions {
-        /// The ignored findings' options (decision 1415). `--ignore-finding` saves an ignore in the layout, so each needs
+        /// The ignored findings' options (decision 1415), and `--show-history` (decision 1528), a group of the same
+        /// inspector. `--ignore-finding` saves an ignore in the layout, so each needs
         /// `--fixture-house`, never `--house`, and `--layout`, the layout it is about; the popover and the group are the
         /// inspector's, which Compare All replaces. `--drag` holds an item mid-drag, when nothing can be ignored and the
         /// group shows the layout before the drag. A finding ignored has no popover, so `--ignore-popover` does not go
@@ -1250,7 +1255,7 @@
         func checkIgnoreOptions() throws(ParseError) {
             let flags = [
                 (!ignoreFindings.isEmpty, "--ignore-finding"), (ignorePopover != nil, "--ignore-popover"),
-                (showIgnored, "--show-ignored"),
+                (showIgnored, "--show-ignored"), (showHistory, "--show-history"),
             ]
             for (isSet, name) in flags where isSet {
                 if house != nil || fixtureHouse == nil {
@@ -1264,7 +1269,10 @@
             if compareAll {
                 if ignorePopover != nil { throw .conflicting("--ignore-popover", "--compare-all") }
                 if showIgnored { throw .conflicting("--show-ignored", "--compare-all") }
+                if showHistory { throw .conflicting("--show-history", "--compare-all") }
             }
+            // Each scrolls the inspector to its own part.
+            if showIgnored && showHistory { throw .conflicting("--show-ignored", "--show-history") }
             if let ignorePopover, ignoreFindings.contains(where: { $0.ruleID == ignorePopover }) {
                 throw .conflicting("--ignore-popover", "--ignore-finding")
             }

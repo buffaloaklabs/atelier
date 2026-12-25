@@ -1422,6 +1422,7 @@
 
         @Test(arguments: [
             ["--ignore-finding", "doorSwingClear"], ["--ignore-popover", "doorSwingClear"], ["--show-ignored"],
+            ["--show-history"],
         ])
         func ignoreFlagsNeedTheFixtureHouse(flag: [String]) {
             let layout = ["--room", "living-rect", "--layout", "good"]
@@ -1460,6 +1461,20 @@
                 try StudioLaunchOptions.parse(layout + ["--show-ignored", "--compare-all"])
             }
             _ = try StudioLaunchOptions.parse(layout + ["--ignore-finding", "doorSwingClear", "--compare-all"])
+        }
+
+        /// `--show-history` goes with the edits it shows, and not with another part of the inspector (decision 1528).
+        @Test func showHistoryParses() throws {
+            let layout = ["app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--layout", "good"]
+            let options = try StudioLaunchOptions.parse(
+                layout + ["--show-history", "--move", "armchair-1@3.35,0.75", "--lock", "sofa-1"])
+            #expect(options.showHistory && options.move != nil && options.lock == "sofa-1")
+            #expect(try !StudioLaunchOptions.parse(layout).showHistory)
+            for other in ["--show-ignored", "--compare-all"] {
+                #expect(throws: StudioLaunchOptions.ParseError.self) {
+                    try StudioLaunchOptions.parse(layout + ["--show-history", other])
+                }
+            }
         }
 
         /// Made-up stars are only ever shown over a made-up house (decision 1251).

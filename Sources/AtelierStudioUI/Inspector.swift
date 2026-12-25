@@ -8,7 +8,7 @@
     /// when invalid, the first hard failure in words with Repair; the style and the room in one card; the notice; the
     /// findings as cards, changed first after an edit, the passing ones folded and the ignored ones in a group of their
     /// own (decision 1413); the style fit (decision 286); the
-    /// selected item; and Add Item.
+    /// selected item; the layout's history, collapsed (decision 1527); and Add Item.
     struct Inspector: View {
         @Bindable var model: StudioModel
         @State private var showsPassing = false
@@ -66,6 +66,8 @@
                                     // The count shown is the count checked: the selected items the layout holds.
                                     SelectionSummaryView(model: model, layout: layout, ids: ids)
                                 }
+                                HistorySection(model: model)
+                                    .id(InspectorSection.history)
                             }
                             .padding(14)
                         }
@@ -73,6 +75,7 @@
                             switch target {
                             case .findings: proxy.scrollTo(InspectorSection.findings, anchor: .top)
                             case .ignored: proxy.scrollTo(InspectorSection.ignored, anchor: .bottom)
+                            case .history: proxy.scrollTo(InspectorSection.history, anchor: .bottom)
                             case nil: break
                             }
                         }
