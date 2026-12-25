@@ -156,6 +156,123 @@
             #expect(model.notice?.message == StudioModel.updatedFromAnotherMac)
         }
 
+        /// Moves the armchair of the layout shown a little, as the person would, and returns where it stood.
+        @discardableResult
+        private func moveArmchair(in model: StudioModel) async throws -> Vec2 {
+            let start = try #require(model.session?.layout.item("armchair-1")).position
+            await model.apply(.move(itemID: "armchair-1", position: start + Vec2(x: 0.1, z: 0)))
+            #expect(model.session?.canUndo == true)
+            return start
+        }
+
+        private func post(_ changes: HouseChange..., to model: StudioModel) async {
+            for change in changes { watcher.post(change) }
+            await Task.yield()
+            await model.waitForHouseChanges()
+        }
+
+        /// The window's own answer comes back from the watcher while the checklist is up; the room's sessions stay
+        /// (decision 1560).
+        @Test func anAnswerInTheChecklistKeepsTheRoomsUndo() async throws {
+            let model = try await openLivingRect()
+            let start = try await moveArmchair(in: model)
+            let ceiling = try #require(model.session?.room.room.ceilingHeight) + 0.1
+            model.annotateRoom("living-rect")
+            await model.answer(.ceilingHeight(ceiling))
+            await post(.room(slug: "living-rect"), to: model)
+            model.endImport()
+            #expect(model.mode == .edit)
+            #expect(model.session?.room.room.ceilingHeight == ceiling)
+            #expect(model.session?.canUndo == true)
+            await model.undo()
+            #expect(model.session?.layout.item("armchair-1")?.position == start)
+        }
+
+        /// So does leaving the checklist once the answer is in its file and not yet in the window (decision 1560).
+        @Test func doneWhileAnAnswerIsLandingKeepsTheRoomsUndo() async throws {
+            let model = try await openLivingRect()
+            let start = try await moveArmchair(in: model)
+            let ceiling = try #require(model.session?.room.room.ceilingHeight) + 0.1
+            let store = try house.store(forRoom: "living-rect")
+            model.annotateRoom("living-rect")
+            let answer = Task.immediate { await model.answer(.ceilingHeight(ceiling)) }
+            // The main actor is held here, so the window cannot take the answer before Done.
+            for _ in 0..<2000 where (try? store.room().ceilingHeight) != ceiling { usleep(5000) }
+            #expect(try store.room().ceilingHeight == ceiling)
+            #expect(model.openRoom?.room.room.ceilingHeight != ceiling)
+            model.endImport()
+            await answer.value
+            await model.waitForHouseChanges()
+            #expect(model.session?.room.room.ceilingHeight == ceiling)
+            #expect(model.session?.canUndo == true)
+            #expect(model.notice == nil)
+            await model.undo()
+            #expect(model.session?.layout.item("armchair-1")?.position == start)
+        }
+
+        /// Another Mac's changes to the annotated room are taken when the checklist is left, on the layout it was on
+        /// (decision 1560).
+        @Test func anotherMacsChangeDuringTheChecklistIsTakenAtItsEnd() async throws {
+            let model = try await openLivingRect()
+            model.annotateRoom("living-rect")
+            let other = try otherMac()
+            try other.addVariant(named: "from-other-mac", copying: "good")
+            let room = try other.room()
+            let answer = RoomAnswer.ceilingHeight(room.ceilingHeight + 0.1)
+            try other.replaceRoom(
+                with: try room.answering(answer), expecting: room,
+                recording: HistoryEntry(timestamp: Date(), variant: "good", roomAnswer: answer, actor: .user))
+            let saved = try otherMacRemovesThePlant()
+            await post(
+                .room(slug: "living-rect"), .variant(slug: "living-rect", variant: "good"), to: model)
+            model.endImport()
+            await model.waitForVariants()
+            #expect(model.activeVariant == "good")
+            #expect(model.session?.layout == saved)
+            #expect(model.session?.room.room.ceilingHeight == room.ceilingHeight + 0.1)
+            #expect(model.openRoom?.room.room == model.session?.room.room)
+            #expect(model.variants.contains { $0.id == "from-other-mac" })
+        }
+
+        /// The save of a room left meanwhile comes back from the watcher as the window's own (decision 1561).
+        @Test func leavingARoomSoonAfterAnEditKeepsItsUndo() async throws {
+            let model = try await openLivingRect()
+            let start = try await moveArmchair(in: model)
+            model.selectRoom("bedroom-rect")
+            await post(
+                .variant(slug: "living-rect", variant: "good"), .room(slug: "living-rect"), to: model)
+            model.selectRoom("living-rect")
+            #expect(model.activeVariant == "good")
+            #expect(model.session?.canUndo == true)
+            await model.undo()
+            #expect(model.session?.layout.item("armchair-1")?.position == start)
+        }
+
+        /// A layout another Mac did change in a room not shown is read again when opened, whichever notice came.
+        @Test(arguments: [HouseChange.variant(slug: "living-rect", variant: "good"), .room(slug: "living-rect")])
+        func anotherMacsChangeToARoomNotShownIsTaken(change: HouseChange) async throws {
+            let model = try await openLivingRect()
+            try await moveArmchair(in: model)
+            model.selectRoom("bedroom-rect")
+            let saved = try otherMacRemovesThePlant()
+            await post(change, to: model)
+            model.selectRoom("living-rect")
+            #expect(model.session?.layout == saved)
+            #expect(model.session?.canUndo == false)
+        }
+
+        /// A layout another Mac adds to the room shown reads the room again, and the layouts it did not touch keep
+        /// their undo (decision 1561).
+        @Test func aLayoutAddedOnAnotherMacKeepsTheUndoOfTheOthers() async throws {
+            let model = try await openLivingRect()
+            try await moveArmchair(in: model)
+            try otherMac().addVariant(named: "from-other-mac", copying: "good")
+            await post(.room(slug: "living-rect"), to: model)
+            await model.waitForVariants()
+            #expect(model.variants.contains { $0.id == "from-other-mac" })
+            #expect(model.session?.canUndo == true)
+        }
+
         /// A house location in a defaults suite of its own, and a closure that removes the suite.
         private func madeUpLocation() throws -> (HouseLocation, () -> Void) {
             let suite = "StudioSharedHouseTests-\(UUID().uuidString)"

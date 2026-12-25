@@ -411,7 +411,9 @@
             refreshAnnotation(slug: slug, keeping: state.selectedRow)
         }
 
-        /// Back to editing: the annotated room when one was, else the room selected before the import mode.
+        /// Back to editing: the annotated room when one was, else the room selected before the import mode. The room
+        /// already open is read again when its files changed meanwhile, on another Mac or by an update from a plan, and
+        /// its layout is opened again when its session was dropped (decision 1560).
         func endImport() {
             let slug = annotation?.slug ?? importEntryRoom
             mode = .edit
@@ -424,6 +426,14 @@
                 selectRoom(slug)
             } else if selectedRoom == nil, let first = rooms.first {
                 selectRoom(first.id)
+            } else if let selectedRoom {
+                if houseChangesWait {
+                    // An answer still landing is the window's own: the files are compared once it is in.
+                    houseChanged(.room(slug: selectedRoom))
+                } else if openRoomChangedOnDisk {
+                    readOpenRoomAgain()
+                }
+                if session == nil, let activeVariant { selectVariant(activeVariant) }
             }
         }
 
