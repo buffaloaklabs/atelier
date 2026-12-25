@@ -281,6 +281,8 @@
             #expect(f.model.removal == nil && f.model.rows.count == 1 && !f.secrets.accounts.isEmpty)
             f.model.askRemove("example-lamps")
             f.model.confirmRemove()
+            // The removal runs off the main actor, so the call returns before it is done (decision 1592).
+            #expect(f.model.rows.count == 1 && f.model.removed == nil)
             await f.model.waitForIdle()
             #expect(f.model.rows.isEmpty && f.secrets.accounts.isEmpty)
             #expect(f.model.removed?.contains("Removed Example Lamps") == true)
@@ -288,6 +290,28 @@
                 !FileManager.default.fileExists(
                     atPath: SuggestionStore(dataDirectory: f.data).sourceFolder("example-lamps").path))
             #expect(PluginStore(dataDirectory: f.data).installedIDs().isEmpty)
+        }
+
+        /// While another writer holds the index, a removal waits off the main actor and its row starts nothing
+        /// (decision 1592).
+        @Test func aRemovalWaitsForTheIndexWithoutHoldingTheWindow() async throws {
+            let f = try fixture()
+            try await installed(f)
+            let store = SuggestionStore(dataDirectory: f.data)
+            try FileManager.default.createDirectory(at: store.root, withIntermediateDirectories: true)
+            let descriptor = open(store.lockFile.path, O_RDWR | O_CREAT, 0o600)
+            #expect(descriptor >= 0 && flock(descriptor, LOCK_EX) == 0)
+            f.model.askRemove("example-lamps")
+            f.model.confirmRemove()
+            #expect(f.model.removing == "example-lamps" && f.model.isBusy("example-lamps"))
+            f.model.run("example-lamps")
+            f.model.beginUpdate("example-lamps")
+            f.model.askRemove("example-lamps")
+            #expect(f.model.running.isEmpty && f.model.update == nil && f.model.removal == nil)
+            #expect(f.model.rows.count == 1)
+            close(descriptor)
+            await f.model.waitForIdle()
+            #expect(f.model.removing == nil && f.model.rows.isEmpty)
         }
 
         @Test func aFailedPreparationOfAnEarlierSourceNeverReplacesALaterOne() async throws {
