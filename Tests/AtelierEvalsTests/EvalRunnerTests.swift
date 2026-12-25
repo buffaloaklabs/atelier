@@ -623,6 +623,28 @@ struct EvalRunnerTests {
         #expect(try store.runInfo().status == .canceled)
     }
 
+    /// A cancellation that lands after the loop last looked, with no call in flight, is still a canceled run
+    /// (decision 1672). The first model cannot be made, so its case fails and `progress` runs just before the second
+    /// model's call is reserved.
+    @Test func aRunCanceledWhileACallIsReservedIsCanceled() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "cancel-reserving")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        let broken = ModelDescriptor(name: "broken", billing: .subscription, concurrency: 1) { throw ModelFailure() }
+        let models = [scriptedModel(), scriptedModel()]
+        let status = try await runner(
+            cases: [livingRectCase("living-rect--a"), livingRectCase("living-rect--b")],
+            models: [broken, descriptor("m", model: models[0]), descriptor("n", model: models[1])], store: store,
+            ledger: ledger
+        ).run { _ in withUnsafeCurrentTask { $0?.cancel() } }
+        #expect(status == .canceled)
+        #expect(models.allSatisfy { $0.requests.isEmpty })
+        #expect(try await ledger.entries.isEmpty)
+        #expect(try store.runInfo().status == .canceled)
+        #expect(Set(store.outcomes().map(\.model)) == ["broken"])
+    }
+
     /// A failure that says no model call was made, as a CLI that cannot be launched does.
     private struct NotLaunched: GenerationFailureClassifying {
         var failureKind: GenerationRecord.Failure.Kind { .setup }
