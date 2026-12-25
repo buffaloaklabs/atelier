@@ -130,7 +130,9 @@ public enum ImportRowText {
     public static func failureHint(_ failure: ListingFailure) -> String {
         switch failure {
         case .pageUnreadable: "Couldn't read the page"
-        case .noProduct: "No product found on the page"
+        // A site that turned the app away is not a page without a product (decision 1556).
+        case .noProduct(let reason):
+            reason.contains("refused to show the page") ? "The site refused the page" : "No product found on the page"
         case .capReached: "This month's cap is reached"
         case .generation: "Generation failed"
         case .photoEdit, .photoEditRepeated, .editedPhotoUnreadable: "The photo's edit failed"

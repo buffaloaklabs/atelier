@@ -36,6 +36,12 @@ struct ImportRowStatusTests {
 
     @Test func failuresHaveShortHints() {
         #expect(ImportRowText.failureHint(.pageUnreadable("long reason")) == "Couldn't read the page")
+        #expect(ImportRowText.failureHint(.noProduct("Nothing to buy here.")) == "No product found on the page")
+        // A site that turned the app away says so (decision 1556).
+        for status in [nil, 403] {
+            let refusal = PageLoadError.blocked(site: "shop.example.com", status: status)
+            #expect(ImportRowText.failureHint(.noProduct(refusal.description)) == "The site refused the page")
+        }
         #expect(ImportRowText.failureHint(.capReached("cap")) == "This month's cap is reached")
         #expect(ImportRowText.failureHint(.generation(.timedOut)) == "Generation failed")
     }

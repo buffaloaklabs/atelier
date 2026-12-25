@@ -283,16 +283,23 @@
         let marks: AnnotationMarks
         @Environment(\.studioColors) private var colors
 
+        /// Each mark shown with its words. An open answer and MagicPlan's proposal are drawn in one color (decision
+        /// 415), so together they share one entry (decision 1556).
+        static func names(_ shown: Set<AnnotationMarks.Mark>) -> [(AnnotationMarks.Mark, String)] {
+            let both = shown.isSuperset(of: [.open, .proposed])
+            let names: [(AnnotationMarks.Mark, String)] = [
+                (.open, both ? "To answer, or proposed by MagicPlan" : "To answer"),
+                (.proposed, "Proposed by MagicPlan"), (.unconfirmed, "To measure"), (.problem, "Problem"),
+                (.annotated, "Answered"),
+            ]
+            return names.filter { shown.contains($0.0) && !(both && $0.0 == .proposed) }
+        }
+
         var body: some View {
             let shown = Set(marks.marks.values)
-            let names: [(AnnotationMarks.Mark, String)] = [
-                (.open, "To answer"), (.proposed, "Proposed by MagicPlan"), (.unconfirmed, "To measure"),
-                (.problem, "Problem"), (.annotated, "Answered"),
-            ]
-            let entries: [(AnnotationMarks.Mark, String, Color)] = names.map { entry in
+            let visible: [(AnnotationMarks.Mark, String, Color)] = Self.names(shown).map { entry in
                 (entry.0, entry.1, MarksLayer.color(entry.0, colors: colors) ?? colors.secondaryText)
             }
-            let visible = entries.filter { shown.contains($0.0) }
             if !visible.isEmpty {
                 HStack(spacing: 10) {
                     ForEach(visible, id: \.1) { entry in

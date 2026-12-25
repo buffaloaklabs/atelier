@@ -257,5 +257,13 @@
             let made = try FinishSheet.surfaces(floor: FinishForm(floor), walls: nil, own: [:], room: room).get()
             #expect(made == RoomSurfaces(floor: floor))
         }
+
+        /// An open answer and a proposal are drawn in one color, so the legend never shows it twice (decision 1556).
+        @Test func theLegendNamesEachColorOnce() {
+            let both = MarksLegend.names([.open, .proposed, .unconfirmed])
+            #expect(both.map(\.1) == ["To answer, or proposed by MagicPlan", "To measure"])
+            #expect(MarksLegend.names([.open]).map(\.1) == ["To answer"])
+            #expect(MarksLegend.names([.proposed]).map(\.1) == ["Proposed by MagicPlan"])
+        }
     }
 #endif

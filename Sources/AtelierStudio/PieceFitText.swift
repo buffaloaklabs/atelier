@@ -21,7 +21,7 @@ public enum PieceFitText {
         case .layoutAlreadyFails:
             "Layout already fails"
         case .noItem(let kind):
-            "No \(ItemFactory.words(kind).lowercased()) in this layout"
+            "No \(ItemFactory.sentenceWords(kind)) in this layout"
         case .itemLocked(let id):
             "\(id) is locked"
         case .cannotPlace:
