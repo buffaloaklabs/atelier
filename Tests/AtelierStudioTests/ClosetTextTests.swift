@@ -97,7 +97,7 @@ struct ClosetTextTests {
             ClosetText.unconnectedNote
                 == "No door to another room was found. Add it as a room.")
         #expect(
-            ClosetText.removeNote
+            ClosetText.removeNote(closet)
                 == "Its doors stay in the room. You can't undo this here. You can add the closet again, or attach it again "
                 + "if it came from an imported room.")
     }

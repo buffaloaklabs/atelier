@@ -56,6 +56,53 @@
             #expect(try store.layout(variant: "good") == layout)
         }
 
+        /// A built-in added to a closet, changed, finished and taken out again (decision 1814), over a room whose own list
+        /// stays empty.
+        @Test func aClosetsBuiltInIsAddedChangedFinishedAndRemoved() async throws {
+            let slug = "bedroom-closet-shelves"
+            let store = try house.store(forRoom: slug)
+            let model = StudioModel(house: house, playbook: nil)
+            model.selectRoom(slug)
+            model.selectVariant("good")
+            await model.waitForVariants()
+
+            model.openBuiltInSheet(adding: .builtIn, inCloset: "closet-2")
+            #expect(await model.saveBuiltIns(try answer(model) { $0.height.text = "3′ 0″" }))
+            #expect(model.builtInSheet == nil && model.notice == nil)
+            var stored = try store.room()
+            #expect(stored.closet("closet-2")?.fixedFeatures?.map(\.id).last == "builtIn-1")
+            #expect(stored.fixedFeatures.isEmpty && model.session?.room.room == stored)
+            #expect(try store.history().last?.schemaVersion == HistoryEntry.closetFeaturesSchemaVersion)
+
+            model.openBuiltInSheet(changing: ["builtIn-1"])
+            #expect(await model.saveBuiltIns(try answer(model) { $0.depth.text = "0′ 10″" }))
+            stored = try store.room()
+            #expect(abs(try #require(stored.placedFeature("builtIn-1")).footprint.depth - 0.254) < 1e-9)
+
+            let row = try #require(BuiltInFinishes.rows(in: stored).first { $0.featureIDs == ["builtIn-1"] })
+            model.openBuiltInFinishSheet(row: row)
+            #expect(model.highlightedFeatures.map(\.id) == ["builtIn-1"])
+            let oak = SurfaceFinish(kind: .wood, name: "Made-up Oak", source: .lab)
+            await model.saveBuiltInFinish(oak, scope: try #require(model.finishSheet?.scope(in: stored)))
+            #expect(model.notice == nil && model.finishSheet == nil)
+            #expect(try store.room().placedFeature("builtIn-1")?.bodyFinish == oak)
+
+            model.openBuiltInSheet(changing: ["builtIn-1"])
+            let room = try #require(model.builtInSheet?.room)
+            #expect(await model.saveBuiltIns(BuiltInChanges.removal(of: ["builtIn-1"], in: room)))
+            #expect(try store.room().closet("closet-2")?.fixedFeatures?.count == 4)
+        }
+
+        /// The sheet's plan leaves out what is being changed in a closet too, which the fields draw.
+        @Test func theSheetsPlanLeavesOutAClosetsBuiltIn() throws {
+            let room = try fixtureCatalog.room("bedroom-closet-shelves").validated()
+            let whole = BuiltInSheetPlan.scene(of: room, without: [])
+            let rest = BuiltInSheetPlan.scene(of: room, without: ["shelving-2"])
+            #expect(whole.elements.contains { $0.subject == "shelving-2" })
+            #expect(!rest.elements.contains { $0.subject == "shelving-2" })
+            #expect(rest.elements.contains { $0.subject == "shelving-3" })
+        }
+
         @Test func anUneditedSaveWritesNothing() async throws {
             let model = await open()
             let lines = try store().history().count

@@ -8,7 +8,7 @@ public enum BuiltInText {
 
     public static let addTitle = "Add a Built-In…"
     public static let addHelp =
-        "Add a cabinet, an island, shelves or something else built into the room. This can't be undone, but it can be "
+        "Add a cabinet, an island, shelves or something else built into the room or a closet. This can't be undone, but it can be "
         + "removed."
     public static let changeHelp = "Change its size or place, or remove it."
 
@@ -40,12 +40,34 @@ public enum BuiltInText {
     }
 
     public static let noWall = "Not against a wall"
-    /// "wall-2 · 13′ 9½″".
-    public static func wall(_ wall: Wall) -> String {
-        "\(wall.id) · \(Length.feetAndInches(wall.length))"
+    /// "wall-2 · 13′ 9½″", or "Wall 2 · 6′ 6½″" for one of a closet's.
+    public static func wall(_ wall: Wall, inCloset closetID: String? = nil) -> String {
+        "\(wallName(wall.id, inCloset: closetID)) · \(Length.feetAndInches(wall.length))"
     }
     /// The field of how far a built-in on no wall is from `wallID`.
-    public static func fromWall(_ wallID: String) -> String { "From \(wallID)" }
+    public static func fromWall(_ wallID: String, inCloset closetID: String? = nil) -> String {
+        "From \(wallName(wallID, inCloset: closetID))"
+    }
+    /// A closet's walls have no IDs in the room's file, and "closet-2-wall-3" names its closet twice in a sheet about it:
+    /// "Wall 3", apart from the room's own "wall-3" (decision 1814).
+    static func wallName(_ wallID: String, inCloset closetID: String?) -> String {
+        guard let closetID, wallID.hasPrefix("\(closetID)-wall-") else { return wallID }
+        return "Wall \(wallID.dropFirst("\(closetID)-wall-".count))"
+    }
+
+    /// Which end a distance along a wall is from: `DoorText.wallSide`, from inside the closet for one of its walls.
+    public static func wallSide(inCloset closetID: String?) -> String {
+        closetID == nil ? DoorText.wallSide : "Seen from inside the closet, facing the wall."
+    }
+
+    /// The menu of where a new built-in goes: "The room", then each closet by name.
+    public static let place = "In"
+    public static let theRoom = "The room"
+    /// Under the title of a stored one's sheet: "In Walk-in."
+    public static func standsIn(_ closet: Closet) -> String { "In \(ClosetText.title(closet))." }
+    /// Instead of the fields, for a closet no door of which has a place on it.
+    public static let closetUnreadable =
+        "This closet's doors don't fit it, so what is built into it can only be removed. Change the closet first."
     public static let nearSideNote = "Measured to its nearest side. The walls are marked on the plan."
     public static let several = "Several"
     public static let severalNote =
@@ -87,9 +109,10 @@ public enum BuiltInText {
         count == 1 ? "Remove…" : "Remove \(count)…"
     }
 
-    /// "Remove baseCabinet-2 from the room?", "Remove 4 built-ins from the room?"
-    public static func removeQuestion(_ featureIDs: [String]) -> String {
-        "Remove \(featureIDs.count == 1 ? featureIDs[0] : "\(featureIDs.count) built-ins") from the room?"
+    /// "Remove baseCabinet-2 from the room?", "Remove 4 built-ins from Walk-in?"
+    public static func removeQuestion(_ featureIDs: [String], closet: Closet? = nil) -> String {
+        "Remove \(featureIDs.count == 1 ? featureIDs[0] : "\(featureIDs.count) built-ins") from "
+            + "\(closet.map(ClosetText.title) ?? "the room")?"
     }
 
     /// What goes with them: "It goes from all 3 of the room's layouts, with its finish, Hale Navy. You can't undo this. Find
@@ -132,14 +155,17 @@ public enum BuiltInText {
     static let wallIsGone = "The wall it stands on is no longer in this room. Choose another."
 
     /// "baseCabinet-2 doesn't fit on wall-2, which is 12′ 0″ long."
-    static func runsPast(_ wall: Wall, _ id: String?) -> String {
-        "\(id ?? "It") doesn't fit there on \(wall.id), which is \(Length.feetAndInches(wall.length)) long."
+    static func runsPast(_ wall: Wall, _ id: String?, inCloset closetID: String? = nil) -> String {
+        "\(id ?? "It") doesn't fit there on \(wallName(wall.id, inCloset: closetID)), which is \(Length.feetAndInches(wall.length)) long."
     }
 
-    static func outsideRoom(_ id: String?) -> String { "\(id ?? "It") would reach outside the room." }
+    /// "baseCabinet-2 would reach outside the room.", "It would reach outside Walk-in."
+    static func outsideRoom(_ id: String?, closet: String? = nil) -> String {
+        "\(id ?? "It") would reach outside \(closet ?? "the room")."
+    }
 
-    static func aboveCeiling(_ id: String?, limit: Double) -> String {
-        "\(id ?? "It") would reach above the ceiling, which is \(Length.feetAndInches(limit)) high."
+    static func aboveCeiling(_ id: String?, limit: Double, closet: String? = nil) -> String {
+        "\(id ?? "It") would reach above \(closet.map { "\($0)'s" } ?? "the") ceiling, which is \(Length.feetAndInches(limit)) high."
     }
 
     static func belowFloor(_ id: String?) -> String { "\(id ?? "It") would reach below the floor." }

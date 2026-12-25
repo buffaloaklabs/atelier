@@ -95,11 +95,12 @@ enum DirectEdits {
         var moved = asked
         var stoppedAt: String?
         var notes = distance == nil ? [ConversationText.defaultStep(item.id)] : []
-        // An item in a closet is held by the closet's own walls (decision 1219).
+        // An item in a closet is held by the closet's own walls (decision 1219) and stopped by its own cabinets (decision
+        // 1814).
         let closet = EditResolver.closet(of: item, in: room)
-        let walls = ItemFactory.region(at: item.footprint.center, in: room.room).walls
+        let region = ItemFactory.region(at: item.footprint.center, in: room.room)
         if let stop = WallSweep.contact(
-            of: box, along: unit, walls: walls, tolerance: room.constants.containmentTolerance),
+            of: box, along: unit, walls: region.walls, tolerance: room.constants.containmentTolerance),
             stop.distance < asked - 1e-9
         {
             let wall = closet.map(ConversationText.closetWall) ?? stop.wallID
@@ -111,7 +112,7 @@ enum DirectEdits {
         }
         if item.occupiesFloor,
             let stop = cabinetStop(
-                of: box, along: unit, distance: moved, in: room.room, tolerance: room.constants.containmentTolerance)
+                of: box, along: unit, distance: moved, in: region, tolerance: room.constants.containmentTolerance)
         {
             guard stop.distance > ConversationConstants.boundTolerance else {
                 return .refused(ConversationText.alreadyAgainst(item.id, wallID: stop.wallID))

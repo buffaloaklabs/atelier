@@ -112,7 +112,7 @@
         /// The features the plan highlights: the scope the built-ins' sheet has selected (decision 1377).
         var highlightedFeatures: [FixedFeature] {
             guard let room = session?.room.room, let scope = finishSheet?.scope(in: room) else { return [] }
-            return scope.featureIDs.compactMap(room.fixedFeature)
+            return scope.featureIDs.compactMap(room.placedFeature)
         }
 
         /// Opens the sheet on a row of the Built-ins group: on its first feature, with the widest scope that stays
@@ -126,7 +126,7 @@
             finishSheet = FinishSheetState(
                 target: .room, surface: .builtIns,
                 builtIn: BuiltInFinishDraft(featureID: featureID, reach: within.reach, in: room),
-                startFeatures: room.fixedFeatures)
+                startFeatures: room.allFixedFeatures)
         }
 
         /// Closes the sheet, by Save, Cancel, Escape or the room or layout changing under it, and removes the files of
@@ -156,15 +156,15 @@
         /// nothing is written, the room read is taken and the notice says which. Not on the undo stack.
         func saveBuiltInFinish(_ finish: SurfaceFinish?, scope: FeatureFinishScope) async {
             let opened = finishSheet?.startFeatures ?? []
-            let known = opened.isEmpty ? session?.room.room.fixedFeatures ?? [] : opened
+            let known = opened.isEmpty ? session?.room.room.allFixedFeatures ?? [] : opened
             let start = known.filter { scope.featureIDs.contains($0.id) }
             if finishSheet != nil { closeFinishSheet() }
             await writeRoomFinish { stored in
-                let gone = start.filter { stored.fixedFeature($0.id) == nil }
+                let gone = start.filter { stored.placedFeature($0.id) == nil }
                 guard gone.isEmpty else {
                     return .overtaken(notice: "\(StudioModel.updatedFromAnotherMac) \(BuiltInFinishes.gone(gone))")
                 }
-                guard start.allSatisfy({ stored.fixedFeature($0.id)?.bodyFinish == $0.bodyFinish }) else {
+                guard start.allSatisfy({ stored.placedFeature($0.id)?.bodyFinish == $0.bodyFinish }) else {
                     return .overtaken(notice: StudioModel.finishesChangedElsewhere)
                 }
                 return BuiltInFinishes.answer(finish, for: scope, in: stored).map(FinishStep.answer) ?? .unchanged

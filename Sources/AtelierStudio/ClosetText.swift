@@ -64,9 +64,32 @@ public enum ClosetText {
         "Remove \(title(closet)) from the room?"
     }
 
-    public static let removeNote =
-        "Its doors stay in the room. You can't undo this here. You can add the closet again, or attach it again if it came "
-        + "from an imported room."
+    /// What goes with a closet, its built-ins named (decision 1814): "Its doors stay in the room. Its 2 built-ins go with
+    /// it: shelving-1 and shelving-2. You can't undo this here. …"
+    public static func removeNote(_ closet: Closet) -> String {
+        let builtIns = (closet.fixedFeatures ?? []).map(\.id)
+        let going =
+            builtIns.isEmpty
+            ? ""
+            : "Its \(builtInCount(builtIns.count)) \(builtIns.count == 1 ? "goes" : "go") with it: "
+                + "\(RoomUpdateText.list(builtIns)). "
+        return
+            "Its doors stay in the room. \(going)You can't undo this here. You can add the closet again, or attach it "
+            + "again if it came from an imported room\(builtIns.isEmpty ? "" : ", without them")."
+    }
+
+    /// What stands in a closet: "No items", "1 item · 3 built-ins".
+    public static func holds(_ closet: Closet, items: Int) -> String {
+        let builtIns = closet.fixedFeatures?.count ?? 0
+        return itemCount(items) + (builtIns == 0 ? "" : " · \(builtInCount(builtIns))")
+    }
+
+    /// Why a closet cannot take the shape or the ceiling typed: "shelving-1 would no longer fit the closet. Change or
+    /// remove it under Built-ins first."
+    static func leavesOut(_ builtInIDs: [String]) -> String {
+        "\(RoomUpdateText.list(builtInIDs)) would no longer fit the closet. Change or remove "
+            + "\(builtInIDs.count == 1 ? "it" : "them") under Built-ins first."
+    }
 
     /// How many of a layout's items stand in a closet: "No items", "1 item", "2 items".
     public static func itemCount(_ count: Int) -> String {

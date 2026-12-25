@@ -153,7 +153,7 @@
                     Button("Remove", role: .destructive) { Task { await remove() } }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text(ClosetText.removeNote)
+                    Text(ClosetText.removeNote(closet))
                 }
             }
         }
@@ -214,7 +214,7 @@
                         VStack(alignment: .leading, spacing: 2) {
                             Text(ClosetText.title(closet)).font(.callout.weight(.medium))
                             Text(ClosetText.detail(closet, in: room)).font(.caption)
-                            Text(ClosetText.itemCount(counts[closet.id] ?? 0))
+                            Text(ClosetText.holds(closet, items: counts[closet.id] ?? 0))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

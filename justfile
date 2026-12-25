@@ -574,6 +574,14 @@ mac-app-shots:
         shot dining-cabinets-change-run --fixture-house "$house" --room dining-cabinets --layout good --built-in-sheet baseCabinet-1@run
         shot dining-cabinets-add --fixture-house "$house" --room dining-cabinets --layout good --built-in-sheet add
         shot dining-cabinets-add-island --fixture-house "$house" --room dining-cabinets --layout good --built-in-sheet add@island
+        # A closet's built-ins (decisions 1812 and 1814): on the plan and in the Built-ins group, in 3D, shelves of the
+        # walk-in changed, a cabinet added to it, and the closet sheet with them on its plan.
+        shot bedroom-closet-shelves --fixture-house "$house" --room bedroom-closet-shelves --layout good
+        shot bedroom-closet-shelves-3d --fixture-house "$house" --room bedroom-closet-shelves --layout good --show-3d
+        shot bedroom-closet-shelves-change --fixture-house "$house" --room bedroom-closet-shelves --layout good --built-in-sheet shelving-2
+        shot bedroom-closet-shelves-add --fixture-house "$house" --room bedroom-closet-shelves --layout good --built-in-sheet add@baseCabinet@closet-2
+        shot bedroom-closet-shelves-finish --fixture-house "$house" --room bedroom-closet-shelves --layout good --finish-sheet built-ins@shelving-2
+        shot bedroom-closet-shelves-closet --fixture-house "$house" --room bedroom-closet-shelves --layout good --closet-sheet closet-2
         shot dining-cabinets-3d --fixture-house "$house" --room dining-cabinets --layout good --show-3d
         # A plan's cabinets by run: in the Add sheet, in Find Built-Ins' review of a room added without them, and in an
         # update's review, one of the run's three boxes checked and a cabinet gone from the plan checked for removal.

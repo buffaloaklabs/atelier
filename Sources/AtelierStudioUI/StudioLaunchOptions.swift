@@ -603,8 +603,13 @@
         /// Refuses a built-in `--finish-sheet`, `--built-in-sheet` or `--built-in-finish` names that `room`, the room
         /// opened, does not have, that has no row in the Built-ins group, or that has no such scope (decision 1378).
         func checkFeatures(in room: Room) throws(ParseError) {
-            for launch in builtInFinishes where room.fixedFeature(launch.featureID) == nil {
+            for launch in builtInFinishes where room.placedFeature(launch.featureID) == nil {
                 throw .invalidValue("--built-in-finish", launch.text)
+            }
+            if let sheet = builtInSheet, case .add(_, let closetID?) = sheet.action,
+                !room.closetsForBuiltIns.contains(where: { $0.id == closetID })
+            {
+                throw .invalidValue("--built-in-sheet", sheet.text)
             }
             if let sheet = builtInSheet, case .change(let id, let reach) = sheet.action {
                 let hasRow = BuiltInFinishes.rows(in: room).contains { $0.featureIDs.contains(id) }
