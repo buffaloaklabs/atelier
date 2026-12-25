@@ -427,6 +427,45 @@
             #expect(model.designerSheet?.brief == "")
         }
 
+        /// The Critique sheet's brief outlives a cancel and a start whose layout could not be read; once a critique ran,
+        /// and for a brief left as it was, the sheet follows the room's latest run (decision 1824).
+        @Test func theCritiquesBriefIsKeptUntilItRuns() async throws {
+            let model = await open(
+                designer: StandIn(["none": .layout("good")]), critic: StandInCriticUI(choosing: "no-lamps"))
+            await start(model, styles: [nil], brief: "Movies.")
+            await model.waitForRun()
+            model.referenceVariant = "no-lamps"
+            model.openCritique()
+            #expect(model.critiqueSheet?.brief == "Movies.")
+            model.dismissCritique()
+            #expect(model.critiqueBriefs.isEmpty)
+            model.openCritique()
+            model.critiqueSheet?.brief = "A quiet reading room."
+            model.dismissCritique()
+            model.openCritique()
+            #expect(model.critiqueSheet?.brief == "A quiet reading room.")
+
+            await model.refreshTally()
+            let file = house.url.appending(path: "living-rect.atelier/designs/no-lamps.json")
+            let stored = try Data(contentsOf: file)
+            try Data("made-up damage".utf8).write(to: file)
+            await model.startCritique()
+            #expect(model.critiqueSheet == nil && model.notice?.message.contains("could not be read") == true)
+            try stored.write(to: file)
+            model.openCritique()
+            #expect(model.critiqueSheet?.brief == "A quiet reading room.")
+
+            // A later run than the designer's, so its record is the room's newest.
+            let later = date.addingTimeInterval(60)
+            model.designClock = { later }
+            await model.refreshTally()
+            await model.startCritique()
+            await model.waitForRun()
+            #expect(model.critiqueBriefs.isEmpty)
+            model.openCritique()
+            #expect(model.critiqueSheet?.brief == "A quiet reading room.")
+        }
+
         @Test func quittingStopsTheRunFirst() async throws {
             let designer = StandIn(["none": .gated])
             let extractor = GatedExtractor()

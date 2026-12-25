@@ -768,7 +768,8 @@
         // MARK: Critique
 
         /// Opens the Critique sheet: the room's layouts, each checked when it is pinned in Compare All, else the active
-        /// and the reference when both are valid; invalid ones cannot be checked. The brief is the room's latest run's.
+        /// and the reference when both are valid; invalid ones cannot be checked. The brief is the one
+        /// last written here and not yet run (decision 1824), else the room's latest run's.
         func openCritique() {
             guard canCritique, let openRoom else { return }
             let defaults: Set<String> =
@@ -782,7 +783,7 @@
             }
             var sheet = CritiqueSheetState(
                 candidates: candidates,
-                brief: DesignRunLibrary(house: house).latestBrief(forRoom: openRoom.slug)?.text ?? "",
+                brief: critiqueBriefs[openRoom.slug] ?? latestBrief(of: openRoom.slug),
                 modelName: modelChoices.first?.name ?? "", considerAppearance: considersAppearance)
             if mode == .edit, sheet.checked.count < 2 {
                 // Both must be valid; otherwise the owner checks them.
@@ -806,7 +807,20 @@
         }
 
         func dismissCritique() {
+            keepCritiqueBrief()
             critiqueSheet = nil
+        }
+
+        /// The brief of the room's newest run, "" with none.
+        private func latestBrief(of slug: String) -> String {
+            DesignRunLibrary(house: house).latestBrief(forRoom: slug)?.text ?? ""
+        }
+
+        /// Keeps the Critique sheet's brief for the next time it opens over the room, when it was changed from the
+        /// latest run's; an unchanged one goes on following the runs (decision 1824).
+        private func keepCritiqueBrief() {
+            guard let critiqueSheet, let slug = openRoom?.slug, rooms.contains(where: { $0.id == slug }) else { return }
+            critiqueBriefs[slug] = critiqueSheet.brief == latestBrief(of: slug) ? nil : critiqueSheet.brief
         }
 
         /// Starts the critique the sheet describes, closing it.
@@ -814,6 +828,7 @@
             guard !isStoppingToQuit, let sheet = critiqueSheet, sheet.missing(tally: callTally) == nil,
                 critiqueBlock(besides: .critique) == nil, let critic, let openRoom
             else { return }
+            keepCritiqueBrief()
             critiqueSheet = nil
             rememberConsidersAppearance(sheet.considerAppearance)
             let store = openRoom.store
@@ -830,6 +845,8 @@
                 notice = Notice(message: "A layout could not be read: \(String(describing: error))")
                 return
             }
+            // The run's record keeps the brief from here.
+            critiqueBriefs[openRoom.slug] = nil
             let kept = StudioModel.lockedItems(of: candidates.map(\.layout))
             let call = CritiqueCall(
                 room: room,

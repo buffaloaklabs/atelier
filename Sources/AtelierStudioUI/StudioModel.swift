@@ -1004,6 +1004,9 @@
         var designerSheet: DesignerSheetState?
         /// The brief last written in the Designer sheet for each room, by slug, until the app quits (decision 1649).
         @ObservationIgnored var designBriefs: [String: String] = [:]
+        /// The brief written in the Critique sheet for each room and not yet in a run's record, until the app quits
+        /// (decision 1824).
+        @ObservationIgnored var critiqueBriefs: [String: String] = [:]
         var critiqueSheet: CritiqueSheetState?
         var showsCritiqueResult = false
         var showsModelCalls = false
