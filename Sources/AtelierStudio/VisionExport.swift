@@ -175,7 +175,7 @@ public struct VisionExport: Sendable, Equatable {
         do {
             return pieceModels(for: layout, pieces: try catalog.pieces(), in: catalog)
         } catch {
-            let note = "The piece catalog could not be read (\(error.description)), so every piece is drawn as a box."
+            let note = "\(HouseFileProblem(error).words) Every piece is drawn as a box."
             return ([:], [note])
         }
     }

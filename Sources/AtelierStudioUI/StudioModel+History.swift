@@ -42,7 +42,7 @@
                     reading = HistoryReading(
                         key: key, history: try LayoutHistory.read(variant: activeVariant, in: store, limit: limit))
                 } catch {
-                    reading = HistoryReading(key: key, problem: error.description)
+                    reading = HistoryReading(key: key, problem: Notice(unread: error).message)
                 }
                 await self?.historyRead(reading)
             }

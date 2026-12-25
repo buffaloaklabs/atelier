@@ -88,7 +88,7 @@
                 pieces = try pieceCatalog.pieces()
             } catch {
                 pieces = []
-                notice = Notice(message: error.description)
+                notice = Notice(unread: error)
             }
             let outlines = StudioModel.outlines(of: pieces)
             if outlines != pieceOutlines {

@@ -238,7 +238,7 @@
             do {
                 room = try house.store(forRoom: slug).room()
             } catch {
-                notice = Notice(message: "Room '\(slug)' cannot be opened: \(String(describing: error))")
+                notice = Notice("Room '\(slug)' cannot be opened: ", unread: error)
                 return
             }
             if mode != .importing { importEntryRoom = selectedRoom }

@@ -842,7 +842,7 @@
                         variant: variant, layout: layout, profile: StudioModel.profile(for: layout, in: playbook))
                 }
             } catch {
-                notice = Notice(message: "A layout could not be read: \(String(describing: error))")
+                notice = Notice("A layout could not be read: ", unread: error)
                 return
             }
             // The run's record keeps the brief from here.

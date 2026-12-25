@@ -218,8 +218,7 @@ struct ClosetAttachTests {
         #expect {
             try setup.library.record(record.id)
         } throws: { error in
-            guard case ImportLibraryError.unreadable(let reason) = error else { return false }
-            return reason.contains("newer than version 3")
+            error is ImportLibraryError && String(describing: error).contains("newer than version 3")
         }
     }
 
