@@ -284,5 +284,21 @@
             }
             #expect(!model.coveringCatalogScan.catalogs.isEmpty)
         }
+
+        /// A covering with a drapery over it, the tallest form, still fits a 900-point window: the fields scroll
+        /// (decision 1556).
+        @Test func theTallestCoveringSheetFitsTheWindow() async throws {
+            let model = try await openGood()
+            await model.setRoomCoverings(
+                [OpeningCovering(openingID: "window-1", covering: honeycomb, over: drapery)],
+                replacing: model.roomCoverings)
+            model.openCoveringSheet(.room, openingID: "window-1")
+            let state = try #require(model.coveringSheet)
+            let room = try #require(model.session?.room.room)
+            let opening = try #require(room.openings.first { $0.id == "window-1" })
+            let host = NSHostingView(rootView: CoveringSheet(model: model, state: state, room: room, opening: opening))
+            #expect(host.fittingSize.height > 300)
+            #expect(host.fittingSize.height <= 800)
+        }
     }
 #endif

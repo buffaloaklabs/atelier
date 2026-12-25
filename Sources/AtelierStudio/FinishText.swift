@@ -6,6 +6,14 @@ public enum FinishText {
     /// Under every chip and in the sheet: the screen and the export only approximate a color.
     public static let approximate = "Colors on screen and in the export are approximate."
 
+    /// The example an empty Name field shows: a paint's for a wall, a floor's for a floor (decision 1556).
+    public static func namePrompt(for surface: TileSurface) -> String {
+        switch surface {
+        case .wall: "Chantilly Lace"
+        case .floor: "Natural Oak"
+        }
+    }
+
     /// Under `approximate` in the sheet (decision 838): a page's or a photo's color is a screen value.
     public static let nixHint = "A Nix reading of the physical chip is truer than a page's or a photo's color."
 
