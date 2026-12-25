@@ -209,12 +209,19 @@ public enum ClosetAdjacency {
     }
 
     /// Where the room's origin is in its floor's frame, when `worldFromRoom` is a translation along the floor.
-    private static func translation(of room: Room) -> Vec2? {
+    static func translation(of room: Room) -> Vec2? {
         guard let transform = room.provenance.worldFromRoom, transform.count == 16 else { return nil }
         let identity: [Double] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]
         guard zip(transform, identity).allSatisfy({ abs($0 - $1) <= 1e-9 }) else { return nil }
         let origin = Vec2(x: transform[12], z: transform[14])
         return origin.isFinite ? origin : nil
+    }
+
+    /// What takes a point of `room` to the same point of `other`, on the same floor; `nil` when either room does not say
+    /// where it stands.
+    static func shift(from room: Room, to other: Room) -> Vec2? {
+        guard let from = translation(of: room), let to = translation(of: other) else { return nil }
+        return from - to
     }
 
     private static func isUsable(_ outline: [Vec2]) -> Bool {

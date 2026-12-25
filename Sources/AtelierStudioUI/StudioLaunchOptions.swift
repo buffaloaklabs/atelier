@@ -160,6 +160,11 @@
         var selectFound: Int?
         /// `--add-sheet`: with `--select-found`, open that room's Add to House… sheet; nothing is added (decision 1325).
         var addSheet = false
+        /// `--ask-removal`: with `--built-in-sheet` on a stored built-in, or `--answer-row` on a closet, open its Remove
+        /// question; nothing is removed (decision 1819).
+        var askRemoval = false
+        /// `--show-closets`: open the inspector's list of the room's closets (decision 1819).
+        var showClosets = false
         /// `--add-found <index>=<name>`: add that found room with the file's ceiling height and no type, the closets
         /// MagicPlan names attached, and show its checklist. Given more than once, each room is added in turn and the
         /// last one's checklist shown.
@@ -503,6 +508,13 @@
         /// The closet options (decision 1325) write rooms of the house or ask to, so each needs `--fixture-house`,
         /// never `--house`; `--no-closets` needs `--add-found`, and `--attach-found` `--import`.
         func checkClosetOptions() throws(ParseError) {
+            if askRemoval {
+                let isChange = if case .change? = builtInSheet?.action { true } else { false }
+                if !isChange && answerRow == nil {
+                    throw .conflicting("--ask-removal", "without --built-in-sheet on a built-in or --answer-row")
+                }
+            }
+            if showClosets { try checkRoomSheet("--show-closets", besides: (builtInSheet != nil, "--built-in-sheet")) }
             let flags = [
                 (noClosets, "--no-closets"), (attachFound != nil, "--attach-found"),
                 (attachRoom != nil, "--attach-room"),
@@ -519,6 +531,9 @@
             ]
             if let other = others.first(where: \.0) { throw .conflicting("--attach-found", other.1) }
         }
+
+        /// What the window's views open by themselves, for a screenshot.
+        var launchQuestion: LaunchQuestion? { askRemoval ? .removal : showClosets ? .closets : nil }
 
         /// The import mode's options (decision 363): `--import` and `--annotate` exclude each other and every other
         /// mode or sheet; `--room` and `--layout` say which room is selected underneath an import, and conflict with
@@ -1028,6 +1043,8 @@
                     guard let index = Int(text), index >= 0 else { throw .invalidValue(argument, text) }
                     options.selectFound = index
                 case "--add-sheet": options.addSheet = true
+                case "--ask-removal": options.askRemoval = true
+                case "--show-closets": options.showClosets = true
                 case "--add-found":
                     let text = try value(for: argument)
                     let parts = text.split(separator: "=", maxSplits: 1).map(String.init)

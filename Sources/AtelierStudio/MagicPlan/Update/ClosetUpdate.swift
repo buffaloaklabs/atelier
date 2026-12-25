@@ -195,6 +195,10 @@ struct ClosetUpdate {
             return
         }
 
+        // What MagicPlan drew in the closet and has moved with its walls does not keep the old shape (decision 1816).
+        var plansShape = house
+        plansShape.outline = plan.outline
+        plansShape.fixedFeatures = sources.builtIns(of: closet, movedWith: proposal)
         let doorSets = sources.doorSets(for: house, plan: plan)
         // `version` with the first of `doorSets` it fits with, or what is wrong with it with the last.
         func fitted(
@@ -211,8 +215,7 @@ struct ClosetUpdate {
         }
 
         // The shape.
-        var shaped = house
-        shaped.outline = plan.outline
+        var shaped = plansShape
         let planProblems = fitted(shaped, asksCeiling: { _ in false }).problems
         let isOwners: Bool
         switch Self.comparison(house: closet, plan: plan, was: was) {
@@ -235,7 +238,7 @@ struct ClosetUpdate {
                 why: RoomUpdatePlan.closetReason(planProblems, ofPlan: true))
             return
         }
-        if isOwners { shaped.outline = closet.outline }
+        if isOwners { shaped = house }
 
         // A ceiling is held against the doors only when the update changes it or adds one.
         let asksCeiling = { (version: Closet) in
@@ -481,6 +484,8 @@ extension ClosetUpdate {
         /// The items in each closet, and the variants whose layout cannot be read.
         let contents: ClosetContents
         let unread: [String]
+        /// What moves the found parent's frame onto the house room's.
+        let shift: Vec2
         /// The plan's closets, in its order.
         let proposals: [ClosetProposal]
         /// A house closet's ID to the plan's closet it is.
@@ -496,6 +501,7 @@ extension ClosetUpdate {
             self.reading = reading
             self.contents = contents
             self.unread = unread
+            shift = correspondence.shift
             proposals = reading.proposals.map { proposal in
                 var moved = proposal
                 moved.closet.outline = proposal.closet.outline.map {
@@ -605,6 +611,28 @@ extension ClosetUpdate {
                 }
             }
             return placed
+        }
+
+        /// What is built into `closet`, each that MagicPlan drew and `proposal`'s outline no longer holds at the plan's
+        /// place for it, when the plan has it inside. What the owner confirmed or changed stays where it is. Only to see
+        /// whether the shape can be taken: the features themselves are settled by `RoomFeatureUpdate`.
+        func builtIns(of closet: Closet, movedWith proposal: ClosetProposal) -> [FixedFeature]? {
+            guard let features = closet.fixedFeatures, let reading = reading.features[proposal.foundIndex] else {
+                return closet.fixedFeatures
+            }
+            let plans = reading.moved(by: shift).fitted(to: proposal.closet, in: room).proposals.filter {
+                $0.placement == .placed
+            }
+            let space = proposal.closet.space(in: room)
+            return features.map { feature in
+                guard feature.origin != .annotated, let uid = feature.sourceUID,
+                    let plan = plans.first(where: { $0.feature.sourceUID == uid }),
+                    FeatureReading.slide(feature.footprint, into: space, upTo: 0) == nil
+                else { return feature }
+                var feature = feature
+                feature.footprint = plan.feature.footprint
+                return feature
+            }
         }
 
         /// A drawn closet moved and turned as its first remaining door was, its built-ins with it, and how far its middle

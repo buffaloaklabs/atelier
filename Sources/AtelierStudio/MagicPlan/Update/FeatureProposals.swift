@@ -61,6 +61,12 @@ public struct FeatureProposal: Sendable, Equatable, Identifiable {
         case outsideRoom
         /// The file gives no position for it, or one that is not a number.
         case noPosition
+        /// A closet's: its footprint leaves the closet's outline (decision 1816).
+        case outsideCloset
+        /// A closet's: it is taller than the closet's ceiling.
+        case aboveCeiling
+        /// A closet's: a fireplace, which no closet can hold.
+        case notInClosets
     }
 
     /// The furniture's stable ID, as the furniture import reads it, else its place in the room's furniture. A second
@@ -133,6 +139,13 @@ public struct FeatureReading: Sendable, Equatable {
     public var isRead = false
     /// The uids more than one furniture element of the whole plan has, which say nothing of which object it is.
     var repeatedUIDs: Set<String> = []
+    /// The uids an object of the room and one of a closet have, or objects of two closets, and the proposals that lost
+    /// theirs for it: such a uid says nothing of which object it is (decision 1817).
+    var sharedUIDs: Set<String> = []
+    var sharedProposals: Set<String> = []
+
+    /// The proposals that can be brought in.
+    var placedIDs: Set<String> { Set(proposals.filter { $0.placement == .placed }.map(\.id)) }
 
     public static let none = FeatureReading(proposals: [], wallMounted: 0)
 

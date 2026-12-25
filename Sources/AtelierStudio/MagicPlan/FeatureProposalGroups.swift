@@ -42,7 +42,7 @@ public enum FeatureProposalGroups {
             placed.filter { !inRuns.contains($0.id) } + proposals.filter { $0.placement != .placed }
         return runs.map { run in
             FeatureProposalGroup(
-                id: run.id, title: title(of: run, members: run.memberIDs.compactMap { byID[$0] }),
+                id: run.id, title: title(of: run, members: run.memberIDs.compactMap { byID[$0] }, in: room),
                 proposalIDs: run.memberIDs)
         } + alone.map { FeatureProposalGroup(id: $0.id, title: $0.words, proposalIDs: [$0.id]) }
     }
@@ -73,7 +73,7 @@ public enum FeatureProposalGroups {
 
     /// What a run is called: the cabinets standing on the floor, or the hung ones when there are no others, along their
     /// walls, how many and how long; then what hangs over them.
-    private static func title(of run: CabinetRun, members: [FeatureProposal]) -> String {
+    private static func title(of run: CabinetRun, members: [FeatureProposal], in room: Room) -> String {
         guard members.count > 1 else { return members.first?.words ?? run.id }
         let features = members.map(\.feature)
         let hung = features.filter(\.hangs)
@@ -81,7 +81,7 @@ public enum FeatureProposalGroups {
         let counted = standing.isEmpty ? hung : standing
         let names = RoomUpdateText.list(counts(of: counted).map { words(for: $0.kind, count: $0.count) })
         var title = names.prefix(1).uppercased() + names.dropFirst()
-        if !run.wallIDs.isEmpty { title += " along \(RoomUpdateText.list(run.wallIDs))" }
+        if !run.wallIDs.isEmpty { title += " along \(RoomUpdateText.walls(run.wallIDs, of: room))" }
         // Shelving is a mass noun, so its number needs one of its own.
         let tally = "\(counted.count)" + (counted.allSatisfy { $0.kind == .shelving } ? " sets" : "")
         title += ": " + (counted.count > 1 ? "\(tally), " : "") + Length.feetAndInches(run.length)

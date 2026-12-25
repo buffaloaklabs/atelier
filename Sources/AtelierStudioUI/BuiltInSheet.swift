@@ -14,6 +14,7 @@
         @State private var opened: BuiltInDraft?
         @State private var isRemoving = false
         @Environment(\.studioColors) private var colors
+        @Environment(\.launchQuestion) private var launchQuestion
 
         init(model: StudioModel, state: StudioModel.BuiltInSheetState) {
             self.model = model
@@ -55,6 +56,10 @@
                 if state.layouts != nil { try? await Task.sleep(for: .milliseconds(250)) }
                 guard !Task.isCancelled else { return }
                 await model.checkBuiltIns(answer)
+            }
+            // Once the layouts are read, as the button waits for them.
+            .onChange(of: state.layouts == nil, initial: true) { _, isReading in
+                if launchQuestion == .removal, !isReading, !state.featureIDs.isEmpty { isRemoving = true }
             }
         }
 

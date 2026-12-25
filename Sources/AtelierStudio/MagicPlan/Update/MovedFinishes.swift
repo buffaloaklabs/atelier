@@ -9,21 +9,22 @@ struct MovedFinish: Equatable {
     /// The name of the room it came from.
     var room: String
 
-    /// The finishes of `reading`'s placed objects that `old`, the room `slug`, does not have, by uid. An object is the
-    /// same one when its uid is, and only one object of the plan has that uid. The rooms as they are now are asked first,
-    /// then for a uid none of them has the room each of their updates replaced, the newest that has it. An object the
-    /// rooms do not agree on, or that has no finish, is left out.
-    static func find(for reading: FeatureReading, old: Room, slug: String, house: House) -> [String: MovedFinish] {
-        let known = Set(old.fixedFeatures.compactMap(\.sourceUID)).union(reading.repeatedUIDs)
+    /// The finishes of the placed objects of `readings`, a room's and its closets', that `old`, the room `slug`, has in
+    /// no part, by uid. An object is the same one when its uid is, and only one object of the plan has that uid. The
+    /// rooms as they are now, their closets included, are asked first, then for a uid none of them has the room each of
+    /// their updates replaced, the newest that has it. An object the rooms do not agree on, or that has no finish, is
+    /// left out.
+    static func find(for readings: [FeatureReading], old: Room, slug: String, house: House) -> [String: MovedFinish] {
+        let known = Set(old.allFixedFeatures.compactMap(\.sourceUID)).union(readings.flatMap(\.repeatedUIDs))
         let wanted = Set(
-            reading.proposals.filter { $0.placement == .placed }.compactMap(\.feature.sourceUID)
+            readings.flatMap(\.proposals).filter { $0.placement == .placed }.compactMap(\.feature.sourceUID)
         ).subtracting(known)
         guard !wanted.isEmpty, let rooms = try? house.rooms() else { return [:] }
         let others = rooms.filter { $0.slug != slug && $0.problem == nil }.compactMap { room in
             (try? house.store(forRoom: room.slug)).map { (name: room.name, store: $0) }
         }
         func finishes(in room: Room, named name: String, of uids: Set<String>) -> [(uid: String, finish: MovedFinish)] {
-            room.fixedFeatures.compactMap { feature in
+            room.allFixedFeatures.compactMap { feature in
                 guard let uid = feature.sourceUID, uids.contains(uid) else { return nil }
                 return (
                     uid,
@@ -44,7 +45,7 @@ struct MovedFinish: Equatable {
                 for (uid, finish) in finishes(in: room, named: name, of: left) {
                     found[uid, default: []].append(finish)
                 }
-                left.subtract(room.fixedFeatures.compactMap(\.sourceUID))
+                left.subtract(room.allFixedFeatures.compactMap(\.sourceUID))
             }
         }
         return found.compactMapValues { finishes in

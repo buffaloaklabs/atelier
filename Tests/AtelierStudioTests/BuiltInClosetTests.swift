@@ -168,7 +168,8 @@ struct BuiltInClosetTests {
         #expect(
             ClosetText.removeNote(closets[0])
                 == "Its doors stay in the room. Its 1 built-in goes with it: shelving-1. You can't undo this here. You can "
-                + "add the closet again, or attach it again if it came from an imported room, without them.")
+                + "add the closet again, or attach it again if it came from an imported room, with the built-ins its plan has."
+        )
         #expect(ClosetText.removeNote(closets[1]).contains("Its 4 built-ins go with it: shelving-2, shelving-3"))
         #expect(ClosetText.holds(closets[1], items: 1) == "1 item · 4 built-ins")
         #expect(ClosetText.holds(closets[1].withoutFixedFeatures, items: 0) == "No items")

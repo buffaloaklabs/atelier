@@ -106,7 +106,8 @@
         /// layout they opened over, and the closets' two sheets are down (decisions 398, 768, 888, 1325 and 1440).
         var canChooseLayout: Bool {
             !variants.isEmpty && !isDragging && mode == .edit && !showsStyleGallery && sendState == nil
-                && finishSheet == nil && coveringSheet == nil && closetAttachRequest == nil && closetSheet == nil
+                && finishSheet == nil && coveringSheet == nil && closetAttachRequest == nil && foundClosetRequest == nil
+                && closetSheet == nil
                 && builtInSheet == nil
         }
 

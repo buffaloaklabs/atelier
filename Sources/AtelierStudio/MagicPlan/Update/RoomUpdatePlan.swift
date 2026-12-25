@@ -162,6 +162,8 @@ public struct RoomUpdatePlan: Sendable {
         /// It is gone from the plan, the owner confirmed or changed it, and it stays with its uid until they choose
         /// (decision 1727).
         case goneButYours(featureID: String)
+        /// The plan has its uid in two parts of the room, so which is it is not known, and it is kept (decision 1817).
+        case keptAmbiguous(featureID: String)
 
         /// Why a proposal's box starts unchecked, and why `--accept-features` leaves it out (decisions 1726 to 1728).
         public enum UncheckedReason: Sendable, Equatable {
@@ -177,12 +179,14 @@ public struct RoomUpdatePlan: Sendable {
             case yoursWithNoEarlierPlan
             /// The owner set it to a built-in, and MagicPlan has a cabinet of a kind.
             case yourKind
+            /// The plan has its uid on another object too, in the room or a closet of it (decision 1817).
+            case sharedID
 
             /// Whether it chooses between what the owner has and what MagicPlan has, as `--take-magicplan` does.
             public var isYours: Bool {
                 switch self {
                 case .yoursAndMoved, .yoursWithNoEarlierPlan, .yourKind: true
-                case .removedByHand, .historyUnread, .overlaps: false
+                case .removedByHand, .historyUnread, .overlaps, .sharedID: false
                 }
             }
         }
@@ -192,7 +196,8 @@ public struct RoomUpdatePlan: Sendable {
             switch self {
             case .added(let id, _), .moved(let id, _, _), .onlyInDrawingRoom(let id), .removed(let id),
                 .keptThoughGone(let id, _), .keptUnread(let id, _), .leftThoughGone(let id),
-                .perhapsRedrawn(let id), .keptUnplaced(let id, _), .keptAsYours(let id), .goneButYours(let id):
+                .perhapsRedrawn(let id), .keptUnplaced(let id, _), .keptAsYours(let id), .goneButYours(let id),
+                .keptAmbiguous(let id):
                 id
             case .notBroughtIn: nil
             }
@@ -290,9 +295,16 @@ public struct RoomUpdatePlan: Sendable {
     public var wallMounted: Int
     /// Placed symbols the table does not name, counted and not brought over.
     public var otherObjects: Int
-    /// What is said of each of the room's closets that has fixed objects in the plan: they are neither proposed nor
-    /// brought in (decision 1380).
-    public var closetBuiltIns: [String] = []
+    /// What the plan has in each of the room's closets, chosen and applied with the room's own (decision 1815): one for
+    /// each closet with anything to say, in the room's order.
+    public var closetFeatures: [ClosetFeaturePlan] = []
+    /// Whether this is a closet's part of another plan: `before` and `room` are the closet as a room of its outline.
+    public var isCloset = false
+    /// Each feature the plan now has in another part of the room, by its ID, to that part's name.
+    public var nowIn: [String: String] = [:]
+    /// What is said of a closet whose fixed objects cannot be offered: its plan cannot be read, or it is new in the plan
+    /// and not chosen.
+    public var closetNotes: [String] = []
     public var conflicts: [ValueConflict]
     /// The owner's answers carried: "door-1's swing", "the room's type".
     public var carried: [String]
@@ -327,6 +339,16 @@ public struct RoomUpdatePlan: Sendable {
     public var openingAgreement: OpeningAgreement
     /// Whether this is the room's own plan read again for its built-ins alone (decision 1376).
     public var isRereading = false
+
+    /// This plan and each closet's part of it, for what is said or chosen of all their features.
+    public var parts: [RoomUpdatePlan] { [self] + closetFeatures.map(\.plan) }
+
+    /// This plan without its closets' parts, which a sheet shows under their names.
+    public var ownPart: RoomUpdatePlan {
+        var plan = self
+        plan.closetFeatures = []
+        return plan
+    }
 
     /// The IDs of the closets of `before` that the updated room still has.
     public var closetsCarried: [String] {
@@ -543,6 +565,10 @@ public struct RoomUpdatePlan: Sendable {
             "the \(old.opening(id).map { Self.noun($0.kind) } ?? "opening") is gone"
         }
 
+        // An object two parts of the room have is none's, whichever closets come in.
+        var closetReading = closetReading
+        let reading = FeatureReading.settingApart(reading, &closetReading.features)
+
         // Closets, before the main entry, which cannot be a passage into one (decision 1324).
         let roomConflicts = conflicts
         var closets = ClosetUpdate.make(choices: choices) { choices, asking in
@@ -656,13 +682,18 @@ public struct RoomUpdatePlan: Sendable {
         }
         room.surfaces = surfaces.isEmpty ? nil : surfaces.sorted(by: room.walls)
 
-        // Fixed features (decisions 1045 and 1375), under the ceiling settled above. One may be called `closet-<n>` too.
-        let features = FeatureUpdate.make(
-            old: old, room: room, reading: reading, shift: correspondence.shift,
-            usedIDs: usedIDs.union((room.closets ?? []).map(\.id)), facing: facing, unread: unread,
-            moved: movedFinishes, earlier: earlierFeatures, history: featureHistory, choices: choices)
-        room.fixedFeatures = features.features
-        dropped += features.dropped
+        // Fixed features (decisions 1045, 1375 and 1815), under the ceilings settled above. One may be called `closet-<n>`
+        // too.
+        let parts = RoomFeatureUpdate.make(
+            old: old, room: room, reading: reading,
+            closets: Dictionary(
+                closets.attachments.map { ($0.closetID, $0.foundIndex) }, uniquingKeysWith: { first, _ in first }),
+            closetReading: closetReading, shift: correspondence.shift, usedIDs: usedIDs, facing: facing,
+            unread: unread, moved: movedFinishes, earlier: earlierFeatures, history: featureHistory, choices: choices)
+        let features = parts.own
+        room = parts.room
+        dropped += features.dropped + parts.closets.flatMap(\.update.dropped)
+        let closetNotes = Self.notes(on: closets, reading: closetReading, room: room)
 
         // MagicPlan's proposals, by the updated room's IDs, for doors still without a swing.
         var magicPlanProposals = MagicPlanProposals(roomType: found.proposals.roomType, swings: [:])
@@ -683,7 +714,7 @@ public struct RoomUpdatePlan: Sendable {
             && doors.allSatisfy { $0.kind == .closetDoor || normalized.closet(behind: $0.id) != nil }
         var seen = Set<UnconfirmedValue>()
         unconfirmed = unconfirmed.filter { seen.insert($0).inserted }
-        return RoomUpdatePlan(
+        var plan = RoomUpdatePlan(
             match: match, correspondence: correspondence, before: old, room: normalized, issues: issues,
             walls: wallChanges(old: old, correspondence: correspondence), ceiling: ceiling, openings: openingChanges,
             proposals: features.proposals, accepted: features.accepted, features: features.outcomes,
@@ -702,29 +733,37 @@ public struct RoomUpdatePlan: Sendable {
             magicPlanProposals: magicPlanProposals,
             openingAgreement: OpeningAgreement.of(
                 old: old, correspondence: correspondence, keeping: Set(handAdded.kept)))
+        plan.nowIn = features.nowIn
+        plan.closetFeatures = parts.plans(match: match, isRereading: false)
+        plan.closetNotes = closetNotes
+        return plan
     }
 
     /// `old` with the built-ins `choices` names from `reading`, its own plan's, and nothing else changed: `found`, the
-    /// room that plan made, only says how the plan's frame lies on the room's (decision 1376).
+    /// room that plan made, only says how the plan's frame lies on the room's (decision 1376). `closets` holds the found
+    /// room of each of the room's closets that the plan has, by the closet's ID, and `closetReading` their fixed objects.
     static func rereading(
         old: Room, found: FoundRoom, reading: FeatureReading, match: RoomUpdateMatch, usedIDs: Set<String>,
         pending: (proposals: MagicPlanProposals, unconfirmed: [UnconfirmedValue]),
-        featureHistory: FeatureHistory = .none, choices: RoomUpdateChoices
+        featureHistory: FeatureHistory = .none, closets: [String: Int] = [:], closetReading: ClosetReading = .none,
+        choices: RoomUpdateChoices
     ) -> RoomUpdatePlan {
         let frame = RoomCorrespondence.make(old: old, new: found.room, usedIDs: usedIDs)
-        let features = FeatureUpdate.make(
-            old: old, room: old, reading: reading, shift: frame.shift, usedIDs: usedIDs, facing: [:], unread: [],
-            history: featureHistory, rereading: true, choices: choices)
-        var room = old
+        var closetReading = closetReading
+        let reading = FeatureReading.settingApart(reading, &closetReading.features)
+        let parts = RoomFeatureUpdate.make(
+            old: old, room: old, reading: reading, closets: closets, closetReading: closetReading, shift: frame.shift,
+            usedIDs: usedIDs, history: featureHistory, rereading: true, choices: choices)
+        let features = parts.own
+        var room = parts.room
         var issues: [ValidationIssue] = []
-        if features.features != old.fixedFeatures {
-            room.fixedFeatures = features.features
+        if room != old {
             room.schemaVersion = room.lowestSchemaVersion
             (room, issues) = room.normalized()
         }
         if frame.alignment == .none && !old.walls.isEmpty { issues.insert(unaligned, at: 0) }
         let same = RoomCorrespondence.identity(of: old)
-        return RoomUpdatePlan(
+        var plan = RoomUpdatePlan(
             match: match, correspondence: same, before: old, room: room, issues: issues, walls: [], ceiling: nil,
             openings: [], proposals: features.proposals, accepted: features.accepted, features: features.outcomes,
             uncheckedFeatures: features.unchecked, matchedFeatures: features.matches,
@@ -733,6 +772,29 @@ public struct RoomUpdatePlan: Sendable {
             carried: [], dropped: [], finishesCarried: [], finishesDropped: [], unconfirmed: pending.unconfirmed,
             magicPlanProposals: pending.proposals,
             openingAgreement: OpeningAgreement.of(old: old, correspondence: same), isRereading: true)
+        plan.closetFeatures = parts.plans(match: match, isRereading: true)
+        if closetReading.isUnread {
+            plan.closetNotes = closets.keys.sorted().compactMap { room.closet($0) }.map {
+                ClosetText.builtInsNotChecked(ClosetText.title($0))
+            }
+        }
+        return plan
+    }
+
+    /// What is said of the closets whose fixed objects this update cannot offer: each attached one when the plan cannot
+    /// be read, and each new one not chosen that has some.
+    private static func notes(on closets: ClosetUpdate, reading: ClosetReading, room: Room) -> [String] {
+        if reading.isUnread {
+            return closets.attachments.compactMap { room.closet($0.closetID) }.map {
+                ClosetText.builtInsNotChecked(ClosetText.title($0))
+            }
+        }
+        return closets.outcomes.compactMap { outcome in
+            guard case .offered(let index, _) = outcome, let closet = closets.proposals[index],
+                let features = reading.features[index]
+            else { return nil }
+            return ClosetText.builtInsToChoose(closet.name ?? "A new closet", features)
+        }
     }
 
     /// Why an update stops when nothing says how the plan's room lies on the house room's.

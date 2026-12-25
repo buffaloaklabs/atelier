@@ -599,6 +599,9 @@
         var foundClosets = FoundClosets()
         /// The Add to House… sheet's fields as it opens; `nil` when the sheet is down.
         var addRoomForm: AddRoomForm?
+        /// Attach to…'s question about the built-ins in a found closet's plan (decision 1815); `nil` when its sheet is
+        /// down.
+        var foundClosetRequest: FoundClosetRequest?
         /// Attach to a Room as a Closet…'s question (decision 1323); `nil` when its sheet is down.
         var closetAttachRequest: ClosetAttachRequest?
         /// Add a Closet… or Change…, over the open room or the checklist's (decision 1440); `nil` when its sheet is down.
@@ -1382,7 +1385,8 @@
         /// closet's sheet is up.
         func selectAdjacentVariant(_ offset: Int) {
             guard variants.count > 1, !isDragging, mode == .edit, !showsStyleGallery, finishSheet == nil,
-                coveringSheet == nil, closetAttachRequest == nil, closetSheet == nil, builtInSheet == nil
+                coveringSheet == nil, closetAttachRequest == nil, foundClosetRequest == nil, closetSheet == nil,
+                builtInSheet == nil
             else { return }
             let names = variants.map(\.id)
             guard let active = activeVariant, let index = names.firstIndex(of: active) else {
@@ -2165,7 +2169,8 @@
         var canRepair: Bool {
             session != nil && !isRepairing && repairProposal == nil && !isImproving && improvementProposal == nil
                 && !isDragging && mode == .edit && !showsStyleGallery && sendState == nil && !isFindingRoom
-                && finishSheet == nil && coveringSheet == nil && closetAttachRequest == nil && closetSheet == nil
+                && finishSheet == nil && coveringSheet == nil && closetAttachRequest == nil && foundClosetRequest == nil
+                && closetSheet == nil
                 && builtInSheet == nil
         }
 

@@ -959,6 +959,29 @@
             }
         }
 
+        /// `--ask-removal` and `--show-closets` open one question and one popover (decision 1819).
+        @Test func theQuestionsNeedWhatTheyAskAbout() throws {
+            let room = ["app", "--fixture-house", "/tmp/h", "--room", "bedroom-closet-shelves"]
+            func question(_ arguments: [String]) throws -> LaunchQuestion? {
+                try StudioLaunchOptions.parse(room + arguments).launchQuestion
+            }
+            #expect(try question([]) == nil)
+            #expect(try question(["--built-in-sheet", "shelving-2", "--ask-removal"]) == .removal)
+            #expect(try question(["--show-closets"]) == .closets)
+            let checklist = ["app", "--fixture-house", "/tmp/h", "--annotate", "bedroom-closet-shelves"]
+            let asking = try StudioLaunchOptions.parse(
+                checklist + ["--answer-row", "closet-closet-1", "--ask-removal"])
+            #expect(asking.launchQuestion == .removal)
+            for refused in [
+                room + ["--ask-removal"], room + ["--built-in-sheet", "add", "--ask-removal"],
+                room + ["--show-closets", "--compare-all"], ["app", "--show-closets"],
+            ] {
+                #expect(throws: StudioLaunchOptions.ParseError.self, "\(refused)") {
+                    try StudioLaunchOptions.parse(refused)
+                }
+            }
+        }
+
         /// The closet options write rooms, so each needs a fixture house (decision 1325).
         @Test func theClosetFlagsNeedAFixtureHouse() throws {
             let fixture = ["app", "--fixture-house", "/tmp/h"]

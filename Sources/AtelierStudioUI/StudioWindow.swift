@@ -193,6 +193,12 @@
                     if let state = model.roomUpdate { RoomUpdateSheet(model: model, state: state) }
                 }
             }
+            // Attach to…'s built-ins, over a found closet (decision 1815).
+            .background {
+                Color.clear.sheet(isPresented: foundClosetPresented) {
+                    if let request = model.foundClosetRequest { FoundClosetSheet(model: model, request: request) }
+                }
+            }
             // Attach to a Room as a Closet…, from a room's row (decision 1323).
             .background {
                 Color.clear.sheet(isPresented: closetAttachPresented) {
@@ -247,6 +253,10 @@
 
         private var roomUpdatePresented: Binding<Bool> {
             Binding(get: { model.roomUpdate != nil }, set: { if !$0 { model.cancelRoomUpdate() } })
+        }
+
+        private var foundClosetPresented: Binding<Bool> {
+            Binding(get: { model.foundClosetRequest != nil }, set: { if !$0 { model.foundClosetRequest = nil } })
         }
 
         private var closetAttachPresented: Binding<Bool> {

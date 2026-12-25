@@ -284,7 +284,7 @@
                 annotateRoom(outcome.slug)
                 var message = "Updated \(review.plan.before.name)."
                 if review.isRereading {
-                    let count = review.plan.accepted.count
+                    let count = review.plan.parts.map(\.accepted.count).reduce(0, +)
                     message =
                         "Brought \(count) built-in\(count == 1 ? "" : "s") into \(review.plan.before.name) from its plan."
                 }

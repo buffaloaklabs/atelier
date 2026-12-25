@@ -9,6 +9,11 @@ import Testing
 /// `atelier capture magicplan` and `atelier capture synthesize-magicplan` (decision 359), on made-up plans only.
 @Suite(.serialized)
 struct CaptureMagicPlanCommandTests {
+    /// The rooms with no fixed object read from their plan.
+    private static func bare(_ rooms: [MagicPlanImport.Found]) -> CaptureCommand.Magicplan.FeaturesInRooms {
+        .init(rooms, readings: FeatureReading.read(planXML: Data(), rooms: rooms), accepting: false)
+    }
+
     private let fixtures = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .deletingLastPathComponent()
@@ -237,7 +242,7 @@ struct CaptureMagicPlanCommandTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         try synthesize(into: directory, traps: true)
         let rooms = try MagicPlanImporterForTests.run(directory)
-        let inside = CaptureCommand.Magicplan.ClosetsInRooms(rooms)
+        let inside = CaptureCommand.Magicplan.ClosetsInRooms(Self.bare(rooms))
         let closet = try #require(rooms.firstIndex { $0.extracted.room.name == "Closet" })
         #expect(inside.parents == [closet: ["Made-up Hall"]] && inside.refusals.isEmpty)
         let lines = CaptureCommand.Magicplan.lines(
@@ -252,7 +257,7 @@ struct CaptureMagicPlanCommandTests {
         var rooms = try MagicPlanImporterForTests.run(directory)
         let hall = try #require(rooms.firstIndex { $0.extracted.room.name == "Made-up Hall" })
         rooms[hall].adjoining[0].closet.openingIDs = ["door-99"]
-        let inside = CaptureCommand.Magicplan.ClosetsInRooms(rooms)
+        let inside = CaptureCommand.Magicplan.ClosetsInRooms(Self.bare(rooms))
         #expect(inside.parents.isEmpty && inside.rooms.isEmpty)
         #expect(inside.refusals == [hall: ["Closet was not attached: The room has no 'door-99'."]])
     }
@@ -290,7 +295,7 @@ struct CaptureMagicPlanCommandTests {
         rooms[0].adjoining = [
             ClosetProposal(foundIndex: 1, closet: closet, recognized: true, ceilingUnconfirmed: false, gap: 0.12)
         ]
-        let inside = CaptureCommand.Magicplan.ClosetsInRooms(rooms)
+        let inside = CaptureCommand.Magicplan.ClosetsInRooms(Self.bare(rooms))
         #expect(inside.rooms.isEmpty)
         #expect(inside.refusals[0]?.first?.contains("is 1.90 m, below the top of opening 'door-1'") == true)
     }
@@ -397,8 +402,8 @@ struct CaptureMagicPlanCommandTests {
         #expect(!inside.contains { $0.hasPrefix("  Floor: ") })
     }
 
-    /// The pair with closets is a made-up suite of its own, so it takes no fixture room, no traps and no cabinets.
-    @Test(arguments: [["--room", "bedroom-rect"], ["--traps"], ["--cabinets"]])
+    /// The pair with closets is a made-up suite of its own, so it takes no fixture room and no traps.
+    @Test(arguments: [["--room", "bedroom-rect"], ["--traps"]])
     func closetsWithAfterTakesNothingElse(other: [String]) throws {
         #expect {
             _ = try AtelierCommand.parseAsRoot(

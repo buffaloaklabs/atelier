@@ -75,7 +75,7 @@ public enum ClosetText {
                 + "\(RoomUpdateText.list(builtIns)). "
         return
             "Its doors stay in the room. \(going)You can't undo this here. You can add the closet again, or attach it "
-            + "again if it came from an imported room\(builtIns.isEmpty ? "" : ", without them")."
+            + "again if it came from an imported room\(builtIns.isEmpty ? "" : ", with the built-ins its plan has")."
     }
 
     /// What stands in a closet: "No items", "1 item · 3 built-ins".
@@ -120,20 +120,39 @@ public enum ClosetText {
         "Already attached to \(roomName) as \(closetID)."
     }
 
-    // MARK: Built-ins (decision 1380)
+    // MARK: Built-ins (decisions 1380 and 1815)
 
-    /// "Made-up Closet has 3 base cabinets and 1 set of built-in shelves in its plan. A closet can't hold built-ins, so
-    /// they are not brought in." Counts every fixed object of the plan, placed or not; `nil` for none.
-    public static func builtInsLeft(_ name: String, _ reading: FeatureReading) -> String? {
+    /// Over a closet's boxes, and before a line about one: "In Made-up Closet".
+    public static func inside(_ title: String) -> String { "In \(title)" }
+
+    /// Of a new closet an update offers and does not add: "Made-up Closet has 3 base cabinets and 1 set of built-in
+    /// shelves in its plan. Add it to choose them." Counts every fixed object of the plan, placed or not; `nil` for none.
+    static func builtInsToChoose(_ name: String, _ reading: FeatureReading) -> String? {
         let counts = FeatureProposalGroups.counts(of: reading.proposals.map(\.feature))
         guard !counts.isEmpty else { return nil }
         let kinds = counts.map { FeatureProposalGroups.number($0.count, of: $0.kind) }
-        let are = reading.proposals.count == 1 ? "it is" : "they are"
-        return "\(name) has \(RoomUpdateText.list(kinds)) in its plan. A closet can't hold built-ins, so \(are) not "
-            + "brought in."
+        return "\(name) has \(RoomUpdateText.list(kinds)) in its plan. Add the closet to choose "
+            + "\(reading.proposals.count == 1 ? "it" : "them")."
     }
 
-    /// The same for a closet whose plan cannot be read, as when iCloud has not brought it: "Made-up Closet's plan could
+    /// Of a closet that was not attached though built-ins of it were chosen: "Made-up Closet's 2 built-ins were not
+    /// brought in with it."
+    static func builtInsNotBrought(_ name: String, _ count: Int) -> String {
+        "\(name)'s \(builtInCount(count)) \(count == 1 ? "was" : "were") not brought in with it."
+    }
+
+    /// Of a closet its room took only without its built-ins: "Made-up Closet's built-ins were not brought in: …"
+    public static func builtInsNotTaken(_ name: String, reason: String) -> String {
+        "\(name)'s built-ins were not brought in: \(reason)"
+    }
+
+    /// Of one its room had already when built-ins of it were chosen: "Made-up Closet was in the room already, so the
+    /// built-ins you checked were not added. Find Built-Ins offers them."
+    static func builtInsNotAdded(_ name: String) -> String {
+        "\(name) was in the room already, so the built-ins you checked were not added. Find Built-Ins offers them."
+    }
+
+    /// Of a closet whose plan cannot be read, as when iCloud has not brought it: "Made-up Closet's plan could
     /// not be read, so its built-ins could not be checked."
     static func builtInsNotChecked(_ name: String) -> String {
         "\(name)'s plan could not be read, so its built-ins could not be checked."
@@ -143,10 +162,27 @@ public enum ClosetText {
         "\(count) built-in\(count == 1 ? "" : "s")"
     }
 
-    /// Before a house room with built-ins is attached: "A closet can't hold built-ins, so its 2 built-ins do not come
-    /// along."
-    public static func builtInsStayBehind(_ count: Int) -> String {
-        "A closet can't hold built-ins, so its \(builtInCount(count)) \(count == 1 ? "does" : "do") not come along."
+    /// Over the objects its plan has besides a house room's own, when the room is attached.
+    public static let alsoInItsPlan = "Also in its plan"
+
+    /// What becomes of a house room's built-ins when it is attached, a line each: those that come, those that stay, and
+    /// that its plan cannot be read.
+    public static func builtIns(_ builtIns: HouseClosetAttach.BuiltIns) -> [String] {
+        [
+            builtIns.carried.isEmpty ? nil : builtInsCome(builtIns.carried.count), builtInsStay(builtIns.left),
+            builtIns.unread,
+        ].compactMap(\.self)
+    }
+
+    /// Before a house room with built-ins is attached: "Its 2 built-ins come with it."
+    public static func builtInsCome(_ count: Int) -> String {
+        "Its \(builtInCount(count)) \(count == 1 ? "comes" : "come") with it."
+    }
+
+    /// The same of those the closet cannot take: "fireplace-1 does not come with it: a closet can't hold a fireplace."
+    public static func builtInsStay(_ left: [HouseClosetAttach.LeftBehind]) -> String? {
+        guard !left.isEmpty else { return nil }
+        return left.map { "\($0.featureID) does not come with it: \($0.why)." }.joined(separator: " ")
     }
 
     /// Before a house room whose finishes a person set is attached: "The closet does not take its finishes: floor (wood,
@@ -161,14 +197,23 @@ public enum ClosetText {
         return "The closet does not take its finishes: \(RoomUpdateText.list(parts))."
     }
 
-    /// After: "Made-up Closet's 2 built-ins were not brought in, since a closet can't hold any. They stay in its package,
-    /// in the Trash."
-    static func builtInsStayed(_ name: String, _ count: Int, removed: Bool) -> String {
-        "\(name)'s \(builtInCount(count)) \(count == 1 ? "was" : "were") not brought in, since a closet can't hold any. "
-            + "\(count == 1 ? "It stays" : "They stay") in \(removed ? "its package, in the Trash" : "that room")."
+    /// After: "fireplace-1 was not brought in: a closet can't hold a fireplace. It stays in Made-up Closet's package, in
+    /// the Trash."; `nil` when everything came.
+    static func builtInsStayed(
+        _ name: String, _ left: [HouseClosetAttach.LeftBehind], removed: Bool
+    ) -> String? {
+        guard !left.isEmpty else { return nil }
+        let each = left.map { "\($0.featureID) was not brought in: \($0.why)." }.joined(separator: " ")
+        return each + " \(left.count == 1 ? "It stays" : "They stay") in "
+            + (removed ? "\(name)'s package, in the Trash." : "the room \(name).")
     }
 
     // MARK: A room already in the house (decision 1323)
+
+    /// "Attach Made-up Closet to Made-up Hall?"
+    public static func attachQuestion(_ name: String, to parentName: String) -> String {
+        "Attach \(name) to \(parentName)?"
+    }
 
     /// "Attach Closet to a room as a closet?"
     public static func attachQuestion(_ name: String) -> String {

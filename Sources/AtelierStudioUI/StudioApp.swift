@@ -879,7 +879,7 @@
                     await StudioLaunch.addFound(options, model: model)
                     if let choice = options.attachFound {
                         if model.importReview == nil, let id = model.imports.first?.id { model.openImport(id) }
-                        await model.attachFoundRoom(choice.index, toRoom: choice.name)
+                        await model.requestAttach(choice.index, toRoom: choice.name)
                     }
                     if let after = options.updateFrom {
                         await StudioLaunch.reviewUpdate(from: after, options, model: model)
@@ -1334,6 +1334,12 @@
                 if options.acceptFeatures {
                     let reading = model.importLibrary.features(of: choice.index, in: record.id)
                     features = Set(reading.proposals.filter(\.isRecommended).map(\.id))
+                    let closets = model.closetRooms(
+                        options.noClosets ? [] : model.checkedClosets(forFound: choice.index), forFound: choice.index)
+                    for closet in model.importLibrary.closetFeatures(of: choice.index, in: record.id)
+                    where closets.contains(closet.foundIndex) {
+                        features.formUnion(closet.reading.proposals.filter(\.isRecommended).map(\.id))
+                    }
                 }
                 await model.addFoundRoom(
                     choice.index, name: choice.name, ceilingHeight: record.rooms[choice.index].room.ceilingHeight,
@@ -1855,6 +1861,7 @@
             .frame(minWidth: 900, minHeight: 600)
             .environment(\.studioAppearance, appearance)
             .environment(\.studioColors, colors)
+            .environment(\.launchQuestion, launch.options.launchQuestion)
             // The tint is the selection color, never the accent: SwiftUI draws white on it (decision 406).
             .tint(colors.tint)
             .task { await launch.takeScreenshotIfAsked() }

@@ -185,7 +185,7 @@ struct FirstImportFeaturesTests {
             #expect(!words.contains("object"))
             let room = try library.house.store(forRoom: added.room.slug).room()
             #expect(room.closets == nil && room.fixedFeatures.map(\.id) == ["island-1"])
-            #expect(added.builtInsLeft.isEmpty)
+            #expect(added.builtInNotes.isEmpty)
         }
     }
 
