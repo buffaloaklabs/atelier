@@ -667,6 +667,70 @@ final class USDExporterClosetTests {
         }
     }
 
+    // MARK: Thin partitions
+
+    /// A 4 m × 3 m room whose outline runs around a stub partition 1.5 m long, `thickness` thick at its end and
+    /// `atWall` where it meets the wall at z = 3: `wall-2` is its west side, `wall-4` its east side.
+    private func partitioned(_ thickness: Double, atWall: Double? = nil) throws -> Room {
+        let base = (atWall ?? thickness) / 2
+        return try room(
+            [
+                Vec2(x: 0, z: 3), Vec2(x: 2 - base, z: 3), Vec2(x: 2 - thickness / 2, z: 1.5),
+                Vec2(x: 2 + thickness / 2, z: 1.5), Vec2(x: 2 + base, z: 3), Vec2(x: 4, z: 3), Vec2(x: 4, z: 0),
+                Vec2(x: 0, z: 0),
+            ], openings: [], closets: [])
+    }
+
+    /// A partition's two walls keep inside it, share no space and each show their image to the room (decision 1602).
+    @Test(arguments: [0.02, 0.05, 0.08, 0.10, 0.15, 0.25])
+    func aThinPartitionStaysBetweenItsFaces(thickness: Double) throws {
+        let (image, url) = try storedSurfaceImage(in: directory)
+        var room = try partitioned(thickness)
+        room.surfaces = RoomSurfaces(walls: finish(50, image: image))
+        let geometry = try stage(room, options: USDExportOptions(imageFiles: [image.fileName: url]))
+        #expect(wallPointsInside(room, geometry) == [])
+        #expect(sharedSpace(geometry) == [])
+        for (wall, side) in [("wall_2", -1.0), ("wall_4", 1.0)] {
+            let face = 2 + side * thickness / 2
+            let indices = try #require(subsetIndices(geometry.stage, "/Room/Walls/\(wall)/ImageFaces"))
+            let points = try faces(geometry.stage, "/Room/Walls/\(wall)")
+            let zs = indices.flatMap { points.points[$0] }.map(\.z)
+            #expect(abs((zs.min() ?? 0) - 1.5) < 1e-5 && abs((zs.max() ?? 0) - 3) < 1e-5)
+            // Nothing stands before the face, and the face is there.
+            for z in [1.55, 2.2, 2.95] {
+                let start = (face + side * 0.2, 1.2, z)
+                #expect(!hits(geometry, from: start, to: (face + side * 0.001, 1.2, z)))
+                #expect(hits(geometry, from: start, to: (face - side * 0.001, 1.2, z)))
+            }
+        }
+        // The partition is closed from above.
+        #expect(isCovered(geometry, x: 2.001, z: 2.2) && isCovered(geometry, x: 1.999, z: 2.2))
+    }
+
+    /// One that thins toward its end stays inside it too, and has no gap where its depth starts to be limited.
+    @Test func aTaperedPartitionStaysBetweenItsFaces() throws {
+        let room = try partitioned(0.04, atWall: 0.3)
+        let geometry = try stage(room)
+        #expect(wallPointsInside(room, geometry) == [])
+        #expect(sharedSpace(geometry) == [])
+        for step in 0...28 {
+            let z = 1.55 + Double(step) * 0.05
+            #expect(isCovered(geometry, x: 2 - 0.018, z: z) && isCovered(geometry, x: 2 + 0.018, z: z), "\(z)")
+        }
+    }
+
+    /// Where the room's other arm lies within a wall's thickness past a corner, the wall's run there stops short of it.
+    @Test func aCornerBesideAnotherArmStaysOutOfIt() throws {
+        let room = try room(
+            [
+                Vec2(x: 0, z: 3), Vec2(x: 2, z: 3), Vec2(x: 2, z: 1), Vec2(x: 2.08, z: 1), Vec2(x: 2.08, z: 4),
+                Vec2(x: 4, z: 4), Vec2(x: 4, z: 0), Vec2(x: 0, z: 0),
+            ], openings: [], closets: [])
+        let geometry = try stage(room)
+        #expect(wallPointsInside(room, geometry) == [])
+        #expect(sharedSpace(geometry) == [])
+    }
+
     // MARK: Closets of other shapes
 
     @Test func aSkewedFaceIsMetAlongItsWholeLength() throws {
