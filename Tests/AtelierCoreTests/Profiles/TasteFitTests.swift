@@ -206,6 +206,35 @@ struct TasteFitTests {
         }
     }
 
+    /// The 20th percentile of 0, 0 and seven 1s is 0.6, and only one turned rug or more meets it (decision 1671).
+    @Test func aFractionalCountDoesNotPassTheRugRule() throws {
+        let result = fit(samples(liked: [0, 0, 1, 1, 1, 1, 1, 1, 1], measure: .rugsOffDirections))
+        #expect(result.proposals.isEmpty)
+        #expect(result.dropped.map(\.measure) == [.rugsOffDirections])
+        #expect(result.dropped.first?.conflict.ruleID == "alignment")
+        #expect(isClose(result.dropped.first?.proposed.minimum, 1 - 1e-9))
+    }
+
+    /// The 80th percentile of six 1s and two 2s is 1.6: a count's bounds are rounded inward, to what the range already
+    /// held (decision 1671).
+    @Test func aCountsBoundsAreWholeNumbers() throws {
+        let result = fit(
+            samples(liked: [1, 1, 1, 1, 1, 1, 2, 2], measure: .rugs) + [sample(.neutral, 0, measure: .rugs)])
+        let proposed = try #require(result.proposals.first?.proposed)
+        #expect(proposed.measure == .rugs)
+        #expect(proposed.contains(1) && !proposed.contains(0) && !proposed.contains(2))
+        #expect(isClose(proposed.minimum, 1 - 1e-9))
+        #expect(isClose(proposed.maximum, 1 + 1e-9))
+        // Rounding does not make a preference of readings that show none: 0.4 to 1 is 0.6 of a span of 1.
+        let even = fit(samples(liked: [0, 0, 1, 1, 1, 1, 1, 1], measure: .plants))
+        #expect(even.silent[.plants] == .indifferent)
+        // A density is no count, and keeps its fraction.
+        let lamps = fit(
+            samples(liked: [1, 1, 1, 1, 1, 1, 2, 2], measure: .lampsPerTenSquareMeters)
+                + [sample(.neutral, 0, measure: .lampsPerTenSquareMeters)])
+        #expect(isClose(lamps.proposals.first?.proposed.maximum, 1.6 + 1e-9))
+    }
+
     @Test func aConflictIsReadFromTheBoundItNames() {
         var constants = TasteConstants.standard
         func share(_ minimum: Double?, _ maximum: Double?) -> Tendency {
@@ -249,7 +278,10 @@ struct TasteFitTests {
 
         #expect(ruleID(.rugsOffDirections, 1, nil) == "alignment")
         #expect(ruleID(.rugsOffDirections, 1 - 1e-9, 2) == "alignment")
-        #expect(ruleID(.rugsOffDirections, 0.9, nil) == nil)
+        // A count's minimum asks for the next whole number, so any above 0 asks for a turned rug (decision 1671).
+        #expect(ruleID(.rugsOffDirections, 0.6, 1) == "alignment")
+        #expect(ruleID(.rugsOffDirections, 0, nil) == nil)
+        #expect(ruleID(.rugsOffDirections, 1e-9, nil) == nil)
         #expect(ruleID(.rugsOffDirections, nil, 0) == nil)
 
         // `alignment` passes a piece on a 45° step.

@@ -1,11 +1,11 @@
 # Checking the anchored viewer on Vision Pro
 
-These are the owner's steps for the first check of Drawing Room for Vision Pro on a real headset: the anchored
-viewer that the Mac sends rooms to (decisions 519 to 532), from step 16 the finishes it paints over the real room
-(decisions 840 to 848), and from step 23 the guide to placing the real furniture (decisions 1290 to 1305). No agent has
-installed the app or run it on a headset, so this check is the first time it runs. Follow the steps in order. Each says
-what a pass looks like and what to send back when it fails. Write down the exact words each device shows: the words are
-how a failure is traced.
+These are the owner's steps for checking Drawing Room for Vision Pro on a real headset: the anchored viewer that the
+Mac sends rooms to (decisions 519 to 532), from step 16 the finishes it paints over the real room (decisions 840 to
+848), and from step 23 the guide to placing the real furniture (decisions 1290 to 1305). The owner's first check, on
+2026-12-12, paired the two, sent a layout and aligned it to the room (decision 864). No check of the finishes or of
+the placing guide is recorded yet. Follow the steps in order. Each says what a pass looks like and what to send back
+when it fails. Write down the exact words each device shows: the words are how a failure is traced.
 
 You need the Mac and the Vision Pro on the same network, a tape measure, and a room you know: one whose plan is in a
 house in Drawing Room, ideally with one piece that has a model.
@@ -60,14 +60,15 @@ lost, being confirmed or waiting for its two corners, and after 10 seconds of lo
      now", say whether it goes away after allowing access and reopening the app.
 
 4. **Pair.** On the headset, choose Pair with a Mac. On the Mac, choose Send to Vision Pro, then Anchored in the room,
-   and type the code. Before the real code, type a wrong one once. Then, on a second pairing later or now, type five
-   wrong codes.
+   and type the code. Before the real code, type a wrong one once. Then, on a second pairing later or now (the
+   button then reads Pair with Another Mac), type five wrong codes.
    - Pass: the headset shows a six-digit code in large type. A wrong code makes the Mac say "That code did not match"
      and the headset name the tries left. Five wrong codes make the headset say "Too many wrong codes. Choose New
      Code to try again."; New Code shows a fresh code that works. The right code makes the headset say "Paired with
      <Mac>".
    - On a failure: send both devices' words. If the code was refused when the Local Network question had just come
-     up, say whether the headset said to choose Pair with a Mac again, and whether that worked.
+     up, say whether the headset said to choose Pair with a Mac again, and whether that worked. The line about being
+     unable to listen goes as soon as a code is shown (decision 1625).
 
 5. **Send a room.** On the Mac, open the room and send it Anchored in the room.
    - Pass: the Mac's toolbar says "In the room on <headset>" with Stop. The headset's window says "Received <layout>.",
@@ -123,6 +124,11 @@ lost, being confirmed or waiting for its two corners, and after 10 seconds of lo
     - Pass: the pieces hide, the panel says "The Vision Pro has lost track of the room. The pieces come back when it
       finds it again.", and they come back in place when you uncover the cameras.
     - On a failure: send the words shown and whether the pieces came back where they were.
+
+    Then choose Hide Room, walk a few meters or into the next room, and choose Show in Room (decision 1626).
+    - Pass: nothing is drawn until the headset finds the room, with the same words, and the pieces then stand where they
+      were.
+    - Send back in any case: how long it took. On a failure, say where the pieces stood first.
 
 13. **Stop.** On the Mac, choose Stop in the toolbar.
     - Pass: the Mac's toolbar item goes away, and the headset keeps showing the room. Its status says "Waiting for your

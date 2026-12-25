@@ -261,6 +261,9 @@
         var ignorePopover: String?
         /// `--show-ignored`: open the inspector's Ignored group and scroll to it.
         var showIgnored = false
+        /// `--show-history`: open the inspector's History group after every other edit of the launch, and scroll to it
+        /// (decision 1528).
+        var showHistory = false
         /// `--select-items <id,id,…>`: select several items of the layout after it opens, as Shift-clicks would; with
         /// `--drag` on one of them, the drag moves them together (decision 624).
         var selectItems: [String]?
@@ -347,6 +350,8 @@
         /// and start Read Size from Page on the product of that source item ID, over the script's made-up page, so no
         /// launch reaches a real one (decision 986).
         var suggestReadSize: String?
+        /// `--suggest-photo`: with `--suggest`, the first suggested product's photo opened larger (decision 1540).
+        var suggestPhoto = false
         /// `--suggest-auto-read`: with `--suggest` and `--listing-script`, turn on reading sizes on its own and wait until
         /// the first page is being read, over the script's made-up robots.txt and page (decision 1132).
         var suggestAutoRead = false
@@ -606,7 +611,7 @@
 
         /// The designer's options (decision 376): `--design`, `--designer-sheet` and `--critique` need
         /// `--design-script`, so a screenshot never calls a model, exclude each other and every other mode or sheet,
-        /// and need a house; `--design-brief`, `--design-styles` and `--design-method` need `--design` or
+        /// but that a critique may end in Compare All, whose line then speaks of it (decision 1648), and need a house; `--design-brief`, `--design-styles` and `--design-method` need `--design` or
         /// `--designer-sheet`, as does `--suggest-finishes`, since the Critique sheet has no such box, while
         /// `--consider-appearance` takes `--critique` too, and its `off` refuses `--suggest-finishes`, which sends the
         /// room's appearance anyway; `--show-designed` needs `--design`; `--critique` takes two or
@@ -621,7 +626,8 @@
             if let mode = modes.first {
                 if designScript == nil { throw .conflicting(mode, "without --design-script") }
                 let others: [(Bool, String)] = [
-                    (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
+                    (compareAll && (critique == nil || critiqueSheet || critiqueResult), "--compare-all"),
+                    (improve, "--improve"), (styleGallery, "--style-gallery"),
                     (move != nil, "--move"), (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"),
                     (deletePiece != nil, "--delete-piece"), (deleteRoom != nil, "--delete-room"),
                     (attachRoom != nil, "--attach-room"),
@@ -753,6 +759,7 @@
                 if suggest == nil { throw .conflicting("--suggest-read-size", "without --suggest") }
                 if listingScript == nil { throw .conflicting("--suggest-read-size", "without --listing-script") }
             }
+            if suggestPhoto, suggest == nil { throw .conflicting("--suggest-photo", "without --suggest") }
             if suggestAutoRead {
                 if suggest == nil { throw .conflicting("--suggest-auto-read", "without --suggest") }
                 if listingScript == nil { throw .conflicting("--suggest-auto-read", "without --listing-script") }
@@ -1092,6 +1099,7 @@
                     options.ignoreFindings.append(finding)
                 case "--ignore-popover": options.ignorePopover = try value(for: argument)
                 case "--show-ignored": options.showIgnored = true
+                case "--show-history": options.showHistory = true
                 case "--select-items":
                     let text = try value(for: argument)
                     let ids = text.split(separator: ",", omittingEmptySubsequences: false).map {
@@ -1127,6 +1135,7 @@
                 case "--suggest": options.suggest = try value(for: argument)
                 case "--suggest-show-expired": options.suggestShowsExpired = true
                 case "--suggest-read-size": options.suggestReadSize = try value(for: argument)
+                case "--suggest-photo": options.suggestPhoto = true
                 case "--suggest-auto-read": options.suggestAutoRead = true
                 case "--catalogs-demo": options.catalogsDemo = true
                 case "--catalogs-pane": options.catalogsPane = true
@@ -1242,7 +1251,8 @@
     }
 
     extension StudioLaunchOptions {
-        /// The ignored findings' options (decision 1415). `--ignore-finding` saves an ignore in the layout, so each needs
+        /// The ignored findings' options (decision 1415), and `--show-history` (decision 1528), a group of the same
+        /// inspector. `--ignore-finding` saves an ignore in the layout, so each needs
         /// `--fixture-house`, never `--house`, and `--layout`, the layout it is about; the popover and the group are the
         /// inspector's, which Compare All replaces. `--drag` holds an item mid-drag, when nothing can be ignored and the
         /// group shows the layout before the drag. A finding ignored has no popover, so `--ignore-popover` does not go
@@ -1250,7 +1260,7 @@
         func checkIgnoreOptions() throws(ParseError) {
             let flags = [
                 (!ignoreFindings.isEmpty, "--ignore-finding"), (ignorePopover != nil, "--ignore-popover"),
-                (showIgnored, "--show-ignored"),
+                (showIgnored, "--show-ignored"), (showHistory, "--show-history"),
             ]
             for (isSet, name) in flags where isSet {
                 if house != nil || fixtureHouse == nil {
@@ -1264,7 +1274,10 @@
             if compareAll {
                 if ignorePopover != nil { throw .conflicting("--ignore-popover", "--compare-all") }
                 if showIgnored { throw .conflicting("--show-ignored", "--compare-all") }
+                if showHistory { throw .conflicting("--show-history", "--compare-all") }
             }
+            // Each scrolls the inspector to its own part.
+            if showIgnored && showHistory { throw .conflicting("--show-ignored", "--show-history") }
             if let ignorePopover, ignoreFindings.contains(where: { $0.ruleID == ignorePopover }) {
                 throw .conflicting("--ignore-popover", "--ignore-finding")
             }

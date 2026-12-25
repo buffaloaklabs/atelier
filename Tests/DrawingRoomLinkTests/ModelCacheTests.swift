@@ -119,6 +119,25 @@ struct ModelCacheTests {
         #expect(files.filter { $0.hasSuffix(".usdz") }.isEmpty)
     }
 
+    /// The system may empty the folder while the app runs, and the Mac is then asked again (decision 1636).
+    @Test func aFileDeletedMeanwhileIsMissing() async throws {
+        let folder = try temporaryFolder()
+        let cache = Self.cache(folder)
+        let (a, aDigest) = try Self.model(1, bytes: 6_000)
+        let (b, bDigest) = try Self.model(2, bytes: 6_000)
+        let stored = try await cache.store(a, digest: aDigest, pinned: [])
+        try FileManager.default.removeItem(at: stored)
+        #expect(await cache.missing([aDigest]) == [aDigest])
+        #expect(await cache.url(for: aDigest) == nil)
+        // It no longer takes room, pinned or not, and is stored again when it comes.
+        let second = try await cache.store(b, digest: bDigest, pinned: [aDigest])
+        #expect(await cache.totalBytes == 6_000)
+        try FileManager.default.removeItem(at: second)
+        let (again, _) = try Self.model(2, bytes: 6_000)
+        let restored = try await cache.store(again, digest: bDigest, pinned: [])
+        #expect(FileManager.default.fileExists(atPath: restored.path))
+    }
+
     @Test func aFileIsHashedOnceUntilItChanges() async throws {
         let calls = Mutex(0)
         let digests = ModelDigests { file in

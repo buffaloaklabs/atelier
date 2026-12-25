@@ -5,7 +5,7 @@
 
     /// A part of the inspector a screenshot launch can scroll to (decision 1415).
     enum InspectorSection: Hashable, Sendable {
-        case findings, ignored
+        case findings, ignored, history
     }
 
     /// The question Ignore… asks, anchored to the finding's line (decision 1413): what will be ignored, what that does,
@@ -81,6 +81,8 @@
         let change: ReportDelta.FindingChange
         var showsButton = false
         @State private var isHovered = false
+        /// Whether Tab has reached the button, which then shows as under the pointer (decision 1715).
+        @FocusState private var isFocused: Bool
         @Environment(\.studioColors) private var colors
 
         /// The finding to offer, or `nil` for none.
@@ -100,13 +102,15 @@
                     Button {
                         model.requestIgnore(change.identity)
                     } label: {
+                        // The symbol hides, not the button, so Tab still stops at it.
                         Image(systemName: "eye.slash").font(.system(size: 11))
+                            .opacity(offered && (isHovered || isFocused) ? 1 : 0)
                     }
+                    .focused($isFocused)
                     .buttonStyle(.borderless)
                     .foregroundStyle(colors.secondaryText)
                     .help("Ignore this finding")
                     .accessibilityHidden(true)
-                    .opacity(offered && isHovered ? 1 : 0)
                     .disabled(!offered)
                 }
             }

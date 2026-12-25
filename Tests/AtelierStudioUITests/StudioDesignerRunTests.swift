@@ -265,9 +265,11 @@
                 model.designerSheet?.styles[index].isChecked = index < 2
             }
             #expect(model.designerSheet?.checkedProfileIDs.count == 2)
-            #expect(model.designerSheet?.missing(tally: model.callTally)?.contains("1 more model call") == true)
+            #expect(
+                model.designerSheet?.missing(tally: model.callTally, openRoom: "living-rect")?.contains(
+                    "1 more model call") == true)
             model.designerSheet?.styles[0].isChecked = false
-            #expect(model.designerSheet?.missing(tally: model.callTally) == nil)
+            #expect(model.designerSheet?.missing(tally: model.callTally, openRoom: "living-rect") == nil)
         }
 
         @Test func critiqueDefaultsToThePinnedLayouts() async throws {
@@ -308,6 +310,109 @@
             #expect(model.designRun?.cards.first?.stage == .chose("no-lamps-critic-20261205-1432"))
             model.showCritiqueResult()
             #expect(model.showsCritiqueResult)
+        }
+
+        /// Another Mac deletes the room while the sheet is up: its brief is not the next room's, and Start is off.
+        @Test func aSheetOverARoomDeletedElsewhereKeepsNothing() async throws {
+            let model = await open(designer: StandIn(["none": .layout("good")]))
+            let watcher = StandInHouseWatcher()
+            model.watchHouse(with: watcher)
+            model.openDesigner()
+            await model.refreshTally()
+            model.designerSheet?.brief = "Movies at night."
+            _ = try model.house.removeRoom(
+                "living-rect", trash: StandInTrash(folder: try temporaryDirectory().appending(path: "Trash")))
+            watcher.post(.roomList)
+            await Task.yield()
+            await model.waitForHouseChanges()
+            let next = try #require(model.selectedRoom)
+            #expect(next != "living-rect")
+            await model.startDesign()
+            #expect(model.designRun == nil)
+            model.dismissDesigner()
+            #expect(model.designBriefs.isEmpty)
+        }
+
+        /// A finished critique's review opens from the card's button and Designer > Show Last Critique, while its card is
+        /// held (decision 1645).
+        @Test func theReviewCanBeShownWhileTheCritiqueIsHeld() async throws {
+            let model = await open(
+                designer: StandIn(["none": .layout("good")]), critic: StandInCriticUI(choosing: "no-lamps"))
+            #expect(!model.canShowCritiqueResult)
+            await start(model, styles: [nil], brief: "Movies.")
+            await model.waitForRun()
+            #expect(!model.canShowCritiqueResult)
+            model.referenceVariant = "no-lamps"
+            model.openCritique()
+            await model.refreshTally()
+            model.critiqueSheet?.brief = "Movies."
+            await model.startCritique()
+            #expect(!model.canShowCritiqueResult)
+            await model.waitForRun()
+            #expect(model.canShowCritiqueResult)
+            model.dismissRun()
+            #expect(!model.canShowCritiqueResult)
+        }
+
+        /// Compare All's line speaks of the room's run while it is under way, and of a critique until it is put away
+        /// (decision 1648).
+        @Test func compareAllSpeaksOfTheRun() async throws {
+            let model = await open(critic: StandInCriticUI(choosing: "no-lamps"))
+            model.referenceVariant = "no-lamps"
+            model.openCritique()
+            await model.refreshTally()
+            model.critiqueSheet?.brief = "Movies."
+            await model.startCritique()
+            #expect(model.compareRun == nil)
+            await model.enterCompareAll()
+            #expect(model.compareRun != nil)
+            await model.waitForRun()
+            let run = try #require(model.compareRun)
+            #expect(run.hasReview)
+            #expect(CompareText.run(run, now: .now).hasPrefix("Critic"))
+            model.dismissRun()
+            #expect(model.compareRun == nil)
+        }
+
+        /// A critique started in Compare All adds the layout it saves to the table, and leaves the pins as they were
+        /// (decision 1648).
+        @Test func aCritiqueInCompareAllAddsItsLayoutToTheTable() async throws {
+            let model = await open(critic: StandInCriticUI(choosing: "no-lamps"))
+            await model.enterCompareAll()
+            model.pinnedVariants = ["good", "no-lamps"]
+            model.openCritique()
+            await model.refreshTally()
+            model.critiqueSheet?.brief = "Movies."
+            await model.startCritique()
+            await model.waitForRun()
+            let saved = "no-lamps-critic-20261205-1432"
+            #expect(model.comparisonColumn(saved) != nil)
+            #expect(model.pinnedVariants == ["good", "no-lamps"])
+            #expect(model.comparison?.rows.allSatisfy { $0.cells.count == model.comparison?.columns.count } == true)
+            model.togglePin(saved)
+            #expect(model.pinnedScene(for: saved) != nil)
+        }
+
+        /// The Designer sheet opens with the brief last written for its room, whether the sheet was canceled or its run
+        /// started, and empty in another room (decision 1649).
+        @Test func theBriefIsKeptForItsRoom() async throws {
+            let model = await open(designer: StandIn(["none": .layout("good")]))
+            model.openDesigner()
+            #expect(model.designerSheet?.brief == "")
+            model.designerSheet?.brief = "Movies at night."
+            model.dismissDesigner()
+            model.openDesigner()
+            #expect(model.designerSheet?.brief == "Movies at night.")
+            model.dismissDesigner()
+            await start(model, styles: [nil], brief: "A quiet reading room.")
+            await model.waitForRun()
+            model.openDesigner()
+            #expect(model.designerSheet?.brief == "A quiet reading room.")
+            model.dismissDesigner()
+            model.selectRoom("bedroom-rect")
+            await model.waitForVariants()
+            model.openDesigner()
+            #expect(model.designerSheet?.brief == "")
         }
 
         @Test func quittingStopsTheRunFirst() async throws {
@@ -412,6 +517,126 @@
             #expect(asked.withLock { $0 } == 1)
             designer.openGate()
             await model.waitForRun()
+        }
+
+        /// Holds the thread a commit runs on until opened.
+        private final class CommitGate: Sendable {
+            private let isOpen = Mutex(false)
+            func open() { isOpen.withLock { $0 = true } }
+            func wait() { while !isOpen.withLock({ $0 }) { Thread.sleep(forTimeInterval: 0.005) } }
+        }
+
+        /// What the quit answered; `nil` while it waits.
+        @MainActor private final class QuitReply {
+            var value: Bool?
+        }
+
+        private func quit(_ model: StudioModel, replied: QuitReply) -> NSApplication.TerminateReply {
+            StudioQuit.shouldTerminate(
+                model: model, services: StudioServices(),
+                confirm: { _ in
+                    Issue.record("the quit asked a question")
+                    return false
+                }, reply: { quit in replied.value = quit })
+        }
+
+        /// An edit still landing is written before the app quits, with no taste log to wait for it (decision 1565).
+        @Test func quittingWaitsForAQueuedEdit() async throws {
+            let model = await open()
+            #expect(model.taste == nil)
+            let gate = CommitGate()
+            defer { gate.open() }
+            let start = try #require(model.session?.layout.item("armchair-1")).position
+            let moved = start + Vec2(x: 0.1, z: 0)
+            let edit = Task.immediate {
+                await model.commit { session throws(EditSessionError) in
+                    gate.wait()
+                    return try session.apply(.move(itemID: "armchair-1", position: moved))
+                }
+            }
+            let replied = QuitReply()
+            #expect(quit(model, replied: replied) == .terminateLater)
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(replied.value == nil)
+            gate.open()
+            for _ in 0..<1000 where replied.value == nil { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(replied.value == true)
+            let stored = try house.store(forRoom: "living-rect").layout(variant: "good")
+            #expect(stored.item("armchair-1")?.position == moved)
+            _ = await edit.value
+        }
+
+        /// So is a room's finish, whose sheet closed as if it were saved.
+        @Test func quittingWaitsForARoomsFinishes() async throws {
+            let model = await open()
+            model.isWritingFinishes = true
+            let replied = QuitReply()
+            #expect(quit(model, replied: replied) == .terminateLater)
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(replied.value == nil)
+            model.isWritingFinishes = false
+            for _ in 0..<1000 where replied.value == nil { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(replied.value == true)
+        }
+
+        /// A clock whose sleeps end at once, so a wait of any length takes no time.
+        private final class SkippingClock: Clock {
+            private let time = Mutex(ContinuousClock.now)
+            var now: ContinuousClock.Instant { time.withLock { $0 } }
+            var minimumResolution: Duration { .zero }
+            func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
+                time.withLock { $0 = max($0, deadline) }
+                await Task.yield()
+            }
+        }
+
+        /// A write that never ends calls the quit off at the bound, says what is still being written, and lets the next
+        /// quit go without waiting (decision 1565).
+        @Test func aQuitGivesUpOnAWriteThatNeverEnds() async throws {
+            let model = await open()
+            model.isWritingFinishes = true
+            defer { model.isWritingFinishes = false }
+            let replied = QuitReply()
+            let clock = SkippingClock()
+            let start = clock.now
+            let answer = StudioQuit.shouldTerminate(
+                model: model, services: StudioServices(), clock: clock, confirm: { _ in false },
+                reply: { replied.value = $0 })
+            #expect(answer == .terminateLater)
+            while replied.value == nil { await Task.yield() }
+            #expect(replied.value == false)
+            #expect(start.duration(to: clock.now) >= StudioQuit.houseBound)
+            #expect(start.duration(to: clock.now) < StudioQuit.houseBound + .seconds(1))
+            #expect(model.notice?.message == StudioModel.quitGaveUp("the room's finish"))
+            #expect(!model.isStoppingToQuit)
+            #expect(quit(model, replied: QuitReply()) == .terminateNow)
+        }
+
+        /// So does closing the window, which stays open; a write that ends in time lets it quit.
+        @Test func closingTheWindowWaitsForAWriteOrGivesUp() async throws {
+            let model = await open()
+            model.isWritingFinishes = true
+            defer { model.isWritingFinishes = false }
+            var quits = 0
+            let closes = StudioQuit.shouldClose(
+                model: model, services: StudioServices(), confirm: { _ in false }, quit: { quits += 1 })
+            #expect(!closes)
+            #expect(model.isStoppingToQuit)
+            model.isWritingFinishes = false
+            for _ in 0..<1000 where quits == 0 { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(quits == 1)
+
+            let stuck = await open()
+            stuck.isWritingFinishes = true
+            defer { stuck.isWritingFinishes = false }
+            var stuckQuits = 0
+            let stuckCloses = StudioQuit.shouldClose(
+                model: stuck, services: StudioServices(), clock: SkippingClock(), confirm: { _ in false },
+                quit: { stuckQuits += 1 })
+            #expect(!stuckCloses)
+            while stuck.isStoppingToQuit { await Task.yield() }
+            #expect(stuckQuits == 0)
+            #expect(stuck.notice?.message == StudioModel.quitGaveUp("the room's finish"))
         }
 
         /// Once a quit has begun, neither sheet's Start nor Read Description starts a call (decision 1505).
@@ -837,6 +1062,25 @@
             await model.waitForVariants()
             await post([.room(slug: "living-rect")], to: model, watcher)
             #expect(model.cardProductsTask == nil)
+        }
+
+        /// None of the room's layouts is open, so no session tells that its walls changed.
+        @Test func aCardFollowsAnotherMacsChangeToARoomNeverOpened() async throws {
+            let watcher = StandInHouseWatcher()
+            let model = try await savedRun()
+            model.watchHouse(with: watcher)
+            model.selectRoom("bedroom-rect")
+            await model.waitForVariants()
+            model.forgetSessions(ofRoom: "living-rect")
+            await model.waitForCardProducts()
+            let store = try house.store(forRoom: "living-rect")
+            var room = try store.room()
+            room.ceilingHeight += 0.25
+            let checks = countChecks(model)
+            try ContractCoding.encoder.encode(room).write(to: store.url.appending(path: "room.json"))
+            await post([.room(slug: "living-rect")], to: model, watcher)
+            await model.waitForCardProducts()
+            #expect(Set(checks.value) == [room.ceilingHeight])
         }
 
         /// The catalogs and the house's pieces are in every line, so a change of either builds them again.

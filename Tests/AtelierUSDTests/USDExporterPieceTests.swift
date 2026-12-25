@@ -45,6 +45,46 @@ final class USDExporterPieceTests {
             .joined(separator: "\n")
     }
 
+    /// A small rug over a larger one lies on it, whether each is drawn as its box or its model, and a rug clear of the
+    /// others stays on the floor (decision 1601).
+    @Test func aRugOverAnotherLiesOnIt() throws {
+        let room = try catalog.room("living-rect")
+        var layout = try catalog.layout(room: "living-rect", variant: "good")
+        var rug = try #require(layout.item("rug-1"))
+        rug.zoneID = nil
+        func placed(_ id: String, _ width: Double, _ depth: Double, _ x: Double, _ z: Double, piece: String? = nil)
+            -> PlacedItem
+        {
+            var copy = rug
+            copy.id = id
+            copy.size = ItemSize(width: width, depth: depth, height: 0.02)
+            copy.position = Vec2(x: x, z: z)
+            copy.pieceID = piece
+            return copy
+        }
+        layout.items = [
+            placed("rug-1", 3, 2, 2, 2), placed("rug-2", 1.5, 1, 2.7, 2.3), placed("rug-3", 1, 0.6, 2.7, 2.3),
+            placed("rug-4", 1, 0.6, 1, 4),
+        ]
+        layout.zones = []
+        func tops(_ models: [String: URL] = [:]) throws -> [Double] {
+            let geometry = try StageGeometry(url: export(room, layout, models: models).0)
+            return (1...4).map { rug in
+                let bounds = geometry.bounds(under: USDLayer.Path("/Room/Items/rug_\(rug)"))
+                // A box reaches down to the floor, so none of it floats where it overhangs (decision 1607).
+                #expect(abs(bounds.min.y) < 1e-6, "rug-\(rug)")
+                return bounds.max.y
+            }
+        }
+        let boxes = try tops()
+        #expect(zip(boxes, [0.01, 0.012, 0.014, 0.01]).allSatisfy { abs($0 - $1) < 1e-6 }, "\(boxes)")
+        // The middle one drawn as a model 2 cm high, the item's own height.
+        layout.items[1].pieceID = "made-up-rug"
+        let model = try TestModels.box(width: 1.5, depth: 1, height: 0.02)
+        let mixed = try tops(["made-up-rug": model])
+        #expect(zip(mixed, [0.01, 0.02, 0.022, 0.01]).allSatisfy { abs($0 - $1) < 1e-6 }, "\(mixed)")
+    }
+
     /// A referenced model travels inside the exported package: deleting the model's file leaves its faces in place,
     /// and no absolute path of this machine is left in the stage.
     @Test func aReferencedModelTravelsInThePackage() throws {

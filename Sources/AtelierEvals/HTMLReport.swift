@@ -43,7 +43,9 @@ public enum HTMLReport {
             </section>
 
             """
-        let order = Dictionary(uniqueKeysWithValues: run.models.enumerated().map { ($0.element, $0.offset) })
+        // A run recorded before `eval run` refused a repeated model may name one twice (decision 1670).
+        let order = Dictionary(
+            run.models.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
         var index = 0
         for caseID in caseIDs {
             let evalCase = run.cases.first { $0.id == caseID }

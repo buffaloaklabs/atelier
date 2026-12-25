@@ -174,11 +174,12 @@ package struct PlanPainter {
     /// ceiling light's fixture symbol included (decision 411, the review's I2).
     static let selectableStyles: Set<PlanScene.StyleClass> = [.item, .raisedItem, .rug, .ceilingFixture]
 
-    /// The part of the scene fitted to the view: the region given, else the whole canvas, or for a thumbnail the
-    /// floor's bounds with room for the walls.
+    /// The part of the scene fitted to the view: the region given, else for a thumbnail the floor's bounds with room
+    /// for the walls, else the whole canvas.
     var region: PlanScene.Rect {
         let whole = PlanScene.Rect(minX: 0, minY: 0, maxX: scene.bounds.width, maxY: scene.bounds.height)
-        guard !detail.contains(.annotations), let floor = floorBounds else { return fitted ?? whole }
+        if let fitted { return fitted }
+        guard !detail.contains(.annotations), let floor = floorBounds else { return whole }
         return floor.expanded(by: PlanScene.wallThickness * 2)
     }
 

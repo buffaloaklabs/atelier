@@ -11,7 +11,7 @@ public struct ItemPose: Sendable, Equatable {
     public var translation: SIMD3<Double>
     /// The turn about +y, counterclockwise from above, applied before the translation.
     public var yawDegrees: Double
-    /// `rugHeight` for a rug, else `size.height`.
+    /// `rugHeight` for a rug, more for one the headset draws over another (decision 1607), else `size.height`.
     public var boxHeight: Double
 
     public init(item: PlacedItem) {

@@ -203,6 +203,7 @@
                 .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
                 .help("Close")
+                .accessibilityLabel("Close")
             }
             .help(lines.joined(separator: "\n"))
         }

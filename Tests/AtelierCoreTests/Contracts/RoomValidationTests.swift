@@ -123,6 +123,27 @@ struct RoomValidationTests {
 
     // MARK: Walls, features and reporting
 
+    /// A wall shorter than the tolerance keeps its own outline edge, though both its ends lie within the tolerance of
+    /// its neighbors' (decision 1684), whichever way round it is written and whatever the order of the walls.
+    @Test(arguments: [false, true])
+    func aStepShorterThanTheToleranceKeepsItsWall(reversed: Bool) throws {
+        let outline = [
+            Vec2(x: 0, z: 0), Vec2(x: 0, z: 4), Vec2(x: 2, z: 4), Vec2(x: 2, z: 3.992), Vec2(x: 5, z: 3.992),
+            Vec2(x: 5, z: 0),
+        ]
+        var room = makeRoom(outline: outline)
+        if reversed {
+            room.walls = room.walls.reversed().map {
+                Wall(id: $0.id, start: $0.end, end: $0.start, height: $0.height, origin: $0.origin)
+            }
+        }
+        let validated = try room.validated()
+        #expect(validated.walls.count == 6)
+        #expect(Set(validated.walls.map(\.id)) == Set(room.walls.map(\.id)))
+        let step = try #require(validated.walls.first { $0.length < 0.01 })
+        #expect(step.id == room.walls.first { $0.length < 0.01 }?.id)
+    }
+
     @Test func wallThatIsNotOnTheOutlineIsRejected() {
         var room = makeRoom(outline: square)
         room.walls.append(Wall(id: "wall-5", start: Vec2(x: 1, z: 1), end: Vec2(x: 2, z: 1), height: 2.44))

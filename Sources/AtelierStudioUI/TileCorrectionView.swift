@@ -141,7 +141,9 @@
                             .frame(width: proxy.size.width, height: proxy.size.height)
                     }
                     TileMarks(form: form, geometry: geometry, pixelSize: pixelSize)
-                    CropBox(crop: form.crop, geometry: geometry, space: Self.space) { form.recrop(to: $0) }
+                    CropBox(
+                        crop: form.crop, geometry: geometry, space: Self.space, onDrag: { form.recrop(to: $0) },
+                        onNudge: { form.nudge($0, dx: $1, dy: $2, in: geometry) })
                 }
                 .coordinateSpace(name: Self.space)
             }

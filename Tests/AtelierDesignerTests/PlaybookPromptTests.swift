@@ -104,6 +104,19 @@ struct PlaybookPromptTests {
         #expect(profile.title == "Design profile: Japandi")
     }
 
+    /// The prompt allows the counts the fit counts as met, whatever fraction or tolerance a bound carries (decision
+    /// 1671).
+    @Test(
+        arguments: [
+            (1 - 1e-9, 1 + 1e-9, "exactly 1 rug"), (1 - 1e-9, 1.6, "exactly 1 rug"), (0.6, 2.4, "1 to 2 rugs"),
+            (nil, 1e-9, "no rug"), (nil, 1 + 1e-9, "no more than 1 rug"), (1 - 1e-9, nil, "at least 1 rug"),
+            (0, nil, "at least 0 rugs"), (1, 2, "1 to 2 rugs"), (1, 1, "exactly 1 rug"),
+        ] as [(Double?, Double?, String)])
+    func aCountsWordsAreWhatItsTargetAllows(minimum: Double?, maximum: Double?, words: String) {
+        let tendency = Tendency(measure: .rugs, minimum: minimum, maximum: maximum)
+        #expect(PlaybookSection.phrase(for: tendency, constants: .standard) == words)
+    }
+
     @Test func theProfileStatesEveryTargetInWords() throws {
         let (room, brief) = try movieNights()
         let japandi = try #require(playbook.profile(id: "japandi"))

@@ -82,6 +82,16 @@ public struct GenerationOffer: Sendable, Equatable {
 
     /// Whether a model generated from photo `index` is mirrored to the selection's hand.
     public func isMirroredAfter(_ index: Int) -> Bool { match(at: index)?.hand == .other }
+
+    /// Photo `index` for VoiceOver, with what the picker shows on and under it: "Photo 2, Right-hand chaise, walnut
+    /// legs, mirrored after" (decision 1708).
+    public func spokenLabel(at index: Int) -> String {
+        let caption = isOwnPhoto(index) ? nil : line(at: index)
+        return [
+            "\(isOwnPhoto(index) ? "Your photo" : "Photo") \(index + 1)", caption,
+            isMirroredAfter(index) ? "mirrored after" : nil,
+        ].compactMap(\.self).joined(separator: ", ")
+    }
 }
 
 /// The owner's consent to one paid generation from one photo at one price. Only `ListingJob.confirm(photo:)` makes

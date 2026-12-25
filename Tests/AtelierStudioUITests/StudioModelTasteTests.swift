@@ -106,16 +106,16 @@
             #expect(event.roomType == model.openRoom?.room.room.roomType)
         }
 
-        /// Neither the variant shown nor one another Mac made the active one can be deleted, and a refusal records
-        /// nothing: the store is asked first.
+        /// Neither the variant shown nor one another Mac deleted first can be deleted, and a refusal records nothing: the
+        /// store is asked first.
         @Test(arguments: [true, false])
         func aRefusedDeletionRecordsNothing(isShown: Bool) async throws {
             try addResult()
             let model = await open(isShown ? Self.result : "good", taste: log)
-            if !isShown { try store().setActiveVariant(Self.result) }
+            if !isShown { try store().removeVariant(named: Self.result) }
             await model.deleteVariant(Self.result)
             await model.waitForTasteWrites()
-            #expect(try store().manifest().variants.contains { $0.name == Self.result })
+            #expect(try store().manifest().variants.contains { $0.name == Self.result } == isShown)
             #expect(model.notice != nil)
             #expect(log.appended.isEmpty)
         }

@@ -20,10 +20,10 @@
             ToolbarItemGroup(placement: .primaryAction) {
                 ControlGroup {
                     Button("Undo", systemImage: "arrow.uturn.backward") { model.requestUndo() }
-                        .disabled(model.session?.canUndo != true || comparing || model.piecePicker != nil)
+                        .disabled(model.session?.canUndo != true || model.undoIsOff)
                         .help(model.session?.undoName.map { "Undo \($0)" } ?? "Undo")
                     Button("Redo", systemImage: "arrow.uturn.forward") { model.requestRedo() }
-                        .disabled(model.session?.canRedo != true || comparing || model.piecePicker != nil)
+                        .disabled(model.session?.canRedo != true || model.undoIsOff)
                         .help(model.session?.redoName.map { "Redo \($0)" } ?? "Redo")
                 }
                 Toggle(isOn: compareAll) {
@@ -87,8 +87,6 @@
                 .help(StudioToolbar.room3DHelp(showing: model.showsRoom3D))
             }
         }
-
-        private var comparing: Bool { model.mode == .compareAll }
 
         enum RepairStyle: Equatable {
             case prominent

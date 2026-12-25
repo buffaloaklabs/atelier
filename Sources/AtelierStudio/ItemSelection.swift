@@ -72,7 +72,15 @@ public enum GroupMove: Sendable {
         }
     }
 
-    /// A group step's name for the Edit menu: "Move 3 items", "Remove 2 items".
+    /// One `lock`, or `unlock`, per item of `itemIDs` whose lock it changes, in `itemIDs`' order: an item already as
+    /// asked, or not in `layout`, is left out. An item carrying a locked one has a lock of its own, and what rests on
+    /// an item is not locked with it (decision 1535).
+    public static func operations(locking locked: Bool, _ itemIDs: [String], in layout: Layout) -> [EditOperation] {
+        itemIDs.filter { layout.item($0).map { $0.locked != locked } ?? false }
+            .map { locked ? .lock(itemID: $0) : .unlock(itemID: $0) }
+    }
+
+    /// A group step's name for the Edit menu: "Move 3 items", "Remove 2 items", "Lock 3 items".
     public static func stepName(_ verb: String, count: Int) -> String {
         "\(verb) \(count) items"
     }

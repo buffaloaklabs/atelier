@@ -10,6 +10,10 @@ public struct RepeatFinding: Sendable, Equatable {
     /// 1 for a straight lattice; n = 2…4 for a centered one, whose straight unit holds a lattice point at
     /// (k × periodX / n, periodY / n). n = 2 is a half drop or a half brick, which the swatch alone cannot tell apart.
     public var shear: Int
+    /// The k of that nearest lattice point: 1 for a row stepping right by a `shear`-th of `periodX`, as `TileBuilder`
+    /// lays an offset, and `shear` − 1 for one stepping left, which no match draws (decision 1680). 1 for a straight
+    /// lattice and for n = 2, where the two are the same.
+    public var step: Int
     /// One repeat, in the input image's pixels: `periodX / 2 × periodY` for n = 2 (the half drop's repeat), and
     /// `periodX × periodY / n` otherwise. It lies near the center of the input and always inside it. For another match
     /// label, as a half brick's `offset(denominator: 2)`, `RepeatFinder.crop(of:as:)` gives the repeat that label needs.
@@ -22,12 +26,13 @@ public struct RepeatFinding: Sendable, Equatable {
     public var score: Double
 
     public init(
-        periodX: Double, periodY: Double, shear: Int, crop: SurfaceTile.PixelRect, repeatsAcross: Double,
+        periodX: Double, periodY: Double, shear: Int, step: Int = 1, crop: SurfaceTile.PixelRect, repeatsAcross: Double,
         repeatsDown: Double, score: Double
     ) {
         self.periodX = periodX
         self.periodY = periodY
         self.shear = shear
+        self.step = step
         self.crop = crop
         self.repeatsAcross = repeatsAcross
         self.repeatsDown = repeatsDown
@@ -126,7 +131,8 @@ public enum RepeatFinder {
         else { return .failure(.noLattice) }
         let analyzedX = surface.refined(axisX, along: .x)
         let analyzedY = surface.refined(axisY, along: .y)
-        let shear = self.shear(strong, periodX: analyzedX, periodY: analyzedY, floor: min(axisX.value, axisY.value))
+        let (shear, step) = self.shear(
+            strong, periodX: analyzedX, periodY: analyzedY, floor: min(axisX.value, axisY.value))
         let periodX = analyzedX * scale
         let periodY = analyzedY * scale
         let across = Double(image.width) / periodX
@@ -139,8 +145,8 @@ public enum RepeatFinder {
             imageHeight: image.height)
         return .success(
             RepeatFinding(
-                periodX: periodX, periodY: periodY, shear: shear, crop: crop, repeatsAcross: across,
-                repeatsDown: down, score: min(axisX.score, axisY.score)))
+                periodX: periodX, periodY: periodY, shear: shear, step: step, crop: crop,
+                repeatsAcross: across, repeatsDown: down, score: min(axisX.score, axisY.score)))
     }
 
     /// The repeat's crop and match for a match label: halfDrop → (periodX / 2) × periodY; offset(n) → periodX ×
@@ -153,6 +159,24 @@ public enum RepeatFinder {
         case .halfDrop: (finding.periodX / 2, finding.periodY)
         case .offset(let denominator): (finding.periodX, finding.periodY / Double(max(denominator, 1)))
         }
+    }
+
+    /// Whether `TileBuilder` lays one repeat back out as the swatch shows it under `match`: straight for a straight
+    /// lattice, a half drop or a half offset for n = 2, and `offset(n)` for rows stepping right by an n-th.
+    public static func shows(_ finding: RepeatFinding, _ match: SurfaceTile.Match) -> Bool {
+        switch match {
+        case .straight: finding.shear == 1
+        case .halfDrop: finding.shear == 2
+        case .offset(let denominator): finding.shear == denominator && finding.step == 1
+        }
+    }
+
+    /// The match whose repeat to cut when the owner lays the swatch as `match` (decision 1683): `match` itself when the
+    /// swatch shows it, or when it is straight, whose whole straight unit always lays as drawn; else one row of the
+    /// swatch's lattice, so a straight grid's one tile can be laid as a brick.
+    static func cut(of finding: RepeatFinding, toLay match: SurfaceTile.Match) -> SurfaceTile.Match {
+        if match == .straight || shows(finding, match) { return match }
+        return finding.shear == 1 ? .straight : .offset(denominator: finding.shear)
     }
 
     /// One repeat for a match label, sized as `repeatSize(of:as:)` gives it, centered in the input and clamped inside
@@ -336,24 +360,27 @@ public enum RepeatFinder {
         return fractions.min(by: { length($0) < length($1) }) ?? strongest
     }
 
-    /// The shear the peak between the axes nearest the x axis shows, or 1.
-    static func shear(_ strong: [Peak], periodX: Double, periodY: Double, floor: Double) -> Int {
+    /// The shear the peak between the axes nearest the x axis shows and that peak's step (`RepeatFinding.step`), or 1
+    /// and 1.
+    static func shear(_ strong: [Peak], periodX: Double, periodY: Double, floor: Double)
+        -> (shear: Int, step: Int)
+    {
         let between = strong.filter {
             $0.value >= harmonicFraction * floor && $0.dy > 1 && Double($0.dy) < periodY - latticeTolerance
                 && abs($0.dx) > 1
         }
-        guard let nearest = between.min(by: { ($0.dy, -$0.value) < ($1.dy, -$1.value) }) else { return 1 }
+        guard let nearest = between.min(by: { ($0.dy, -$0.value) < ($1.dy, -$1.value) }) else { return (1, 1) }
         let along = (Double(nearest.dx).truncatingRemainder(dividingBy: periodX) + periodX)
             .truncatingRemainder(dividingBy: periodX)
         for denominator in 2...4 where abs(Double(nearest.dy) - periodY / Double(denominator)) <= latticeTolerance {
             for step in 1..<denominator where greatestCommonDivisor(step, denominator) == 1 {
                 let target = Double(step) * periodX / Double(denominator)
                 if abs(along - target) <= latticeTolerance {
-                    return denominator
+                    return (denominator, step)
                 }
             }
         }
-        return 1
+        return (1, 1)
     }
 
     private static func greatestCommonDivisor(_ a: Int, _ b: Int) -> Int {

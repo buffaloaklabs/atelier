@@ -31,6 +31,7 @@
             case .kept: "Kept."
             case .discarded: "Discarded."
             case .importing(let words): words
+            case .layoutDeleted: ConversationText.layoutDeleted
             }
         }
 

@@ -29,6 +29,26 @@
             override var isKeyWindow: Bool { true }
         }
 
+        @Test func aPhotoIsNamedWithWhatIsShownUnderIt() throws {
+            let usd = { (amount: Decimal) in Money(amount: amount, currency: "USD") }
+            let photo = try #require(URL(string: "https://shop.example.com/1.jpg"))
+            let offer = GenerationOffer(
+                photos: [photo, photo, photo, photo], stats: [nil, nil, nil, nil], preselected: 0, estimate: usd(0.3),
+                monthToDate: usd(0), cap: usd(10),
+                matches: [
+                    nil, SelectionPhotoMatch(hand: .same, reason: "Right-hand chaise, walnut legs"),
+                    SelectionPhotoMatch(hand: .other, reason: "Left-hand chaise: to be mirrored"), nil,
+                ], ownPhotos: [3])
+            #expect(offer.spokenLabel(at: 0) == "Photo 1")
+            #expect(offer.spokenLabel(at: 1) == "Photo 2, Right-hand chaise, walnut legs")
+            #expect(offer.spokenLabel(at: 2) == "Photo 3, Left-hand chaise: to be mirrored, mirrored after")
+            // Its caption would only repeat "Your photo".
+            #expect(offer.spokenLabel(at: 3) == "Your photo 4")
+            #expect(
+                StylePhotoThumbnail.spokenLabel(style: "Japandi", credit: "Made-up Studio")
+                    == "Photo of Japandi, Made-up Studio")
+        }
+
         /// Wide photos are cropped to square thumbnails, and each click lands on the thumbnail under the pointer, not on
         /// a neighbor's hidden side.
         @Test func aClickChoosesTheThumbnailUnderThePointer() async throws {

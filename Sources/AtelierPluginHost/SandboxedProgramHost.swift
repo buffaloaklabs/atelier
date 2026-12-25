@@ -4,7 +4,7 @@
     import Foundation
 
     /// The live host of tier-2 programs (decisions 960, 963 and 965): `sandbox-exec` over a profile the host generated,
-    /// under `ulimit` caps set by a fixed `/bin/sh` trampoline, in its own process group, with an environment of its own
+    /// under `ulimit` caps set by a fixed `/bin/bash` trampoline, in its own process group, with an environment of its own
     /// and no inherited descriptor. This is the only code that starts a plugin's program; it starts nothing else, and no
     /// test names it except the owner's gated `OwnersSandboxTests`.
     public struct SandboxedProgramHost: PluginProgramHosting {

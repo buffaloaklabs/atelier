@@ -55,13 +55,14 @@ public struct HouseIndex: Sendable, Equatable {
     }
 
     /// Reads the house at `url`, whose `house.json` is here. `absent` holds the paths of the files that are not, which
-    /// are never read: that would wait for iCloud.
+    /// are never read: that would wait for iCloud. A file the house names and iCloud has not listed yet is not in it,
+    /// and is no more missing than those (decision 1631).
     static func read(at url: URL, absent: Set<String> = []) throws(HouseError) -> HouseIndex {
         let house = try House.open(at: url)
         let manifest = try house.manifest()
         let rooms = try manifest.rooms.map { slug throws(HouseError) -> Room in
             let store = try house.store(forRoom: slug)
-            guard !absent.contains(PathKey.of(store.url.appending(path: "project.json"))) else {
+            guard hasArrived(store.url.appending(path: "project.json"), absent: absent) else {
                 return Room(id: slug, name: slug, problem: NotArrived(what: "This room").description)
             }
             do throws(ProjectStoreError) {
@@ -81,6 +82,12 @@ public struct HouseIndex: Sendable, Equatable {
             : groups.map { Floor(title: $0.title, rooms: $0.slugs.compactMap { byID[$0] }) }
         return HouseIndex(url: url, name: manifest.name, floors: floors)
     }
+}
+
+/// Whether `file` can be read now: not one of `absent`, and there at all. A file iCloud knows and has not delivered can
+/// be there by name, and one it has not listed yet is not (decision 1631).
+private func hasArrived(_ file: URL, absent: Set<String>) -> Bool {
+    !absent.contains(PathKey.of(file)) && FileManager.default.fileExists(atPath: file.path)
 }
 
 /// Something the phone needs is not on it yet; it opens when it arrives.
@@ -104,7 +111,8 @@ public struct OpenRoom: Sendable, Equatable {
     public var layout: Layout
     /// The catalog's pieces the layout names.
     public var pieces: [Piece]
-    /// Whether the catalog had arrived when the room was read; without it `pieces` is empty.
+    /// Whether the catalog had arrived when the room was read, or the layout names no piece; without it `pieces` is
+    /// empty.
     public var hasCatalog = true
 
     /// Reads the room `slug` with the layout `variant`, or its active one when `variant` is `nil` or gone. `absent` holds
@@ -112,26 +120,29 @@ public struct OpenRoom: Sendable, Equatable {
     static func read(house url: URL, slug: String, variant: String?, absent: Set<String> = []) throws -> OpenRoom {
         let house = try House.open(at: url)
         let store = try house.store(forRoom: slug)
-        guard !absent.contains(PathKey.of(store.url.appending(path: "project.json"))) else {
+        guard hasArrived(store.url.appending(path: "project.json"), absent: absent) else {
             throw NotArrived(what: "This room")
         }
         let manifest = try store.manifest()
         let variants = manifest.variants.map(\.name)
         let shown = variant.flatMap { variants.contains($0) ? $0 : nil } ?? manifest.activeVariant
         let layoutFile = manifest.variants.first { $0.name == shown }?.file ?? ""
-        for name in ["room.json", layoutFile] where absent.contains(PathKey.of(store.url.appending(path: name))) {
+        for name in ["room.json", layoutFile] where !hasArrived(store.url.appending(path: name), absent: absent) {
             throw NotArrived(what: "This layout")
         }
         let layout = try store.layout(variant: shown)
         let named = Set(layout.items.compactMap(\.pieceID))
         // A catalog that cannot be read costs the pieces' looks, not the plan.
-        let hasCatalog = !absent.contains(PathKey.of(url.appending(path: "pieces/catalog.json")))
+        let hasCatalog = named.isEmpty || hasArrived(url.appending(path: "pieces/catalog.json"), absent: absent)
         let pieces = named.isEmpty || !hasCatalog ? [] : ((try? PieceCatalog(house: house).pieces()) ?? [])
         return OpenRoom(
             house: url, slug: slug, name: manifest.name, variant: shown, variants: variants,
             activeVariant: manifest.activeVariant, room: try store.room(), layout: layout,
             pieces: pieces.filter { named.contains($0.id) }, hasCatalog: hasCatalog)
     }
+
+    /// The house, room and layout, so a change to a layout keeps the 3D view's camera and another room does not.
+    var sceneKey: String { "\(house.path)|\(slug)|\(variant)" }
 
     /// The models and images the 3D view draws, on this device or not.
     var drawnFiles: [URL] {

@@ -39,6 +39,26 @@
             }
         }
 
+        /// A bare tap gesture gives a row no keyboard, no button trait and no action for VoiceOver: rows use `rowButton`
+        /// (decision 1646). The files listed have a tap for a reason of their own.
+        @Test func rowsAreButtonsNotTapGestures() {
+            let allowed: [String: Int] = [
+                // The modifier itself: with and without a double click.
+                "RowButton.swift": 3,
+                // Where on a picture the click fell.
+                "AnnotationCanvas.swift": 1, "ListingPromptArea.swift": 1,
+                // The row carries its own focus, key and action (decision 610).
+                "WaitingListingsSection.swift": 1,
+                // Shortcuts to what a menu, a header or a button beside them does: File > Rename House…, Edit Piece…, the
+                // rule's name and the column's header, and the row's own buttons.
+                "Sidebar.swift": 1, "PiecesSection.swift": 1, "CompareAllView.swift": 4, "ProductRow.swift": 1,
+            ]
+            for (name, text) in ChromeSourceTests.sources {
+                let count = text.components(separatedBy: ".onTapGesture").count - 1
+                #expect(count == allowed[name, default: 0], "\(name) has \(count) tap gestures")
+            }
+        }
+
         @Test func noViewWritesItsOwnSectionHeading() {
             for (name, text) in ChromeSourceTests.sources where name != "SectionHeading.swift" {
                 #expect(!text.contains(".font(.caption2.weight(.semibold))"), "\(name) writes its own heading")

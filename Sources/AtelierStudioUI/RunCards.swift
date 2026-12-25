@@ -23,9 +23,17 @@
                     if !card.stage.isEnded {
                         ProgressView().controlSize(.small)
                     } else {
-                        Image(systemName: symbol)
-                            .font(.title2)
-                            .foregroundStyle(tint)
+                        VStack(spacing: 4) {
+                            Image(systemName: symbol)
+                                .font(.title2)
+                                .foregroundStyle(tint)
+                            if run.hasReview {
+                                Button(DesignerText.showReview) { model.showCritiqueResult() }
+                                    .controlSize(.small)
+                                    .disabled(!model.canShowCritiqueResult)
+                                    .help(DesignerText.showReviewHelp)
+                            }
+                        }
                     }
                 }
                 .frame(width: width, height: 70)
@@ -51,10 +59,6 @@
                 RoundedRectangle(cornerRadius: 9)
                     .strokeBorder(colors.border, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
             )
-            .contentShape(Rectangle())
-            .onTapGesture {
-                if run.kind == .critique, run.isFinished { model.showCritiqueResult() }
-            }
             .help(DesignerText.stage(card.stage, model: run.modelName, now: .now))
         }
 
@@ -73,6 +77,7 @@
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .help("Take the card off the strip")
+                .accessibilityLabel("Dismiss \(card.title)")
             }
         }
 

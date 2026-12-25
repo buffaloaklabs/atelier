@@ -101,7 +101,8 @@ public struct TasteConstants: Sendable, Equatable {
 
     /// The first conflict `tendency` has, in the table's order; `nil` with none. The limits are compared within
     /// `Tendency.tolerance`, since a proposed bound is widened by that much: liked readings that are all 0 propose a
-    /// maximum of 1e-9, which asks for 0.
+    /// maximum of 1e-9, which asks for 0. A count's minimum is read as the whole number it asks for, so a target
+    /// accepted while a count could have a fractional bound is held to the same limit (decision 1671).
     public func conflict(for tendency: Tendency) -> TasteRuleConflict? {
         ruleConflicts.first { conflict in
             guard conflict.measure == tendency.measure else { return false }
@@ -110,10 +111,9 @@ public struct TasteConstants: Sendable, Equatable {
             {
                 return true
             }
-            if let limit = conflict.minimumAtLeast, let minimum = tendency.minimum,
-                minimum >= limit - Tendency.tolerance
-            {
-                return true
+            if let limit = conflict.minimumAtLeast, let minimum = tendency.minimum {
+                let asked = tendency.measure.unit == .count ? Tendency.wholeMinimum(minimum) : minimum
+                return asked >= limit - Tendency.tolerance
             }
             return false
         }
