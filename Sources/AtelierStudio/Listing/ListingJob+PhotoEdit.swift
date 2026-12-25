@@ -46,6 +46,16 @@ extension ListingJob {
         return spent
     }
 
+    /// The month's spend and its cap read again, as after a refusal at the cap, and kept with the last offer; `nil` when
+    /// either cannot be read (decision 1820).
+    public func refreshedMonth() async -> (spent: Money, cap: Money)? {
+        guard let spending = services.spending, let cap = try? await spending.cap(),
+            let spent = await refreshedMonthToDate()
+        else { return nil }
+        lastOffer?.cap = cap
+        return (spent, cap)
+    }
+
     /// Edits the photo the owner consented to and returns the result as a prepared photo: `PaidPhotoEdit` reserves the
     /// price, records the edit, sends the original with the owner's words, waits and accounts for every way out. Its
     /// record never stops a later offer; an edit not downloaded is fetched by `recoverEdit` (decision 1791). A consent

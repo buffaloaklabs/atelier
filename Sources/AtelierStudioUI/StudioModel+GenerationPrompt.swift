@@ -781,5 +781,12 @@
             offer.monthToDate = spent
             return .offer(offer, selected: selected)
         }
+
+        /// An offer's phase with the month's spend and cap read again; any other phase as it is (decision 1820).
+        func withMonth(_ month: (spent: Money, cap: Money)) -> Self {
+            guard case .offer(var offer, let selected) = withMonthToDate(month.spent) else { return self }
+            offer.cap = month.cap
+            return .offer(offer, selected: selected)
+        }
     }
 #endif

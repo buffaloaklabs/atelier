@@ -557,6 +557,18 @@
             default:
                 openListingRowID = id
                 listingPhotoChosen(in: id)
+                refreshListingMonth()
+            }
+        }
+
+        /// Reads the month's spend and cap again for the offer the sheet shows, so its line is right after the owner
+        /// changes the cap in Settings (decision 1820).
+        func refreshListingMonth() {
+            guard let sheet = listingSheet, case .offer = sheet.phase, let job = listingJobs[sheet.id] else { return }
+            let id = sheet.id
+            listingMonthTask = Task { [weak self] in
+                guard let month = await job.refreshedMonth() else { return }
+                self?.updateListingRow(id) { $0.phase = $0.phase.withMonth(month) }
             }
         }
 
@@ -866,7 +878,7 @@
                         studio.showChargeNotice(error.description, in: id)
                     case .canceled:
                         studio.endListingRow(id)
-                    case .generation(.busy):
+                    case .capReached, .generation(.busy), .generation(.noKey), .generation(.rejected):
                         await studio.returnToOffer(id, after: error, job: job)
                     case .alreadyGenerating:
                         // Another row paid first: give up the place in line, then wait for its model (decisions 611,
@@ -882,14 +894,15 @@
         }
 
         /// Brings row `id` back to the offer it was confirmed from, its photo, words and prepared image as they were, so
-        /// Generate can be pressed again after a busy service started and charged nothing (decision 1341).
+        /// Generate can be pressed again after a refusal that started and charged nothing: a busy service (decision
+        /// 1341), the month's cap, a missing key or the service's own refusal (decision 1820).
         private func returnToOffer(_ id: UUID, after failure: ListingFailure, job: ListingJob) async {
-            let month = await job.refreshedMonthToDate()
+            let month = await job.refreshedMonth()
             guard let row = listingRow(id) else { return }
             if listingStopping.contains(id) { return endListingRow(id) }
             guard let offer = row.confirmedOffer else { return fail(id, failure) }
             updateListingRow(id) {
-                $0.phase = month.map(offer.withMonthToDate) ?? offer
+                $0.phase = month.map(offer.withMonth) ?? offer
                 $0.problem = failure.description
             }
             showChargeNotice(failure.description, in: id)
