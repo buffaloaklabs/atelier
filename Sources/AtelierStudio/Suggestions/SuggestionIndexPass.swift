@@ -28,6 +28,10 @@ public struct SuggestionPassSummary: Sendable, Equatable {
     public var products: Int
     /// Failed calls by their cleaned message, those that gave one (decision 1110).
     public var failureMessages: [String: Int] = [:]
+    /// Why the pass stopped when its source was removed or its terms became stricter; the status is `interrupted`
+    /// (decision 1593).
+    public var withdrawn: String?
+
     /// The messages most often given, each with its count, ties by text: at most `limit`.
     public func topFailureMessages(_ limit: Int = 5) -> [(message: String, count: Int)] {
         SuggestionPassLog.topMessages(failureMessages, limit: limit)
@@ -125,7 +129,8 @@ public struct SuggestionIndexPass: Sendable {
     static let kindsBetweenWrites = 200
 
     /// Runs the pass, writing `products.json` after normalizing, every `kindsBetweenWrites` kinds proposed and once more
-    /// before anything is judged, however the pass ends after that (decision 1587).
+    /// before anything is judged, however the pass ends after that (decision 1587). It stops when its source is removed
+    /// or its terms allow less than they did (decision 1593).
     public func run(log: SuggestionPassLog) async throws(SuggestionStoreError) -> SuggestionPassSummary {
         var info = SuggestionPassInfo(
             source: source.id, judgeModel: judge.modelName, kindModel: kindProposer?.modelName,
@@ -176,6 +181,17 @@ public struct SuggestionIndexPass: Sendable {
                 }
             }
         }
+        // Why the source's data may no longer be read or kept, once that is so.
+        var withdrawn: String?
+        /// Whether the pass may still read and keep its source's data; when it may not, the pass stops.
+        func sourceStands() -> Bool {
+            if withdrawn == nil, let why = withdrawal() {
+                withdrawn = why
+                info.problems.append(why)
+                status = .interrupted
+            }
+            return withdrawn == nil
+        }
         let recordsByID = Dictionary(records.map { ($0.itemID, $0) }, uniquingKeysWith: { first, _ in first })
 
         // Kinds first: a product the table cannot map is judged only once it has a kind.
@@ -194,6 +210,7 @@ public struct SuggestionIndexPass: Sendable {
                     continue
                 }
                 if proposedKinds.count >= Self.kindsBetweenWrites { try writeProposedKinds() }
+                guard sourceStands() else { break }
                 if let stop = state.stopBeforeCall(limit: limit) {
                     status = stop
                     break
@@ -292,12 +309,15 @@ public struct SuggestionIndexPass: Sendable {
         var photoProduct: String?
         var heldPhoto: (file: URL, sha256: String)?
         func releasePhoto() {
-            if let heldPhoto, !source.terms.mayKeepPhotos { try? FileManager.default.removeItem(at: heldPhoto.file) }
+            if let heldPhoto, !source.terms.mayKeepPhotos || withdrawn != nil {
+                try? FileManager.default.removeItem(at: heldPhoto.file)
+            }
             heldPhoto = nil
             photoProduct = nil
         }
         var downloaded = 0
         while let index = queue.first, status == .finished {
+            guard sourceStands() else { break }
             if let stop = state.stopBeforeCall(limit: limit) {
                 status = stop
                 break
@@ -317,6 +337,8 @@ public struct SuggestionIndexPass: Sendable {
                     if heldPhoto == nil { state.photosFailed += 1 }
                 }
                 photoProduct = product.id
+                // The pause and the download take time, in which the source may have gone.
+                guard sourceStands() else { break }
             }
             // Judged already on its text, and its photo is still not to be had: a second judgment would say no more.
             if heldPhoto == nil, isJudged(product) {
@@ -346,6 +368,8 @@ public struct SuggestionIndexPass: Sendable {
                     errorKind: outcome.judgment == nil ? (outcome.errorKind ?? .other) : nil,
                     errorMessage: outcome.judgment == nil ? outcome.errorMessage : nil))
             if let judgment = outcome.judgment {
+                // A judgment of a product whose source went during the call is not kept.
+                guard sourceStands() else { break }
                 try store.appendJudgment(
                     SuggestionJudgmentLine(
                         productID: product.id, judgment: judgment, model: asked.modelName,
@@ -409,7 +433,22 @@ public struct SuggestionIndexPass: Sendable {
             limitReached: state.limitReached, proposed: state.proposed,
             proposedByFallback: state.proposedByFallback, proposedByKeywords: state.proposedByKeywords,
             failed: state.failed, photosFailed: state.photosFailed, remaining: remaining, products: products.count,
-            failureMessages: state.messages)
+            failureMessages: state.messages, withdrawn: withdrawn)
+    }
+
+    /// Why the pass may no longer read or keep its source's data, or `nil` while it may (decision 1593): the source is
+    /// gone from the store, or its effective terms, the owner's tightenings included, allow less than when the pass
+    /// began. Only a catalog's source is asked; the made-up feed is built in and its terms never change.
+    private func withdrawal() -> String? {
+        guard source is PluginSource else { return nil }
+        guard let now = SourceRegistry.loadInstalled(store: store).source(id: source.id)?.terms else {
+            return "The source \(source.id) was removed during the pass, so the pass stopped."
+        }
+        let before = source.terms
+        let lost =
+            (before.mayStoreProducts && !now.mayStoreProducts) || (before.mayKeepPhotos && !now.mayKeepPhotos)
+            || (before.automatedAccess != .none && now.automatedAccess == .none)
+        return lost ? "The terms of \(source.id) became stricter during the pass, so the pass stopped." : nil
     }
 
     /// Downloads a product's photo into `photos/<id>.<ext>` and hashes it; nil when it does not download.

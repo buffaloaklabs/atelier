@@ -382,4 +382,45 @@ struct SuggestionIndexPassTests {
         #expect(summary.proposed == 250)
         #expect(kept.withLock { $0 } >= 200)
     }
+
+    // MARK: A source removed or tightened during a pass (decision 1593)
+
+    @Test(arguments: [true, false]) func aPassStopsWhenItsSourceIsRemovedOrTightened(removed: Bool) async throws {
+        let id = "example-furniture"
+        let store = try SourceRegistryTests.store([
+            "\(id)/2026-12-01.catalog.jsonl": SourceRegistryTests.header(source: id)
+        ])
+        let source = try #require(SourceRegistry.loadInstalled(store: store).source(id: id))
+        let asked = Mutex(0)
+        let judge = StandInProductJudge(promptHash: "hash-1", profileVersions: ["japandi": 1]) { _ in
+            let first = asked.withLock {
+                $0 += 1
+                return $0 == 1
+            }
+            if first {
+                if removed {
+                    _ = try? store.removeSource(id)
+                } else {
+                    let text = SourceRegistryTests.header(source: id)
+                        .replacingOccurrences(of: "\"automatedAccess\":\"feed\"", with: "\"automatedAccess\":\"none\"")
+                    try? Data(text.utf8).write(
+                        to: store.sourceFolder(id).appending(path: "2026-12-01.catalog.jsonl"))
+                }
+            }
+            return ProductJudgingOutcome(judgment: Self.judgment, errorKind: nil)
+        }
+        let transport = StandInTransport([
+            "https://img.example.com/S1.jpg": .body(Data("one".utf8)),
+            "https://img.example.com/S2.jpg": .body(Data("two".utf8)),
+        ])
+        let pass = SuggestionIndexPass(
+            store: store, source: source,
+            records: ["S1", "S2"].map { SuggestionNormalizerTests.record($0, source: id) }, judge: judge,
+            kindProposer: nil, transport: transport, limit: nil, sleep: { _ in })
+        let (summary, _) = try await Self.run(pass)
+        #expect(asked.withLock { $0 } == 1 && transport.requests.count == 1)
+        #expect(summary.status == .interrupted)
+        #expect(try store.judgments().isEmpty)
+        #expect(((try? FileManager.default.contentsOfDirectory(atPath: store.photos.path)) ?? []).isEmpty)
+    }
 }
