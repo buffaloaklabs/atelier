@@ -383,7 +383,8 @@ public enum ConversationText {
         case .yawNotAllowed:
             // No step is named: a profile that allows angled furniture adds its own yaws (`ProfileYaws`).
             return "\(id) cannot turn to that angle here."
-        case .focalPoint: return refused.message
+        case .focalPoint, .aboveCeiling, .supportCycle, .cannotStand, .needsSupport, .notOnSupport:
+            return refused.message
         case .notFinite: return "\(id) cannot take that position or size."
         // A request makes no `ignoreFinding` or `restoreFinding` (decision 1404), so the last three never reach here.
         case .unsupported, .unknownRule, .unknownSubject, .notIgnored: return "That change is not supported yet."
@@ -398,7 +399,8 @@ public enum ConversationText {
     static func subject(of operation: EditOperation) -> String {
         switch operation {
         case .move(let itemID, _), .rotate(let itemID, _), .swap(let itemID, _), .remove(let itemID),
-            .lock(let itemID), .unlock(let itemID), .resize(let itemID, _), .setPiece(let itemID, _):
+            .lock(let itemID), .unlock(let itemID), .resize(let itemID, _), .setPiece(let itemID, _),
+            .stand(let itemID, _, _):
             itemID
         case .add(let item): item.id
         case .place(let item): item.id

@@ -358,6 +358,24 @@ final class USDExporterTests {
         }
     }
 
+    /// A stack of three stands in 3D as it does in the layout, on the phone too, which shows this file (decision 1830).
+    @Test func aStackStandsAtItsElevations() throws {
+        let room = try catalog.room("living-rect")
+        let stood = EditApplier.apply(
+            [.stand(itemID: "side-table-1", on: "coffee-table-1")],
+            to: try catalog.layout(room: "living-rect", variant: "good"), in: try PreparedRoom(room))
+        let layout = try #require(stood.layout)
+        let (_, geometry) = try exported(room, layout)
+        let names = USDNames.primNames(for: layout.items.map(\.id))
+        let bottoms = ["coffee-table-1": 0, "side-table-1": 0.43, "table-lamp-1": 1.03]
+        for (item, name) in zip(layout.items, names) {
+            guard let bottom = bottoms[item.id] else { continue }
+            let bounds = geometry.bounds(under: USDLayer.Path("/Room/Items/\(name)"))
+            #expect(abs(bounds.min.y - bottom) < 0.001, "\(item.id) \(bounds)")
+            #expect(abs(ItemPose(item: item).translation.y - bottom) < 0.001)
+        }
+    }
+
     @Test func exportIsDeterministic() throws {
         let room = try catalog.room("living-l-shaped")
         let layout = try catalog.layout(room: "living-l-shaped", variant: "tv-over-fireplace")

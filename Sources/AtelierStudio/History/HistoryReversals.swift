@@ -63,7 +63,11 @@ extension HistoryStep {
         return original.changes.map(Touched.init).allSatisfy { change in
             guard let change else { return false }
             if touched.contains(change) { return true }
-            if case .item(let id, _) = change { return touched.contains(.item(id, .presence)) }
+            if case .item(let id, let aspect) = change {
+                if touched.contains(.item(id, .presence)) { return true }
+                // Between two pieces of one height, a `stand` taken back is only a move (decision 1830).
+                return aspect == .standing && touched.contains(.item(id, .position))
+            }
             return false
         }
     }
@@ -71,7 +75,7 @@ extension HistoryStep {
 
 /// What a change is a change of, the same for an edit and for the edit that takes it back.
 private enum Touched: Hashable {
-    enum Aspect { case presence, position, yaw, size, lock, piece }
+    enum Aspect { case presence, position, yaw, size, lock, piece, standing }
 
     case item(String, Aspect)
     case style
@@ -85,6 +89,7 @@ private enum Touched: Hashable {
         guard case .edit(let operation) = change else { return nil }
         switch operation {
         case .move(let id, _): self = .item(id, .position)
+        case .stand(let id, _, _): self = .item(id, .standing)
         case .rotate(let id, _): self = .item(id, .yaw)
         case .resize(let id, _): self = .item(id, .size)
         case .lock(let id), .unlock(let id): self = .item(id, .lock)

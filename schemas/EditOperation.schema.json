@@ -1465,6 +1465,30 @@
         "zoneID"
       ],
       "type" : "object"
+    },
+    {
+      "additionalProperties" : false,
+      "properties" : {
+        "itemID" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "position" : {
+          "$ref" : "#/$defs/Vec2"
+        },
+        "supportID" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "type" : {
+          "const" : "stand"
+        }
+      },
+      "required" : [
+        "itemID",
+        "type"
+      ],
+      "type" : "object"
     }
   ]
 }

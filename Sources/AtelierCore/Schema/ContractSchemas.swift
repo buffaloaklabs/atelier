@@ -628,6 +628,10 @@ extension EditOperation: SchemaDescribed {
             .tagged(Tag.ignoreFinding.rawValue, ["ignore": IgnoredFinding.reference]),
             .tagged(Tag.restoreFinding.rawValue, ["finding": FindingIdentity.reference]),
             .tagged(Tag.setZonePurpose.rawValue, ["zoneID": .identifier, "purpose": .cases(of: ZonePurpose.self)]),
+            .tagged(
+                Tag.stand.rawValue,
+                ["itemID": .identifier, "supportID": .identifier, "position": Vec2.reference],
+                optional: ["supportID", "position"]),
         ])
     }
 }

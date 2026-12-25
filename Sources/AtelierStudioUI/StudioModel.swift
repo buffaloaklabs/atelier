@@ -444,6 +444,10 @@
             var checker: LiveChecker
             var listener: Task<Void, Never>
             var preview: Layout?
+            /// The edits that made `preview` of `base`, which the release commits.
+            var operations: [EditOperation] = []
+            /// Whether Option is held: the item stands on the piece under the pointer (decision 1834).
+            var standing = false
             /// The refusal of the last move tried, when it was refused.
             var refusal: RefusedEdit?
             var generation = 0
@@ -746,6 +750,8 @@
         var draggedPieceID: String?
         /// What the canvas shows for the piece dragged over it, at the room point under the pointer.
         var pieceDropHover: PieceDropHover?
+        /// What the drag under way with Option held stands its item on, or why it cannot (decision 1834).
+        var standingHover: StandingHover?
         /// Add to Room's search under way, which the canvas shows with Cancel; `nil` when none is (decision 496).
         var findingRoom: FindingRoom?
         @ObservationIgnored var findRoomTask: Task<PiecePlacing.Found, Never>?

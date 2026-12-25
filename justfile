@@ -232,6 +232,13 @@ mac-app-shots:
         # Several items selected (decision 624): the inspector's summary, and a drag moving two together.
         shot living-rect-multi-select --fixture-house "$house" --room living-rect --layout good --select-items sofa-1,coffee-table-1,armchair-1
         shot living-rect-group-drag --fixture-house "$house" --room living-rect --layout good --select-items armchair-1,side-table-1 --drag armchair-1@3.35,2.5
+        # One piece on another (decisions 1830 to 1838): a stack of three on the plan, the inspector's Stands on row, a drag
+        # and a sidebar piece with Option held, and the stack in 3D.
+        shot living-rect-stack --fixture-house "$house" --room living-rect --layout good --stand side-table-1=coffee-table-1
+        shot living-rect-stack-inspector --fixture-house "$house" --room living-rect --layout good --stand plant-1=coffee-table-1 --select-item plant-1 --show-selected
+        shot living-rect-stack-drag --fixture-house "$house" --room living-rect --layout good --drag plant-1@1.8,3.2 --option-key
+        shot living-rect-stack-hover --fixture-house "$house" --room living-rect --layout good --hover-piece paper-shade-lamp@1.8,3.2 --option-key
+        shot living-rect-stack-3d --fixture-house "$house" --room living-rect --layout good --stand side-table-1=coffee-table-1 --show-3d
         shot living-rect-compare --fixture-house "$house" --room living-rect --layout good --compare-all --rule primaryWalkway
         shot living-l-shaped-style --fixture-house "$house" --room living-l-shaped --layout style-classical-symmetry --reference style-none
         shot living-rect-room-type --fixture-house "$house" --room living-rect --layout good --room-type unspecified

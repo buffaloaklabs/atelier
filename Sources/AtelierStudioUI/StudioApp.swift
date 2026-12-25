@@ -542,6 +542,13 @@
                     await model.apply(.move(itemID: move.itemID, position: move.position))
                 }
             }
+            if !options.stands.isEmpty {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    for stand in options.stands { await model.stand(stand.itemID, on: stand.supportID) }
+                }
+            }
             if options.showIgnored {
                 let previous = pendingEdit
                 pendingEdit = Task {
@@ -565,7 +572,7 @@
             }
             if let drag = options.drag, let item = model.session?.layout.item(drag.itemID) {
                 model.beginDrag(itemID: drag.itemID, at: item.position)
-                model.drag(to: drag.position)
+                model.drag(to: drag.position, standing: options.holdsOption)
                 // Until a live check's scene is drawn, or two seconds pass.
                 pendingEdit = Task {
                     for _ in 0..<200 where model.dragScene == nil {
@@ -687,7 +694,7 @@
                 let previous = pendingEdit
                 pendingEdit = Task {
                     await previous?.value
-                    await model.dropPiece(drop.pieceID, at: drop.position)
+                    await model.dropPiece(drop.pieceID, at: drop.position, standing: options.holdsOption)
                     await model.waitForPlacements()
                 }
             }
@@ -696,7 +703,7 @@
                 pendingEdit = Task {
                     await previous?.value
                     model.beginPieceDrag(hover.pieceID)
-                    model.pieceHovered(at: hover.position)
+                    model.pieceHovered(at: hover.position, standing: options.holdsOption)
                 }
             }
             if let pieceID = options.addToRoom {

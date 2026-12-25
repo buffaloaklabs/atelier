@@ -224,6 +224,14 @@
             .contextMenu {
                 Button("Add to Room") { Task { await model.addPieceToRoom(piece.id) } }
                     .disabled(!model.canPlacePiece)
+                // What Option does as the piece is dragged onto the plan (decision 1835).
+                let supports = model.standingChoices(forPiece: piece.id)
+                Menu("Add on Top of") {
+                    ForEach(supports, id: \.self) { id in
+                        Button(id) { Task { await model.standPiece(piece.id, on: id) } }
+                    }
+                }
+                .disabled(supports.isEmpty)
                 Button("Edit Piece…") { model.openPiece(piece.id) }
                 Divider()
                 Button("Delete Piece…", role: .destructive) { model.requestPieceDeletion(piece.id) }

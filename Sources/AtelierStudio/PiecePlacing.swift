@@ -23,6 +23,8 @@ public enum PiecePlacing {
         case noSupport(FurnitureKind)
         /// The piece's size is not a finite, positive size.
         case badSize(pieceID: String)
+        /// The piece cannot stand where Option asks; why, in words (decision 1835).
+        case cannotStand(String)
 
         public var description: String {
             switch self {
@@ -35,6 +37,7 @@ public enum PiecePlacing {
                     of: "Click on", with: "Drop it on")
             case .badSize(let pieceID):
                 "\(pieceID) has no usable size. Open the piece and give it one."
+            case .cannotStand(let reason): reason
             }
         }
     }
@@ -44,6 +47,8 @@ public enum PiecePlacing {
     public enum Preview: Sendable, Equatable {
         case target(itemID: String, footprint: [Vec2])
         case newItem(footprint: [Vec2])
+        /// A new item standing on `supportID`: that piece's footprint and the new item's.
+        case standing(supportID: String, support: [Vec2], footprint: [Vec2])
         case refused(String)
     }
 
@@ -100,7 +105,19 @@ public enum PiecePlacing {
     }
 
     /// What the canvas draws for a drop of `piece` at `point`: cheap, with no rule run, so it can follow the pointer.
-    public static func preview(_ piece: Piece, at point: Vec2, in layout: Layout, room: PreparedRoom) -> Preview {
+    /// With `standing`, Option held, a drop over a piece stands a new item on it.
+    public static func preview(
+        _ piece: Piece, at point: Vec2, standing: Bool = false, in layout: Layout, room: PreparedRoom
+    ) -> Preview {
+        if standing, let stood = self.standing(piece, at: point, in: layout, room: room) {
+            switch stood {
+            case .failure(let refusal): return .refused(refusal.description)
+            case .success(let (item, supportID)):
+                return .standing(
+                    supportID: supportID, support: layout.item(supportID)?.footprint.corners ?? [],
+                    footprint: item.footprint.corners)
+            }
+        }
         switch drop(piece, at: point, in: layout, room: room) {
         case .failure(let refusal):
             return .refused(refusal.description)
@@ -109,6 +126,72 @@ public enum PiecePlacing {
         case .success(.place(let item)):
             return .newItem(footprint: item.footprint.corners)
         }
+    }
+
+    // MARK: Standing a new item on a piece (decision 1835)
+
+    /// Whether a new item of `kind` can stand on a piece: one that goes on the floor, a lamp or a TV.
+    public static func canStand(_ kind: FurnitureKind) -> Bool {
+        kind != .rug && (Stacking.needsSupport.contains(kind) || !ItemFactory.mountedKinds.contains(kind))
+    }
+
+    /// The new item a drop of `piece` with Option held stands on the piece under `point`, and that piece; `nil` when
+    /// nothing is under it, or the kind stands on nothing, and the drop is an ordinary one.
+    public static func standing(_ piece: Piece, at point: Vec2, in layout: Layout, room: PreparedRoom)
+        -> Result<(item: PlacedItem, supportID: String), Refusal>?
+    {
+        guard canStand(piece.kind) else { return nil }
+        guard hasUsableSize(piece) else { return .failure(.badSize(pieceID: piece.id)) }
+        let item = template(piece, at: point, in: layout)
+        switch Stacking.target(at: point, for: item, centeredAt: point, among: layout.items) {
+        case .nothingUnder: return nil
+        case .unsuitable(let reason): return .failure(.cannotStand(reason))
+        case .support(let id):
+            return standing(piece, on: id, at: point, in: layout, room: room).map { (item: $0, supportID: id) }
+        }
+    }
+
+    /// The new item of `piece` standing on `supportID` at `point`, or at the support's center with `nil` or when the
+    /// point is not over it, turned as the support is, to the nearest yaw the room allows; judged by `EditApplier`'s
+    /// `stand`, so a locked support and the ceiling refuse it as they refuse an item.
+    public static func standing(
+        _ piece: Piece, on supportID: String, at point: Vec2? = nil, in layout: Layout, room: PreparedRoom
+    ) -> Result<PlacedItem, Refusal> {
+        guard hasUsableSize(piece) else { return .failure(.badSize(pieceID: piece.id)) }
+        guard canStand(piece.kind) else {
+            return .failure(.cannotStand("\(piece.name) stands on nothing."))
+        }
+        guard let support = layout.item(supportID) else {
+            return .failure(.cannotStand("\(supportID) is no longer in the layout."))
+        }
+        let position = Stacking.landing(at: point ?? support.position, on: support)
+        var item = template(piece, at: position, in: layout)
+        let region = ItemFactory.region(at: position, in: room.room)
+        item.yawDegrees = RoomDirections(region).nearest(to: support.yawDegrees).yaw
+        let result = EditApplier.apply(
+            [.place(item: item), .stand(itemID: item.id, on: supportID)], to: layout, in: room, placesInClosets: true)
+        if let refusal = result.refused.first { return .failure(.cannotStand(refusal.message)) }
+        guard let stood = result.layout?.item(item.id) else {
+            return .failure(.cannotStand("\(piece.name) can't stand on \(supportID)."))
+        }
+        return .success(stood)
+    }
+
+    /// The pieces a new item of `piece` could stand on, each at its center, in layout order: for the row's menu. A
+    /// locked one, or one too near the ceiling, says so when chosen.
+    public static func standingChoices(for piece: Piece, in layout: Layout) -> [String] {
+        guard canStand(piece.kind), hasUsableSize(piece) else { return [] }
+        return layout.items.filter { support in
+            Stacking.isOffered(support, to: template(piece, at: support.position, in: layout), at: support.position)
+        }.map(\.id)
+    }
+
+    /// A new item of `piece` on the floor at `point`.
+    private static func template(_ piece: Piece, at point: Vec2, in layout: Layout) -> PlacedItem {
+        var item = ItemFactory.item(kind: piece.kind, at: point, in: layout)
+        item.size = piece.size
+        item.pieceID = piece.id
+        return item
     }
 
     // MARK: Add to Room

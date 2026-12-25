@@ -83,6 +83,16 @@
             return "\(measurement.name) \(FindingText.value(measurement))"
         }
 
+        /// What the selected item stands on: "dresser-1", "Floor", or "Nothing" for one that floats.
+        static func standsOn(_ menu: StudioModel.StandingMenu) -> String {
+            menu.isOnFloor ? "Floor" : menu.supportID ?? "Nothing"
+        }
+
+        /// "4′ 2″ high": how high a stacked item's top is above the floor.
+        static func topHeight(_ item: PlacedItem) -> String {
+            "\(Length.feetAndInches(Stacking.top(of: item))) high"
+        }
+
         /// "7′ 0″ × 3′ 0″ × 2′ 8″": width, depth and height.
         static func size(_ size: ItemSize) -> String {
             [size.width, size.depth, size.height].map(Length.feetAndInches).joined(separator: " × ")

@@ -734,6 +734,7 @@
                             Text(place)
                         }
                     }
+                    StandsOnRows(model: model, item: item)
                     GridRow {
                         Text("Yaw").foregroundStyle(.secondary)
                         HStack(spacing: 4) {

@@ -119,6 +119,12 @@
         /// `--drag <item>@<x>,<z>`: grab an item and hold it at a room point without letting go, so a screenshot shows
         /// the window mid-drag, with the live check's plan and banner.
         var drag: Move?
+        /// `--stand <item>=<support>` or `<item>=floor`: stand an item on another, or on the floor, at launch, as the
+        /// inspector's Stands on menu would; repeatable, in order (decision 1838).
+        var stands: [Stand] = []
+        /// `--option-key`: with `--drag`, `--hover-piece` or `--drop-piece`, as if Option were held, so the item stands on
+        /// the piece under the point (decision 1838).
+        var holdsOption = false
         /// `--set-piece <item>=<piece-id>`: put a catalog piece on an item at launch, as Use in the picker would.
         var setPiece: PieceChoice?
         /// `--piece-picker <item>`: select the item and open the piece picker; `--screenshot` waits for its checks.
@@ -440,6 +446,20 @@
                 let direction = ["in": DoorSwing.Direction.inward, "out": .outward][parts[2]]
             else { return nil }
             return DoorSwing(style: .hinged, hinge: DoorText.hinge(for: hand), direction: direction)
+        }
+
+        struct Stand: Sendable, Equatable {
+            var itemID: String
+            /// `nil` for the floor.
+            var supportID: String?
+
+            /// `basket-1=dresser-1`, `basket-1=floor`.
+            init?(_ text: String) {
+                let parts = text.split(separator: "=", omittingEmptySubsequences: false).map(String.init)
+                guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+                itemID = parts[0]
+                supportID = parts[1] == "floor" ? nil : parts[1]
+            }
         }
 
         struct PieceChoice: Sendable, Equatable {
@@ -1230,6 +1250,11 @@
                     let text = try value(for: argument)
                     guard let drag = Move(text) else { throw .invalidValue(argument, text) }
                     options.drag = drag
+                case "--stand":
+                    let text = try value(for: argument)
+                    guard let stand = Stand(text) else { throw .invalidValue(argument, text) }
+                    options.stands.append(stand)
+                case "--option-key": options.holdsOption = true
                 case _ where argument.hasPrefix("-NS") || argument.hasPrefix("-Apple"):
                     _ = remaining.popFirst()
                 default:
@@ -1250,6 +1275,15 @@
                 if options.selectItem != nil { throw .conflicting("--select-item", "--select-items") }
                 if options.layout == nil { throw .conflicting("--select-items", "without --layout") }
                 if options.compareAll { throw .conflicting("--select-items", "--compare-all") }
+            }
+            if options.holdsOption, options.drag == nil, options.hoverPiece == nil, options.dropPiece == nil {
+                throw .conflicting("--option-key", "without --drag, --hover-piece or --drop-piece")
+            }
+            if !options.stands.isEmpty {
+                if options.layout == nil { throw .conflicting("--stand", "without --layout") }
+                // A drag begins at once, before the edits land.
+                if options.drag != nil { throw .conflicting("--stand", "--drag") }
+                if options.compareAll { throw .conflicting("--stand", "--compare-all") }
             }
             try options.checkIgnoreOptions()
             try options.checkImportOptions()

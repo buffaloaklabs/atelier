@@ -63,7 +63,8 @@ struct ItemSelectionTests {
     @Test func operationsMoveEachByTheOffset() throws {
         let layout = try good()
         let offset = Vec2(x: 0.1, z: -0.2)
-        let operations = GroupMove.operations(moving: ["sofa-1", "plant-1", "missing-1"], by: offset, in: layout)
+        let operations = GroupMove.operations(
+            moving: ["sofa-1", "plant-1", "missing-1"], by: offset, in: layout, tolerance: tolerance)
         #expect(
             operations == [
                 .move(itemID: "sofa-1", position: try #require(layout.item("sofa-1")).position + offset),
@@ -78,7 +79,7 @@ struct ItemSelectionTests {
         let movers = GroupMove.movers(
             of: ["side-table-1", "table-lamp-1", "armchair-1"], in: layout, tolerance: tolerance)
         let result = EditApplier.apply(
-            GroupMove.operations(moving: movers, by: offset, in: layout), to: layout, in: room)
+            GroupMove.operations(moving: movers, by: offset, in: layout, tolerance: tolerance), to: layout, in: room)
         #expect(result.refused.isEmpty)
         let moved = try #require(result.layout)
         for id in ["side-table-1", "table-lamp-1", "armchair-1"] {
