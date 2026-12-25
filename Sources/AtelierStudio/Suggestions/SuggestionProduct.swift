@@ -305,6 +305,12 @@ public struct SuggestionJudgmentLine: Codable, Sendable, Equatable {
         self.date = date
     }
 
+    /// The profiles the judge was asked about and gave no verdict for, by ID: only ever the personal profile, whose
+    /// missing verdict alone does not refuse an answer (decision 1594).
+    public var unjudgedProfiles: [String] {
+        profileVersions.keys.filter { judgment.verdicts[$0] == nil }.sorted()
+    }
+
     /// The name of the made-up model, `stand-in` (decision 934): its judgments are never a real model's.
     public static let standInModel = "stand-in"
 

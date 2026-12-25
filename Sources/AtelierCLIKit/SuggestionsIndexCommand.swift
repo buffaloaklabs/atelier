@@ -446,6 +446,14 @@ extension SuggestionsCommand {
             console.output(
                 "Judged under prompt version \(promptVersion): \(current) of \(furniture.count); \(stale) under "
                     + "another prompt or profile version; \(furniture.count - current - stale) not yet.")
+            // The judgments kept without a verdict for the personal profile (decision 1594).
+            let noPersonal = furniture.filter {
+                guard let line = judgments[$0.id], line.promptHash == hash else { return false }
+                return !line.unjudgedProfiles.isEmpty
+            }.count
+            if noPersonal > 0 {
+                console.output("  Without a verdict for your personal profile: \(noPersonal).")
+            }
             // Which model made each current judgment, a fallback judge's included (decision 1180).
             var currentByModel: [String: Int] = [:]
             for product in furniture {
