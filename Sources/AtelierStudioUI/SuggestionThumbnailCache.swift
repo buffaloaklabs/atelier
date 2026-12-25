@@ -13,6 +13,8 @@
         fileprivate(set) var image: CGImage?
         /// The last load ended without an image and nothing more is asked for; the larger photo says so.
         fileprivate(set) var hasFailed = false
+        /// A screenshot launch asks for the photo opened larger (`--suggest-photo`), before or after its row shows.
+        var opensLarger = false
     }
 
     /// Suggest…'s thumbnails for the session (decisions 1012, 1013, 1016, 1017 and 1021), held in memory only: no file,
@@ -57,8 +59,6 @@
         let pixelSize: Int
         /// The larger photos' cache; `nil` in that cache itself.
         let enlarged: SuggestionThumbnailCache?
-        /// The photo a screenshot launch opens larger as soon as its row shows (`--suggest-photo`).
-        var opensLarger: SuggestionThumbnailRequest?
         private var images: [SuggestionThumbnailRequest: CGImage] = [:]
         private var slots: [SuggestionThumbnailRequest: SuggestionThumbnailSlot] = [:]
         private var loader: (any SuggestionThumbnailLoading)?
@@ -195,7 +195,6 @@
             loader = nil
             // The rows' views go with the sheet; the images stay, and a new slot starts from them.
             slots = [:]
-            opensLarger = nil
             if let enlarged {
                 enlarged.cancelAll()
             } else {

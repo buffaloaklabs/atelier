@@ -413,9 +413,10 @@
 
         /// The first suggested product's photo opened larger, for `--suggest-photo`.
         func openFirstSuggestedPhoto() {
-            guard let state = suggestionSheet else { return }
-            suggestionThumbnails.opensLarger =
-                state.candidates.lazy.compactMap { state.thumbnails[$0.product.id] }.first
+            guard let state = suggestionSheet,
+                let request = state.candidates.lazy.compactMap({ state.thumbnails[$0.product.id] }).first
+            else { return }
+            suggestionThumbnails.slot(for: request).opensLarger = true
         }
 
         /// The saved rows' thumbnails let go of their loader once no saved row is left; their images stay in memory for
