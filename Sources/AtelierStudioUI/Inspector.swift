@@ -590,9 +590,10 @@
         @Bindable var model: StudioModel
         @Environment(\.studioColors) private var colors
         let item: PlacedItem
-        @State private var width = ""
-        @State private var depth = ""
-        @State private var height = ""
+        /// The size fields' texts and which item a typed one is for (`SizeFieldEntry`; decision 1644).
+        @State private var size = SizeFieldEntry()
+        /// The layout the size or yaw being typed is for: another one opened may hold an item of the same ID.
+        @State private var typedIn: StudioModel.CommitTarget?
         @State private var yaw = ""
         /// Which item the typed yaw is for (`YawFieldEntry`), so leaving a field showing a rounded yaw ("22.5" for
         /// 22.53°) commits nothing, typing "22.5" over it does, and the yaw never lands on an item clicked meanwhile.
@@ -613,22 +614,36 @@
                 }
             }
             .onAppear(perform: fill)
-            .onChange(of: item.size) { fill() }
+            .onChange(of: item.size) { size.fill(item.size) }
             .onChange(of: item.id) {
-                // A yaw typed for the item selected before lands on it, before the field shows the new item's.
+                // A size or yaw typed for the item selected before lands on it, before the fields show the new item's.
+                submitSize()
                 submitYaw()
                 fill()
             }
-            .onChange(of: yaw) { yawEntry.edited(yaw, item: item.id) }
+            // Another layout opened: what was typed lands in the one it was typed in, before the fields show this one's.
+            .onChange(of: model.activeTarget) {
+                submitSize()
+                submitYaw()
+                fill()
+            }
+            .onChange(of: yaw) {
+                noteLayout()
+                yawEntry.edited(yaw, item: item.id)
+            }
             .onChange(of: item.yawDegrees) { fillYaw() }
             // While a size or yaw field has focus, the Edit menu's Undo and Redo go to its text (decision 259).
             .onChange(of: focusedField) { old, new in
                 model.isEditingText = new != nil
                 if old == Self.yawFieldID, new != Self.yawFieldID { submitYaw() }
+                if let left = SizeFieldEntry.Dimension.allCases.first(where: { Self.label($0) == old }), new != old {
+                    submitSize([left])
+                }
             }
             .onDisappear {
                 model.isEditingText = false
-                // Clicking empty floor clears the selection: a yaw typed still lands.
+                // Clicking empty floor clears the selection: a size or yaw typed still lands.
+                submitSize()
                 submitYaw()
             }
         }
@@ -650,11 +665,11 @@
                     GridRow {
                         Text("Size").foregroundStyle(.secondary)
                         HStack(spacing: 4) {
-                            field($width, "Width")
+                            field(.width)
                             Text("×").foregroundStyle(.secondary)
-                            field($depth, "Depth")
+                            field(.depth)
                             Text("×").foregroundStyle(.secondary)
-                            field($height, "Height")
+                            field(.height)
                         }
                     }
                     GridRow {
@@ -710,22 +725,44 @@
             }
         }
 
-        private func field(_ text: Binding<String>, _ label: String) -> some View {
-            TextField(label, text: text)
+        private static func label(_ dimension: SizeFieldEntry.Dimension) -> String {
+            switch dimension {
+            case .width: "Width"
+            case .depth: "Depth"
+            case .height: "Height"
+            }
+        }
+
+        private func field(_ dimension: SizeFieldEntry.Dimension) -> some View {
+            let label = Self.label(dimension)
+            let text = Binding(
+                get: { size.text(dimension) },
+                set: { typed in
+                    noteLayout()
+                    size.edited(dimension, typed, item: item.id)
+                })
+            return TextField(label, text: text)
                 .textFieldStyle(.roundedBorder)
                 .controlSize(.small)
                 .monospacedDigit()
                 .frame(minWidth: 52)
                 .focused($focusedField, equals: label)
-                .onSubmit(submit)
+                .onSubmit { submitSize() }
+                .disabled(item.locked)
                 .help("\(label) in feet and inches, such as 6′ 6″")
         }
 
         private func fill() {
-            width = Length.feetAndInches(item.size.width)
-            depth = Length.feetAndInches(item.size.depth)
-            height = Length.feetAndInches(item.size.height)
+            size.fill(item.size)
             fillYaw()
+        }
+
+        /// Remembers the layout typing began in, while nothing typed waits to be sent.
+        private func noteLayout() {
+            guard yawEntry.typedFor == nil, !SizeFieldEntry.Dimension.allCases.contains(where: size.isTyped) else {
+                return
+            }
+            typedIn = model.activeTarget
         }
 
         private static let yawFieldID = "Yaw"
@@ -747,26 +784,30 @@
         private func submitYaw() {
             guard let submission = yawEntry.take(yaw) else { return }
             let (id, text) = (submission.itemID, submission.text)
+            let target = typedIn
             Task {
-                await model.setYaw(text, forItem: id)
+                await model.setYaw(text, forItem: id, in: target)
                 if model.selectedItemID == id, let current = model.session?.layout.item(id)?.yawDegrees {
                     show(current)
                 }
             }
         }
 
-        /// Sends the fields that changed; a field left as shown keeps that dimension exactly.
-        private func submit() {
-            let shown = (
-                Length.feetAndInches(item.size.width), Length.feetAndInches(item.size.depth),
-                Length.feetAndInches(item.size.height)
-            )
-            let changed = (
-                width == shown.0 ? nil : width, depth == shown.1 ? nil : depth, height == shown.2 ? nil : height
-            )
+        /// Sends the sizes typed in `dimensions` since the fields were filled to the item they were typed for, never the
+        /// one selected by then, once. The fields then show that item's size as it stands, if it is still selected, so
+        /// text that is not a length, or a refused edit, puts it back.
+        private func submitSize(_ dimensions: [SizeFieldEntry.Dimension] = SizeFieldEntry.Dimension.allCases) {
+            guard let typed = size.take(dimensions) else {
+                size.fill(item.size)
+                return
+            }
+            let target = typedIn
             Task {
-                await model.resizeSelected(width: changed.0, depth: changed.1, height: changed.2)
-                fill()
+                await model.resize(
+                    typed.itemID, width: typed.width, depth: typed.depth, height: typed.height, in: target)
+                if model.selectedItemID == typed.itemID, let current = model.session?.layout.item(typed.itemID)?.size {
+                    size.fill(current)
+                }
             }
         }
 

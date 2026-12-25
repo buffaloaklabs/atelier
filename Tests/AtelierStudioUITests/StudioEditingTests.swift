@@ -170,6 +170,29 @@
             #expect(model.notice?.message.contains("wide") == true)
         }
 
+        /// A size typed for one item lands on it after another is selected, and in the layout it was typed in after
+        /// another is opened (decision 1644).
+        @Test func aSizeLandsOnTheItemAndLayoutItWasTypedFor() async throws {
+            let model = try await openLivingRect()
+            model.selectedItemID = "armchair-1"
+            let chair = try #require(model.session?.layout.item("armchair-1"))
+            await model.resize("sofa-1", width: "6' 6\"", depth: nil, height: nil)
+            #expect(model.session?.layout.item("sofa-1").map { abs($0.size.width - 1.9812) < 1e-9 } == true)
+            #expect(model.session?.layout.item("armchair-1") == chair)
+
+            let typedIn = try #require(model.activeTarget)
+            model.selectVariant("no-lamps")
+            let other = try #require(model.session?.layout)
+            #expect(other.item("sofa-1") != nil)
+            await model.resize("sofa-1", width: "6'", depth: nil, height: nil, in: typedIn)
+            await model.setYaw("45", forItem: "armchair-1", in: typedIn)
+            #expect(model.session?.layout == other)
+            let good = try house.store(forRoom: "living-rect").layout(variant: "good")
+            #expect(good.item("sofa-1").map { abs($0.size.width - 1.8288) < 1e-9 } == true)
+            #expect(good.item("armchair-1")?.yawDegrees == 45)
+            #expect(try house.store(forRoom: "living-rect").layout(variant: "no-lamps") == other)
+        }
+
         @Test func addPlacesAFloorItemAtTheCenter() async throws {
             let model = try await openLivingRect()
             let centroid = try #require(model.session?.room.room.outlinePolygon.centroid)

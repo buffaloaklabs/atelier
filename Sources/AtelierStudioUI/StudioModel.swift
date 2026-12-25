@@ -1906,8 +1906,10 @@
         /// every commit queued before it, so quick nudges and turns each start where the last one left the item; `nil`
         /// from `make` changes nothing.
         @discardableResult
-        func apply(computing make: @escaping @Sendable (EditSession) -> EditOperation?) async -> EditOutcome? {
-            await commit { session throws(EditSessionError) in
+        func apply(
+            computing make: @escaping @Sendable (EditSession) -> EditOperation?, to target: CommitTarget? = nil
+        ) async -> EditOutcome? {
+            await commit(to: target) { session throws(EditSessionError) in
                 guard let operation = make(session) else { return nil }
                 return try session.apply(operation)
             }
