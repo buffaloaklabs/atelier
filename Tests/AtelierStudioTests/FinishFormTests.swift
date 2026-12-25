@@ -86,9 +86,9 @@ struct FinishFormTests {
         #expect(made.source == .lab && made.name == "White oak" && made.color == imported.color)
     }
 
-    /// A designer's finish stays its suggestion while its color and image are the ones it suggested, since they were
-    /// never measured, and another color or image makes it the person's (decision 1271).
-    @Test func aDesignerFinishIsThePersonsOnceItsColorOrImageChanges() throws {
+    /// A designer's finish stays its suggestion while its color is the one it suggested, since that was never measured,
+    /// and another color makes it the person's (decision 1271, amended by 1545).
+    @Test func aDesignerFinishIsThePersonsOnceItsColorChanges() throws {
         let suggested = SurfaceFinish(
             kind: .paint, color: LabColor(srgbHex: "#2F4A3C"), name: "Deep sage", source: .designer)
         #expect(try FinishForm(suggested).finish().get() == suggested)
@@ -125,7 +125,7 @@ struct FinishFormTests {
                 $0.a = ""
                 $0.b = ""
             } == .lab)
-        #expect(try source { $0.image = Self.image } == .lab)
+        #expect(try source { $0.image = Self.image } == .designer)
         // The same color typed as hex is the person's entry.
         let retyped: (inout FinishForm) -> Void = {
             $0.entry = .hex
@@ -144,6 +144,24 @@ struct FinishFormTests {
                 $0.l = "30"
                 $0.l = l
             } == .designer)
+    }
+
+    /// An image laid over a suggested color measures nothing, so the color is still the designer's with it, and once it
+    /// is taken off again after a save (decision 1545).
+    @Test func anImageAddedAndRemovedLeavesTheDesignersMark() throws {
+        let suggested = SurfaceFinish(kind: .paint, color: LabColor(srgbHex: "#2F4A3C"), source: .designer)
+        var form = FinishForm(suggested)
+        form.image = Self.image
+        let saved = try form.finish().get()
+        #expect(saved.source == .designer && saved.image == Self.image)
+        var reopened = FinishForm(saved)
+        #expect(FinishText.labNote(for: reopened) == FinishText.designerNote)
+        reopened.image = nil
+        #expect(try reopened.finish().get() == suggested)
+        // With no color there is nothing suggested left but the kind, so the image is the person's finish.
+        var plain = FinishForm(SurfaceFinish(kind: .wood, source: .designer))
+        plain.image = Self.image
+        #expect(try plain.finish().get().source == .image)
     }
 
     @Test func aFormOpenedOverAFinishGivesItBack() throws {
