@@ -949,7 +949,9 @@ struct RepairSession {
         var keepsRegions: (@Sendable (Layout) -> Bool)? = nil
 
         /// Whether `candidate` clears `target`, adds no hard failure, takes no soft finding from above 0 in the input
-        /// to 0, makes no finding the input ignores worse, and keeps the soft score at the floor.
+        /// to 0, makes no finding the input ignores worse, and keeps the soft score at the floor. A finding still
+        /// ignored in the candidate may reach 0: it is out of the score, and the check for a worse one says how far it
+        /// may drift (decisions 1409 and 1661).
         ///
         /// With `screen`, a candidate that adds a failure of a geometric hard rule is set aside before the route
         /// searches run: the full evaluation would turn it down too, since each rule's findings do not depend on the
@@ -982,7 +984,8 @@ struct RepairSession {
                 // A move may not zero a soft finding the input passed, whatever it names, however much margin the
                 // floor leaves: a coffee table pushed flush against its sofa clears a walkway and costs all the
                 // legroom, and an ottoman moved onto a bookshelf's front costs the shelf its front.
-                for now in RepairSession.softFindings(in: scores) where now.score <= 1e-9 {
+                for now in RepairSession.softFindings(in: scores)
+                where now.score <= 1e-9 && now.finding.status != .ignored {
                     guard let then = RepairSession.counterpart(of: now.finding, in: passingFindings) else { continue }
                     return .zeroes(RepairSession.loss(now.finding, from: then, to: now.score).description)
                 }
