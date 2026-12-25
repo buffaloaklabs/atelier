@@ -263,6 +263,13 @@ public struct PluginStore: Sendable {
         return found
     }
 
+    /// The name the installed copy of `id` gives itself, to show a person; `nil` when it cannot be read. The copy is not
+    /// verified, so nothing but words may come from it.
+    func name(of id: String) -> String? {
+        guard CatalogHeader.isValidSource(id) else { return nil }
+        return try? manifest(in: folder(id)).name
+    }
+
     /// The plugin `id`, after recomputing its tree hash against what the owner accepted. Throws `notInstalled`,
     /// `untrusted` (no record) or `changedSinceTrusted` (any byte, name or file differs, `plugin.json` included).
     public func verify(_ id: String) throws(PluginInstallError) -> InstalledPlugin {

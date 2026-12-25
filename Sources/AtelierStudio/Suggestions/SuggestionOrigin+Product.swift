@@ -48,12 +48,12 @@ extension SuggestionOrigin {
         return proposal.width == nil && proposal.depth == nil && proposal.height == nil ? nil : proposal
     }
 
-    /// What the piece sheet says of the origin: "From example-furniture, terms 2026-12-01, fetched Dec 15", then the
-    /// source's credit when it is still installed, else that the source is no longer installed.
+    /// What the piece sheet says of the origin: "From Example Furniture, terms 2026-12-01, fetched Dec 15", then the
+    /// source's credit when it is still installed, else its ID and that it is no longer installed.
     public static func words(
         _ origin: SuggestionOrigin, registry: SourceRegistry, timeZone: TimeZone = .current
     ) -> String {
-        var parts = ["From \(origin.source)"]
+        var parts = ["From \(registry.name(of: origin.source))"]
         if let version = origin.termsVersion { parts.append("terms \(version)") }
         if let fetched = origin.fetchedAt {
             parts.append("fetched \(SuggestionText.dayWords(fetched, timeZone: timeZone))")

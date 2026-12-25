@@ -26,10 +26,7 @@
                 HStack {
                     Text(
                         SuggestionSheetText.footer(
-                            sources: (state.candidates + state.sizeUnknown).flatMap {
-                                $0.product.sources.map(\.source)
-                            },
-                            credits: state.footerCredits, uncredited: state.uncredited)
+                            sources: state.sourceNames, credits: state.footerCredits, uncredited: state.uncredited)
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)

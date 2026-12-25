@@ -40,6 +40,8 @@
             /// The credits of the whole list, each once, for the footer.
             var footerCredits: [String] = []
             var uncredited: [String] = []
+            /// The names of every source that lists one of the products.
+            var sourceNames: [String] = []
             /// The products shown as expired, by ID: every entry the studio shows has expired.
             var expired: Set<String> = []
             /// The thumbnail each product may load, by product ID; a product without one shows the placeholder
@@ -72,6 +74,7 @@
         struct SuggestionAnnotations: Sendable {
             var credits: [String: [String]] = [:]
             var footerCredits: [String] = []
+            var sourceNames: [String] = []
             /// The sources of rows that carry no credit, for a footer that does not let a credit cover them.
             var uncredited: [String] = []
             /// The products shown as expired.
@@ -190,6 +193,7 @@
                         }
                         annotations.footerCredits = SuggestionAttribution.footerCredits(
                             for: shown, registry: registry, now: now, includeExpired: query.showExpired)
+                        annotations.sourceNames = SuggestionAttribution.sourceNames(of: shown, registry: registry)
                         annotations.uncredited = SuggestionAttribution.uncreditedSources(in: shown, registry: registry)
                         annotations.expired = Set(
                             shown.filter { SuggestionAttribution.isExpired($0, now: now, registry: registry) }
@@ -239,6 +243,7 @@
                 state.credits = annotations.credits
                 state.footerCredits = annotations.footerCredits
                 state.uncredited = annotations.uncredited
+                state.sourceNames = annotations.sourceNames
                 state.expired = annotations.expired
                 state.now = annotations.now
                 state.pageSizesProblem = annotations.pageSizesProblem

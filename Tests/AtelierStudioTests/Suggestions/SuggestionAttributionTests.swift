@@ -41,7 +41,23 @@ struct SuggestionAttributionTests {
         #expect(
             SuggestionAttribution.uncreditedSources(
                 in: [product(["example-furniture"]), product(["example-lamps"]), product(["made-up"])],
-                registry: registry) == ["example-furniture", "made-up"])
+                registry: registry) == ["example-furniture", "a made-up feed"])
+    }
+
+    /// The footer calls an installed plugin's source by the plugin's name, and one with no known name by its ID.
+    @Test func aSourceIsNamedAsItsPluginNamesItself() throws {
+        var registry = try registry()
+        registry.names = ["example-furniture": "Example Furniture"]
+        let product = SourceExpiryTests.product(
+            "p",
+            sources: ["example-furniture", "unregistered", "made-up"].map {
+                SourceExpiryTests.ref($0, "1", expiresAt: nil)
+            })
+        #expect(
+            SuggestionAttribution.uncreditedSources(in: [product], registry: registry) == ["Example Furniture"])
+        #expect(
+            SuggestionAttribution.sourceNames(of: [product, product], registry: registry)
+                == ["Example Furniture", "a made-up feed", "unregistered"])
     }
 
     @Test func aProductIsExpiredOnlyByTheEntriesTheStudioWouldShow() throws {
@@ -107,7 +123,7 @@ struct SuggestionAttributionTests {
 
     @Test func theFooterCreditsTheSourceInItsOwnWordsAndNeverCoversAnUncreditedRow() {
         #expect(
-            SuggestionSheetText.footer(sources: ["made-up"])
+            SuggestionSheetText.footer(sources: ["a made-up feed"])
                 == "Products from a made-up feed. Prices as last seen; check the page.")
         #expect(
             SuggestionSheetText.footer(
@@ -115,7 +131,8 @@ struct SuggestionAttributionTests {
                 == "Products from Example Co. Lamps by Example. Prices as last seen; check the page.")
         #expect(
             SuggestionSheetText.footer(
-                sources: ["example-credit", "made-up"], credits: ["Products from Example Co."], uncredited: ["made-up"])
+                sources: ["example-credit", "a made-up feed"], credits: ["Products from Example Co."],
+                uncredited: ["a made-up feed"])
                 == "Products from Example Co. Other products are from a made-up feed. "
                 + "Prices as last seen; check the page.")
     }

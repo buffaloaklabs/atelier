@@ -42,6 +42,10 @@ struct CatalogIndexerTests {
         let entry = try #require(sofa.sources.first)
         #expect(entry.fetchedAt == Self.ran && entry.expiresAt == Self.ran.addingTimeInterval(30 * 86_400))
         #expect(try store.judgments().isEmpty)
+        // The source goes by the name its plugin gives itself.
+        let registry = SourceRegistry.loadInstalled(store: store)
+        #expect(registry.names == ["example-lamps": "Example Lamps"])
+        #expect(SuggestionAttribution.sourceNames(of: products, registry: registry) == ["Example Lamps"])
         // Run again: nothing duplicates.
         _ = try CatalogIndexer.index(
             "example-lamps", store: store, registry: SourceRegistry.loadInstalled(store: store), now: Self.ran)

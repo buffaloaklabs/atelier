@@ -487,7 +487,7 @@
                 shown.filter { SuggestionAttribution.isExpired($0, now: now, registry: registry) }.map(\.id))
             if !shown.isEmpty {
                 build.footer = SuggestionSheetText.footer(
-                    sources: shown.flatMap { $0.sources.map(\.source) },
+                    sources: SuggestionAttribution.sourceNames(of: shown, registry: registry),
                     credits: SuggestionAttribution.footerCredits(
                         for: shown, registry: registry, now: now, includeExpired: true),
                     uncredited: SuggestionAttribution.uncreditedSources(in: shown, registry: registry))

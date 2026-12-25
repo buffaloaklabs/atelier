@@ -207,7 +207,7 @@
             #expect(stored.suggestedFrom == origin)
             #expect(model.savedSuggestions.first?.source == "example-lamps")
             #expect(model.suggestionCredit(forSource: "example-lamps") == "Products from Example Lamps")
-            #expect(model.suggestionOriginWords(of: stored)?.contains("From example-lamps, terms 2026-12-01") == true)
+            #expect(model.suggestionOriginWords(of: stored)?.contains("From Example Lamps, terms 2026-12-01") == true)
             #expect(model.suggestionOriginWords(of: stored)?.contains("Products from Example Lamps") == true)
             // The catalog on disk holds it, and an older reader's file would not.
             #expect(try model.pieceCatalog.piece("harbor-sofa")?.suggestedFrom == origin)
@@ -219,7 +219,7 @@
             piece.suggestedFrom = SuggestionOrigin(source: "example-gone", termsVersion: "1")
             #expect(model.suggestionOriginWords(of: piece)?.hasSuffix("This source is no longer installed.") == true)
             piece.suggestedFrom = SuggestionOrigin(source: "made-up")
-            #expect(model.suggestionOriginWords(of: piece) == "From made-up")
+            #expect(model.suggestionOriginWords(of: piece) == "From a made-up feed")
             piece.suggestedFrom = nil
             #expect(model.suggestionOriginWords(of: piece) == nil)
         }

@@ -44,8 +44,8 @@ public enum SuggestionAttribution {
             .filter { seen.insert($0).inserted }
     }
 
-    /// The IDs of the sources whose data the rows of `products` show, in order of first appearance, for the footer's
-    /// line about products that carry no credit.
+    /// The names of the sources whose data the rows of `products` show, in order of first appearance, for the footer's
+    /// line about products that carry no credit (`SourceRegistry.name(of:)`).
     public static func uncreditedSources(
         in products: [SuggestionProduct], registry: SourceRegistry
     ) -> [String] {
@@ -53,9 +53,15 @@ public enum SuggestionAttribution {
         var uncredited: [String] = []
         for product in products {
             guard let id = product.shownEntry?.source, seen.insert(id).inserted else { continue }
-            if registry.source(id: id)?.terms.attribution == nil { uncredited.append(id) }
+            if registry.source(id: id)?.terms.attribution == nil { uncredited.append(registry.name(of: id)) }
         }
         return uncredited
+    }
+
+    /// The names of every source that lists one of `products`, each once, in the order of their IDs, for the footer's
+    /// line when no product carries a credit.
+    public static func sourceNames(of products: [SuggestionProduct], registry: SourceRegistry) -> [String] {
+        Set(products.flatMap { $0.sources.map(\.source) }).sorted().map(registry.name(of:))
     }
 
     /// Whether `product` shows as expired: every source entry the studio would show (a source it may show, within its

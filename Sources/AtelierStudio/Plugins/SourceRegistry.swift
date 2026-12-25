@@ -8,10 +8,13 @@ public struct SourceRegistry: Sendable {
     public var sources: [any SuggestionSource]
     /// Each folder or file the registry could not use, with why.
     public var problems: [String]
+    /// Each installed plugin's name for people, by its source's ID: words to show, which nothing is decided on.
+    public var names: [String: String]
 
-    public init(sources: [any SuggestionSource], problems: [String] = []) {
+    public init(sources: [any SuggestionSource], problems: [String] = [], names: [String: String] = [:]) {
         self.sources = sources
         self.problems = problems
+        self.names = names
     }
 
     /// The registry of `store` with no owner's tightenings: the made-up source, then the installed catalogs by ID.
@@ -27,7 +30,11 @@ public struct SourceRegistry: Sendable {
         let plugins = PluginStore(dataDirectory: store.root.deletingLastPathComponent())
         let installed = Set(plugins.installedIDs())
         do {
-            return load(store: store, trust: try plugins.readTrust(), pluginIDs: installed)
+            var registry = load(store: store, trust: try plugins.readTrust(), pluginIDs: installed)
+            for source in registry.sources where installed.contains(source.id) {
+                registry.names[source.id] = plugins.name(of: source.id)
+            }
+            return registry
         } catch {
             var registry = load(store: store, trust: nil, pluginIDs: installed, trustUnreadable: true)
             registry.problems.append("plugins/trust.json: \(error.description) No installed plugin's source is loaded.")
@@ -87,6 +94,11 @@ public struct SourceRegistry: Sendable {
         let constant = Int(SuggestionConstants.expiredGraceDays.value)
         guard let days = self.source(id: source)?.terms.removalDeadlineDays else { return constant }
         return min(constant, days)
+    }
+
+    /// A source in words: "a made-up feed", its plugin's name ("Example Home"), or its ID when no name is known.
+    public func name(of id: String) -> String {
+        id == MadeUpFeedReader.source ? "a made-up feed" : names[id] ?? id
     }
 
     public func source(id: String) -> (any SuggestionSource)? {
