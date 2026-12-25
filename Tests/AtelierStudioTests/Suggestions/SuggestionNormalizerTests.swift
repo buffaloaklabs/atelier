@@ -75,6 +75,29 @@ struct SuggestionNormalizerTests {
         #expect(merged[0].sources.map(\.source) == ["made-up", "other"])
     }
 
+    /// A record joins the first product that shares a strong identifier without conflicting in another, one made
+    /// earlier in the same pass included, and a product found by its entry keeps it whatever its identifiers say
+    /// (decision 1763).
+    @Test func aRecordJoinsTheFirstProductThatDoesNotConflict() throws {
+        let shared = ProductIdentifier.retailerID(retailer: "made-up", id: "1")
+        let one = try #require(ProductIdentifier.gtin("2000000000015"))
+        let two = try #require(ProductIdentifier.gtin("2000000000022"))
+        let records = [
+            Self.record("A", identifiers: [shared, one]), Self.record("B", identifiers: [shared, two]),
+            // Conflicts with A's GTIN, so it is B's.
+            Self.record("C", identifiers: [two, shared]),
+            // Names no GTIN, so nothing conflicts and A is first.
+            Self.record("D", identifiers: [shared]),
+        ]
+        let first = SuggestionNormalizer.normalize(records, source: "made-up", into: [], seenAt: Self.seen)
+        #expect(first.map { $0.sources.map(\.itemID) } == [["A", "D"], ["B", "C"]])
+        // Known entries stay where they are, D with an identifier of B's too.
+        let again = SuggestionNormalizer.normalize(
+            [Self.record("D", identifiers: [shared, two])] + records.dropLast(), source: "made-up", into: first,
+            seenAt: Self.seen)
+        #expect(again.map { $0.sources.map(\.itemID) } == [["A", "D"], ["B", "C"]])
+    }
+
     @Test func aURLAloneDoesNotMerge() throws {
         let page = try #require(ProductIdentifier.canonicalURL("https://shop.example.com/a"))
         let first = SuggestionNormalizer.normalize(
