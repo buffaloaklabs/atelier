@@ -209,6 +209,10 @@
                         Button("Retry Download") { model.retryPendingGeneration() }
                             .disabled(!pending.canRetry)
                     }
+                    if model.canLookAgain {
+                        Button("Look Again") { model.lookForModelAgain() }
+                            .help("Download the photos and read the month's spend again; nothing is paid for")
+                    }
                     if state.review?.isWallArt == true, search != nil {
                         Button("Look for a Model Instead") { model.lookForModelInstead() }
                             .help("For a page that is not wall art: look for its model, as for any other piece")
@@ -237,6 +241,10 @@
                 case .failed:
                     Button("Stop Importing", role: .destructive) { model.cancelListing() }
                     Button("Close") { model.closeListingSheet() }.keyboardShortcut(.cancelAction)
+                    if model.canReadListingAgain(state.id) {
+                        Button("Try Again") { model.readListingAgain(state.id) }
+                            .help("Read the page again, once what stopped it is fixed")
+                    }
                     Button("Paste a Description…") { model.continueToPlacing() }
                         .keyboardShortcut(.defaultAction)
                 }

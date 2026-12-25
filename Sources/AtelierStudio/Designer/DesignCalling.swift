@@ -80,11 +80,29 @@ public struct DesignFailure: Codable, Sendable, Equatable {
         switch kind {
         case .answer: "unusable answer"
         case .timeout: "took too long"
-        case .setup: "could not start"
+        case .setup: isSignedOut ? "signed out" : "could not start"
         case .transport: "call cut off"
         case .limit: "usage limit"
         case .canceled: "stopped"
         }
+    }
+
+    /// Whether the model's program said no account is signed in, or that its sign-in ran out, in the words the `claude`,
+    /// `codex` and `agy` programs use (decision 1827).
+    public var isSignedOut: Bool {
+        guard kind == .setup else { return false }
+        let text = message.lowercased()
+        return [
+            "not logged in", "please run /login", "authentication_error", "401 unauthorized",
+            "oauth token has expired", "not signed in",
+        ].contains(where: text.contains)
+    }
+
+    /// What to do about the failure, when the person can do something; `nil` otherwise.
+    public var remedy: String? {
+        isSignedOut
+            ? "Sign in to the model's program in Terminal, then start the run again; Settings > Accounts shows Claude's."
+            : nil
     }
 
     /// The failure of a call the run's stop ended.

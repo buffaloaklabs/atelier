@@ -138,13 +138,15 @@
         /// Adds the found room `index` to the house (`ImportLibrary.add`) and shows its checklist. `closets` are the
         /// adjoining rooms to attach, as indices into the found room's `adjoining`: the recognized ones for `nil`, none
         /// for an empty list (decision 1322); `features` the fixed objects to bring in, by their proposals' IDs (decision
-        /// 1374), those of the closets among them (decision 1815).
+        /// 1374), those of the closets among them (decision 1815). Returns why the room was not added, which the notice
+        /// says too.
+        @discardableResult
         func addFoundRoom(
             _ index: Int, name: String, ceilingHeight: Double, roomType: RoomType, closets: [Int]? = nil,
             features: Set<String> = []
-        ) async {
+        ) async -> String? {
             // A rename's write to `house.json` finishes first (decision 418).
-            guard let review = importReview, !isAnswering, !isRenamingHouse else { return }
+            guard let review = importReview, !isAnswering, !isRenamingHouse else { return nil }
             isAnswering = true
             defer { isAnswering = false }
             let library = importLibrary
@@ -159,6 +161,9 @@
             }.value
             switch result {
             case .success(let added):
+                // The sheet closes even when the checklist cannot open, and an earlier refusal is over (decision 1825).
+                addRoomForm = nil
+                notice = nil
                 reloadRooms()
                 reloadImports()
                 annotateRoom(added.room.slug)
@@ -166,20 +171,25 @@
                 // so, and so does this.
                 let words = added.notAttached + added.builtInNotes
                 if !words.isEmpty { notice = Notice(message: words.joined(separator: " ")) }
+                return nil
             case .failure(let error):
                 notice = Notice(message: error.description)
+                return error.description
             }
         }
 
         /// Adds what the Add sheet's `form` holds; refused with a notice when another import is open by then, since
-        /// `form.index` would name one of its rooms.
-        func addFoundRoom(_ form: AddRoomForm, closets: [Int]) async {
-            guard let height = form.ceiling.value else { return }
+        /// `form.index` would name one of its rooms. The sheet stays up until the room is added, so a refusal, which is
+        /// returned for it to say, leaves what was filled in (decision 1825).
+        @discardableResult
+        func addFoundRoom(_ form: AddRoomForm, closets: [Int]) async -> String? {
+            guard let height = form.ceiling.value else { return nil }
             guard importReview?.record.id == form.importID else {
-                notice = Notice(message: "Another import is open now, so the room was not added.")
-                return
+                let words = "Another import is open now, so the room was not added."
+                notice = Notice(message: words)
+                return words
             }
-            await addFoundRoom(
+            return await addFoundRoom(
                 form.index, name: form.name, ceilingHeight: height, roomType: form.roomType, closets: closets,
                 features: form.chosenFeatures(inClosets: closetRooms(closets, forFound: form.index)))
         }

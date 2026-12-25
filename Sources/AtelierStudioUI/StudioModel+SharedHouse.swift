@@ -99,6 +99,7 @@
                 // As this Mac's own deletion does (decisions 1649 and 1651).
                 settleProposals(ofRoom: gone)
                 designBriefs[gone] = nil
+                critiqueBriefs[gone] = nil
             }
             // `house.json` holds the name too: another Mac may have renamed the house (decision 1481).
             if let name = try? house.manifest().name, name != houseName {

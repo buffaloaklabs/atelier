@@ -530,6 +530,26 @@
             #expect(try house.rooms().count == rooms + 1 && model.annotation != nil)
         }
 
+        /// A room the house refuses leaves the Add sheet up to say why, and the same form adds it once that is fixed
+        /// (decision 1825).
+        @Test func aRefusedRoomLeavesTheAddSheetUp() async throws {
+            let model = await model()
+            await model.importFile(at: try plan())
+            model.openAddRoomForm(0)
+            var form = try #require(model.addRoomForm)
+            form.name = "Made-up Den"
+            let record = house.url.appending(path: "imports/\(form.importID)", directoryHint: .isDirectory)
+            let aside = try temporaryDirectory().appending(path: "record", directoryHint: .isDirectory)
+            try FileManager.default.moveItem(at: record, to: aside)
+            let problem = await model.addFoundRoom(form, closets: [])
+            #expect(problem != nil && problem == model.notice?.message)
+            #expect(model.addRoomForm != nil && !model.isAnswering)
+            try FileManager.default.moveItem(at: aside, to: record)
+            #expect(await model.addFoundRoom(form, closets: []) == nil)
+            #expect(model.addRoomForm == nil && model.annotation?.slug == "made-up-den")
+            #expect(model.notice == nil)
+        }
+
         /// Leaving the import for a room, or for a room's checklist, takes the Add sheet with it.
         @Test func leavingTheImportClosesTheAddSheet() async throws {
             let model = await model()

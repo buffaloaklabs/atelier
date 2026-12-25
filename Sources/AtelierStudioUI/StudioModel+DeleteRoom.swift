@@ -110,6 +110,7 @@
             settleProposals(ofRoom: slug)
             // A room added later may take the slug.
             designBriefs[slug] = nil
+            critiqueBriefs[slug] = nil
             reloadRooms()
             reloadImports()
             if selectedRoom == slug { selectRoom(after: position) }

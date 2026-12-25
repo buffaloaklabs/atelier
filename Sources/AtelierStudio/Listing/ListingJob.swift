@@ -233,6 +233,8 @@ public actor ListingJob {
     private var ownPhotoCopies = 0
     /// The tasks this job submitted, which are this product's whatever identifiers its page gives (decision 1614).
     private var submittedTasks: Set<String> = []
+    /// Whether the last `generate` had its task accepted, so a later failure of it may have been charged.
+    private var lastWasSubmitted = false
     /// The last addition of the owner's photos, which the next awaits (decision 1280).
     private var ownPhotoAddition: Task<GenerationOffer?, Never>?
     /// Each photo's objects, marked photo and readings, by the photo's file, and the preparations made
@@ -490,10 +492,10 @@ public actor ListingJob {
         progress("Downloading the photos…")
         let downloaded = await download(photos: photos)
         guard !downloaded.isEmpty else {
-            return ModelSearch(result: .none(reason: "None of the page's photos could be downloaded."), notes: notes)
+            return ModelSearch(result: .none(reason: Self.noPhotoReason), notes: notes)
         }
         guard let offer = await makeOffer(downloaded) else {
-            return ModelSearch(result: .none(reason: "This month's spend could not be read."), notes: notes)
+            return ModelSearch(result: .none(reason: Self.noSpendReason), notes: notes)
         }
         return ModelSearch(result: .offerGeneration(offer), notes: notes)
     }
@@ -507,6 +509,18 @@ public actor ListingJob {
         let downloaded = await download(photos: photos)
         if !downloaded.isEmpty { return ModelSearch(result: .wallArt(photos: downloaded), notes: []) }
         return ModelSearch(result: .none(reason: Self.noArtPhotoReason), notes: [])
+    }
+
+    /// Why a search made no offer: none of the page's photos could be downloaded.
+    static let noPhotoReason = "None of the page's photos could be downloaded."
+    /// Why a search made no offer: the ledger could not be read, so nothing may be spent.
+    static let noSpendReason = "This month's spend could not be read."
+
+    /// Whether looking again may find what the search did not, once what stopped it is fixed: the photos or the month's
+    /// spend could not be reached, where a page with no photos stays one (decision 1823).
+    public static func mayFindMore(_ search: ModelSearch) -> Bool {
+        guard case .none(let reason) = search.result else { return false }
+        return [noPhotoReason, noSpendReason, noArtPhotoReason].contains(reason)
     }
 
     /// Why a wall art search found no photo: none of the page's could be downloaded.
@@ -685,6 +699,7 @@ public actor ListingJob {
         guard let generator = services.generator, let spending = services.spending else {
             throw .generation(.noKey(.missing(.tripo)))
         }
+        lastWasSubmitted = false
         // Another import of the product may have paid since this one's offer: never a second generation while one may
         // still be charged (decisions 453 and 612).
         if !identifiers.isEmpty, (try? services.catalog.pending(matching: identifiers, now: now())) != nil {
@@ -711,7 +726,36 @@ public actor ListingJob {
             }
         }
         submittedTasks.insert(pending.taskID)
+        lastWasSubmitted = true
         return try await finish(pending: pending, generator: generator, progress: progress)
+    }
+
+    /// What `generate`'s failure leaves the owner (decision 1822).
+    public enum FailedGeneration: Sendable, Equatable {
+        /// Paid for, or perhaps: its record is in the catalog, and the search stops at it, to be downloaded again or
+        /// discarded, never paid for again unasked (decision 453).
+        case pending(ModelSearch)
+        /// Nothing was charged, so the offer can be confirmed again.
+        case nothingCharged
+        /// Neither can be said.
+        case unknown
+    }
+
+    /// What is left after `generate` threw `failure`, which a cancel, a refusal or the month's cap is not.
+    public func afterFailedGeneration(_ failure: ListingFailure) -> FailedGeneration {
+        switch failure {
+        case .generation(.ended), .generation(.unsuitablePhoto): return .nothingCharged
+        default: break
+        }
+        if !identifiers.isEmpty, let pending = try? services.catalog.pending(matching: identifiers, now: now()) {
+            let detail = "It could not be finished: \(failure.description)"
+            return .pending(
+                ModelSearch(
+                    result: .pendingGeneration(pending, reason: pendingReason(pending, detail)), notes: []))
+        }
+        // The spend could not be read, or the record written, before anything was asked of the service.
+        if case .catalog = failure, !lastWasSubmitted { return .nothingCharged }
+        return .unknown
     }
 
     /// Downloads a pending generation the search stopped at (`ModelSearch.Result.pendingGeneration`) again.

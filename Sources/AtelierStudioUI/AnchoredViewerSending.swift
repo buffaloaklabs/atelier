@@ -97,7 +97,8 @@
         static let failureWords = "The made-up headset refused the session."
         static let endedWords = "The Vision Pro ended the session."
 
-        let mode: Mode
+        /// What the made-up headset does; tests alone change it, as a headset turned on would.
+        var mode: Mode
         private(set) var pairedName: String?
         private(set) var isConnected = false
         /// Every payload sent, in order.

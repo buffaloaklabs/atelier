@@ -221,7 +221,7 @@
 
     /// The waiting files that did not read, set aside in `catalog/queue/unreadable/`, and a way to remove them
     /// (decision 510).
-    private struct UnreadableWaitingRow: View {
+    struct UnreadableWaitingRow: View {
         let model: StudioModel
 
         var body: some View {
@@ -232,7 +232,7 @@
                 Text(UnreadableWaitingRow.text(count: model.unreadableWaitingCount))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Button("Remove") { model.removeUnreadableWaitingFiles() }
                     .buttonStyle(.borderless)
@@ -245,7 +245,9 @@
         }
 
         static func text(count: Int) -> String {
-            count == 1 ? "1 file could not be read" : "\(count) files could not be read"
+            count == 1
+                ? "1 page sent from Safari could not be read. Send it again."
+                : "\(count) pages sent from Safari could not be read. Send them again."
         }
     }
 #endif
