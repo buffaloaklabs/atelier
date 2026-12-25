@@ -184,6 +184,31 @@ final class USDExporterClosetTests {
             ])
     }
 
+    /// The hall with its north end slanted, so its walls turn by only `turn` degrees at (6, 0), and a closet behind each
+    /// wall there, each ending `before` that corner.
+    private func behindBothWallsOfAWideCorner(
+        turn: Double, eastGap: Double, northGap: Double, before: Double = 0.05
+    ) throws -> Room {
+        let corner = Vec2(x: 6, z: 0)
+        let along = Vec2(x: -sin(turn * .pi / 180), z: -cos(turn * .pi / 180))
+        let outward = Vec2(x: -along.z, z: along.x)
+        let end = corner + along * 3
+        var north = closet("closet-2", x: 0...1, z: 0...1, doors: ["door-7"])
+        north.outline = [
+            corner + along * before + outward * northGap, corner + along * 2 + outward * northGap,
+            corner + along * 2 + outward * (northGap + 0.7), corner + along * before + outward * (northGap + 0.7),
+        ]
+        return try room(
+            [Vec2(x: 0, z: 3), Vec2(x: 6, z: 3), corner, end, Vec2(x: 0, z: end.z)],
+            openings: [
+                closetDoor("door-6", wall: "wall-2", offset: 1.5, width: 0.8),
+                closetDoor("door-7", wall: "wall-3", offset: 0.6, width: 0.8),
+            ],
+            closets: [
+                closet("closet-1", x: (6 + eastGap)...(6.7 + eastGap), z: before...2, doors: ["door-6"]), north,
+            ])
+    }
+
     /// Two closets behind one wall, 0.12 m and `secondGap` from it, the second ending `between` before the first, which
     /// starts at z = 1.5. The second's door starts 0.01 m from its side.
     private func sideBySide(secondGap: Double, between: Double = 0.05) throws -> Room {
@@ -336,6 +361,18 @@ final class USDExporterClosetTests {
             ("behind both walls, 0.114 and 0.05", try behindBothWalls(eastGap: 0.114, northGap: 0.05)),
             ("behind both walls, 0.05 and 0.06", try behindBothWalls(eastGap: 0.05, northGap: 0.06)),
             ("behind both walls, 0.114 each", try behindBothWalls(eastGap: 0.114, northGap: 0.114)),
+            (
+                "behind both walls of a wide corner, 0.3 and 0.05",
+                try behindBothWallsOfAWideCorner(turn: 40, eastGap: 0.3, northGap: 0.05)
+            ),
+            (
+                "behind both walls of a wide corner, 0.05 and 0.3",
+                try behindBothWallsOfAWideCorner(turn: 40, eastGap: 0.05, northGap: 0.3)
+            ),
+            (
+                "behind both walls of a wide corner, 0.4 and 0.2",
+                try behindBothWallsOfAWideCorner(turn: 40, eastGap: 0.4, northGap: 0.2)
+            ),
             ("side by side, 0.12", try sideBySide(secondGap: 0.12)),
             ("side by side, 0.15", try sideBySide(secondGap: 0.15)),
             ("side by side, 0.30", try sideBySide(secondGap: 0.30)),
@@ -366,6 +403,34 @@ final class USDExporterClosetTests {
                 #expect(isCovered(geometry, x: x, z: -z), "daylight at (\(x), \(-z))")
             }
         }
+    }
+
+    /// Nor at a corner far from square whose walls differ much in depth: it is filled as deep as the shallower wall, up
+    /// to the deeper wall's end (decision 1800).
+    @Test(arguments: [
+        (45, 0.5, 0.2, 0.09), (45, 0.2, 0.5, 0.09), (60, 0.5, 0.2, 0.05), (60, 0.2, 0.5, 0.05), (60, 0.5, 0.2, 0),
+        (30, 0.5, 0.2, 0.09), (45, 0.3, 0.05, 0.09),
+    ])
+    func aWideCornerBetweenTwoClosetsIsFilled(
+        turn: Double, eastGap: Double, northGap: Double, before: Double
+    ) throws {
+        let room = try behindBothWallsOfAWideCorner(
+            turn: turn, eastGap: eastGap, northGap: northGap, before: before)
+        let geometry = try stage(room)
+        #expect(wallPointsInside(room, geometry) == [])
+        let depths = (max(0.1, eastGap), max(0.1, northGap))
+        var open: [String] = []
+        for degrees in stride(from: 1.0, to: turn, by: 1) {
+            // From straight out of the east wall round to straight out of the slanted one.
+            let angle = degrees * .pi / 180
+            let way = Vec2(x: cos(angle), z: -sin(angle))
+            let reach = min(depths.0 / cos(angle), depths.1 / cos(turn * .pi / 180 - angle))
+            for distance in stride(from: 0.004, to: reach - 0.002, by: 0.006) {
+                let point = Vec2(x: 6, z: 0) + way * distance
+                if !isCovered(geometry, x: point.x, z: point.z) { open.append("\(degrees)° at \(distance)") }
+            }
+        }
+        #expect(open == [])
     }
 
     /// A door that ends at the room's corner has a jamb there as deep as the gap before its closet, which runs on past
