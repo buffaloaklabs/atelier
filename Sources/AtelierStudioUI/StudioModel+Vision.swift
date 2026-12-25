@@ -233,7 +233,7 @@
                 report: session.report, catalog: PieceCatalog(house: house), room: room,
                 includeCeiling: rememberedCeiling, seeThroughWalls: rememberedSeeThrough)
             let options = Self.exportOptions(plan)
-            let result = await Task.detached {
+            let result = await Task.detached(executorPreference: USDWork.executor) {
                 StudioModel.write(room: room, layout: layout, to: url, options: options)
             }
             .value
@@ -341,7 +341,7 @@
             sendGeneration += 1
             let generation = sendGeneration
             if quickLookURL == file { quickLookURL = nil }
-            let result = await Task.detached {
+            let result = await Task.detached(executorPreference: USDWork.executor) {
                 do {
                     try FileManager.default.createDirectory(
                         at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

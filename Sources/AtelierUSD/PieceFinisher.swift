@@ -121,6 +121,8 @@
         /// Mirrors every mesh of the layer at `root` in place, across the vertical plane through the bounds' center
         /// whose normal is the model's right (local +x of a front turned to +z).
         static func mirror(layerAt root: URL, frontTurnDegrees: Double) throws(PieceFinishError) {
+            USDWork.begin()
+            defer { USDWork.end() }
             let measured: (min: SIMD3<Double>, max: SIMD3<Double>)
             do throws(PieceModelError) {
                 let m = try PieceModelCheck.measure(modelAt: root)

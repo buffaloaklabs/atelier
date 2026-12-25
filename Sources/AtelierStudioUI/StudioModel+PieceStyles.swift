@@ -1,6 +1,7 @@
 #if os(macOS)
     import AtelierCore
     import AtelierStudio
+    import AtelierUSD
     import Foundation
 
     /// The pieces' styles in the studio (decisions 1060 to 1069): the room's style from the active layout's placed
@@ -235,6 +236,13 @@
             }
         }
 
+        /// `ModelPreview.upright` off the concurrency pool, since it may wait for USD (decision 1721).
+        private nonisolated static func uprightPreview(of model: URL, in folder: URL) async -> ModelPreview? {
+            await Task.detached(executorPreference: USDWork.executor) {
+                ModelPreview.upright(modelAt: model, in: folder)
+            }.value
+        }
+
         /// A picture of a piece's model for the judge (decision 1062): `ModelPreview`'s angle without its front arrow,
         /// 512 by 512 pixels, written as a PNG to a temporary file.
         nonisolated static func renderForJudging(_ piece: Piece, model: URL) async -> URL? {
@@ -243,7 +251,7 @@
             // removes the picture once judged (decision 1076).
             defer { try? FileManager.default.removeItem(at: folder) }
             guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
-                let preview = ModelPreview.upright(modelAt: model, in: folder),
+                let preview = await uprightPreview(of: model, in: folder),
                 let image = await preview.image(
                     turnedBy: 0, size: CGSize(width: 512, height: 512), scale: 1, showsArrow: false)
             else { return nil }

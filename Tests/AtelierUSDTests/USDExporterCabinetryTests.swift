@@ -7,6 +7,7 @@ import USDKit
 
 /// A fixed feature drawn from its elevation up, in its body's finish (decision 1369). Every file is read back with
 /// USDKit.
+@Suite(.usesUSD)
 final class USDExporterCabinetryTests {
     private let directory: URL
 

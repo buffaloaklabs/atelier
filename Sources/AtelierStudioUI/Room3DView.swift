@@ -1,5 +1,6 @@
 #if os(macOS)
     import AppKit
+    import AtelierUSD
     import SceneKit
     import SwiftUI
 
@@ -132,7 +133,8 @@
         /// The exported room at `url`, `nil` when it cannot be read. SceneKit gives an empty scene and no error for a USD
         /// file it cannot read, and an exported room always has a floor, so a scene with no shape in it is unread.
         nonisolated static func room(at url: URL) -> SCNScene? {
-            guard let scene = try? SCNScene(url: url, options: nil) else { return nil }
+            let read = USDWork.exclusively { autoreleasepool { try? SCNScene(url: url, options: nil) } }
+            guard let scene = read else { return nil }
             let shapes = scene.rootNode.childNodes { node, stop in
                 guard node.geometry != nil else { return false }
                 stop.pointee = true
@@ -169,7 +171,9 @@
                 loading?.cancel()
                 let url = scene.file
                 loading = Task { [weak self, weak view] in
-                    let loaded = await Task.detached { LoadedScene(scene: RoomSceneCanvas.room(at: url)) }.value
+                    let loaded = await Task.detached(executorPreference: USDWork.executor) {
+                        LoadedScene(scene: RoomSceneCanvas.room(at: url))
+                    }.value
                     guard !Task.isCancelled, let self, let view else { return }
                     guard let room = loaded.scene else {
                         failed(url)

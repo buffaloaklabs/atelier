@@ -7,6 +7,7 @@ import USDKit
 
 /// `PieceModelCheck`: a model's bounds in meters, Y up, against a piece's size (decision 312). Every model is made up
 /// at run time with USDKit (`TestModels`).
+@Suite(.usesUSD)
 struct PieceModelCheckTests {
     private let harbor = ItemSize(width: 2.134, depth: 0.94, height: 0.838)
 

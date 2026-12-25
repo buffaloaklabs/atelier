@@ -147,7 +147,7 @@
             let cached = modelCheckCache
             modelChecksTask?.cancel()
             modelChecksTask = Task {
-                let results = await Task.detached(priority: .utility) {
+                let results = await Task.detached(executorPreference: USDWork.executor, priority: .utility) {
                     StudioModel.checkModels(pieces, catalog: catalog, cached: cached)
                 }.value
                 guard !Task.isCancelled else { return }
@@ -525,7 +525,7 @@
             attachesUnderWay += 1
             defer { attachesUnderWay -= 1 }
             if pieceSheet?.pieceID == id { pieceSheet?.isAttaching = true }
-            let outcome = await Task.detached(priority: .userInitiated) {
+            let outcome = await Task.detached(executorPreference: USDWork.executor, priority: .userInitiated) {
                 () -> Result<(Piece, Result<PieceModelCheck, PieceModelError>), PieceCatalogError> in
                 do throws(PieceCatalogError) {
                     let piece = try catalog.attachModel(from: url, to: id)

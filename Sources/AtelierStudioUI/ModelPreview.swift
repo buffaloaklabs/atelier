@@ -32,9 +32,9 @@
 
         /// Loads the model at `url`; `nil` when SceneKit cannot read it or no Metal device exists.
         init?(modelAt url: URL) {
-            guard let device = MTLCreateSystemDefaultDevice(), let loaded = try? SCNScene(url: url, options: nil) else {
-                return nil
-            }
+            // SceneKit reads a USDZ through Model I/O, whose stage takes its turn with ours (decision 1720).
+            let read = USDWork.exclusively { autoreleasepool { try? SCNScene(url: url, options: nil) } }
+            guard let device = MTLCreateSystemDefaultDevice(), let loaded = read else { return nil }
             renderer = SCNRenderer(device: device, options: nil)
             renderer.scene = scene
             renderer.autoenablesDefaultLighting = false

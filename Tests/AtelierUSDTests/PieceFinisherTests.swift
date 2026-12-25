@@ -9,6 +9,7 @@
 
     /// A model mirrored across its own left-right axis into a new file (decision 545), over the made-up sectional, its
     /// chaise toward the front on its left as seen from in front of it.
+    @Suite(.usesUSD)
     struct PieceFinisherTests {
         /// The made-up sectional, textured so its coordinates are face-varying, turned by `-frontTurn` and moved off
         /// center, so `frontTurn` brings its front back to +z.

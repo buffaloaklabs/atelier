@@ -6,6 +6,7 @@ import USDKit
 @testable import AtelierUSD
 
 /// A wall lamp (decision 930) is exported as a box on its wall at its own height, in the lighting group's color.
+@Suite(.usesUSD)
 final class USDExporterWallLampTests {
     private let directory: URL
 

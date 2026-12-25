@@ -1,6 +1,7 @@
 #if os(macOS)
     import AtelierCore
     import AtelierStudio
+    import AtelierUSD
     import CoreGraphics
     import Foundation
     import ImageIO
@@ -361,7 +362,7 @@
         /// preview's copy (decision 680), seen in three-quarter view from the front on a clear background, `pixels`
         /// square, in a scratch folder removed after; `nil` when it cannot be drawn.
         nonisolated static func drawModel(_ url: URL) async -> CGImage? {
-            await Task.detached(priority: .utility) { () -> CGImage? in
+            await Task.detached(executorPreference: USDWork.executor, priority: .utility) { () -> CGImage? in
                 let folder = FileManager.default.temporaryDirectory
                     .appending(path: "DrawingRoom-thumbnail-\(UUID().uuidString)", directoryHint: .isDirectory)
                 defer { try? FileManager.default.removeItem(at: folder) }

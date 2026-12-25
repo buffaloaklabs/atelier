@@ -85,7 +85,8 @@
             let folder = FileManager.default.temporaryDirectory
                 .appending(path: StudioModel.captureFolderPrefix + "made-up-" + UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: folder) }
-            let scaled = await Task.detached(priority: .userInitiated) { () -> Result<URL, any Error> in
+            let scaled = await Task.detached(executorPreference: USDWork.executor, priority: .userInitiated) {
+                () -> Result<URL, any Error> in
                 Result {
                     guard let chair = try ListingScriptAssets.write(into: folder).textured?.model else {
                         throw CocoaError(.fileNoSuchFile)
@@ -108,7 +109,7 @@
 
         /// The model at `url` drawn into a scratch folder that is removed after; `nil` when it cannot be drawn.
         nonisolated static func drawPieceModel(at url: URL) async -> CGImage? {
-            await Task.detached(priority: .userInitiated) { () -> CGImage? in
+            await Task.detached(executorPreference: USDWork.executor, priority: .userInitiated) { () -> CGImage? in
                 let folder = FileManager.default.temporaryDirectory
                     .appending(path: "DrawingRoom-preview-\(UUID().uuidString)", directoryHint: .isDirectory)
                 defer { try? FileManager.default.removeItem(at: folder) }

@@ -17,6 +17,8 @@ public enum ModelStatistics {
     /// The triangles of every mesh under the model's referenced prim and the size of their points' bounds, through
     /// every ancestor's transform; a model with no points has a zero extent.
     public static func summary(modelAt url: URL) throws(PieceModelError) -> Summary {
+        USDWork.begin()
+        defer { USDWork.end() }
         let stage: USDStage
         do {
             stage = try USDStage.open(url)

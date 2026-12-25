@@ -8,6 +8,7 @@
     @testable import AtelierUSD
 
     /// Finishing a made-up stool's model end to end (decision 546): read, split, baked and written into a new file.
+    @Suite(.usesUSD)
     struct PieceFinisherFinishTests {
         static let walnut = LabColor(srgbHex: "5D402B")!
         static let oat = LabColor(l: 80, a: 2, b: 10)

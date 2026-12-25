@@ -6,6 +6,7 @@ import USDKit
 @testable import AtelierUSD
 
 /// A wall's or a rug's image stretched over its inside face or its top (decision 824). Every image is drawn here.
+@Suite(.usesUSD)
 final class USDExporterImageTests {
     private let directory: URL
 

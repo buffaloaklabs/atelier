@@ -110,7 +110,7 @@ public actor RetextureJob {
         let request = RetextureRequest(model: original, prompt: offer.prompt, quality: offer.quality)
         // A model that cannot be sent is refused before any money is reserved (decision 605).
         do throws(GenerationError) {
-            try retexturer.checkUpload(original)
+            try await retexturer.checkUpload(original)
         } catch {
             throw .modelUnusable(error.description)
         }

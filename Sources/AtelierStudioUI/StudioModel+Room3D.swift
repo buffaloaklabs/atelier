@@ -194,7 +194,7 @@
             let room = input.room
             let layout = input.layout
             let writer = room3DWriter
-            let (plan, result) = await Task.detached {
+            let (plan, result) = await Task.detached(executorPreference: USDWork.executor) {
                 // Off the main actor, since it looks for each model's and image's file, and from the pieces the studio
                 // holds, so the catalog is not read again (decision 1605).
                 let plan = VisionExport.plan(
