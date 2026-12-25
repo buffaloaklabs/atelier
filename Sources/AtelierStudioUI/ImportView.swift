@@ -589,12 +589,21 @@
     struct AddRoomSheet: View {
         @Bindable var model: StudioModel
         @State var form: AddRoomForm
+        /// Why the room was not added, until Add is pressed again (decision 1825).
+        @State var problem: String?
         @Environment(\.dismiss) private var dismiss
+        @Environment(\.studioColors) private var colors
 
         var body: some View {
             VStack(alignment: .leading, spacing: 12) {
                 fields
                 AddRoomFeatures(form: $form, closets: closets)
+                if let problem {
+                    Text(ProblemText.inFeet(problem))
+                        .font(.callout)
+                        .foregroundStyle(colors.problem)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 buttons
             }
             .padding(20)
@@ -641,11 +650,12 @@
                 Button("Add to House") {
                     let form = form
                     let closets = model.checkedClosets(forFound: form.index)
-                    dismiss()
-                    Task { await model.addFoundRoom(form, closets: closets) }
+                    problem = nil
+                    // The checklist that follows takes the sheet down.
+                    Task { problem = await model.addFoundRoom(form, closets: closets) }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(!form.canAdd)
+                .disabled(!form.canAdd || model.isAnswering)
             }
         }
     }

@@ -123,6 +123,7 @@
             #expect(form.ceilingSource == "from the room")
             #expect(form.choices.first == .livingRoom)
             layOut(AddRoomSheet(model: model, form: form))
+            layOut(AddRoomSheet(model: model, form: form, problem: "Made-up problem."))
         }
 
         @Test func theRoomSectionOffersTheCeilingAndFillIn() async throws {
