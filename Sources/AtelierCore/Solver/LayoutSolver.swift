@@ -1,7 +1,9 @@
 import Foundation
 
-/// Turns a design intent into up to `SolverOptions.count` valid layouts, best first and different from each other
-/// (`ARCHITECTURE.md`, "The search").
+/// Turns a design intent into up to `SolverOptions.count` layouts, best first and different from each other
+/// (`ARCHITECTURE.md`, "The search"). Each is valid, but for one case: kept items standing in a closet are rejoined
+/// after the search, and a hard rule they fail in the closet fails in the returned report too (decision 1316), so a
+/// caller that needs a valid layout reads `report.isValid`.
 ///
 /// 1. A room with no door or passage returns no layout and says so in `roomProblem`: the rule engine reports an empty
 ///    layout valid in every room and every other layout invalid in that one, so nothing could be returned. An intent
