@@ -69,6 +69,14 @@
                 pieces: pieces, imageArrivals: room3DImageArrivals)
         }
 
+        /// Whether the view has a newer scene to come: an export is under way, or its file is not on screen yet, which can
+        /// take a while when other USD work holds the turn (decision 1720).
+        var isDrawingRoom3D: Bool {
+            if room3D.isGenerating { return true }
+            guard let file = room3D.scene?.file, room3D.failure == nil else { return false }
+            return file != room3DDrawnFile
+        }
+
         /// Whether the toolbar's toggle may show the 3D view: a layout is open in the edit mode.
         var canShowRoom3D: Bool {
             mode == .edit && session != nil

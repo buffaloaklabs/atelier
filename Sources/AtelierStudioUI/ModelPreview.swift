@@ -4,6 +4,7 @@
     import Foundation
     import ImageIO
     import SceneKit
+    import simd
 
     /// A model drawn off screen by SceneKit, turned as the capture sheet turns it, standing on a floor with an arrow at
     /// its front (+z), seen from in front, a little to the right and above (decision 427). Drawn to an image rather than
@@ -116,7 +117,12 @@
                     CGFloat(distance * 0.62), CGFloat(height * 0.5 + distance * 0.42), CGFloat(distance * 0.66))
                 camera.look(at: SCNVector3(0, CGFloat(height * 0.45), 0))
             } else {
-                let distance = reach * 2.6
+                // The judge's picture keeps its distance, so its readings stay comparable (decision 1556).
+                let distance =
+                    showsArrow
+                    ? Self.sheetDistance(
+                        width: width, depth: depth, height: height, yawDegrees: yawDegrees,
+                        aspect: size.width / max(size.height, 1)) : reach * 2.6
                 camera.position = SCNVector3(
                     CGFloat(distance * 0.45), CGFloat(height * 0.5 + distance * 0.5), CGFloat(distance * 0.85))
                 camera.look(at: SCNVector3(0, CGFloat(height * 0.35), 0))
@@ -124,6 +130,42 @@
             let pixels = CGSize(width: size.width * scale, height: size.height * scale)
             let image = renderer.snapshot(atTime: 0, with: pixels, antialiasingMode: .multisampling4X)
             return image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        }
+
+        /// How far back the sheets' camera stands, in meters: 2.6 times the model's longest side, and further by
+        /// twentieths until every corner of the turned model's box is inside the picture with 4% to spare on each side
+        /// (decision 1556). `aspect` is the picture's width over its height.
+        static func sheetDistance(
+            width: Double, depth: Double, height: Double, yawDegrees: Double, aspect: Double
+        ) -> Double {
+            let nearest = max(width, depth, height, 0.1) * 2.6
+            let yaw = yawDegrees * .pi / 180
+            let corners = [-0.5, 0.5].flatMap { x in
+                [-0.5, 0.5].flatMap { z in
+                    [0.0, 1.0].map { y in
+                        SIMD3(
+                            x * width * cos(yaw) + z * depth * sin(yaw), y * height,
+                            z * depth * cos(yaw) - x * width * sin(yaw))
+                    }
+                }
+            }
+            let halfHeight = tan(15 * Double.pi / 180) * 0.92
+            var distance = nearest
+            for _ in 0..<40 {
+                let eye = SIMD3(distance * 0.45, height * 0.5 + distance * 0.5, distance * 0.85)
+                let forward = simd_normalize(SIMD3(0, height * 0.35, 0) - eye)
+                let right = simd_normalize(simd_cross(forward, SIMD3(0, 1, 0)))
+                let up = simd_cross(right, forward)
+                let fits = corners.allSatisfy { corner in
+                    let ray = corner - eye
+                    let away = simd_dot(ray, forward)
+                    return away > 0 && abs(simd_dot(ray, up)) <= away * halfHeight
+                        && abs(simd_dot(ray, right)) <= away * halfHeight * aspect
+                }
+                if fits { break }
+                distance += nearest * 0.05
+            }
+            return distance
         }
 
         /// Writes `image` as a PNG at `url`; whether it was written.

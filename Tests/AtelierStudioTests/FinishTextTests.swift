@@ -133,4 +133,10 @@ struct FinishTextTests {
         let colored = SurfaceFinish(kind: .wood, color: LabColor(l: 45, a: 9, b: 20), source: .lab)
         #expect(FinishText.usualColorNote(colored) == nil)
     }
+
+    /// An empty Name on the floor's sheet suggests a floor, never a paint (decision 1556).
+    @Test func aFloorsNameSuggestsAFloor() {
+        #expect(FinishText.namePrompt(for: .wall) == "Chantilly Lace")
+        #expect(FinishText.namePrompt(for: .floor) == "Natural Oak")
+    }
 }

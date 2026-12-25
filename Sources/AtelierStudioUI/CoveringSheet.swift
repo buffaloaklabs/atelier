@@ -73,7 +73,15 @@
                         .font(.caption)
                         .foregroundStyle(colors.secondaryText)
                 }
-                editor
+                // A profile's note, the matches and a drapery make the fields taller than a window: they scroll, as the
+                // finish sheet's do, so Save and Cancel stay on screen (decision 1556).
+                ScrollView(.vertical) {
+                    editor.frame(width: 384, alignment: .topLeading)
+                        .padding(.vertical, 2)
+                        .padding(.leading, 2)
+                        .padding(.trailing, 14)
+                }
+                .frame(maxHeight: FinishSheet.maximumEditorHeight)
                 Text(FinishText.approximate)
                     .font(.caption)
                     .foregroundStyle(colors.secondaryText)
@@ -382,6 +390,8 @@
                 .font(.caption)
                 .foregroundStyle(colors.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
+                // The fields' column, which the note would run past.
+                .frame(maxWidth: 290, alignment: .leading)
         }
 
         private func save() {

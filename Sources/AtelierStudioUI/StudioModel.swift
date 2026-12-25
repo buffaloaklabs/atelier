@@ -1162,7 +1162,7 @@
         /// The input the scene shown was exported from.
         @ObservationIgnored var lastRoom3DInput: Room3DInput?
         /// The file the 3D view has drawn, which the view sets once SceneKit has loaded it.
-        @ObservationIgnored var room3DDrawnFile: URL?
+        var room3DDrawnFile: URL?
 
         /// A quit or close the person confirmed: `.stopping` while `stopEverything` runs, `.stopped` once it has.
         enum QuitStop: Sendable {

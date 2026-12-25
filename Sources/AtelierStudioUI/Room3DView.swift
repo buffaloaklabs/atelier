@@ -5,8 +5,8 @@
     import SwiftUI
 
     /// The room in 3D in the canvas's place (decision 834): the scene the model exported, drawn by SceneKit with its own
-    /// camera control (orbit, pan, zoom), read-only, with Send to Vision Pro in its top-right corner, a spinner while an
-    /// export runs and the reason when one fails.
+    /// camera control (orbit, pan, zoom), read-only, with Send to Vision Pro in its top-right corner, a spinner from the
+    /// start of an export until its scene is on screen, and the reason when one fails.
     struct Room3DView: View {
         @Bindable var model: StudioModel
         @Environment(\.studioColors) private var colors
@@ -28,17 +28,19 @@
                     .accessibilityValue(model.spokenSummary)
                 } else {
                     colors.card
-                    if model.room3D.isGenerating {
-                        VStack(spacing: 10) {
-                            ProgressView()
-                            Text("Drawing the room in 3D…").foregroundStyle(colors.secondaryText)
-                        }
-                    } else if let failure = model.room3D.failure {
+                    if !model.isDrawingRoom3D, let failure = model.room3D.failure {
                         Text(failure)
                             .foregroundStyle(colors.secondaryText)
                             .multilineTextAlignment(.center)
                             .padding(40)
                     }
+                }
+                if model.isDrawingRoom3D, model.room3DDrawnFile == nil {
+                    VStack(spacing: 10) {
+                        ProgressView()
+                        Text("Drawing the room in 3D…").foregroundStyle(colors.secondaryText)
+                    }
+                    .allowsHitTesting(false)
                 }
             }
             .overlay(alignment: .topLeading) {
@@ -63,10 +65,12 @@
                 .padding(14)
             }
             .overlay(alignment: .bottomLeading) {
-                if model.room3D.scene != nil, model.room3D.isGenerating || model.room3D.failure != nil {
+                if model.room3D.scene != nil,
+                    model.isDrawingRoom3D ? model.room3DDrawnFile != nil : model.room3D.failure != nil
+                {
                     CanvasPill {
                         HStack(spacing: 8) {
-                            if model.room3D.isGenerating {
+                            if model.isDrawingRoom3D {
                                 ProgressView().controlSize(.small)
                                 Text("Drawing the changes…").font(.callout)
                             } else if let failure = model.room3D.failure {

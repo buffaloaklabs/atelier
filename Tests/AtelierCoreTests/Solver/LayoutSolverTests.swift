@@ -136,10 +136,11 @@ struct SolverIntentTests {
 
     /// The targets (`ARCHITECTURE.md`, "The search"): with the default options and seed 1, at least one valid layout,
     /// the best scoring at least 0.80 and at least the case's minimum, in under 5 seconds with the processor count's
-    /// workers. Release builds only, one intent at a time. The time means something only on a quiet machine (the
-    /// controller's ruling of 2026-09-29), so each intent waits up to two minutes for the load average to fall under
-    /// 10; under `just solver-targets` (`ATELIER_SOLVER_TARGETS=1`, in a process of its own) a time it could not check
-    /// fails the run, and elsewhere it is only printed. The intents in `knownSlow` are reported, not failed, over 5 s.
+    /// workers. Release builds only, one intent at a time. Other work on the machine only makes a solve slower, so a time
+    /// under the target meets it at any load, and a time over it says something only on a quiet machine (decision 1555).
+    /// Under `just solver-targets` (`ATELIER_SOLVER_TARGETS=1`, in a process of its own) an intent over the target while
+    /// the load average is 10 or more is solved again for up to two minutes, and one that never comes in under it
+    /// fails; elsewhere such a time is only printed. The intents in `knownSlow` are reported, not failed, over 5 s.
     /// The intents known to miss the 5 s target, with the reason; their time is printed as a warning, not failed, and
     /// one that comes in under `knownSlowPruneBelow` (4.0 s, a margin under the 5 s target, so an intent that sits on the
     /// line does not flap from run to run) fails the test until it is removed from here. The controller's ruling on Task 6b's
@@ -148,6 +149,9 @@ struct SolverIntentTests {
     /// The time under which an intent on `knownSlow` is reported for removal: 4.0 s (the controller's ruling on the
     /// Task 12 re-review's finding N3; `dinner-party-hosts` read 4.94 to 5.00 s across runs).
     static let knownSlowPruneBelow = 4.0
+
+    /// The longest an intent's solve may take, in seconds.
+    static let target = 5.0
 
     static let knownSlow: [String: String] = [
         "living-dining-open--dinner-party-hosts":
@@ -159,36 +163,36 @@ struct SolverIntentTests {
     @Test(.enabled(if: SolverFixtures.isOptimized), .serialized, arguments: IntentFixtures.names)
     func solvesEveryFixtureIntent(intent name: String) throws {
         let strict = ProcessInfo.processInfo.environment["ATELIER_SOLVER_TARGETS"] == "1"
-        var waited = 0
-        while strict && S.load >= 10 && waited < 120 {
-            Thread.sleep(forTimeInterval: 5)
-            waited += 5
-        }
-        let load = S.load
+        var load = S.load
         let solved = try S.solve(name, options: SolverOptions())
+        var seconds = solved.seconds
         let best = try #require(solved.output.layouts.first, "\(solved.output)")
         #expect(best.report.isValid)
         #expect(best.report.softScore >= 0.80, "\(name): \(best.report.softScore)")
         #expect(best.report.softScore >= solved.minimumSoftScore, "\(name): \(best.report.softScore)")
         let scores = solved.output.layouts.map { String(format: "%.3f", $0.report.softScore) }
         print(
-            "solve \(name): \(String(format: "%.2f", solved.seconds)) s at load \(String(format: "%.1f", load)), "
+            "solve \(name): \(String(format: "%.2f", seconds)) s at load \(String(format: "%.1f", load)), "
                 + "\(solved.output.evaluations) evaluations, scores \(scores), "
                 + "unplaced \(solved.output.unplaced.map(\.itemID))")
-        if load < 10 {
-            if let reason = Self.knownSlow[name] {
-                if solved.seconds < Self.knownSlowPruneBelow {
-                    Issue.record(
-                        "\(name) took \(solved.seconds) s, under \(Self.knownSlowPruneBelow) s: remove it from `knownSlow`"
-                    )
-                } else {
-                    print("warning: \(name) took \(solved.seconds) s at load \(load), a known miss: \(reason)")
-                }
+        if let reason = Self.knownSlow[name] {
+            if seconds < Self.knownSlowPruneBelow {
+                Issue.record(
+                    "\(name) took \(seconds) s, under \(Self.knownSlowPruneBelow) s: remove it from `knownSlow`")
             } else {
-                #expect(solved.seconds < 5, "\(name) took \(solved.seconds) s at load \(load)")
+                print("warning: \(name) took \(seconds) s at load \(load), a known miss: \(reason)")
             }
-        } else if strict {
-            Issue.record("\(name): the time could not be checked, the load average stayed at \(load) for two minutes")
+            return
+        }
+        let retryUntil = ContinuousClock.now + .seconds(120)
+        while strict && seconds >= Self.target && load >= 10 && ContinuousClock.now < retryUntil {
+            Thread.sleep(forTimeInterval: 5)
+            load = S.load
+            seconds = min(seconds, try S.solve(name, options: SolverOptions()).seconds)
+            print("solve \(name) again: best \(String(format: "%.2f", seconds)) s")
+        }
+        if strict || load < 10 {
+            #expect(seconds < Self.target, "\(name) took \(seconds) s at its best, the last try at load \(load)")
         }
     }
 

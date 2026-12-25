@@ -284,5 +284,41 @@
             }
             #expect(!model.coveringCatalogScan.catalogs.isEmpty)
         }
+
+        /// A covering with a drapery over it, the tallest form, still fits a 900-point window: the fields scroll
+        /// (decision 1556).
+        @Test func theTallestCoveringSheetFitsTheWindow() async throws {
+            let model = try await openGood()
+            await model.setRoomCoverings(
+                [OpeningCovering(openingID: "window-1", covering: honeycomb, over: drapery)],
+                replacing: model.roomCoverings)
+            model.openCoveringSheet(.room, openingID: "window-1")
+            let state = try #require(model.coveringSheet)
+            let room = try #require(model.session?.room.room)
+            let opening = try #require(room.openings.first { $0.id == "window-1" })
+            let host = NSHostingView(rootView: CoveringSheet(model: model, state: state, room: room, opening: opening))
+            #expect(host.fittingSize.height > 300)
+            #expect(host.fittingSize.height <= 800)
+        }
+
+        /// A confirmation's panel is drawn as its content on a plain box, its words readable (decision 1556).
+        @Test func aConfirmationsPanelIsDrawnWithItsWords() throws {
+            let alert = NSAlert()
+            alert.messageText = "Delete the piece “Harbor Sofa”?"
+            alert.addButton(withTitle: "Delete Piece")
+            alert.layout()
+            #expect(WindowSnapshot.alertContent(of: alert.window) != nil)
+            #expect(WindowSnapshot.alertContent(of: NSWindow()) == nil)
+            let image = try WindowSnapshot.picture(of: alert.window, scale: 2)
+            let bitmap = NSBitmapImageRep(cgImage: image)
+            var shades: Set<Int> = []
+            for y in stride(from: 40, to: bitmap.pixelsHigh - 40, by: 3) {
+                for x in stride(from: 40, to: bitmap.pixelsWide - 40, by: 3) {
+                    guard let color = bitmap.colorAt(x: x, y: y) else { continue }
+                    shades.insert(Int(color.brightnessComponent * 10))
+                }
+            }
+            #expect(shades.count > 3, "shades: \(shades.sorted())")
+        }
     }
 #endif

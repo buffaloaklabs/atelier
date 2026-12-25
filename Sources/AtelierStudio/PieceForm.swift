@@ -228,7 +228,7 @@ public struct PieceForm: Sendable, Equatable {
     /// 5′ 11″ to 7′ 10½″; check the unit.").
     public var warnings: [Field: String] {
         let typical = kind.typicalSize
-        let kindWords = ItemFactory.words(kind).lowercased()
+        let kindWords = ItemFactory.sentenceWords(kind)
         var warnings: [Field: String] = [:]
         for (field, range, more, less) in [
             (Field.width, typical.width, "Wider", "Narrower"), (.depth, typical.depth, "Deeper", "Shallower"),

@@ -17,8 +17,10 @@
             house = try smallFixtureHouse()
         }
 
-        private func openLivingRect() async throws -> StudioModel {
+        private func openLivingRect(recordsActiveLayout: Bool = false) async throws -> StudioModel {
             let model = StudioModel(house: house, playbook: nil)
+            // Before any layout shows, as the app sets it.
+            model.recordsActiveLayout = recordsActiveLayout
             model.watchHouse(with: watcher)
             model.selectRoom("living-rect")
             await model.waitForVariants()
@@ -44,8 +46,10 @@
         /// Each Mac records the layout it shows, and neither switches the other's window, says anything or takes its undo
         /// (decision 1641).
         @Test func twoMacsShowingDifferentLayoutsLeaveEachOtherAlone() async throws {
-            let model = try await openLivingRect()
-            model.recordsActiveLayout = true
+            let model = try await openLivingRect(recordsActiveLayout: true)
+            // This window's own choice is written before the other Mac makes its own.
+            model.recordActiveLayout()
+            await model.waitForActiveLayoutRecord()
             model.activeLayoutDelay = .milliseconds(1)
             await model.apply(.rotate(itemID: "armchair-1", yawDegrees: 45))
             try otherMac().setActiveVariant("no-lamps")
@@ -70,8 +74,7 @@
 
         /// The room left is told of by the watcher when its layout is recorded: its undo stays.
         @Test func recordingTheLayoutOfARoomLeftKeepsItsUndo() async throws {
-            let model = try await openLivingRect()
-            model.recordsActiveLayout = true
+            let model = try await openLivingRect(recordsActiveLayout: true)
             model.selectVariant("no-lamps")
             await model.apply(.rotate(itemID: "armchair-1", yawDegrees: 45))
             model.selectRoom("bedroom-rect")
