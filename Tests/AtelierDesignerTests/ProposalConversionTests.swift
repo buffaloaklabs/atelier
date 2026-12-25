@@ -72,6 +72,22 @@ struct ProposalConversionTests {
         #expect(ProposedItemIntent.kinds.contains("shelvingUnit"))
     }
 
+    /// An item centered far outside the room is dropped with an issue, before any rule builds a grid over it (decision
+    /// 1682); one just outside stays, for the rules and repair to judge.
+    @Test(arguments: [(1e20, 1.0), (3500, 4200), (1.0, -7.0), (-1e300, 1e300)])
+    func anItemFarOutsideTheRoomIsDropped(x: Double, z: Double) throws {
+        let result = convert(proposal(items: [item("sofa-1", x: x, z: z), item("sofa-2")]))
+        #expect(result.droppedItemIDs == ["sofa-1"])
+        #expect(result.issues.contains { $0.path == "/items/0" && $0.problem.contains("outside the room") })
+        #expect(result.layout.item("sofa-1") == nil && result.layout.item("sofa-2") != nil)
+    }
+
+    @Test func anItemJustOutsideTheRoomStays() throws {
+        let result = convert(proposal(items: [item("sofa-1", x: -2, z: 1)]))
+        #expect(result.droppedItemIDs == [])
+        #expect(result.layout.item("sofa-1") != nil)
+    }
+
     /// A crib (decision 837) survives the trip through the model's JSON and converts to `FurnitureKind.crib`.
     @Test func aCribRoundTripsThroughTheWire() throws {
         let sent = proposal(items: [
