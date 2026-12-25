@@ -203,7 +203,8 @@ struct BeamSearch {
     }
 
     /// The candidates for `item` in `state`: up to `limit` placed items, taken in turn across its sizes, or the
-    /// proposer's reason when there is none.
+    /// proposer's reason when there is none. The proposer is asked for `posesPerItem` poses at each size, or for `limit`
+    /// when that is more, so a longer list holds more poses for an item of one size too.
     func expand(_ state: BeamState, item: ItemIntent, limit: Int, generator: SeededGenerator)
         -> (candidates: [PlacedItem], reason: String?)
     {
@@ -216,7 +217,7 @@ struct BeamSearch {
             let proposal = PoseProposer.propose(
                 for: item, size: size, relationships: search.intent.relationships, zones: search.intent.zones,
                 placed: state.items, in: room, directions: room.directions, generator: &stream,
-                limit: search.options.posesPerItem, profile: search.profile)
+                limit: max(limit, search.options.posesPerItem), profile: search.profile)
             if proposal.poses.isEmpty, let text = proposal.reason { reason = text }
             lists.append(
                 proposal.poses.compactMap {
