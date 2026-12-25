@@ -89,7 +89,7 @@
     }
 
     /// The scene in an `SCNView` with SceneKit's camera control. A new file is loaded off the main actor; the camera
-    /// stays where the person put it when the scene says so, else starts from a three-quarter view from above.
+    /// stays where the person put it while the room drawn is the same, else starts from a three-quarter view from above.
     struct RoomSceneCanvas: NSViewRepresentable {
         let scene: StudioModel.Room3DScene
         let background: NSColor
@@ -123,6 +123,9 @@
         @MainActor
         final class Coordinator {
             private var file: URL?
+            /// The room last put on screen, not the last exported: a load canceled by a newer scene drew nothing
+            /// (decision 1604).
+            private var stagedRoom: StudioModel.Room3DRoomKey?
             var loading: Task<Void, Never>?
 
             func show(
@@ -134,10 +137,11 @@
                 started(scene.file)
                 loading?.cancel()
                 let url = scene.file
-                loading = Task { [weak view] in
+                loading = Task { [weak self, weak view] in
                     let loaded = await Task.detached { LoadedScene(scene: try? SCNScene(url: url, options: nil)) }.value
-                    guard !Task.isCancelled, let view, let room = loaded.scene else { return }
-                    RoomSceneCanvas.stage(room, in: view, keepingCamera: scene.keepsCamera)
+                    guard !Task.isCancelled, let self, let view, let room = loaded.scene else { return }
+                    RoomSceneCanvas.stage(room, in: view, keepingCamera: self.stagedRoom == scene.room)
+                    self.stagedRoom = scene.room
                     drawn(url)
                 }
             }

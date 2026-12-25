@@ -23,15 +23,13 @@
         struct Room3DScene: Equatable {
             /// The USDZ file, in the temporary folder.
             var file: URL
-            /// Whether the view keeps its camera where the person put it: the room is the one drawn before.
-            var keepsCamera: Bool
             /// The export's notes: pieces drawn as boxes and images drawn in their colors, and why.
             var notes: [String]
-            /// The room the scene draws, which decides whether the next keeps the camera.
+            /// The room the scene draws: the view keeps its camera where the person put it while it draws the same one.
             var room: Room3DRoomKey
         }
 
-        /// What decides whether a new export keeps the camera: the room's slug and its shell, its closets included
+        /// What decides whether a new scene keeps the camera: the room's slug and its shell, its closets included
         /// (decision 1438), so an edit, another layout or a finish keeps it and another room, a changed outline or a
         /// changed closet does not.
         struct Room3DRoomKey: Equatable {
@@ -228,8 +226,7 @@
             case .success(let notes):
                 let previous = room3D.scene
                 room3D.failure = nil
-                room3D.scene = Room3DScene(
-                    file: file, keepsCamera: previous?.room == key, notes: plan.notes + notes, room: key)
+                room3D.scene = Room3DScene(file: file, notes: plan.notes + notes, room: key)
                 lastRoom3DInput = input
                 let kept = [file, previous?.file, room3DDrawnFile, room3DLoadingFile].compactMap { $0 }
                 removeOldRoom3DFiles(keeping: kept, in: folder)
