@@ -327,9 +327,9 @@
         /// The unit the form opens in: the last one the owner chose.
         var preferredPieceUnit: PieceForm.Unit {
             get {
-                PieceForm.Unit(rawValue: UserDefaults.standard.string(forKey: "pieceFormUnit") ?? "") ?? .inches
+                PieceForm.Unit(rawValue: settings.string(forKey: "pieceFormUnit") ?? "") ?? .inches
             }
-            set { UserDefaults.standard.set(newValue.rawValue, forKey: "pieceFormUnit") }
+            set { settings.set(newValue.rawValue, forKey: "pieceFormUnit") }
         }
 
         /// Reads `text` with the model `modelName` off the main actor: one counted call; its proposal fills the form,

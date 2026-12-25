@@ -199,19 +199,24 @@
         }
 
         public var body: some Scene {
-            Window("Drawing Room", id: "studio") {
+            Window("Drawing Room", id: StudioLaunch.windowID(isPlain: StudioLaunch.shared.isPlain)) {
                 StudioRoot(launch: StudioLaunch.shared)
+                    .defaultAppStorage(StudioLaunch.shared.settings)
             }
             .defaultSize(width: 1440, height: 900)
             .commands { StudioCommands(launch: StudioLaunch.shared) }
             Settings {
                 TabView {
                     let instructionSetting = StudioLaunch.shared.photoInstructionSetting
+                    let styleJudgeSetting = StudioLaunch.shared.pieceStyleJudgeSetting
                     GenerationSettingsView(
                         dataDirectory: DataDirectory.url(), spending: StudioLaunch.services.listing?.spending,
                         secrets: StudioLaunch.secrets,
-                        styleJudgeModels: StudioLaunch.services.pieceStyleJudge?.modelNames ?? [],
+                        boardLocation: HouseBoardLocation(defaults: StudioLaunch.shared.settings),
                         // Where no choice would be kept, none is offered.
+                        styleJudgeModels: styleJudgeSetting.keepsChoice
+                            ? StudioLaunch.services.pieceStyleJudge?.modelNames ?? [] : [],
+                        styleJudgeSetting: styleJudgeSetting,
                         instructionModels: instructionSetting.keepsChoice
                             ? StudioLaunch.services.listing?.instructor?.modelNames ?? [] : [],
                         instructionSetting: instructionSetting,
@@ -300,6 +305,9 @@
         let options: StudioLaunchOptions
         /// Whether the command line parsed; `options` are the plain launch's when it did not.
         private let isParsed: Bool
+        /// Where the launch keeps the window's small settings, such as the piece sheet's unit and model (decision 1780):
+        /// the app's defaults on a plain launch, `scriptedSettings()` on any other.
+        let settings: UserDefaults
         private(set) var model: StudioModel?
         private(set) var failure: String?
         /// The edit `--move` asked for, until it has committed.
@@ -312,9 +320,11 @@
             } catch {
                 options = StudioLaunchOptions()
                 isParsed = false
+                settings = StudioLaunch.scriptedSettings()
                 failure = error.description
                 return
             }
+            settings = StudioLaunch.settings(for: options)
             if options.screenshot != nil {
                 StudioLaunch.watchdog?.reached("opening the house, before the window opened")
             }
@@ -336,7 +346,7 @@
             default: break
             }
             do {
-                let model = try StudioLaunch.open(options, source: source)
+                let model = try StudioLaunch.open(options, source: source, settings: settings)
                 if let room = model.openRoom?.room.room { try options.checkFeatures(in: room) }
                 start(model, location: location)
             } catch let error as StudioLaunchOptions.ParseError {
@@ -344,6 +354,55 @@
             } catch {
                 failure = "The house could not be opened: \(error)"
             }
+        }
+
+        /// Whether this is the owner's plain launch, which alone reads and writes what the owner chose.
+        var isPlain: Bool { isParsed && options.readsHouseLocation }
+
+        /// The suite of every launch but a plain one.
+        static let scriptedSuite = "atelier-scripted-launch"
+
+        /// The app's defaults on a plain launch; on one that names a house or takes a screenshot, defaults of its own, so
+        /// it neither shows nor changes what the owner chose (decision 1780).
+        static func settings(for options: StudioLaunchOptions, owner: UserDefaults = .standard) -> UserDefaults {
+            options.readsHouseLocation ? owner : scriptedSettings()
+        }
+
+        /// A suite apart from the app's defaults, emptied as the launch starts, so every such launch starts alike. The
+        /// frame its window left goes too: AppKit keeps it in the app's own defaults, under the window's ID.
+        static func scriptedSettings() -> UserDefaults {
+            UserDefaults.standard.removeObject(forKey: "NSWindow Frame \(windowID(isPlain: false))")
+            // Fails only for the app's own identifier or the global domain, which the suite is neither of.
+            let suite = UserDefaults(suiteName: scriptedSuite)!
+            suite.removePersistentDomain(forName: scriptedSuite)
+            return suite
+        }
+
+        /// The window's ID, under which the system keeps its frame and its panes' widths in the app's defaults: another
+        /// for a launch that is not plain, so a screenshot's size is neither the owner's nor left to them.
+        static func windowID(isPlain: Bool) -> String { isPlain ? "studio" : "studio-scripted" }
+
+        /// Where a launch keeps the model that judges pieces' styles: the owner's choice on a plain launch only
+        /// (decisions 1069 and 1780).
+        static func pieceStyleJudgeSetting(for options: StudioLaunchOptions) -> PieceStyleJudgeSetting {
+            options.readsHouseLocation ? PieceStyleJudgeSetting(defaults: .standard) : .none
+        }
+
+        /// This launch's setting, which the Settings window shows and writes: the model's, else what the launch would
+        /// give it; none for a command line that does not parse.
+        var pieceStyleJudgeSetting: PieceStyleJudgeSetting {
+            model?.pieceStyleJudgeSetting ?? (isParsed ? Self.pieceStyleJudgeSetting(for: options) : .none)
+        }
+
+        /// Where a launch keeps the Vision Pro last picked: the data directory on a plain launch, else a folder of its
+        /// own (decision 1780).
+        static func rememberedVisionPro(for options: StudioLaunchOptions) -> RememberedVisionPro {
+            guard !options.readsHouseLocation else {
+                return RememberedVisionPro(url: RememberedVisionPro.standardURL())
+            }
+            return RememberedVisionPro(
+                url: FileManager.default.temporaryDirectory
+                    .appending(path: "atelier-scripted-\(UUID().uuidString)/endpoint.json"))
         }
 
         /// Where a launch keeps the model that reads photo instructions: the owner's choice on a plain launch only, so
@@ -361,7 +420,7 @@
 
         /// Whether the Settings window shows and writes the owner's model for the designer conversation: on a plain
         /// launch only, as the model reads it, and never for a command line that does not parse (decision 1218).
-        var keepsEditParserChoice: Bool { isParsed && options.readsHouseLocation }
+        var keepsEditParserChoice: Bool { isPlain }
 
         /// Whether the house in the chosen folder is being downloaded from iCloud before the window opens over it.
         private(set) var isDownloading = false
@@ -386,7 +445,7 @@
                 let house = try await House.open(
                     at: url, cloud: services.cloudFiles ?? StandInCloudFiles(),
                     coordinator: services.fileCoordinator ?? UncoordinatedFiles())
-                start(try StudioLaunch.open(options, house: house), location: houseLocation)
+                start(try StudioLaunch.open(options, house: house, settings: settings), location: houseLocation)
             } catch {
                 unavailableHouse = "The house in \(url.path) couldn't be opened: \(error)"
             }
@@ -418,7 +477,8 @@
             unavailableHouse = nil
             do {
                 start(
-                    try StudioLaunch.open(options, source: .standard(House.standardURL())), location: houseLocation)
+                    try StudioLaunch.open(options, source: .standard(House.standardURL()), settings: settings),
+                    location: houseLocation)
             } catch {
                 failure = "The house could not be opened: \(error)"
             }
@@ -433,7 +493,7 @@
                 plain.room = nil
                 plain.layout = nil
                 plain.reference = nil
-                start(try StudioLaunch.open(plain, house: house), location: location)
+                start(try StudioLaunch.open(plain, house: house, settings: settings), location: location)
             } catch {
                 model?.notice = .init(message: "The house could not be opened: \(error)")
             }
@@ -1324,20 +1384,20 @@
             }
         }
 
-        /// Where the Send sheet's toggles are kept: the app's defaults, but in memory under `--screenshot`, so a shot
-        /// neither reads nor changes the owner's Ceiling and See-through walls (decision 400).
+        /// Where the Send sheet's toggles are kept: the app's defaults on a plain launch, else memory, so no other
+        /// launch reads or changes the owner's Ceiling and See-through walls (decisions 400 and 1780).
         static func sendOptionMemory(for options: StudioLaunchOptions, defaults: UserDefaults = .standard)
             -> SendOptionMemory
         {
-            options.screenshot == nil ? SendOptionMemory(defaults: defaults) : SendOptionMemory()
+            options.readsHouseLocation ? SendOptionMemory(defaults: defaults) : SendOptionMemory()
         }
 
-        /// Where a launch keeps the Designer and Critique sheets' Consider box: the app's defaults, but nowhere under
-        /// `--screenshot`, so a shot shows it on, whatever the owner chose, and never writes it (decision 1272).
+        /// Where a launch keeps the Designer and Critique sheets' Consider box: the app's defaults on a plain launch, else
+        /// nowhere, so any other shows it on, whatever the owner chose, and never writes it (decisions 1272 and 1780).
         static func appearanceDefaults(for options: StudioLaunchOptions, defaults: UserDefaults = .standard)
             -> UserDefaults?
         {
-            options.screenshot == nil ? defaults : nil
+            options.readsHouseLocation ? defaults : nil
         }
 
         /// What reads a launch's requests to the designer: `--conversation-script`'s made-up parser, which makes no model
@@ -1354,9 +1414,9 @@
 
         /// The model over the house `source` names. A plain launch's house is written through the services' file
         /// coordinator (decision 753).
-        private static func open(_ options: StudioLaunchOptions, source: StudioLaunchOptions.HouseSource) throws
-            -> StudioModel
-        {
+        private static func open(
+            _ options: StudioLaunchOptions, source: StudioLaunchOptions.HouseSource, settings: UserDefaults
+        ) throws -> StudioModel {
             let coordinator: any FileCoordinating =
                 options.readsHouseLocation ? services.fileCoordinator ?? UncoordinatedFiles() : UncoordinatedFiles()
             let house: House
@@ -1368,10 +1428,12 @@
                 // The first launch makes the owner's house; "My House" is a placeholder the owner can rename later.
                 house = try House.openOrCreate(at: url, name: "My House", coordinator: coordinator)
             }
-            return try open(options, house: house)
+            return try open(options, house: house, settings: settings)
         }
 
-        private static func open(_ options: StudioLaunchOptions, house: House) throws -> StudioModel {
+        private static func open(_ options: StudioLaunchOptions, house: House, settings: UserDefaults) throws
+            -> StudioModel
+        {
             // Before the playbook is read, which takes the script's accepted targets.
             var tasteProblem: String?
             if let script = options.tasteScript {
@@ -1406,6 +1468,7 @@
             let model = StudioModel(
                 house: house, playbook: try? loaded?.get(), pieceExtractor: services.pieceExtractor,
                 designer: services.designer, critic: services.critic, calls: services.calls)
+            model.settings = settings
             model.taste = services.taste
             model.recordsActiveLayout = services.recordsActiveLayout
             model.tasteProvider = { StudioLaunch.taste() }
@@ -1421,7 +1484,7 @@
             } else if options.anchoredViewer != nil {
                 model.makeSpatialSender = { StandInSpatialPreview(.none) }
             } else {
-                let remembered = RememberedVisionPro(url: RememberedVisionPro.standardURL())
+                let remembered = StudioLaunch.rememberedVisionPro(for: options)
                 model.makeSpatialSender = { LiveSpatialPreview(remembered: remembered) }
                 model.rememberedVisionPro = remembered
             }
@@ -1440,7 +1503,7 @@
             // judges nothing and never reads the owner's choice (decisions 1063 and 1069).
             if options.readsHouseLocation {
                 model.pieceStyleJudge = services.pieceStyleJudge
-                model.pieceStyleJudgeSetting = PieceStyleJudgeSetting(defaults: .standard)
+                model.pieceStyleJudgeSetting = StudioLaunch.pieceStyleJudgeSetting(for: options)
                 // The model that reads a generation's photo instructions, the first that can see until the owner
                 // chooses one or Off (decisions 1333 and 1335).
                 model.photoInstructionSetting = StudioLaunch.photoInstructionSetting(for: options)

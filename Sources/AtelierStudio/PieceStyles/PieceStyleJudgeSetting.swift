@@ -19,6 +19,9 @@ public struct PieceStyleJudgeSetting: @unchecked Sendable {
     /// No defaults: never a choice.
     public static let none = PieceStyleJudgeSetting(defaults: nil)
 
+    /// Whether a choice made here is kept.
+    public var keepsChoice: Bool { defaults != nil }
+
     /// The chosen model when it is one of `available`; `nil` when none was chosen or the choice is not offered, such as
     /// a model that cannot read images (decision 1073).
     public func chosenModel(among available: [String]) -> String? {
