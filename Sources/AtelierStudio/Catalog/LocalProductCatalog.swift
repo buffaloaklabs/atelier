@@ -304,6 +304,9 @@ public struct LocalProductCatalog: ProductCatalogStoring {
         if let issues = pending.input?.issues(at: "/input"), !issues.isEmpty {
             throw .invalid(issues.map(\.description).joined(separator: "; "))
         }
+        if let digest = pending.photoSHA256, !GenerationInput.isDigest(digest) {
+            throw .invalid("'\(digest)' is not a SHA-256 of 64 lowercase hexadecimal characters")
+        }
         try preparePendingFolder()
         let file = pendingURL.appending(path: "\(pending.taskID).json")
         do {
@@ -327,11 +330,12 @@ public struct LocalProductCatalog: ProductCatalogStoring {
             else { continue }
             if pending.expiresAt <= now {
                 try? FileManager.default.removeItem(at: file)
-                if let digest = pending.input?.preparedSHA256 { removeInputIfUnused(sha256: digest) }
+                for digest in pending.keptDigests { removeInputIfUnused(sha256: digest) }
                 continue
             }
-            // A retexture paints a model already cataloged; it is never a product's model (decision 568).
-            if pending.isRetexture { continue }
+            // A retexture paints a model already cataloged (decision 568), and an edit gives a picture (decision
+            // 1791): neither is ever a product's model.
+            if !pending.isGeneration { continue }
             // A pending generation is the same product's, or one from the same page without conflicting identifiers:
             // surfacing it costs the owner a look, and missing it could cost a second payment (decision 453).
             let theirs = pending.identifiers.compactMap(ProductIdentifier.init(key:))
@@ -366,13 +370,13 @@ public struct LocalProductCatalog: ProductCatalogStoring {
         guard PendingGeneration.isValidTaskID(taskID) else { return }
         let file = pendingURL.appending(path: "\(taskID).json")
         guard FileKind.of(file) == .regular else { return }
-        let digest = readPending(file)?.input?.preparedSHA256
+        let digests = readPending(file)?.keptDigests ?? []
         do {
             try FileManager.default.removeItem(at: file)
         } catch {
             throw .writeFailed(path: file.path, reason: error.localizedDescription)
         }
-        if let digest { removeInputIfUnused(sha256: digest) }
+        for digest in digests { removeInputIfUnused(sha256: digest) }
     }
 
     // MARK: Prepared photos
@@ -430,7 +434,7 @@ public struct LocalProductCatalog: ProductCatalogStoring {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: pendingURL.path)) ?? []
         let named = names.contains { name in
             name.hasSuffix(".json") && !name.hasPrefix(".")
-                && readPending(pendingURL.appending(path: name))?.input?.preparedSHA256 == sha256
+                && readPending(pendingURL.appending(path: name))?.keptDigests.contains(sha256) == true
         }
         if !named { try? FileManager.default.removeItem(at: file) }
     }

@@ -922,12 +922,13 @@
 
         // MARK: Durability
 
-        /// Every generation pending in the catalog that is not a retexture becomes a row at launch (decision 613): one
+        /// Every generation pending in the catalog, not a retexture or a photo's edit, which wait for their piece's sheet
+        /// and their product's next offer (decision 1791), becomes a row at launch (decision 613): one
         /// whose task is known resumes as Generating and pays nothing; one that cannot be finished asks for Retry
         /// Download or Discard. A row already waiting on the task is not added twice.
         func resumePendingGenerations(now: Date = Date()) {
             guard let services = listingServices else { return }
-            for pending in services.catalog.pendingGenerations(now: now) where !pending.isRetexture {
+            for pending in services.catalog.pendingGenerations(now: now) where pending.isGeneration {
                 guard !listingRows.contains(where: { $0.productKeys.contains(where: pending.identifiers.contains) })
                 else { continue }
                 guard let url = URL(string: pending.productURL), url.scheme == "https" || url.scheme == "http"

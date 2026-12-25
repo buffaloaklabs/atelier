@@ -38,6 +38,25 @@ public enum PhotoInstructionText {
     /// Shown when a paid edit's image arrived and could not be read.
     public static let editUnreadableLine =
         "The edit is counted as charged, but the image Tripo sent could not be read."
+    /// Shown when an edit of the same photo from the same words is paid for and waits to be downloaded (decision 1791).
+    public static let editPendingLine =
+        "Nothing was charged: an edit of this photo from these words is paid for already and not downloaded yet. "
+        + "Download that one."
+    /// Why an edit was not sent: its record could not be written first (decision 1791).
+    public static func editNotRecordedLine(_ reason: String) -> String {
+        "Nothing was edited or charged: the edit could not be recorded first (\(reason))."
+    }
+    /// Shown while an edit paid for earlier is downloaded (decision 1791).
+    public static let fetchingEditLine = "Downloading the edit you paid for earlier…"
+    /// Shown while an edit paid for waits to be downloaded, beside the buttons that download it and give it up
+    /// (decision 1791).
+    public static func editToDownloadLine(words: String) -> String {
+        "An edit you paid for is not downloaded yet. Downloading it costs nothing more. Its words: \(words)"
+    }
+    /// Said once of an edit whose answer was lost, when its product is offered a generation again (decision 1791).
+    public static let editLostLine =
+        "Tripo's answer to an earlier edit of this product's photo was lost, so its picture cannot be found. It is "
+        + "counted as charged."
 
     /// The edit's button, which names its price (decision 1339): "Edit with Tripo for $0.05", or, when an edit of the
     /// same photo and words is kept, "Edit Again with Tripo for $0.05".
@@ -68,7 +87,8 @@ public enum PhotoInstructionText {
         "Nothing was charged: the photo or the price changed before the edit was sent. Press the button again."
     /// Shown when an edit finished for an import that had ended or gone on without it.
     public static let editUnusedLine =
-        "The photo's edit finished after its import had moved on. It was paid for and not used."
+        "The photo's edit finished after its import had moved on. It was paid for and not used; it comes back if this "
+        + "product is offered a generated model within 7 days."
     /// Shown when an edit finished while the piece sheet was over its import's offer, which the sheet may go back to.
     public static let editReturnLine =
         "The photo's edit is done and paid for. It is kept with its import while the import is open."
@@ -82,11 +102,12 @@ public enum PhotoInstructionText {
         + "you retexture this piece the same way, within 7 days. Quit anyway?"
     /// The quit's question while a photo is edited.
     public static let quitDuringEditLine =
-        "Tripo is editing a photo and charges for it; Drawing Room does not download it later. Quit anyway?"
+        "Tripo is editing a photo and charges for it; Drawing Room downloads it the next time you add this product, "
+        + "within 7 days. Quit anyway?"
     /// The quit's question while a model is generated and a photo edited.
     public static let quitDuringBothLine =
         "A model is being generated and a photo edited. Tripo finishes both and charges for them; Drawing Room "
-        + "downloads the model the next time you add this product, within 7 days, but not the edit. Quit anyway?"
+        + "downloads both the next time you add this product, within 7 days. Quit anyway?"
 
     /// The quit's question for the paid work under way; `nil` with none (decision 1494).
     public static func quitLine(generating: Bool, retexturing: Bool, editing: Bool) -> String? {
@@ -99,12 +120,12 @@ public enum PhotoInstructionText {
         case (true, false, true): return quitDuringBothLine
         case (false, true, true):
             return "A model is being retextured and a photo edited. Tripo finishes both and charges for them; Drawing "
-                + "Room downloads the model the next time you retexture this piece the same way, \(later), but not the "
-                + "edit. Quit anyway?"
+                + "Room downloads the model the next time you retexture this piece the same way, and the edit the next "
+                + "time you add its product, \(later). Quit anyway?"
         case (true, true, _):
             return "A model is being generated and another retextured\(editing ? ", and a photo edited" : ""). Tripo "
-                + "finishes the work and charges for it; Drawing Room downloads each model the next time you ask for "
-                + "it, \(later)\(editing ? ", but not the edit" : ""). Quit anyway?"
+                + "finishes the work and charges for it; Drawing Room downloads each "
+                + "\(editing ? "result" : "model") the next time you ask for it, \(later). Quit anyway?"
         }
     }
 
@@ -157,7 +178,7 @@ public enum PhotoInstructionText {
     }
 
     /// Why a paid edit gave no image, and whether it was charged (decision 1337); `submitted` says the service has, or
-    /// may have, the task. An edit is never fetched later, so none of these says it is kept.
+    /// may have, the task. One not followed to its end can be downloaded later without paying again (decision 1791).
     public static func editFailure(_ error: GenerationError, submitted: Bool) -> String {
         guard submitted else {
             switch error {
@@ -172,17 +193,19 @@ public enum PhotoInstructionText {
             }
         }
         let counted = "It is counted as charged."
+        let later = "It can be downloaded for 7 days without paying again."
         let unfinished = "The edit is counted as charged, but Drawing Room could not follow it to its end:"
         switch error {
         case .ended(let status):
             return "The edit ended without an image (status: \(status)). Nothing was charged for it."
         case .outcomeUnknown(let reason):
             return "Tripo may have accepted the edit, but its answer was lost (\(reason)). \(counted)"
-        case .canceled: return "Tripo finishes this edit, but Drawing Room no longer waits for it. \(counted)"
-        case .timedOut: return "The edit took too long, and Drawing Room no longer waits for it. \(counted)"
+        case .canceled: return "Tripo finishes this edit, but Drawing Room no longer waits for it. \(counted) \(later)"
+        case .timedOut: return "The edit took too long, and Drawing Room no longer waits for it. \(counted) \(later)"
         case .expired: return "The edited image was deleted before it was downloaded. \(counted)"
         case .downloadFailed(let reason):
-            return "The edit is counted as charged, but its image could not be downloaded: \(reason)"
+            return "The edit is counted as charged, but its image could not be downloaded; it can be tried again for 7 "
+                + "days without paying: \(reason)"
         case .rejected(_, let message), .checkFailed(_, let message): return "\(unfinished) \(message)"
         // Only a request to create a task is answered so, before anything is submitted.
         case .busy: return "\(unfinished) Tripo is busy."

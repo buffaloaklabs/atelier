@@ -35,22 +35,46 @@ public struct PendingGeneration: Codable, Sendable, Equatable {
     /// The hand the photo's words named, which the generated model shows; absent when they named none (decision 543).
     public var photoHand: Handedness?
     /// What was paid for: absent for a generation from a photo, `retexture` for a catalog entry's model retextured
-    /// (decision 568), which no import of the product ever takes for its model.
+    /// (decision 568), which no import of the product ever takes for its model, and `photoEdit` for a photo edited
+    /// (decision 1791), which gives a picture and never a model.
     public var purpose: Purpose?
     /// The catalog entry whose model a retexture paints; absent for a generation.
     public var entryID: String?
-    /// The words a retexture was given, so trying the same again downloads it rather than paying twice.
+    /// The words a retexture or a photo's edit was given, so trying the same again downloads it rather than paying
+    /// twice. An edit's are the owner's, cleaned, without the sentence sent after them.
     public var prompt: String?
     /// How the photo sent was prepared, when it was (decision 1331); its image is kept as
     /// `catalog/pending/inputs/<preparedSHA256>.png` until the last record naming it is removed. Absent otherwise.
     public var input: GenerationInput?
+    /// The service's model an edit asked for (decision 1791); absent for anything else.
+    public var editModel: String?
+    /// The SHA-256 of the photo an edit was sent, the original, which is kept as a prepared photo is until the last
+    /// record naming it is removed; absent for anything else.
+    public var photoSHA256: String?
+    /// The edited photo's address on the product's page; absent for the owner's own photo and for anything else.
+    public var photoSourceURL: String?
 
+    /// An earlier build does not know `photoEdit`, so it leaves such a record alone rather than wait for a model.
     public enum Purpose: String, Codable, Sendable, Equatable {
         case retexture
+        case photoEdit
     }
 
-    /// Whether the record is a retexture's rather than a generation's.
+    /// Whether the record is a retexture's.
     public var isRetexture: Bool { purpose == .retexture }
+
+    /// Whether the record is a photo's edit's (decision 1791).
+    public var isPhotoEdit: Bool { purpose == .photoEdit }
+
+    /// Whether the record is a generation's from a photo, whose model is the product's.
+    public var isGeneration: Bool { purpose == nil }
+
+    /// Whether the record is an edit's whose picture was never downloaded and still may be: the same edit is not paid
+    /// for again while it stands (decision 1791).
+    public var isUnfinishedEdit: Bool { isPhotoEdit && canRetry && !isCostSettled }
+
+    /// The digests of the photos kept while the record stands.
+    var keptDigests: [String] { [input?.preparedSHA256, photoSHA256].compactMap(\.self) }
 
     public init(
         taskID: String, service: String, identifiers: [ProductIdentifier], name: String, maker: String?,

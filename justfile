@@ -361,6 +361,8 @@ mac-app-shots:
         # (decision 1339); then other words typed, so the edit is offered back.
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-edited --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-edit.json" --listing-url "$product" --listing-stop edited
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-edit-kept --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-edit.json" --listing-url "$product" --listing-stop edit-kept
+        # An edit paid for whose image could not be downloaded, offered again for nothing (decision 1791).
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-edit-lost --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-edit-lost.json" --listing-url "$product" --listing-stop edited
         # The edit waiting its turn behind a made-up one, in the sheet and in its row (decision 1341).
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-edit-waiting --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-edit.json" --listing-url "$product" --listing-stop edit-waiting
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-hand --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-hand.json" --listing-url "https://www.example.com/products/made-up-sectional?variant=900008&o.Legs=Walnut" --listing-stop offer

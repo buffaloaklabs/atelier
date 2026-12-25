@@ -205,7 +205,8 @@
             isGated: Bool = false, hasFinder: Bool = true, shortSide: Int = 1024, isOff: Bool = false,
             bothBusy: Bool = false, refusesPartThree: Bool = false, cutOut: URL? = nil, seenDelay: Duration = .zero,
             generator: ListingScript.Generator = .done, busyParts: PhotoSubjects = StudioListingPromptTests.busy,
-            editor: (any PhotoEditing)? = nil, needsEdit: Bool = false, isBusyOnce: Bool = false
+            editor: (any PhotoEditing)? = nil, needsEdit: Bool = false, isBusyOnce: Bool = false,
+            catalog: String = UUID().uuidString
         ) async throws -> Setup {
             let clean = PhotoStats(pixelWidth: 1600, pixelHeight: 1600, borderWhiteness: 0.99, coverage: 0.45)
             let room = PhotoStats(pixelWidth: 1600, pixelHeight: 1000, borderWhiteness: 0.2, coverage: 0.95)
@@ -213,7 +214,7 @@
                 script: ListingScript(
                     page: Self.page, withoutPageModels: true, generator: generator, photoStats: [room, clean],
                     kind: .armchair),
-                fixtures: try FixtureCatalog(), assets: assets, catalogURL: directory.appending(path: "catalog"))
+                fixtures: try FixtureCatalog(), assets: assets, catalogURL: directory.appending(path: catalog))
             let instructor = StandInPhotoInstructor([
                 "a-1600.jpg": PhotoReading(
                     instruction: Self.suggestion, keep: [2], needsEdit: needsEdit, model: "stand-in"),
@@ -697,9 +698,10 @@
         /// The busy photo chosen, and prepared as a cut-out when asked, with `editor` available.
         private func readyToEdit(
             _ editor: (any PhotoEditing)?, isPrepared: Bool = false, seenDelay: Duration = .zero,
-            needsEdit: Bool = false
+            needsEdit: Bool = false, catalog: String = UUID().uuidString
         ) async throws -> Setup {
-            let setup = try await offered(seenDelay: seenDelay, editor: editor, needsEdit: needsEdit)
+            let setup = try await offered(
+                seenDelay: seenDelay, editor: editor, needsEdit: needsEdit, catalog: catalog)
             await chooseBusy(setup)
             if isPrepared {
                 setup.model.prepareListingPhoto()
@@ -969,6 +971,101 @@
             #expect(isGenerate(setup.model.listingOfferButton))
             #expect(setup.model.preparedListingPhoto(in: setup.id) == nil)
             #expect(setup.model.listingKeptEditLine == Self.keptLine(Self.suggestion))
+        }
+
+        // MARK: Edits paid for earlier (decision 1791)
+
+        /// The records in the catalog `name`.
+        private func records(_ name: String) -> [PendingGeneration] {
+            LocalProductCatalog(url: directory.appending(path: name)).pendingGenerations(now: .distantPast)
+        }
+
+        /// An import stopped while Tripo edits its photo: the product's next offer downloads the edit for nothing and
+        /// holds it with the others, and Generate can send it.
+        @Test func anEditLeftBehindComesBackWithTheNextOffer() async throws {
+            let held = HeldEditor(inner: finishing())
+            let first = try await readyToEdit(held, catalog: "left")
+            first.model.editListingPhoto()
+            try await waitUntil { self.records("left").first?.isConfirmed == true }
+            first.model.cancelListing()
+            try await waitUntil { first.model.listingRow(first.id) == nil }
+            #expect(first.spending.reservations == 1 && first.spending.settled.isEmpty)
+
+            let editor = finishing()
+            let later = try await offered(editor: editor, catalog: "left")
+            #expect(editor.submissions.isEmpty && later.spending.reservations == 0)
+            #expect(later.spending.settled.map(\.words) == ["$0.05"])
+            #expect(later.model.listingEditToDownload == nil && later.model.listingFetchNote == nil)
+            // Another photo is chosen, which nothing takes away.
+            #expect(later.model.listingPreparation == .idle)
+            #expect(
+                later.model.listingKeptEditLine
+                    == "An edit you paid for is not shown. Show the Edit brings back its photo and these words: "
+                    + Self.suggestion)
+            later.model.showListingEdit()
+            #expect(try ready(later.model).input.edit?.requestID == "made-up-edit-1")
+            #expect(later.model.hasPaidListingEdit)
+            try await see(later)
+            #expect(isGenerate(later.model.listingOfferButton))
+        }
+
+        /// Paid for and not downloaded: the sheet offers it for nothing, the same edit is not sold again, other words
+        /// are, and giving it up leaves it counted.
+        @Test func anEditNotDownloadedIsOfferedForNothing() async throws {
+            let editor = StandInPhotoEditor(.losesTheImage)
+            let setup = try await readyToEdit(editor, catalog: "lost-image")
+            setup.model.editListingPhoto()
+            await setup.model.waitForListingPrompt(setup.id)
+            let line = PhotoInstructionText.editToDownloadLine(words: Self.suggestion)
+            #expect(setup.model.listingEditToDownload?.words == line)
+            #expect(setup.model.listingEditToDownload?.isFetching == false)
+            #expect(!setup.model.canEditListingPhoto)
+            setup.model.editListingPhoto()
+            #expect(editor.submissions.count == 1)
+            setup.model.setListingInstruction("Remove the plant")
+            #expect(setup.model.canEditListingPhoto)
+            setup.model.setListingInstruction(Self.suggestion)
+            #expect(!setup.model.canEditListingPhoto)
+
+            setup.model.downloadListingEdit()
+            await setup.model.waitForListingPrompt(setup.id)
+            #expect(setup.model.listingFetchNote?.contains("the connection was lost") == true)
+            #expect(setup.model.listingEditToDownload?.words == line)
+            #expect(setup.spending.reservations == 1 && setup.spending.settled.isEmpty)
+
+            setup.model.discardListingEdit()
+            await setup.model.waitForListingPrompt(setup.id)
+            #expect(setup.model.listingEditToDownload == nil && setup.model.listingFetchNote == nil)
+            #expect(setup.spending.settled.map(\.words) == ["$0.05"] && monthShown(setup) == "$0.05")
+            #expect(records("lost-image").isEmpty)
+            #expect(setup.model.canEditListingPhoto)
+        }
+
+        /// A lost answer is told once when the product is next offered, and nothing is downloaded or sent.
+        @Test func aLostAnswerIsToldOnceWithTheNextOffer() async throws {
+            let first = try await readyToEdit(StandInPhotoEditor(.losesItsAnswer), catalog: "lost-answer")
+            first.model.editListingPhoto()
+            await first.model.waitForListingPrompt(first.id)
+            #expect(first.model.listingEditToDownload == nil)
+            let editor = finishing()
+            let second = try await offered(editor: editor, catalog: "lost-answer")
+            #expect(second.model.listingFetchNote == PhotoInstructionText.editLostLine)
+            #expect(second.spending.settled.map(\.words) == ["$0.05"])
+            let third = try await offered(editor: editor, catalog: "lost-answer")
+            #expect(third.model.listingFetchNote == nil)
+            #expect(editor.submissions.isEmpty && records("lost-answer").isEmpty)
+        }
+
+        /// A launch makes no row of an edit's record: it has no model to wait for.
+        @Test func aLaunchLeavesAnEditForItsProductsOffer() async throws {
+            let setup = try await readyToEdit(StandInPhotoEditor(.losesTheImage), catalog: "launch")
+            setup.model.editListingPhoto()
+            await setup.model.waitForListingPrompt(setup.id)
+            #expect(records("launch").count == 1)
+            let next = StudioModel(house: house, playbook: nil)
+            next.listingServices = setup.model.listingServices
+            next.resumePendingGenerations()
+            #expect(next.listingRows.isEmpty)
         }
 
         private static func keptLine(_ words: String) -> String {
@@ -1268,7 +1365,8 @@
             try await waitUntil { setup.model.listingRow(setup.id) == nil }
             #expect(
                 setup.model.notice?.message
-                    == "Tripo finishes this edit, but Drawing Room no longer waits for it. It is counted as charged.")
+                    == "Tripo finishes this edit, but Drawing Room no longer waits for it. It is counted as charged. It "
+                    + "can be downloaded for 7 days without paying again.")
             #expect(setup.spending.released == 0)
             #expect(try await setup.spending.monthToDate().words == "$0.05")
             #expect(setup.model.quitQuestion == nil && setup.model.listingStopping.isEmpty)
@@ -1311,11 +1409,14 @@
         }
 
         /// One import's edit running over `editor`, and a second import's confirmed behind it, its sheet open.
-        private func oneBehind(_ editor: HeldEditor) async throws -> (setup: Setup, second: UUID) {
+        /// `words` are the second's, for one that must not ask for the first's own edit (decision 1791).
+        private func oneBehind(_ editor: HeldEditor, words: String? = nil) async throws -> (setup: Setup, second: UUID)
+        {
             let setup = try await readyToEdit(editor)
             setup.model.editListingPhoto()
             try await waitUntil { editor.inner.submissions.count == 1 }
             let second = try await another(setup)
+            if let words { setup.model.setListingInstruction(words) }
             setup.model.editListingPhoto()
             return (setup, second)
         }
@@ -1395,7 +1496,7 @@
         /// An edit stopped while it runs starts the next; the waiting one stopped costs nothing and says so.
         @Test func stoppingAnImportMovesTheLineOn() async throws {
             let editor = HeldEditor(inner: finishing())
-            let (setup, second) = try await oneBehind(editor)
+            let (setup, second) = try await oneBehind(editor, words: "Remove the plant")
             let third = try await another(setup)
             setup.model.editListingPhoto()
             #expect(setup.model.photoEditLine.waiting == [second, third])
@@ -1411,6 +1512,24 @@
             editor.open()
             await setup.model.waitForListingPrompt(second)
             #expect(setup.model.photoEditLine.running.isEmpty)
+        }
+
+        /// The same edit confirmed in a second import of the product, the first stopped while Tripo works: not paid for
+        /// again, but offered for nothing (decision 1791).
+        @Test func theSameEditBehindAStoppedOneIsOfferedForNothing() async throws {
+            let editor = HeldEditor(inner: finishing())
+            let (setup, second) = try await oneBehind(editor)
+            setup.model.stopListingRow(setup.id)
+            // The second starts only once the first has ended.
+            try await waitUntil { setup.model.listingEditToDownload != nil }
+            await setup.model.waitForListingPrompt(second)
+            #expect(editor.inner.submissions.count == 1 && setup.spending.reservations == 1)
+            #expect(setup.model.listingEditToDownload?.isFetching == false && !setup.model.canEditListingPhoto)
+            editor.open()
+            setup.model.downloadListingEdit()
+            await setup.model.waitForListingPrompt(second)
+            #expect(setup.model.listingEditToDownload == nil && setup.model.hasPaidListingEdit)
+            #expect(editor.inner.submissions.count == 1 && setup.spending.settled.map(\.words) == ["$0.05"])
         }
 
         /// The month's cap reached while it waited: refused with the cap's sentence, nothing sent.

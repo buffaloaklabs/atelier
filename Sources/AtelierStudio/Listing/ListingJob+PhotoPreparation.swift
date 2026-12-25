@@ -165,8 +165,18 @@ extension ListingJob {
         from photo: URL, prepared file: URL, method: GenerationInput.Method, instruction: String?,
         instructionModel: String? = nil, edit: GenerationInput.Edit? = nil
     ) -> GenerationInput? {
-        guard let sourceDigest = digest(of: photo), let preparedBytes = try? Data(contentsOf: file) else { return nil }
-        let address = downloadedSources[photo]?.absoluteString
+        guard let sourceDigest = digest(of: photo) else { return nil }
+        return generationInput(
+            sourceSHA256: sourceDigest, address: downloadedSources[photo]?.absoluteString, prepared: file,
+            method: method, instruction: instruction, instructionModel: instructionModel, edit: edit)
+    }
+
+    /// The same for a photo known by its digest and its address on the page, as an edit's record keeps it.
+    func generationInput(
+        sourceSHA256 sourceDigest: String, address: String?, prepared file: URL, method: GenerationInput.Method,
+        instruction: String?, instructionModel: String? = nil, edit: GenerationInput.Edit? = nil
+    ) -> GenerationInput? {
+        guard let preparedBytes = try? Data(contentsOf: file) else { return nil }
         return GenerationInput(
             instruction: instruction, method: method, sourceSHA256: sourceDigest,
             sourceURL: address.flatMap { Piece.isWebAddress($0) ? $0 : nil }, ownPhoto: address == nil,

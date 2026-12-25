@@ -51,6 +51,15 @@
             /// Use the Original was just pressed: Generate stays off for `listingSeenDelay`, since it can come up under
             /// the pointer as the sheet shrinks.
             var generateRests = false
+            /// The edits paid for earlier and not downloaded yet, oldest first (decision 1791).
+            var unfetched: [PendingPhotoEdit] = []
+            /// The task of the one being downloaded.
+            var fetchingEdit: String?
+            /// What came of an earlier edit that gave no picture.
+            var fetchNote: String?
+            /// Whether the edits on record were looked for, once a row, and whether they are being read now.
+            var hasLookedForEdits = false
+            var isReadingEdits = false
         }
 
         /// What one paid edit is made from: the photo and the words, cleaned.
@@ -224,6 +233,7 @@
                 listingPrompts[id]?.preparation = nil
             }
             showPaidEdit(in: id)
+            lookForPaidEdits(in: id)
             listingPromptWork[id]?.filling?.cancel()
             guard mayFill(chosen.photo, in: id) else { return }
             let photo = chosen.photo
@@ -400,9 +410,11 @@
         }
 
         /// Whether the edit's button can be pressed: the box holds words, nothing is being prepared or edited, the
-        /// image in view has been seen, and an edit has not only just ended.
+        /// image in view has been seen, an edit has not only just ended, and the same edit is not paid for and still to be
+        /// downloaded (decision 1791).
         var canEditListingPhoto: Bool {
-            guard listingEditEstimate != nil, let id = openListingRowID, wantedEdit(in: id) != nil,
+            guard listingEditEstimate != nil, let id = openListingRowID, let wanted = wantedEdit(in: id),
+                !mayBePaidAlready(wanted, in: id),
                 listingRow(id)?.addingOwnPhotos == 0, let prompt = listingPrompts[id], prompt.edit == nil,
                 !prompt.editRests
             else { return false }
@@ -577,6 +589,8 @@
                 let month = await job.refreshedMonthToDate()
                 if await job.hasParts(edit.photo) { studio.listingPrompts[id]?.cuttable.insert(edit.photo) }
                 studio.finishEditing(in: id, edit, result, monthToDate: month)
+                // One Tripo still has can be downloaded, which the sheet then offers (decision 1791).
+                if case .failure = result { await studio.readUnfetchedEdits(in: id, tellingLost: false) }
                 studio.leaveEditLine(id)
                 try? await Task.sleep(for: studio.listingSeenDelay)
                 studio.listingPrompts[id]?.editRests = false
@@ -637,15 +651,7 @@
                 if case .offer? = listingRow(id)?.phase { endListingRow(id) }
                 return
             }
-            if let monthToDate {
-                updateListingRow(id) {
-                    $0.phase = $0.phase.withMonthToDate(monthToDate)
-                    $0.readyPhase = $0.readyPhase?.withMonthToDate(monthToDate)
-                    if let before = $0.offerBeforeArt {
-                        $0.offerBeforeArt?.phase = before.phase.withMonthToDate(monthToDate)
-                    }
-                }
-            }
+            if let monthToDate { showMonthToDate(monthToDate, in: id) }
             listingPromptWork[id]?.edit = nil
             listingPrompts[id]?.edit = nil
             listingPrompts[id]?.editRests = true
@@ -740,7 +746,7 @@
 
         /// Runs `work` as one of row `id`'s tasks, forgotten when it ends.
         @discardableResult
-        private func runListingPrompt(_ id: UUID, _ work: @escaping @MainActor (StudioModel) async -> Void)
+        func runListingPrompt(_ id: UUID, _ work: @escaping @MainActor (StudioModel) async -> Void)
             -> Task<Void, Never>
         {
             listingPromptTaskSerial += 1

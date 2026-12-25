@@ -47,6 +47,8 @@ final class ListingJobEditTests {
         /// Runs in `submit` or in `waitForEdit` until the task is canceled, then throws `.canceled`.
         var runsInSubmit = false
         var runsInWait = false
+        /// Called when a request is about to be answered.
+        var asked: @Sendable () -> Void = {}
         /// Called when a running step begins.
         var began: @Sendable () -> Void = {}
 
@@ -58,6 +60,7 @@ final class ListingJobEditTests {
         }
 
         func submit(photo: URL, instruction: String) async throws(GenerationError) -> SubmittedGeneration {
+            asked()
             if runsInSubmit {
                 await runUntilCanceled()
                 throw .canceled
@@ -76,6 +79,9 @@ final class ListingJobEditTests {
         }
     }
 
+    /// Every record in the catalog.
+    private var records: [PendingGeneration] { catalog.pendingGenerations(now: .distantPast) }
+
     private struct Offered {
         var job: ListingJob
         var offer: GenerationOffer
@@ -83,9 +89,10 @@ final class ListingJobEditTests {
     }
 
     /// A job over the made-up sleeper sofa's page, read and offered a generation, its photos made-up files.
-    private func offered(_ editor: (any PhotoEditing)?, spending: StandInSpending = StandInSpending()) async throws
-        -> Offered
-    {
+    /// Another `work` folder is another launch over the same catalog.
+    private func offered(
+        _ editor: (any PhotoEditing)?, spending: StandInSpending = StandInSpending(), work: String = "work"
+    ) async throws -> Offered {
         let pageFile = fixtureCatalog.root.appending(path: "listings/pages/visible-text-only.page.json")
         let page = try JSONDecoder().decode(ProductPage.self, from: Data(contentsOf: pageFile))
         let transport = StandInTransport()
@@ -105,7 +112,7 @@ final class ListingJobEditTests {
         services.editor = editor
         let job = ListingJob(
             url: URL(string: "https://shop.example.com/p/made-up")!, services: services,
-            workFolder: folder.appending(path: "work"))
+            workFolder: folder.appending(path: work))
         _ = try await job.read(extractionModel: nil)
         guard case .offerGeneration(let offer) = await job.findModel().result else {
             throw ListingFailure.catalog("expected an offer")
@@ -144,7 +151,11 @@ final class ListingJobEditTests {
         #expect(offered.spending.settled == [Self.dollars("0.07")])
         #expect(offered.spending.released == 0)
         #expect(try await offered.spending.monthToDate() == Self.dollars("0.07"))
-        #expect(catalog.pendingGenerations(now: .distantPast).isEmpty)
+        // Its record stays, marked with its cost, until a generation is made from it (decision 1791).
+        let record = try #require(records.first)
+        #expect(records.count == 1 && record.taskID == "made-up-edit-1" && record.isPhotoEdit)
+        #expect(record.chargedCost == Self.dollars("0.07") && !record.isUnfinishedEdit)
+        #expect(record.prompt == "Remove the books." && record.editModel == "made-up-edit")
     }
 
     @Test func anEditOverTheCapReservesAndSendsNothing() async throws {
@@ -187,7 +198,7 @@ final class ListingJobEditTests {
         #expect(offered.spending.released == 0)
         #expect(offered.spending.settled.isEmpty)
         #expect(try await offered.spending.monthToDate() == Self.dollars("0.05"))
-        #expect(catalog.pendingGenerations(now: .distantPast).isEmpty)
+        #expect(records.map(\.isConfirmed) == [false])
         guard case .offerGeneration(let again) = await offered.job.findModel().result else {
             Issue.record("a lost edit stopped a later offer")
             return
@@ -220,7 +231,7 @@ final class ListingJobEditTests {
         #expect(offered.spending.released == 0)
         #expect(offered.spending.settled.isEmpty)
         #expect(try await offered.spending.monthToDate() == Self.dollars("0.05"))
-        #expect(catalog.pendingGenerations(now: .distantPast).isEmpty)
+        #expect(records.map(\.isUnfinishedEdit) == [true])
     }
 
     /// Canceled before the editor sent its request, an edit costs nothing; canceled while waiting, it stays counted.
@@ -268,6 +279,164 @@ final class ListingJobEditTests {
         }
         #expect(offered.spending.reservations == 0)
         #expect(editor.submissions.isEmpty)
+    }
+
+    // MARK: Edits paid for earlier (decision 1791)
+
+    /// Leaves an edit of photo `index` submitted and not downloaded, as a quit during the wait does.
+    private func leaveAnEdit(_ spending: StandInSpending, photo index: Int = 0, adding own: [URL] = []) async throws {
+        let first = try await offered(ScriptedEditor(waitError: .canceled), spending: spending)
+        if !own.isEmpty { _ = await first.job.offer(adding: own) }
+        let consent = try #require(await first.job.confirmEdit(photo: index, instruction: "Remove the books."))
+        await #expect(throws: ListingFailure.photoEdit(.canceled, submitted: true)) {
+            _ = try await first.job.edit(consent)
+        }
+    }
+
+    /// Before the request leaves, the record and the photo are on disk, so an app killed then leaves the charge known.
+    @Test func anEditIsRecordedBeforeItIsRequested() async throws {
+        let catalog = catalog
+        let atRequest = Mutex<[PendingGeneration]>([])
+        let kept = Mutex<URL?>(nil)
+        let editor = ScriptedEditor(
+            submitError: .rejected(code: 2010, message: "made-up"),
+            asked: {
+                let found = catalog.pendingGenerations(now: .distantPast)
+                atRequest.withLock { $0 = found }
+                kept.withLock { $0 = found.first?.photoSHA256.flatMap { catalog.input(sha256: $0) } }
+            })
+        let offered = try await offered(editor)
+        _ = try await failure(of: offered)
+        let record = try #require(atRequest.withLock { $0 }.first)
+        #expect(record.isPhotoEdit && !record.isConfirmed && record.ledgerReservationID != nil)
+        #expect(record.photoSourceURL?.hasSuffix("a-1600.jpg") == true)
+        #expect(kept.withLock { $0 } != nil)
+        // The refusal leaves nothing behind.
+        #expect(
+            records.isEmpty && kept.withLock { $0 }.map { FileManager.default.fileExists(atPath: $0.path) } == false)
+    }
+
+    @Test func anEditThatCannotBeRecordedIsNotSent() async throws {
+        let editor = try finishing()
+        let offered = try await offered(editor)
+        try? FileManager.default.removeItem(at: folder.appending(path: "catalog/pending"))
+        try FileManager.default.createDirectory(
+            at: folder.appending(path: "catalog"), withIntermediateDirectories: true)
+        try Data("made up".utf8).write(to: folder.appending(path: "catalog/pending"))
+        guard case .catalog(let reason) = try await failure(of: offered) else {
+            Issue.record("expected the record to fail")
+            return
+        }
+        #expect(reason.hasPrefix("Nothing was edited or charged"))
+        #expect(editor.submissions.isEmpty && offered.spending.released == 1)
+    }
+
+    /// The app quit while Tripo worked: the next offer downloads the edit for nothing, and settles it once however
+    /// often it is fetched.
+    @Test func anEditLeftByAQuitIsFetchedLaterAndSettledOnce() async throws {
+        let spending = StandInSpending()
+        try await leaveAnEdit(spending)
+        #expect(spending.settled.isEmpty && spending.released == 0)
+
+        let editor = try finishing(cost: Self.dollars("0.04"))
+        for launch in 1...2 {
+            let later = try await offered(editor, spending: spending, work: "launch-\(launch)")
+            let pending = try #require(await later.job.pendingEdits().first)
+            #expect(pending.photo == later.offer.photos[0] && pending.record.canRetry)
+            let edited = try await later.job.fetchEdit(pending.record)
+            let placed = try await later.job.placeEdit(edited, of: pending.record)
+            #expect(placed.photo.source == later.offer.photos[0] && placed.offer.photos == later.offer.photos)
+            #expect(placed.photo.instruction == "Remove the books.")
+            let input = placed.photo.input
+            #expect(input.edit?.requestID == "made-up-edit-1" && input.edit?.model == "made-up-edit")
+            #expect(input.edit?.cost == Self.dollars("0.04") && input.issues(at: "").isEmpty)
+            #expect(input.sourceSHA256 == SHA256Digest.hex(of: try Data(contentsOf: later.offer.photos[0])))
+            #expect(input.sourceURL?.hasSuffix("a-1600.jpg") == true)
+            #expect(
+                try Data(contentsOf: edited.file) == Data([0x89, 0x50, 0x4E, 0x47]) + Data(repeating: 42, count: 60))
+        }
+        #expect(editor.submissions.isEmpty)
+        #expect(spending.reservations == 1 && spending.settled == [Self.dollars("0.04")])
+        #expect(records.count == 1)
+    }
+
+    /// Tripo named no cost: the price agreed to is settled, not the current editor's.
+    @Test func aRecoveredEditWithNoCostSettlesThePriceAgreedTo() async throws {
+        let spending = StandInSpending()
+        try await leaveAnEdit(spending)
+        let result = EditedPhoto(
+            file: try photoFile("later.png", fill: 43), taskID: "made-up-edit-1", cost: Self.dollars("0.10"),
+            costSource: .estimate)
+        let later = try await offered(ScriptedEditor(result: result), spending: spending, work: "later")
+        let record = try #require(await later.job.pendingEdits().first?.record)
+        #expect(try await later.job.fetchEdit(record).cost == Self.dollars("0.05"))
+        #expect(spending.settled == [Self.dollars("0.05")])
+    }
+
+    /// Paid for and not downloaded, the same edit is refused before anything is reserved; other words are another edit.
+    @Test func theSameEditIsNotPaidForAgainWhileItWaits() async throws {
+        let spending = StandInSpending()
+        try await leaveAnEdit(spending)
+        let editor = try finishing()
+        let later = try await offered(editor, spending: spending, work: "later")
+        #expect(try await failure(of: later) == .photoEditPending(taskID: "made-up-edit-1"))
+        #expect(editor.submissions.isEmpty && spending.reservations == 1)
+        let other = try #require(await later.job.confirmEdit(photo: 0, instruction: "Remove the plant."))
+        _ = try await later.job.edit(other)
+        #expect(editor.submissions.count == 1 && spending.reservations == 2)
+    }
+
+    /// Tripo has no picture to give: nothing is charged for a failed task, the estimate for an expired one, and the
+    /// record goes, so the edit can be paid for again.
+    @Test(arguments: [(GenerationError.ended(status: "failed"), "0"), (.expired, "0.05")])
+    func aFailedOrExpiredTaskIsSettledAndForgotten(_ error: GenerationError, cost: String) async throws {
+        let spending = StandInSpending()
+        try await leaveAnEdit(spending)
+        let later = try await offered(ScriptedEditor(waitError: error), spending: spending, work: "later")
+        let record = try #require(await later.job.pendingEdits().first?.record)
+        await #expect(throws: ListingFailure.photoEdit(error, submitted: true)) {
+            _ = try await later.job.fetchEdit(record)
+        }
+        #expect(spending.settled == [Self.dollars(cost)] && records.isEmpty)
+        #expect(await later.job.pendingEdits().isEmpty)
+        // A second try of the same record settles nothing more.
+        _ = try? await later.job.fetchEdit(record)
+        #expect(spending.settled == [Self.dollars(cost)])
+    }
+
+    /// A lost answer cannot be fetched; it stays counted, and giving it up settles the estimate once.
+    @Test func aLostAnswerIsNeverFetchedAndStaysCounted() async throws {
+        let spending = StandInSpending()
+        _ = try await failure(of: offered(StandInPhotoEditor(.losesItsAnswer), spending: spending))
+        let editor = try finishing()
+        let later = try await offered(editor, spending: spending, work: "later")
+        let record = try #require(await later.job.pendingEdits().first?.record)
+        #expect(!record.canRetry)
+        await #expect(throws: ListingFailure.self) { _ = try await later.job.fetchEdit(record) }
+        #expect(spending.settled.isEmpty)
+        #expect(await later.job.discardPending(record))
+        #expect(await later.job.discardPending(record) == false)
+        #expect(spending.settled == [Self.dollars("0.05")] && editor.submissions.isEmpty)
+        #expect(try await spending.monthToDate() == Self.dollars("0.05"))
+    }
+
+    /// The owner's own photo is not in a later offer: it comes back from the copy kept, the choice unchanged.
+    @Test func anEditOfTheOwnersPhotoBringsItsPhotoBack() async throws {
+        let spending = StandInSpending()
+        let mine = try photoFile("mine.png", fill: 77)
+        let own = try await offered(nil, spending: spending).offer.photos.count
+        try await leaveAnEdit(spending, photo: own, adding: [mine])
+        let later = try await offered(try finishing(), spending: spending, work: "later")
+        let pending = try #require(await later.job.pendingEdits().first)
+        #expect(pending.photo == nil)
+        let edited = try await later.job.fetchEdit(pending.record)
+        let placed = try await later.job.placeEdit(edited, of: pending.record)
+        #expect(placed.offer.photos.count == later.offer.photos.count + 1)
+        #expect(placed.offer.preselected == later.offer.preselected)
+        #expect(placed.photo.source == placed.offer.photos.last)
+        #expect(try Data(contentsOf: placed.photo.source) == Data(contentsOf: mine))
+        #expect(placed.photo.input.ownPhoto == true && placed.photo.input.sourceURL == nil)
+        #expect(placed.photo.input.issues(at: "").isEmpty)
     }
 
     // MARK: What is sent
@@ -405,6 +574,10 @@ final class ListingJobEditTests {
         #expect(try Data(contentsOf: kept) == Data(contentsOf: edited.file))
         // The edit and the generation are two charges.
         #expect(offered.spending.settled == [Self.dollars("0.05"), Self.dollars("0.30")])
+        // The entry holds the edited photo, so neither record is left, nor the photos kept for them.
+        #expect(records.isEmpty)
+        let inputs = folder.appending(path: "catalog/pending/inputs")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: inputs.path).isEmpty)
     }
 
     /// An edit the service charged nothing for is generated from like any other.

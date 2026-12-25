@@ -58,6 +58,22 @@
                             .controlSize(.small).fixedSize().disabled(!model.canShowListingEdit)
                     }
                 }
+                if let note = model.listingFetchNote { line(note).textSelection(.enabled) }
+                if let pending = model.listingEditToDownload {
+                    if pending.isFetching {
+                        progress(pending.words)
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            line(pending.words).lineLimit(3)
+                            Spacer()
+                            Button("Download the Edit") { model.downloadListingEdit() }
+                                .controlSize(.small).fixedSize()
+                            Button("Discard", role: .destructive) { model.discardListingEdit() }
+                                .controlSize(.small).fixedSize()
+                                .help("Gives this edit up; it stays counted as charged")
+                        }
+                    }
+                }
             }
             .onAppear { draft = words }
             .onChange(of: words) { if draft != words { draft = words } }
