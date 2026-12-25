@@ -3,6 +3,29 @@ import AtelierCore
 /// Validation's and the importer's words as a person reads them (decision 1456). Those words are written for files and
 /// logs, with lengths in meters; a view passes them through here as it shows them, and what is stored keeps the meters.
 public enum ProblemText {
+    /// A found room's warning as the import view shows it: its lengths in feet and inches, and a wall's start and end as
+    /// the right and left ends the fields beside it name (`DoorText.fromWallStart`), with where one stands to read them
+    /// (decision 1546). A possible passage's advice is a command-line option in meters, which the app leaves out.
+    public static func warning(_ text: String) -> String {
+        let feet = inFeet(text.components(separatedBy: " If it is an open archway").first ?? text)
+        let words = wallEnds.reduce(feet) { $0.replacing($1.written, with: $1.shown) }
+        guard words != feet else { return feet }
+        return words + (words.hasSuffix(".") ? " " : ". ") + DoorText.wallSide
+    }
+
+    /// The capture's words for a wall's ends, which name its corners in the order one walks the room. A found room's
+    /// walls run counterclockwise, so a wall's start is on the right of someone inside facing it (decision 1436).
+    private static let wallEnds: [(written: String, shown: String)] = [
+        ("from the wall's start", "from the wall's right end"),
+        (" from its start,", " from its right end,"),
+        ("overhung the start of ", "overhung the right end of "),
+        ("overhung the end of ", "overhung the left end of "),
+        ("past the wall's start,", "past the wall's right end,"),
+        ("past the wall's end,", "past the wall's left end,"),
+        ("nearer the wall's start ", "nearer the wall's right end "),
+        ("nearer the wall's end ", "nearer the wall's left end "),
+    ]
+
     /// `text` with each length in meters, "1.93 m" standing as a word, in feet and inches; everything else as it is.
     public static func inFeet(_ text: String) -> String {
         guard text.contains(" m") else { return text }

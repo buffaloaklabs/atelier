@@ -1,6 +1,6 @@
-import AtelierCore
 import Testing
 
+@testable import AtelierCore
 @testable import AtelierStudio
 
 /// Validation's and the importer's words in feet and inches (decision 1456).
@@ -31,5 +31,58 @@ struct ProblemTextTests {
     ])
     func everythingElseIsUnchanged(text: String) {
         #expect(ProblemText.inFeet(text) == text)
+    }
+
+    /// The capture's own warnings, as the import view shows them: the end a length is measured from is named as the
+    /// field beside it names it (decision 1546).
+    @Test func aWarningNamesAWallsEndsAsTheFieldsDo() throws {
+        let corners = [Vec2(x: 0, z: 0), Vec2(x: 0, z: 4), Vec2(x: 5, z: 4), Vec2(x: 5, z: 0)]
+        let walls = corners.indices.map {
+            Wall(id: "wall-\($0 + 1)", start: corners[$0], end: corners[($0 + 1) % 4], height: 2.4)
+        }
+        func warnings(_ kind: Opening.Kind, x: Double, z: Double, width: Double, normal: Vec2) -> [String] {
+            let observation = OpeningObservation(
+                kind: kind, center: Point3(x: x, y: 1, z: z), width: width, height: 2, normal: normal,
+                sourceID: "made-up")
+            return OpeningProjector.project([observation], onto: walls).log.filter { $0.level == .warning }
+                .map(\.message)
+        }
+        let along = Vec2(x: 0, z: 1)
+        // `wall-2` runs along +x at z = 4, so someone inside facing it has its start on their right.
+        let start = try #require(warnings(.window, x: 0.3, z: 4, width: 1, normal: along).first)
+        #expect(start.hasPrefix("overhung the start of wall-2 by "))
+        #expect(
+            ProblemText.warning(start)
+                == "overhung the right end of wall-2 by 0′ 8″; clipped. \(DoorText.wallSide)")
+        let end = try #require(warnings(.window, x: 4.7, z: 4, width: 1, normal: along).first)
+        #expect(ProblemText.warning(end).hasPrefix("overhung the left end of wall-2 by "))
+        // A leaf standing open, square to `wall-2`.
+        let leaf = try #require(warnings(.door, x: 2, z: 3.6, width: 0.8, normal: Vec2(x: 1, z: 0)).first)
+        #expect(leaf.contains("from the wall's start"))
+        let shown = ProblemText.warning(leaf)
+        #expect(shown.contains("from the wall's right end, ") && shown.hasSuffix(DoorText.wallSide))
+        #expect(!shown.contains("wall's start"))
+        #expect(shown.contains("nearer the wall's right end and") || shown.contains("nearer the wall's left end and"))
+    }
+
+    @Test func theOtherWordsForAnEndAreReadToo() throws {
+        // The warning as the capture writes it, which ends in a command-line option.
+        let wall = Wall(id: "wall-2", start: Vec2(x: 0, z: 4), end: Vec2(x: 5, z: 4), height: 2.4)
+        let gap = (from: Vec2(x: 1, z: 4), to: Vec2(x: 1.9, z: 4))
+        let passage = try #require(CaptureAssembly.possiblePassages([gap], walls: [wall], openings: []).log.first)
+        #expect(passage.message.hasSuffix("--passage wall-2:1.000:0.900"))
+        #expect(
+            ProblemText.warning(passage.message)
+                == "possible passage: a gap between wall planes 3′ 3½″ from its right end, 2′ 11½″ wide was closed as "
+                + "wall. \(DoorText.wallSide)")
+        #expect(
+            ProblemText.warning("the doorway would run past the wall's end, so it runs the other way")
+                == "the doorway would run past the wall's left end, so it runs the other way. \(DoorText.wallSide)")
+        // Neither end is meant, so none is named.
+        for text in [
+            "runs past the wall's end either way from the hinge", "Runs 1′ past the end of its wall; left out.",
+        ] {
+            #expect(ProblemText.warning(text) == text)
+        }
     }
 }
