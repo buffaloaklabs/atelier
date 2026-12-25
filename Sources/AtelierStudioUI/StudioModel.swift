@@ -599,7 +599,7 @@
         var foundClosets = FoundClosets()
         /// The Add to House… sheet's fields as it opens; `nil` when the sheet is down.
         var addRoomForm: AddRoomForm?
-        /// Attach to…'s question about the built-ins in a found closet's plan (decision 1815); `nil` when its sheet is
+        /// Attach as a Closet to…'s question about the built-ins in a found closet's plan (decision 1815); `nil` when its sheet is
         /// down.
         var foundClosetRequest: FoundClosetRequest?
         /// Attach to a Room as a Closet…'s question (decision 1323); `nil` when its sheet is down.

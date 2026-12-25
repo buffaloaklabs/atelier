@@ -241,7 +241,7 @@ extension ImportLibrary {
     }
 
     /// The fixed objects the found room `index` of record `id` would bring as a closet of the house room `slug`, for
-    /// Attach to… (decision 1815); `nil` when there are none, the plan cannot be read, which `unreadBuiltIns` says, or
+    /// Attach as a Closet to… (decision 1815); `nil` when there are none, the plan cannot be read, which `unreadBuiltIns` says, or
     /// the room has the closet already.
     public func closetFeatures(of index: Int, in id: String, attachingTo slug: String) -> ClosetFeatures? {
         guard let record = try? record(id), record.rooms.indices.contains(index),

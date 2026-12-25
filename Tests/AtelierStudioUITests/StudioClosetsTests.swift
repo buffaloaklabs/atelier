@@ -301,7 +301,7 @@
             #expect(try room("upper-hall").closets?.count == 1)
         }
 
-        /// Attach to… asks which of its plan's built-ins to bring in, and brings in those (decision 1815).
+        /// Attach as a Closet to… asks which of its plan's built-ins to bring in, and brings in those (decision 1815).
         @Test func attachingAClosetWithCabinetsAsks() async throws {
             var export = SyntheticMagicPlanExport.withTraps([
                 try fixtureCatalog.room("living-rect").validated(), try fixtureCatalog.room("bedroom-rect").validated(),
@@ -370,6 +370,27 @@
             return export
         }
 
+        /// A room MagicPlan does not call a closet keeps the menu, for a closet typed as something else, but nothing
+        /// heads its rooms, not even that its plan cannot be read (decision 1815).
+        @Test func aRoomThatIsNoClosetHasNoLineOverItsMenu() async throws {
+            var export = try cabinetsInClosets()
+            for floor in export.floors.indices {
+                for room in export.floors[floor].rooms.indices where export.floors[floor].rooms[room].type == "Closet" {
+                    export.floors[floor].rooms[room].type = "Other"
+                    export.floors[floor].rooms[room].label = "Made-up Nook"
+                }
+            }
+            let model = try await importing(export, to: try temporaryDirectory().appending(path: "export"))
+            let record = try #require(model.importReview?.record)
+            let nook = try index(of: "Made-up Nook", in: model)
+            #expect(!model.attachTargets(forFound: nook).isEmpty)
+            let file = ImportLibrary(house: house).url.appending(path: record.id).appending(path: "plan.xml")
+            try FileManager.default.removeItem(at: file)
+            await model.readClosetBuiltIns(record)
+            #expect(model.foundClosets.unreadBuiltIns[nook] != nil)
+            #expect(model.attachMenuHeading(forFound: nook) == nil)
+        }
+
         /// A plan iCloud has not brought yet is said to be unread, and is read again once the import changes (decision
         /// 1380).
         @Test func aPlanNotYetReadIsReadAgain() async throws {
@@ -384,6 +405,8 @@
             #expect(
                 model.foundClosets.unreadBuiltIns[closet]
                     == "Closet's plan could not be read, so its built-ins could not be checked.")
+            #expect(model.attachMenuHeading(forFound: closet) == model.foundClosets.unreadBuiltIns[closet])
+            #expect(ClosetText.attachMenu == "Attach as a Closet to…")
             layOut(AttachToMenu(model: model, index: closet))
             try stored.write(to: file)
             model.refreshFoundClosets()

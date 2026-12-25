@@ -15,7 +15,7 @@
         var builtIns: [String: HouseClosetAttach.BuiltIns] = [:]
     }
 
-    /// What Attach to… asks before attaching a found closet whose plan has built-ins (decision 1815): which to bring in.
+    /// What Attach as a Closet to… asks before attaching a found closet whose plan has built-ins (decision 1815): which to bring in.
     struct FoundClosetRequest: Identifiable, Equatable {
         var id: String { "\(importID)/\(index)/\(slug)" }
         var importID: String
@@ -213,7 +213,14 @@
             setCloset(position, checked: true, forFound: target.parentIndex)
         }
 
-        /// Attach to…: asks which of the built-ins in the found room `index`'s plan to bring into the house room `slug`
+        /// What heads the rooms in Attach as a Closet to…: that a closet's built-ins cannot be read (decision 1380).
+        /// Nothing over a room MagicPlan does not call a closet, whose owner may be there for something else.
+        func attachMenuHeading(forFound index: Int) -> String? {
+            guard attachTargets(forFound: index).contains(where: \.proposal.recognized) else { return nil }
+            return foundClosets.unreadBuiltIns[index]
+        }
+
+        /// Attach as a Closet to…: asks which of the built-ins in the found room `index`'s plan to bring into the house room `slug`
         /// with it, or attaches it at once when the plan has none there.
         func requestAttach(_ index: Int, to target: ClosetAttachTarget) async {
             guard let slug = target.slug else { return }

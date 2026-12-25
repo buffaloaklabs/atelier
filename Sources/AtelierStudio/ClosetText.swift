@@ -4,6 +4,9 @@ import Foundation
 /// Every word about a room's closets that a person reads (decision 1322). Sizes are the plan label's own
 /// (`Closet.sizeText(in:)`), along the door's wall by across it.
 public enum ClosetText {
+    /// The found room's menu whose rooms it can be a closet of. The room it is opened on is the closet.
+    public static let attachMenu = "Attach as a Closet to…"
+
     /// The closet's name, else its ID: "Linen closet", "closet-1".
     public static func title(_ closet: Closet) -> String {
         closet.name ?? closet.id

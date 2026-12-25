@@ -25,7 +25,7 @@
         }
     }
 
-    /// Attach to…: the rooms a found room can be a closet of. One in the house takes it at once, or after asking which
+    /// Attach as a Closet to…: the rooms a found room can be a closet of. One in the house takes it at once, or after asking which
     /// of its plan's built-ins to bring in; one still pending opens its own Add sheet with this closet checked.
     struct AttachToMenu: View {
         let model: StudioModel
@@ -34,10 +34,9 @@
         var body: some View {
             let targets = model.attachTargets(forFound: index)
             if !targets.isEmpty {
-                Menu("Attach to…") {
-                    // That its built-ins cannot be read heads the rooms to choose from (decision 1380).
-                    if let unread = model.foundClosets.unreadBuiltIns[index] {
-                        Section(unread) { rooms(targets) }
+                Menu(ClosetText.attachMenu) {
+                    if let heading = model.attachMenuHeading(forFound: index) {
+                        Section(heading) { rooms(targets) }
                     } else {
                         rooms(targets)
                     }
@@ -75,7 +74,7 @@
         }
     }
 
-    /// Attach to… for a found closet whose plan has built-ins (decision 1815): each to be checked, then Attach.
+    /// Attach as a Closet to… for a found closet whose plan has built-ins (decision 1815): each to be checked, then Attach.
     struct FoundClosetSheet: View {
         @Environment(\.studioColors) private var colors
         let model: StudioModel

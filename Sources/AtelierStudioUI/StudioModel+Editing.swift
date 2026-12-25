@@ -757,7 +757,7 @@
         /// Model Calls sheets, Send, Rename House, Settings' panes as sheets, a layout's or a room's deletion question,
         /// Quick Look, Import All's question (decision 1233), the finish sheet (decision 767), the covering sheet
         /// (decision 888), a room update's review (decision 1048), Attach to a Room as a Closet… (decision 1325), the
-        /// closet sheet (decision 1440), Add to House… over a found room and Attach to…'s built-ins (decision 1815).
+        /// closet sheet (decision 1440), Add to House… over a found room and Attach as a Closet to…'s built-ins (decision 1815).
         /// Nothing the Edit menu does then reaches the layout behind it (decision 670).
         var isPresentingSheet: Bool {
             isAnySheetOpen || showsStyleGallery || piecePicker != nil

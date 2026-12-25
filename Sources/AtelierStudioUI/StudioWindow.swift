@@ -193,7 +193,7 @@
                     if let state = model.roomUpdate { RoomUpdateSheet(model: model, state: state) }
                 }
             }
-            // Attach to…'s built-ins, over a found closet (decision 1815).
+            // Attach as a Closet to…'s built-ins, over a found closet (decision 1815).
             .background {
                 Color.clear.sheet(isPresented: foundClosetPresented) {
                     if let request = model.foundClosetRequest { FoundClosetSheet(model: model, request: request) }

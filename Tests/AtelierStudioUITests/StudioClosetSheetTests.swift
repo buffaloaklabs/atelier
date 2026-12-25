@@ -452,7 +452,7 @@
             #expect(message.hasSuffix("(8′ 0″). If the door's height is wrong, correct that instead."))
             #expect(!message.contains("/") && !message.contains(" m"))
             #expect(try room("upper-hall").closets == nil)
-            // The found room's own Attach to… says the same.
+            // The found room's own Attach as a Closet to… says the same.
             model.openImport(record)
             await model.attachFoundRoom(closet, toRoom: "upper-hall")
             #expect(

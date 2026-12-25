@@ -588,7 +588,7 @@ mac-app-shots:
         shot bedroom-closet-shelves-remove --fixture-house "$house" --room bedroom-closet-shelves --layout good --built-in-sheet shelving-2 --ask-removal
         shot bedroom-closet-shelves-remove-closet --fixture-house "$house" --annotate bedroom-closet-shelves --answer-row closet-closet-1 --ask-removal
         shot bedroom-closet-shelves-closets --fixture-house "$house" --room bedroom-closet-shelves --layout good --show-closets
-        # A plan's built-ins in closets (decision 1815): in the Add sheet, in Attach to…, in Attach to a Room as a Closet…
+        # A plan's built-ins in closets (decision 1815): in the Add sheet, in Attach as a Closet to…, in Attach to a Room as a Closet…
         # with the room's own and with only its plan's, in Find Built-Ins and in an update.
         shot import-closet-built-ins-add --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/closet-built-ins-before" --select-found 0 --add-sheet --window-size 1512x1000
         shot import-closet-built-ins-attach --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/closet-built-ins-before" --add-found 0=Made-up-Suite --no-closets --attach-found 2=made-up-suite

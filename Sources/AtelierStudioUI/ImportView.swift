@@ -187,7 +187,7 @@
             }
         }
 
-        /// A found room's menu on a right click: Add to House…, Attach to… and Skip for that room, which it selects
+        /// A found room's menu on a right click: Add to House…, Attach as a Closet to… and Skip for that room, which it selects
         /// first (decisions 590 and 1325). A closet of a house room already is not offered as a room to add.
         @ViewBuilder
         private func menu(for index: Int) -> some View {

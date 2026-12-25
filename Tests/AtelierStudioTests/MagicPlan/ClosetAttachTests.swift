@@ -268,7 +268,7 @@ struct ClosetAttachTests {
         #expect(room.annotationGaps.contains(.noDoorOrPassage))
     }
 
-    // MARK: Attach to…
+    // MARK: Attach as a Closet to…
 
     @Test func attachTargetsListsThePendingAndTheHouseParent() throws {
         let setup = try setUp()
