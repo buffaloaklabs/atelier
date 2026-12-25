@@ -833,6 +833,8 @@
         @ObservationIgnored var listingTasks: [UUID: Task<Void, Never>] = [:]
         @ObservationIgnored var listingTaskSerials: [UUID: Int] = [:]
         @ObservationIgnored var listingTaskSerial = 0
+        /// The latest reading of the month's spend and cap for an opened offer (decision 1820).
+        @ObservationIgnored var listingMonthTask: Task<Void, Never>?
         /// The owner's consent to each confirmed generation, kept while it waits in line (decision 611).
         @ObservationIgnored var listingConsents: [UUID: GenerationConsent] = [:]
         @ObservationIgnored var generationLine = GenerationLine<UUID>()

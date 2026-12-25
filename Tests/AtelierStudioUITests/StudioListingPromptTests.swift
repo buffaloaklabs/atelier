@@ -163,13 +163,17 @@
             }
         }
 
-        /// Refuses the first generation as busy, then answers as `inner` does.
-        private final class BusyOnceGenerator: ModelGenerating {
+        /// Refuses the first generation with `refusal`, then answers as `inner` does.
+        private final class RefusingOnceGenerator: ModelGenerating {
             private let hasRefused = Mutex(false)
             let inner: StandInGenerator
+            let refusal: GenerationError
             var service: String { inner.service }
 
-            init(inner: StandInGenerator) { self.inner = inner }
+            init(inner: StandInGenerator, refusal: GenerationError) {
+                self.inner = inner
+                self.refusal = refusal
+            }
 
             func estimate(_ options: GenerationOptions) -> Money { inner.estimate(options) }
 
@@ -178,7 +182,7 @@
                     defer { refused = true }
                     return !refused
                 }
-                if refuses { throw .busy }
+                if refuses { throw refusal }
                 return try await inner.submit(photo: photo, options: options)
             }
 
@@ -187,6 +191,30 @@
                 progress: @escaping @Sendable (GenerationProgress) -> Void
             ) async throws(GenerationError) -> GeneratedModel {
                 try await inner.wait(for: task, into: folder, progress: progress)
+            }
+        }
+
+        /// A month's cap the owner raises, as Settings does while an import waits.
+        private final class RisingCap: GenerationSpending {
+            private let current: Mutex<StandInSpending>
+
+            init(capUSD: Decimal) { current = Mutex(StandInSpending(capUSD: capUSD)) }
+
+            var reservations: Int { current.withLock { $0 }.reservations }
+            func raise(to capUSD: Decimal) { current.withLock { $0 = StandInSpending(capUSD: capUSD) } }
+
+            func monthToDate() async throws(SpendingError) -> Money {
+                try await current.withLock { $0 }.monthToDate()
+            }
+            func cap() async throws(SpendingError) -> Money { try await current.withLock { $0 }.cap() }
+            func reserve(estimate: Money, service: String) async throws(SpendingError) -> SpendingReservation {
+                try await current.withLock { $0 }.reserve(estimate: estimate, service: service)
+            }
+            func settle(_ reservation: SpendingReservation, cost: Money) async {
+                await current.withLock { $0 }.settle(reservation, cost: cost)
+            }
+            func release(_ reservation: SpendingReservation) async {
+                await current.withLock { $0 }.release(reservation)
             }
         }
 
@@ -205,8 +233,8 @@
             isGated: Bool = false, hasFinder: Bool = true, shortSide: Int = 1024, isOff: Bool = false,
             bothBusy: Bool = false, refusesPartThree: Bool = false, cutOut: URL? = nil, seenDelay: Duration = .zero,
             generator: ListingScript.Generator = .done, busyParts: PhotoSubjects = StudioListingPromptTests.busy,
-            editor: (any PhotoEditing)? = nil, needsEdit: Bool = false, isBusyOnce: Bool = false,
-            catalog: String = UUID().uuidString
+            editor: (any PhotoEditing)? = nil, needsEdit: Bool = false, refusal: GenerationError? = nil,
+            spending: (any GenerationSpending)? = nil, catalog: String = UUID().uuidString
         ) async throws -> Setup {
             let clean = PhotoStats(pixelWidth: 1600, pixelHeight: 1600, borderWhiteness: 0.99, coverage: 0.45)
             let room = PhotoStats(pixelWidth: 1600, pixelHeight: 1000, borderWhiteness: 0.2, coverage: 0.95)
@@ -231,7 +259,10 @@
             }
             services.instructor = isGated ? GatedInstructor(inner: instructor, gate: gate) : instructor
             services.editor = editor
-            if isBusyOnce { services.generator = scripted.generator.map(BusyOnceGenerator.init) }
+            if let refusal {
+                services.generator = scripted.generator.map { RefusingOnceGenerator(inner: $0, refusal: refusal) }
+            }
+            if let spending { services.spending = spending }
             let model = StudioModel(
                 house: house, playbook: nil, pieceExtractor: ScriptedKindExtractor(kind: .armchair),
                 listingSuggestionDelay: .zero, listingSeenDelay: seenDelay)
@@ -723,6 +754,11 @@
             return offer.monthToDate.words
         }
 
+        private func capShown(_ setup: Setup) -> String? {
+            guard case .offer(let offer, _)? = setup.model.listingRow(setup.id)?.phase else { return nil }
+            return offer.cap.words
+        }
+
         @Test func withNoEditorThereIsNoEditButton() async throws {
             let setup = try await readyToEdit(nil)
             #expect(setup.model.listingEditEstimate == nil)
@@ -822,8 +858,12 @@
 
         /// A busy generation comes back to its offer, the prepared photo with it, and the next press generates
         /// (decision 1341).
-        @Test func aBusyGenerationComesBackToItsOffer() async throws {
-            let setup = try await offered(isBusyOnce: true)
+        /// So does one refused for a missing key or by the service before it charged (decision 1820).
+        @Test(arguments: [
+            GenerationError.busy, .noKey(.missing(.tripo)), .rejected(code: 2010, message: "Not enough credits."),
+        ])
+        func aRefusedGenerationComesBackToItsOffer(refusal: GenerationError) async throws {
+            let setup = try await offered(refusal: refusal)
             await chooseBusy(setup)
             setup.model.prepareListingPhoto()
             await setup.model.waitForListingPrompt(setup.id)
@@ -832,11 +872,11 @@
             await setup.model.waitForListing()
             #expect(
                 setup.model.listingRow(setup.id).map(setup.model.importStatus) == .needsYou(.choosePhoto))
-            #expect(setup.model.notice?.message == GenerationError.busyLine)
+            #expect(setup.model.notice?.message == refusal.description)
             #expect(setup.spending.released == 1 && setup.generator.submitCount == 0)
             #expect(setup.model.generationLine.running.isEmpty && setup.model.listingConsents.isEmpty)
             setup.model.openListingRow(setup.id)
-            #expect(setup.model.listingSheet?.problem == GenerationError.busyLine)
+            #expect(setup.model.listingSheet?.problem == refusal.description)
             #expect(try ready(setup.model) == prepared)
             #expect(isGenerate(setup.model.listingOfferButton))
             setup.model.confirmGeneration()
@@ -845,6 +885,35 @@
             #expect(setup.generator.submitCount == 1)
             #expect(
                 setup.model.listingRow(setup.id).map(setup.model.importStatus) == .needsYou(.readyToPlace))
+        }
+
+        /// A generation the month's cap refuses comes back to its offer, the prepared photo with it. Once the owner
+        /// raises the cap, opening the import shows the new one and Generate goes on (decision 1820).
+        @Test func aGenerationAtTheCapGoesOnOnceTheCapIsRaised() async throws {
+            let spending = RisingCap(capUSD: 0)
+            let setup = try await offered(spending: spending)
+            await chooseBusy(setup)
+            setup.model.prepareListingPhoto()
+            await setup.model.waitForListingPrompt(setup.id)
+            let prepared = try await see(setup)
+            setup.model.confirmGeneration()
+            await setup.model.waitForListing()
+            #expect(setup.model.listingRow(setup.id).map(setup.model.importStatus) == .needsYou(.choosePhoto))
+            let problem = try #require(setup.model.listingRow(setup.id)?.problem)
+            #expect(problem.contains("cap") && setup.model.notice?.message == problem)
+            #expect(spending.reservations == 0 && setup.generator.submitCount == 0)
+            #expect(setup.model.generationLine.running.isEmpty && setup.model.listingConsents.isEmpty)
+
+            spending.raise(to: 25)
+            setup.model.openListingRow(setup.id)
+            await setup.model.listingMonthTask?.value
+            #expect(capShown(setup) == "$25.00")
+            #expect(try ready(setup.model) == prepared)
+            #expect(isGenerate(setup.model.listingOfferButton))
+            setup.model.confirmGeneration()
+            await setup.model.waitForListing()
+            #expect(spending.reservations == 1 && setup.generator.submitCount == 1)
+            #expect(setup.model.listingRow(setup.id).map(setup.model.importStatus) == .needsYou(.readyToPlace))
         }
 
         /// A second press while the edit runs, or just after it ended, pays for nothing; a later one is a new consent.
