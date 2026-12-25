@@ -11,20 +11,20 @@ import UIKit
 enum PieceEntities {
     /// Every piece, under one entity in the room's frame, but the items in `painted`, whose rug image the paint draws
     /// in place of their box (decision 847).
-    static func make(_ pieces: [PlacedPiece], painted: Set<String> = []) async -> Entity {
+    static func make(_ pieces: [PlacedPiece], painted: Set<String> = [], models: PieceModelStore) -> Entity {
         let root = Entity()
         for piece in pieces where !painted.contains(piece.itemID) {
-            root.addChild(await make(piece))
+            root.addChild(make(piece, models: models))
         }
         return root
     }
 
-    static func make(_ piece: PlacedPiece) async -> Entity {
+    private static func make(_ piece: PlacedPiece, models: PieceModelStore) -> Entity {
         let item = Entity()
         item.name = piece.itemID
         item.position = SIMD3<Float>(piece.pose.translation)
         item.orientation = simd_quatf(angle: Float(piece.pose.yawDegrees * .pi / 180), axis: [0, 1, 0])
-        if let file = piece.model, let model = await model(file, size: piece.size) {
+        if let file = piece.model, let copy = models.copy(of: file), let model = fitted(copy, size: piece.size) {
             item.addChild(model)
         } else {
             item.addChild(box(width: piece.size.width, height: piece.pose.boxHeight, depth: piece.size.depth))
@@ -45,6 +45,10 @@ enum PieceEntities {
     /// The placement ghosts load theirs through it too (decision 1304).
     static func model(_ file: URL, size: ItemSize) async -> Entity? {
         guard let model = try? await Entity(contentsOf: file) else { return nil }
+        return fitted(model, size: size)
+    }
+
+    private static func fitted(_ model: Entity, size: ItemSize) -> Entity? {
         let fitted = Entity()
         fitted.addChild(model)
         // Measured relative to a parent of identity scale, never in the world, so no room or item transform enters.
@@ -82,4 +86,25 @@ enum PieceEntities {
         material.blending = .transparent(opacity: .init(floatLiteral: opacity))
         return material
     }
+}
+
+/// The scene's models as loaded, one a file, kept for the life of the view (decision 1634): an edit on the Mac sends the
+/// whole scene again, and six of one chair share a file. A copy shares the original's meshes and textures.
+@MainActor
+final class PieceModelStore {
+    private var loaded: [URL: Entity] = [:]
+
+    /// Loads what `pieces` need and lets go of what they no longer do. A canceled load stops after the file under way,
+    /// which is kept, so that edits in quick succession still get through the files. A file that cannot be loaded is
+    /// tried again the next time.
+    func load(for pieces: [PlacedPiece]) async {
+        let loads = ModelLoads(for: pieces, loaded: Set(loaded.keys))
+        for file in loads.stale { loaded[file] = nil }
+        for file in loads.needed {
+            guard !Task.isCancelled else { return }
+            if loaded[file] == nil, let model = try? await Entity(contentsOf: file) { loaded[file] = model }
+        }
+    }
+
+    func copy(of file: URL) -> Entity? { loaded[file]?.clone(recursive: true) }
 }

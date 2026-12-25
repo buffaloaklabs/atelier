@@ -15,6 +15,8 @@ struct LengthWordsTests {
         ("3'", 0.9144),
         ("a couple of inches", 0.0508),
         ("a couple feet", 0.6096),
+        ("6¼ inches", 0.15875),
+        ("8 ¾ inches", 0.22225),
     ])
     func spelledLengthsAreRead(text: String, meters: Double) throws {
         let parsed = try #require(LengthWords.parse(text), "\(text)")

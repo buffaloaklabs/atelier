@@ -69,7 +69,10 @@ struct RoomUpdatePlanTests {
         #expect(plan.room.roomType == .livingRoom && plan.carried.contains("the room's type"))
         #expect(plan.room.provenance.worldFromRoom == setup.old.provenance.worldFromRoom)
         #expect(plan.room.sourceUID == SyntheticMagicPlanUpdate.roomUID)
-        #expect(plan.ceiling.map { abs($0.new - $0.old - 0.05) < 1e-9 } == true)
+        // With no earlier import the owner's ceiling stands, so MagicPlan's, 5 cm higher, is only offered (decision 1578).
+        #expect(plan.ceiling == nil)
+        let ceiling = try #require(plan.conflicts.first { $0.value == .ceiling })
+        #expect(ceiling.keepsOld && abs(ceiling.new - ceiling.old - 0.05) < 1e-9)
         #expect(plan.walls.contains { if case .split = $0 { true } else { false } })
         #expect(plan.walls.contains { if case .moved(_, let by) = $0 { abs(by - 0.04) < 1e-6 } else { false } })
         #expect(plan.openings.contains(.added(openingID: "door-2", kind: .door, needsSwing: true)))
@@ -159,6 +162,19 @@ struct RoomUpdatePlanTests {
         #expect(plan.walls.contains { if case .merged = $0 { true } else { false } })
     }
 
+    /// The room holds a partition 0.11 m thick, and the plan has not changed (decision 1575).
+    @Test func aFinishOnOneFaceOfAThinPartitionIsCarried() throws {
+        var old = try PartitionSample.room()
+        let face = try PartitionSample.faces(of: old).west
+        let paint = WallFinish(wallID: face, finish: SurfaceFinish(kind: .paint, source: .lab))
+        old.surfaces = RoomSurfaces(wallFinishes: [paint])
+        let plan = closetPlan(old, from: try PartitionSample.room())
+        #expect(plan.issues.isEmpty, "\(plan.issues)")
+        #expect(plan.finishesCarried == [face] && plan.finishesDropped.isEmpty)
+        #expect(plan.room.surfaces?.wallFinishes == [paint])
+        #expect(plan.walls.isEmpty, "\(plan.walls)")
+    }
+
     // MARK: The owner's values (decision 1052)
 
     /// The setup with the owner's west-window sill measured at 0.9 m, and what MagicPlan said at the earlier import: the
@@ -213,6 +229,139 @@ struct RoomUpdatePlanTests {
         let plan = plan(setup, previous: previous)
         #expect(plan.conflicts.isEmpty)
         #expect(abs(plan.room.ceilingHeight - 2.6) < 1e-9)
+        // The room's ceiling does not change, so the review announces nothing (decision 1578).
+        #expect(plan.ceiling == nil)
+        #expect(RoomUpdateText.sections(madeUpReview(of: plan)).first { $0.label == "Ceiling" }?.parts == ["unchanged"])
+    }
+
+    /// The Ceiling section says what the room will have, whichever value the owner chooses (decision 1578).
+    @Test func theCeilingSectionFollowsTheChoice() throws {
+        let setup = try setUp()
+        let keeping = plan(setup, choices: RoomUpdateChoices(keepOld: [.ceiling: true]))
+        #expect(keeping.conflicts.contains { $0.value == .ceiling } && keeping.ceiling == nil)
+        let taking = plan(setup, choices: RoomUpdateChoices(keepOld: [.ceiling: false]))
+        #expect(taking.ceiling?.new == taking.room.ceilingHeight && taking.ceiling?.old == setup.old.ceilingHeight)
+    }
+
+    // MARK: A full-height opening under the owner's ceiling (decision 1577)
+
+    /// A room whose ceiling the owner lowered to 2.39 m, MagicPlan's 2.44 m at both imports, and a newer plan with one
+    /// more opening of `kind`, `height` tall from `sill`, on a free stretch of its first wall.
+    private func addedOpening(
+        _ kind: Opening.Kind, sill: Double = 0, height: Double, peak: Double? = nil
+    ) throws -> RoomUpdatePlan {
+        var old = try PartitionSample.room()
+        old.ceilingHeight = 2.39
+        for index in old.walls.indices { old.walls[index].height = 2.39 }
+        old.ceilingPeakHeight = peak
+        var new = try PartitionSample.room()
+        new.ceilingHeight = 2.44
+        for index in new.walls.indices { new.walls[index].height = 2.44 }
+        let previous = new
+        let wall = try #require(new.walls.first { $0.length > 3.9 && $0.length < 4.1 })
+        new.openings = [
+            Opening(
+                id: "\(kind.rawValue)-1", kind: kind, wallID: wall.id, offset: 1, width: 1.2, sillHeight: sill,
+                height: height)
+        ]
+        return closetPlan(old, from: try new.validated(), previous: previous)
+    }
+
+    @Test func aNewFullHeightOpeningStopsAtTheOwnersCeiling() throws {
+        let plan = try addedOpening(.passage, height: 2.44)
+        #expect(plan.issues.isEmpty, "\(plan.issues)")
+        #expect(plan.conflicts.isEmpty && plan.room.ceilingHeight == 2.39)
+        #expect(abs(try #require(plan.room.opening("passage-1")).height - 2.39) < 1e-9)
+        #expect(
+            RoomUpdateText.openings(plan) == [
+                "passage-1 added", "passage-1 is 7′ 10″ tall: MagicPlan's 8′ 0″ is cut to fit under the ceiling",
+            ])
+    }
+
+    @Test func aNewWindowUpToTheCeilingKeepsItsSill() throws {
+        let plan = try addedOpening(.window, sill: 0.9, height: 1.54)
+        #expect(plan.issues.isEmpty, "\(plan.issues)")
+        let window = try #require(plan.room.opening("window-1"))
+        #expect(abs(window.sillHeight - 0.9) < 1e-9 && abs(window.height - 1.49) < 1e-9)
+    }
+
+    /// A window may rise to a vaulted room's highest point; a passage stops at the walls.
+    @Test func onlyWhatTheRoomCannotHoldIsCut() throws {
+        let window = try addedOpening(.window, sill: 0.9, height: 1.54, peak: 3)
+        #expect(window.issues.isEmpty && window.room.opening("window-1")?.height == 1.54)
+        #expect(window.room.ceilingPeakHeight == 3)
+        let passage = try addedOpening(.passage, height: 2.44, peak: 3)
+        #expect(passage.issues.isEmpty, "\(passage.issues)")
+        #expect(abs(try #require(passage.room.opening("passage-1")).height - 2.39) < 1e-9)
+        // One the owner's ceiling holds is as MagicPlan has it.
+        let low = try addedOpening(.passage, height: 2.1)
+        #expect(low.room.opening("passage-1")?.height == 2.1)
+        #expect(RoomUpdateText.openings(low) == ["passage-1 added"])
+    }
+
+    /// The same two ceilings, and an opening of the room, `was`, that the newer plan draws up to its ceiling as `now`,
+    /// under one uid. MagicPlan had it at the last import as `imported`, `was` when `nil`.
+    private func redrawn(
+        _ was: Opening, as now: Opening, imported: Opening? = nil, unconfirmed: [UnconfirmedValue] = [],
+        choices: RoomUpdateChoices = .defaults
+    ) throws -> RoomUpdatePlan {
+        func room(ceiling: Double, _ opening: Opening) throws -> Room {
+            var room = try PartitionSample.room()
+            room.ceilingHeight = ceiling
+            for index in room.walls.indices { room.walls[index].height = ceiling }
+            var placed = opening
+            placed.wallID = try #require(room.walls.first { $0.length > 3.9 && $0.length < 4.1 }).id
+            placed.sourceUID = "a17e0a01.00000a01"
+            room.openings = [placed]
+            return try room.validated()
+        }
+        return closetPlan(
+            try room(ceiling: 2.39, was), from: try room(ceiling: 2.44, now),
+            previous: try room(ceiling: 2.44, imported ?? was), unconfirmed: unconfirmed, choices: choices)
+    }
+
+    private func opening(_ kind: Opening.Kind, _ id: String, sill: Double = 0, height: Double) -> Opening {
+        Opening(id: id, kind: kind, wallID: "", offset: 1, width: 0.9, sillHeight: sill, height: height)
+    }
+
+    @Test func anUnmeasuredDoorMadeAFullHeightPassageStopsAtTheOwnersCeiling() throws {
+        let plan = try redrawn(
+            opening(.door, "door-1", height: 2.03), as: opening(.passage, "passage-1", height: 2.44),
+            unconfirmed: [.height(openingID: "door-1")])
+        #expect(plan.issues.isEmpty, "\(plan.issues)")
+        #expect(plan.conflicts.isEmpty)
+        let passage = try #require(plan.room.opening("door-1"))
+        #expect(passage.kind == .passage && abs(passage.height - 2.39) < 1e-9)
+        #expect(
+            RoomUpdateText.openings(plan).contains(
+                "door-1 is 7′ 10″ tall: MagicPlan's 8′ 0″ is cut to fit under the ceiling"))
+    }
+
+    /// The owner's own height stands uncut when they keep it; MagicPlan's is cut when that is the one taken.
+    @Test func aMeasuredHeightIsNeverCut() throws {
+        let was = opening(.door, "door-1", height: 2.1)
+        let now = opening(.passage, "passage-1", height: 2.44)
+        let imported = opening(.door, "door-1", height: 2.03)
+        let height = UnconfirmedValue.height(openingID: "door-1")
+        let keeping = try redrawn(was, as: now, imported: imported, choices: RoomUpdateChoices(keepOld: [height: true]))
+        #expect(keeping.issues.isEmpty && keeping.room.opening("door-1")?.height == 2.1)
+        #expect(!RoomUpdateText.openings(keeping).contains { $0.contains("cut") })
+        let taking = try redrawn(was, as: now, imported: imported)
+        #expect(taking.conflicts.map(\.value) == [height] && taking.issues.isEmpty, "\(taking.issues)")
+        #expect(abs(try #require(taking.room.opening("door-1")).height - 2.39) < 1e-9)
+        #expect(RoomUpdateText.openings(taking).contains { $0.contains("MagicPlan's 8′ 0″ is cut") })
+    }
+
+    /// The owner's sill stands, and the window reaches from it to the owner's ceiling.
+    @Test func anUnmeasuredWindowUpToTheCeilingKeepsTheOwnersSill() throws {
+        let plan = try redrawn(
+            opening(.window, "window-1", sill: 0.95, height: 1.2),
+            as: opening(.window, "window-1", sill: 0.9, height: 1.54),
+            imported: opening(.window, "window-1", sill: 0.9, height: 1.2),
+            unconfirmed: [.height(openingID: "window-1")])
+        #expect(plan.issues.isEmpty, "\(plan.issues)")
+        let window = try #require(plan.room.opening("window-1"))
+        #expect(window.sillHeight == 0.95 && abs(window.height - 1.44) < 1e-9)
     }
 
     @Test func anUnmeasuredSillTakesMagicPlansQuietly() throws {
@@ -381,13 +530,30 @@ struct RoomUpdatePlanTests {
         let raw = try #require(
             setup.found.room.openings.firstIndex { $0.sourceUID == (try? door(setup.old))?.sourceUID })
         setup.found.room.openings[raw].kind = .passage
+        let index = try #require(setup.old.openings.firstIndex { $0.id == "door-1" })
+        setup.old.openings[index].glazed = true
         let plan = plan(setup, previous: previous)
+        #expect(plan.issues.isEmpty, "\(plan.issues)")
         #expect(try door(plan.room).kind == .passage)
+        // Its glass goes with the door, and is named (decision 1580).
+        #expect(plan.dropped.contains(DroppedAnswer(what: "door-1's glass", why: "MagicPlan made it a passage")))
         #expect(plan.openings.contains(.kindChanged(openingID: "door-1", from: .door, to: .passage)))
         // Without an earlier import to compare, the owner's door stands, and the difference is named.
         let kept = self.plan(setup)
         #expect(try door(kept.room).kind == .door)
         #expect(kept.carried.contains("door-1 as a door, though MagicPlan calls it a passage"))
+    }
+
+    @Test func aGlassDoorMagicPlanMadeAWindowIsNamed() throws {
+        var setup = try setUp()
+        let index = try #require(setup.old.openings.firstIndex { $0.id == "door-1" })
+        setup.old.openings[index].glazed = true
+        let uid = setup.old.openings[index].sourceUID
+        let raw = try #require(setup.found.room.openings.firstIndex { $0.sourceUID == uid })
+        setup.found.room.openings[raw].kind = .window
+        let plan = plan(setup)
+        #expect(try door(plan.room).kind == .window)
+        #expect(plan.dropped.contains(DroppedAnswer(what: "door-1's glass", why: "MagicPlan made it a window")))
     }
 
     @Test func aRoomThatWouldNotValidateSaysWhy() throws {
@@ -433,15 +599,16 @@ struct RoomUpdatePlanTests {
     }
 
     private func closetPlan(
-        _ old: Room, from new: Room, previous: Room? = nil, contents: ClosetContents = [:]
+        _ old: Room, from new: Room, previous: Room? = nil, contents: ClosetContents = [:],
+        unconfirmed: [UnconfirmedValue] = [], choices: RoomUpdateChoices = .defaults
     ) -> RoomUpdatePlan {
         let found = FoundRoom(
             name: new.name, floor: nil, proposals: .none, ceilingSource: nil, unconfirmed: [], issues: [], room: new,
             log: ExtractionLog(), status: .pending)
         return RoomUpdatePlan.make(
-            old: old, oldUnconfirmed: [], previous: previous.map { PreviousImport(room: $0, sharesIDs: true) },
+            old: old, oldUnconfirmed: unconfirmed, previous: previous.map { PreviousImport(room: $0, sharesIDs: true) },
             found: found, reading: .none, match: RoomUpdateMatch(foundIndex: 0, slug: old.id, how: .sourceUID),
-            closetContents: contents)
+            closetContents: contents, choices: choices)
     }
 
     @Test func anUnchangedRoomKeepsItsCloset() throws {

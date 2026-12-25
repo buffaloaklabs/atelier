@@ -258,10 +258,11 @@ public struct RoomCorrespondence: Sendable, Equatable {
 
     /// Every pair of an old and a new wall within `WallMatchTolerance`: parallel within `maximumAngle`, the new wall
     /// within `lineDistance` of the old wall's line at both ends of their overlap, which is at least `minimumOverlap` of
-    /// the shorter wall. Either may run either way.
+    /// the shorter wall. Either may run either way, but where one of the two also has a pair running its own way, that
+    /// one is the wall itself and this one the other face of a thin partition, so it is no pair (decision 1575).
     public static func wallPairs(old: [Wall], new: [Wall]) -> [WallPair] {
         let cosine = cos(WallMatchTolerance.maximumAngle * .pi / 180)
-        var pairs: [WallPair] = []
+        var pairs: [(pair: WallPair, isReversed: Bool)] = []
         for o in old where o.length > 1e-9 {
             let direction = o.segment.direction
             for n in new where n.length > 1e-9 {
@@ -277,10 +278,17 @@ public struct RoomCorrespondence: Sendable, Equatable {
                     n.segment.distance(to: o.start + direction * along) <= WallMatchTolerance.lineDistance + 1e-9
                 }
                 guard near else { continue }
-                pairs.append(WallPair(old: o.id, new: n.id, overlap: overlap))
+                pairs.append(
+                    (WallPair(old: o.id, new: n.id, overlap: overlap), direction.dot(n.segment.direction) < 0))
             }
         }
-        return pairs
+        let sameWay = pairs.filter { !$0.isReversed }.map(\.pair)
+        let pairedOld = Set(sameWay.map(\.old))
+        let pairedNew = Set(sameWay.map(\.new))
+        return pairs.filter { candidate in
+            !candidate.isReversed
+                || !pairedOld.contains(candidate.pair.old) && !pairedNew.contains(candidate.pair.new)
+        }.map(\.pair)
     }
 
     // MARK: Helpers
