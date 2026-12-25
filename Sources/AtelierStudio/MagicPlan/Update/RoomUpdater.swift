@@ -141,21 +141,25 @@ public enum RoomUpdater {
                     planXML: $0, floor: found.floor ?? "", room: found.name, found: foundRoom,
                     names: SymbolNames(house: house))
             } ?? .none
+        let history = FeatureHistory.read(store)
         var plan =
             rereading
             ? RoomUpdatePlan.rereading(
-                old: old, found: found, reading: reading, match: match, usedIDs: usedIDs(store),
-                pending: (pending.proposals, pending.unconfirmed), choices: choices)
+                old: old, found: found, reading: reading, match: match,
+                usedIDs: usedIDs(store, history: history), pending: (pending.proposals, pending.unconfirmed),
+                featureHistory: history, choices: choices)
             : RoomUpdatePlan.make(
                 old: old, oldUnconfirmed: pending.unconfirmed,
                 previous: previousImport(of: match.slug, excluding: record.id, library: library), found: found,
-                reading: reading, match: match, usedIDs: usedIDs(store),
+                reading: reading, match: match,
+                usedIDs: usedIDs(store, history: history),
                 closets: ClosetReading.make(
                     record: record, foundIndex: match.foundIndex, old: old, slug: match.slug, house: house,
                     records: library.records().records),
                 closetContents: contents, facing: facing, unread: unread,
                 movedFinishes: MovedFinish.find(for: reading, old: old, slug: match.slug, house: house),
-                choices: choices)
+                earlierFeatures: earlierFeatures(of: match.slug, excluding: record.id, old: old, house: house),
+                featureHistory: history, choices: choices)
         plan.closetBuiltIns =
             data.map {
                 ImportLibrary.builtInsLeft(
@@ -180,9 +184,7 @@ public enum RoomUpdater {
     /// (decision 1388).
     static func previousImport(of slug: String, excluding recordID: String, library: ImportLibrary) -> PreviousImport? {
         // Only a MagicPlan import says what MagicPlan said (decision 1080).
-        let imported = library.records().records
-            .filter { $0.id != recordID && $0.kind == .magicPlan }
-            .compactMap { record in record.rooms.first { $0.status.slug == slug } }
+        let imported = imports(of: slug, excluding: recordID, library: library).map(\.found)
         guard let newest = imported.first else { return nil }
         let added = if case .added = newest.status { true } else { false }
         return PreviousImport(
@@ -190,10 +192,47 @@ public enum RoomUpdater {
             floor: imported.lazy.compactMap { $0.magicPlanRoom.surfaces?.floor }.first)
     }
 
-    /// Every ID of a wall, opening or feature that the room's variants name, valid or not, and that the room's earlier
-    /// rooms (`room-before-*.json`) hold: none is given to a new element (decision 1054).
-    static func usedIDs(_ store: ProjectStore) -> Set<String> {
-        var ids = Set<String>()
+    /// The MagicPlan imports that added or updated the room `slug`, other than `recordID`, the newest first, each with the
+    /// room it found.
+    private static func imports(
+        of slug: String, excluding recordID: String, library: ImportLibrary
+    ) -> [(recordID: String, found: FoundRoom)] {
+        library.records().records.filter { $0.id != recordID && $0.kind == .magicPlan }.compactMap { record in
+            record.rooms.first { $0.status.slug == slug }.map { (record.id, $0) }
+        }
+    }
+
+    /// The fixed objects of the plan the room `slug` last came from, other than `recordID`'s, by uid and in the frame of
+    /// `old`, the house room: what says whether MagicPlan moved one since (decision 1726). `nil` when that plan is not
+    /// kept or says nothing of how its room lies on `old`, and when `old` has nothing of the owner's to compare.
+    private static func earlierFeatures(
+        of slug: String, excluding recordID: String, old: Room, house: House
+    ) -> [String: FeatureProposal]? {
+        let library = ImportLibrary(house: house)
+        guard old.fixedFeatures.contains(where: { $0.origin == .annotated && $0.sourceUID != nil }),
+            let newest = imports(of: slug, excluding: recordID, library: library).first,
+            let data = library.planXML(of: newest.recordID)
+        else { return nil }
+        let room = newest.found.magicPlanRoom
+        let reading = FeatureReading.read(
+            planXML: data, floor: newest.found.floor ?? "", room: newest.found.name, found: room,
+            names: SymbolNames(house: house))
+        let frame = RoomCorrespondence.make(old: old, new: room, usedIDs: [])
+        guard reading.isRead, frame.alignment != .none else { return nil }
+        var features: [String: FeatureProposal] = [:]
+        for var proposal in reading.proposals {
+            guard let uid = proposal.feature.sourceUID else { continue }
+            proposal.feature.footprint.center = proposal.feature.footprint.center + frame.shift
+            features[uid] = proposal
+        }
+        return features
+    }
+
+    /// Every ID of a wall, opening or feature that the room's variants name, valid or not, that the room's earlier
+    /// rooms (`room-before-*.json`) hold, and that `history`, the store's when none is given, says was taken out by hand
+    /// (decision 1725): none is given to a new element (decision 1054).
+    static func usedIDs(_ store: ProjectStore, history: FeatureHistory? = nil) -> Set<String> {
+        var ids = (history ?? FeatureHistory.read(store)).removedIDs
         for layout in store.rawLayouts() {
             for zone in layout.zones {
                 switch zone.focalPoint {

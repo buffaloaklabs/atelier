@@ -503,6 +503,24 @@ struct BuiltInsFinderTests {
         #expect(try sourceID(fixture) == fixture.beforeID)
     }
 
+    /// Cabinets changed, added and removed by hand since are answers the replay gives again (decision 1725).
+    @Test func anUndoneUpdateNamesNoPlanOverCabinetsChangedByHand() throws {
+        let fixture = try CabinetUpdateHouse.make()
+        defer { fixture.remove() }
+        var moved = try #require(try fixture.store.room().fixedFeature("baseCabinet-1"))
+        moved.height = 0.95
+        var added = moved
+        added.id = "baseCabinet-7"
+        added.footprint.center = Vec2(x: 2, z: 2.4)
+        let room = try undone(
+            then: [
+                .setFixedFeatures([moved, added]),
+                .removeFixedFeatures(featureIDs: ["baseCabinet-2"], sourceUIDs: ["baseCabinet-2": UID.moved]),
+            ], in: fixture)
+        #expect(room.fixedFeatures.map(\.id) == ["baseCabinet-1", "baseCabinet-3", "baseCabinet-7"])
+        #expect(try sourceID(fixture) == fixture.beforeID)
+    }
+
     /// Five narrow closets, more than every order of their IDs is tried for, each behind a door of its own. With an ID
     /// skipped, so none has the lowest free one, the room's own order of closets says which each took.
     @Test(arguments: [[], ["closet-1"], ["closet-2", "closet-4"]] as [Set<String>])

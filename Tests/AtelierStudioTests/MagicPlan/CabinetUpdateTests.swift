@@ -600,14 +600,35 @@ struct CabinetUpdateTests {
         let kept = try #require(plan.room.fixedFeature("baseCabinet-1"))
         #expect(abs(kept.footprint.center.z - 3.66) < 1e-6)
         #expect(kept.bodyFinish == navy && kept.counterFinish == oak)
-        // The plan's height only for a cabinet that is brought in and that the owner did not confirm.
-        #expect(abs(kept.height - (isChecked && !isConfirmed ? 0.9 : 0.95)) < 1e-9)
-        #expect((kept.origin == .annotated) == isConfirmed)
+        // The plan's height only for a cabinet that is brought in.
+        #expect(abs(kept.height - (isChecked ? 0.9 : 0.95)) < 1e-9)
+        #expect((kept.origin == .annotated) == (isConfirmed && !isChecked))
         let lines = RoomUpdateText.features(plan)
-        #expect(
-            lines.contains { $0.contains("baseCabinet-1") && $0.contains("moved 0′ 1½″ with its wall") }, "\(lines)")
+        // One the owner confirmed and keeps is slid in, wherever the plan has it (decision 1727).
+        let how = isConfirmed && !isChecked ? "slid 0′ 1½″ back inside the room" : "moved 0′ 1½″ with its wall"
+        #expect(lines.contains { $0.contains("baseCabinet-1") && $0.contains(how) }, "\(lines)")
         #expect(!lines.contains { $0.contains("left as it is") })
         expectNothingMore(after: plan, setup, accepting: isChecked ? nil : [])
+    }
+
+    /// A cabinet the owner moved 0.8 m along its wall, which then comes in (decision 1727): by just under 1 cm it still
+    /// fits, by 4 cm it slides, and only by 20 cm does it take the plan's place.
+    @Test(arguments: [0.009, 0.04, 0.20])
+    func aMovedCabinetSlidesBeforeItTakesThePlansPlace(by: Double) throws {
+        let depth = 4 - by
+        var setup = try kitchen(
+            before: [base("mu-1", x: 2, depth: 4)], after: [base("mu-1", x: 2, depth: depth)], depths: (4, depth))
+        setup.old.fixedFeatures[0].origin = .annotated
+        setup.old.fixedFeatures[0].footprint.center.x = 2.8
+        setup.old.fixedFeatures[0].bodyFinish = navy
+        let plan = plan(setup, accepting: [])
+        #expect(plan.issues.isEmpty && plan.dropped.isEmpty, "\(plan.issues) \(plan.dropped)")
+        let kept = try #require(plan.room.fixedFeature("baseCabinet-1"))
+        #expect(kept.bodyFinish == navy && kept.origin == .annotated)
+        #expect(abs(kept.footprint.center.x - (by > 0.1 ? 2 : 2.8)) < 1e-6)
+        #expect(abs(kept.footprint.center.z - (by < 0.02 ? 3.7 : depth - 0.3)) < 1e-6)
+        #expect(plan.slidIn.keys.sorted() == (by > 0.02 && by < 0.1 ? ["baseCabinet-1"] : []))
+        #expect(plan.movedWithWall.keys.sorted() == (by > 0.1 ? ["baseCabinet-1"] : []))
     }
 
     @Test func aHandAddedCabinetIsSlidInWhenItsWallMovesIn() throws {

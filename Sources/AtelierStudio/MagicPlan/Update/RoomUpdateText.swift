@@ -101,9 +101,44 @@ public enum RoomUpdateText {
         return offered + builtInNotes(plan)
     }
 
-    /// The proposals to choose from, in groups: what a rereading offers, or every one of an update.
+    /// The proposals to choose from, in groups: what a rereading offers, or every one of an update but those with nothing
+    /// to choose. Each that starts unchecked for a reason of its own is alone, last, so a run's box never brings it in.
     public static func featureGroups(_ plan: RoomUpdatePlan) -> [FeatureProposalGroup] {
-        FeatureProposalGroups.groups(of: plan.isRereading ? plan.offered : plan.proposals, in: plan.room)
+        let offered = (plan.isRereading ? plan.offered : plan.proposals).filter {
+            !plan.settledFeatures.contains($0.id)
+        }
+        let isAlone = { (proposal: FeatureProposal) in plan.uncheckedFeatures[proposal.id] != nil }
+        return FeatureProposalGroups.groups(of: offered.filter { !isAlone($0) }, in: plan.room)
+            + offered.filter(isAlone).map {
+                FeatureProposalGroup(id: $0.id, title: $0.words, proposalIDs: [$0.id])
+            }
+    }
+
+    /// Why a proposal starts unchecked: "you removed this one", "overlaps baseCabinet-9, which you added". `nil` for one
+    /// with no reason of its own.
+    public static func whyUnchecked(_ proposalID: String, in plan: RoomUpdatePlan) -> String? {
+        guard let reason = plan.uncheckedFeatures[proposalID] else { return nil }
+        switch reason {
+        case .removedByHand: return "you removed this one"
+        case .historyUnread:
+            return "you may have removed this one: part of the room's history cannot be read"
+        case .overlaps(let id): return "overlaps \(id), which you added"
+        case .yoursAndMoved: return "you set this one yourself, and MagicPlan has changed it since"
+        case .yoursWithNoEarlierPlan:
+            return "you set this one yourself, and no earlier plan says whether MagicPlan changed it"
+        case .yourKind:
+            let kind = plan.proposals.first { $0.id == proposalID }?.feature.kind ?? .builtIn
+            return "you made this one a built-in, and MagicPlan has \(FeatureProposalGroups.aWords(for: kind))"
+        }
+    }
+
+    /// The features kept as the owner has them where MagicPlan has something else: "baseCabinet-1 and island-1". `nil`
+    /// when none.
+    public static func keptOverMagicPlans(_ plan: RoomUpdatePlan) -> String? {
+        let kept = plan.proposals.filter {
+            plan.uncheckedFeatures[$0.id]?.isYours == true && !plan.accepted.contains($0.id)
+        }.compactMap { plan.matchedFeatures[$0.id] }
+        return kept.isEmpty ? nil : list(kept)
     }
 
     /// What a rereading says beside its boxes: what the room has already, that there is nothing else, what was lowered,
@@ -145,6 +180,7 @@ public enum RoomUpdateText {
         for case .added(let id, proposal.id) in plan.features {
             if let finish = finishTaken(by: id, in: plan) { label += " · \(finish)" }
         }
+        if let why = whyUnchecked(proposal.id, in: plan) { label += " · \(why)" }
         switch proposal.placement {
         case .placed:
             for assumed in FeatureProposalGroups.assumed(proposal) { label += " · \(assumed)" }
@@ -199,14 +235,20 @@ public enum RoomUpdateText {
     public static func featuresWithoutBoxes(_ plan: RoomUpdatePlan) -> [String] {
         let kept = plan.features.filter { outcome in
             switch outcome {
-            case .added, .moved, .notBroughtIn, .removed, .perhapsRedrawn: false
+            case .added, .moved, .notBroughtIn, .removed, .perhapsRedrawn, .goneButYours: false
             case .keptThoughGone(_, let variants): !variants.isEmpty
-            case .onlyInDrawingRoom, .keptUnplaced, .keptUnread, .leftThoughGone: true
+            case .onlyInDrawingRoom, .keptUnplaced, .keptUnread, .leftThoughGone, .keptAsYours: true
             }
         }
         return kept.compactMap { feature($0, in: plan) } + slidIn(plan) + lowered(plan)
             + notBroughtOver(wallMounted: plan.wallMounted, others: plan.otherObjects)
             + plan.closetBuiltIns
+    }
+
+    /// Whether the sheet's section on fixed objects has a box: a proposal's, or a removal's, which a plan that proposes
+    /// nothing any more may still have.
+    public static func hasFeatureChoices(_ plan: RoomUpdatePlan) -> Bool {
+        !plan.proposals.isEmpty || !removals(plan).isEmpty
     }
 
     /// The features gone from the plan that the owner may take out or keep, in the room's order, each with whether it is
@@ -216,18 +258,27 @@ public enum RoomUpdateText {
             switch outcome {
             case .removed(let id): (id, true)
             case .keptThoughGone(let id, let variants) where variants.isEmpty: (id, false)
-            case .perhapsRedrawn(let id): (id, false)
+            case .perhapsRedrawn(let id), .goneButYours(let id): (id, false)
             default: nil
             }
         }
     }
 
     /// "Remove baseCabinet-3, finished in Hale Navy: no longer in the plan", a removal's box, with why it is not checked
-    /// when a new object left out may be it.
+    /// when a new object left out may be it or the owner set it themselves.
     public static func removal(of featureID: String, in plan: RoomUpdatePlan) -> String {
         "Remove \(named(featureID, in: plan)): no longer in the plan"
             + (plan.features.contains(.perhapsRedrawn(featureID: featureID))
                 ? ". MagicPlan may have redrawn it: see the new ones above" : "")
+            + (plan.features.contains(.goneButYours(featureID: featureID)) ? ". You set this one yourself" : "")
+    }
+
+    /// Whether the owner said to keep `featureID`, gone from the plan, or has yet to say: the row's Keep button (decision
+    /// 1727). `nil` for one with no such button.
+    public static func isKept(_ featureID: String, in plan: RoomUpdatePlan) -> Bool? {
+        guard plan.before.fixedFeature(featureID)?.origin == .annotated else { return nil }
+        if plan.features.contains(.keptThoughGone(featureID: featureID, namedBy: [])) { return true }
+        return plan.features.contains(.goneButYours(featureID: featureID)) ? false : nil
     }
 
     /// What applying the update would take out of the room, for a dry run: "Would remove baseCabinet-3, finished in Hale
@@ -249,9 +300,10 @@ public enum RoomUpdateText {
     /// "in the room as baseCabinet-1", or with how far the plan has it from there when it is more than half a centimeter,
     /// or with how far it moved when its wall did; `nil` for a proposal that is no feature of the updated room.
     public static func alreadyInRoom(_ proposal: FeatureProposal, in plan: RoomUpdatePlan) -> String? {
-        guard let id = plan.matchedFeatures[proposal.id], plan.room.fixedFeature(id) != nil,
-            let feature = plan.before.fixedFeature(id)
+        guard let id = plan.matchedFeatures[proposal.id], let after = plan.room.fixedFeature(id),
+            let before = plan.before.fixedFeature(id)
         else { return nil }
+        let feature = plan.slidIn[id] == nil ? before : after
         if let moved = movedWithWall(id, in: plan) { return "in the room as \(id), \(moved)" }
         let distance = feature.footprint.center.distance(to: proposal.feature.footprint.center)
         return "in the room as \(id)"
@@ -275,19 +327,23 @@ public enum RoomUpdateText {
         case .moved(let id, let proposal, let by):
             let subject = "\(id) (\(found(proposal)?.words ?? "feature"))"
             if let moved = movedWithWall(id, in: plan) { return "\(subject) \(moved)" }
-            if plan.before.fixedFeature(id)?.origin == .annotated { return "\(subject) kept where you confirmed it" }
+            if plan.before.fixedFeature(id)?.origin == .annotated, plan.room.fixedFeature(id)?.origin == .annotated {
+                return "\(subject) kept where you confirmed it"
+            }
             return by <= RoomUpdatePlan.unchanged
                 ? "\(subject) is where MagicPlan has it"
                 : "\(subject) moved \(Length.feetAndInches(by)) to MagicPlan's place"
         case .notBroughtIn(let id):
             guard let proposal = found(id) else { return nil }
+            let why = whyUnchecked(id, in: plan).map { "; \($0)" } ?? ""
             if let place = alreadyInRoom(proposal, in: plan) {
-                let hasMoved = plan.matchedFeatures[id].flatMap { plan.movedWithWall[$0] } != nil
-                return "\(proposal.words): \(place)" + (hasMoved ? "" : ", left as it is")
+                let hasMoved =
+                    plan.matchedFeatures[id].flatMap { plan.movedWithWall[$0] ?? plan.slidIn[$0] } != nil
+                return "\(proposal.words): \(place)" + (hasMoved ? "" : ", left as it is") + why
             }
             let place = proposal.placement == .placed ? " \(self.place(of: proposal.feature, in: plan.room))" : ""
             return "\(proposal.words)\(matchNote(proposal).map { " (\($0))" } ?? "")\(place): "
-                + whyNotBroughtIn(proposal.placement)
+                + whyNotBroughtIn(proposal.placement) + why
         case .onlyInDrawingRoom(let id):
             return "\(id) only in Drawing Room, kept"
         case .removed(let id):
@@ -309,6 +365,10 @@ public enum RoomUpdateText {
                 case .placed, nil: "the plan still has it, but not as a fixed object Drawing Room can place"
                 }
             return "\(id) kept as it is: \(why)"
+        case .keptAsYours(let id):
+            return "\(id) kept as you set it"
+        case .goneButYours(let id):
+            return "\(named(id, in: plan)): no longer in the plan, left in the room; you set it yourself"
         }
     }
 

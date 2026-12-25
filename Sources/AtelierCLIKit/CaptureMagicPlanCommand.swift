@@ -31,7 +31,10 @@ extension CaptureCommand {
                 variant beside the old, the room's furniture added to the catalog. Fixed objects are brought in only \
                 with --accept-features, and so are those that came from MagicPlan and are gone from the plan taken out \
                 of the room, unless a layout faces one or cannot be read; without it the command says which it would \
-                take out, and leaves them. Where a value, a floor or a closet's shape you set and MagicPlan's conflict, the \
+                take out, and leaves them. A cabinet you removed or changed in Drawing Room stays so: the flag does not \
+                bring back one you removed, nor any new one while part of the room's history cannot be read, and leaves \
+                one you changed even when it is gone from the plan; with --take-magicplan too, one you changed takes \
+                MagicPlan's place and size. Where a value, a floor or a closet's shape you set and MagicPlan's conflict, the \
                 command keeps yours unless --take-magicplan is given, and prints each; the app's review instead selects \
                 MagicPlan's when MagicPlan changed its own, a floor aside, so a --dry-run may differ from what the review \
                 proposes. A room matched only by name is updated only with --room naming it or --accept-name-matches. \
@@ -296,12 +299,19 @@ extension CaptureCommand {
                 do {
                     // Fixed objects only with --accept-features, then the recommended ones (decision 1056); every
                     // conflicting value and closet shape is the owner's unless --take-magicplan (decisions 1052 and
-                    // 1464).
+                    // 1464). One the owner removed, or may have, or that would stand in one they added is left out, and
+                    // one they changed is theirs unless both are given (decisions 1726 to 1728).
                     let first = try RoomUpdater.review(
                         record: record, match: match, house: target, choices: choices, checkingLayouts: false,
                         planXML: planXML)
                     choices.features = Dictionary(
-                        first.plan.proposals.map { ($0.id, acceptFeatures && $0.isRecommended) },
+                        first.plan.proposals.map { proposal in
+                            let isYours = first.plan.uncheckedFeatures[proposal.id].map(\.isYours)
+                            return (
+                                proposal.id,
+                                acceptFeatures && proposal.isRecommended && isYours.map { $0 && takeMagicplan } ?? true
+                            )
+                        },
                         uniquingKeysWith: { first, _ in first })
                     choices.keepOld = Dictionary(
                         first.plan.conflicts.map { ($0.value, !takeMagicplan) }, uniquingKeysWith: { first, _ in first }
@@ -382,6 +392,11 @@ extension CaptureCommand {
             if dryRun, let removals = RoomUpdateText.wouldRemove(plan) { lines.append("  \(removals).") }
             if let left = RoomUpdateText.leftThoughGone(plan) {
                 lines.append("  Run again with --accept-features to remove \(left).")
+            }
+            if let kept = RoomUpdateText.keptOverMagicPlans(plan) {
+                lines.append(
+                    "  Kept \(kept) as you set it. Run again with --accept-features and --take-magicplan to take "
+                        + "MagicPlan's.")
             }
             if let left = RoomUpdateText.leftClosets(plan) {
                 lines.append("  Run again with --accept-closets to \(left).")
