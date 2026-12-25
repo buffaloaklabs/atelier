@@ -421,6 +421,7 @@ struct RoomUpdatePlanTests {
         #expect(radiator.contains("against wall-1, "))
     }
 
+    /// Until the owner checks the box that offers MagicPlan's (decision 1726).
     @Test func aConfirmedFeatureKeepsItsFootprintAndHeight() throws {
         var setup = try setUp()
         let fireplace = try #require(setup.reading.proposals.first { $0.feature.kind == .fireplace })
@@ -435,12 +436,19 @@ struct RoomUpdatePlanTests {
             footprint: OrientedBox(center: Vec2(x: 3, z: 2.5), width: 0.3, depth: 0.3, yawDegrees: 0), height: 2.44,
             blocksFloor: true, origin: .annotated)
         setup.old.fixedFeatures = [near, column]
-        let plan = plan(setup, choices: accepting(setup))
+        var choices = accepting(setup)
+        choices.features[fireplace.id] = nil
+        let plan = plan(setup, choices: choices)
         #expect(plan.room.fixedFeatures.map(\.id) == ["fireplace-1", "column-1", "radiator-1"])
         let moved = try #require(plan.room.fixedFeatures.first { $0.id == "fireplace-1" })
         #expect(moved.footprint == near.footprint && abs(moved.height - 1.2) < 1e-9 && moved.origin == .annotated)
         #expect(plan.features.contains(.onlyInDrawingRoom(featureID: "column-1")))
-        #expect(plan.features.contains { if case .moved("fireplace-1", _, _) = $0 { true } else { false } })
+        #expect(plan.features.contains(.notBroughtIn(proposal: fireplace.id)))
+        let taken = self.plan(setup, choices: accepting(setup))
+        #expect(taken.features.contains { if case .moved("fireplace-1", _, _) = $0 { true } else { false } })
+        let theirs = try #require(taken.proposals.first { $0.id == fireplace.id }).feature
+        let after = try #require(taken.room.fixedFeature("fireplace-1"))
+        #expect(after.footprint == theirs.footprint && after.height == theirs.height)
     }
 
     @Test func anUnplacedProposalNeverClaimsAnOldFeature() throws {
