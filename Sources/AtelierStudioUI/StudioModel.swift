@@ -992,6 +992,8 @@
         /// Where the sheets' Consider box is remembered: the app's defaults, but `nil` in a test and under
         /// `--screenshot`, and then the box opens on and nothing is written (decision 1272).
         @ObservationIgnored var appearanceDefaults: UserDefaults?
+        /// Where the window's small settings are kept, such as the piece sheet's unit: the launch's (decision 1780).
+        @ObservationIgnored var settings: UserDefaults = .standard
         var designerSheet: DesignerSheetState?
         /// The brief last written in the Designer sheet for each room, by slug, until the app quits (decision 1649).
         @ObservationIgnored var designBriefs: [String: String] = [:]

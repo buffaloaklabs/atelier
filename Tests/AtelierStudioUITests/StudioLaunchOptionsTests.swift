@@ -9,14 +9,74 @@
 
     struct StudioLaunchOptionsTests {
         @MainActor
-        @Test func aScreenshotKeepsTheSendTogglesInMemory() throws {
+        @Test func onlyAPlainLaunchKeepsTheSendToggles() throws {
             let suite = "StudioLaunchOptionsTests-\(UUID().uuidString)"
             let defaults = try #require(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
             let shot = try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h", "--screenshot", "/tmp/s.png"])
             #expect(!StudioLaunch.sendOptionMemory(for: shot, defaults: defaults).isPersistent)
-            let launch = try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h"])
-            #expect(StudioLaunch.sendOptionMemory(for: launch, defaults: defaults).isPersistent)
+            let fixture = try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h"])
+            #expect(!StudioLaunch.sendOptionMemory(for: fixture, defaults: defaults).isPersistent)
+            let plain = try StudioLaunchOptions.parse(["app"])
+            #expect(StudioLaunch.sendOptionMemory(for: plain, defaults: defaults).isPersistent)
+        }
+
+        /// A launch that names a house or takes a screenshot has settings of its own, empty as it starts, a window ID
+        /// of its own and no remembered Vision Pro (decision 1780).
+        @MainActor
+        @Test func onlyAPlainLaunchReadsTheOwnersSettings() throws {
+            let suite = "StudioLaunchOptionsTests-\(UUID().uuidString)"
+            let owner = try #require(UserDefaults(suiteName: suite))
+            defer { owner.removePersistentDomain(forName: suite) }
+            owner.set("centimeters", forKey: "pieceFormUnit")
+            let plain = try StudioLaunchOptions.parse(["app", "--hide-sidebar"])
+            #expect(StudioLaunch.settings(for: plain, owner: owner) === owner)
+            #expect(StudioLaunch.pieceStyleJudgeSetting(for: plain).keepsChoice)
+            for arguments in [
+                ["--house", "/made-up/house"], ["--screenshot", "/made-up/a.png"], ["--fixture-house", "/tmp/h"],
+            ] {
+                let options = try StudioLaunchOptions.parse(["app"] + arguments)
+                let own = StudioLaunch.settings(for: options, owner: owner)
+                #expect(own !== owner && own.string(forKey: "pieceFormUnit") == nil)
+                own.set("inches", forKey: "pieceFormUnit")
+                #expect(owner.string(forKey: "pieceFormUnit") == "centimeters")
+                #expect(StudioLaunch.settings(for: options, owner: owner).string(forKey: "pieceFormUnit") == nil)
+                #expect(!StudioLaunch.pieceStyleJudgeSetting(for: options).keepsChoice)
+                let remembered = StudioLaunch.rememberedVisionPro(for: options)
+                #expect(!remembered.remembersOne && !remembered.url.path.contains("vision-pro"))
+            }
+            #expect(StudioLaunch.windowID(isPlain: true) != StudioLaunch.windowID(isPlain: false))
+        }
+
+        /// A command line that does not parse is no plain launch either.
+        @MainActor
+        @Test func aCommandLineThatDoesNotParseHasSettingsOfItsOwn() {
+            let launch = StudioLaunch(arguments: ["app", "--listing-stop", "made-up"])
+            #expect(!launch.isPlain && launch.settings !== UserDefaults.standard)
+            #expect(!launch.pieceStyleJudgeSetting.keepsChoice)
+        }
+
+        /// The piece sheet's unit is kept in the window's settings, and no view names the app's defaults itself.
+        @MainActor
+        @Test func theWindowKeepsItsSettingsWhereTheLaunchSays() throws {
+            let suite = "StudioLaunchOptionsTests-\(UUID().uuidString)"
+            let own = try #require(UserDefaults(suiteName: suite))
+            defer { own.removePersistentDomain(forName: suite) }
+            let house = FileManager.default.temporaryDirectory.appending(path: "settings-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: house) }
+            let model = StudioModel(house: try FixtureHouse.build(at: house, catalog: FixtureCatalog()), playbook: nil)
+            model.settings = own
+            let other = try #require(PieceForm.Unit.allCases.first { $0 != model.preferredPieceUnit })
+            model.preferredPieceUnit = other
+            #expect(own.string(forKey: "pieceFormUnit") == other.rawValue && model.preferredPieceUnit == other)
+
+            let sources = try FixtureCatalog().root.deletingLastPathComponent()
+                .appending(path: "Sources/AtelierStudioUI")
+            for url in try FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil)
+            where !["StudioApp.swift", "StudioModel.swift"].contains(url.lastPathComponent) {
+                let text = try String(contentsOf: url, encoding: .utf8)
+                #expect(!text.contains("UserDefaults.standard") && !text.contains("defaults: .standard"), "\(url)")
+            }
         }
 
         @Test func appearanceIsReadAsLightOrDark() throws {

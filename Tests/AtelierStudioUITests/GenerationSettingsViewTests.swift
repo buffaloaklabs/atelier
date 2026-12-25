@@ -78,8 +78,10 @@
             #expect(try !keeps(fixtures + ["--generation-settings"]))
             let pane = GenerationSettingsView(
                 dataDirectory: URL(fileURLWithPath: "/made-up/data"), spending: nil, secrets: InMemorySecretStore(),
-                styleJudgeSetting: .none, instructionModels: ["made-up-a"], editParserSetting: .none)
-            #expect(!pane.instructionSetting.keepsChoice)
+                boardLocation: HouseBoardLocation(defaults: StudioLaunch.scriptedSettings()),
+                instructionModels: ["made-up-a"])
+            #expect(!pane.instructionSetting.keepsChoice && !pane.styleJudgeSetting.keepsChoice)
+            #expect(pane.editParserSetting.chosenModel(among: ["made-up-a"]) == nil)
         }
 
         /// The photo instructions' model and the designer conversation's are kept apart: choosing or clearing one leaves

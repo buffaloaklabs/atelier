@@ -383,6 +383,7 @@
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
+                        heavyNote(check.triangles)
                     }
                     if let problem = state.modelProblem {
                         Text(problem).font(.caption).foregroundStyle(colors.hard)
@@ -454,6 +455,14 @@
             .clipShape(RoundedRectangle(cornerRadius: 8))
         }
 
+        /// What a model with many triangles costs, however it came to the piece (decision 1782).
+        @ViewBuilder private func heavyNote(_ triangles: Int) -> some View {
+            if let note = LevelsOfDetail.heavyNote(triangles: triangles) {
+                Text(note).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+
         /// A model imported for this sheet, attached when the piece is saved (decision 427).
         private func pendingModelView(_ pending: StudioModel.PendingModel) -> some View {
             VStack(alignment: .leading, spacing: 4) {
@@ -472,6 +481,7 @@
                 if pending.isPhoneModel {
                     Text("The iPhone's own lower-detail model.").font(.caption).foregroundStyle(.secondary)
                 }
+                heavyNote(pending.triangles)
                 if pending.outline == nil {
                     Text("No outline could be traced, so the plan draws its box.")
                         .font(.caption).foregroundStyle(.secondary)

@@ -9,10 +9,13 @@ public struct PieceModelMeasurement: Sendable, Equatable {
     public var bounds: ItemSize
     /// Set when the file is Z up and was turned to Y up, so its front may need checking.
     public var convertedFromZUp: Bool
+    /// How many triangles it draws, a face of n corners counting n − 2.
+    public var triangles: Int
 
-    public init(bounds: ItemSize, convertedFromZUp: Bool) {
+    public init(bounds: ItemSize, convertedFromZUp: Bool, triangles: Int = 0) {
         self.bounds = bounds
         self.convertedFromZUp = convertedFromZUp
+        self.triangles = triangles
     }
 }
 
@@ -28,13 +31,16 @@ public struct PieceModelCheck: Sendable, Equatable {
     public var differences: [String]
     /// Set when the file is Z up and was turned to Y up, so its front may need checking.
     public var convertedFromZUp: Bool
+    /// The measurement's triangles, which the studio notes when they are many (decision 1782).
+    public var triangles: Int
 
     public var isFlagged: Bool { !differences.isEmpty }
 
-    public init(bounds: ItemSize, differences: [String], convertedFromZUp: Bool) {
+    public init(bounds: ItemSize, differences: [String], convertedFromZUp: Bool, triangles: Int = 0) {
         self.bounds = bounds
         self.differences = differences
         self.convertedFromZUp = convertedFromZUp
+        self.triangles = triangles
     }
 
     /// `measurement` compared with `size`: each dimension more than `tolerance` off, in words.
@@ -49,7 +55,9 @@ public struct PieceModelCheck: Sendable, Equatable {
             differences.append(
                 "\(name) \(Length.feetAndInches(abs(model - piece))) \(model > piece ? more : less) than the piece")
         }
-        self.init(bounds: bounds, differences: differences, convertedFromZUp: measurement.convertedFromZUp)
+        self.init(
+            bounds: bounds, differences: differences, convertedFromZUp: measurement.convertedFromZUp,
+            triangles: measurement.triangles)
     }
 
     /// `measurement(modelAt:)` compared with `size`.
@@ -63,12 +71,14 @@ public struct PieceModelCheck: Sendable, Equatable {
     /// time-sampled transform, which cannot be measured.
     public static func measurement(modelAt url: URL) throws(PieceModelError) -> PieceModelMeasurement {
         let measured = try measure(modelAt: url)
-        return PieceModelMeasurement(bounds: measured.bounds, convertedFromZUp: measured.zUp)
+        return PieceModelMeasurement(
+            bounds: measured.bounds, convertedFromZUp: measured.zUp, triangles: measured.triangles)
     }
 
     /// What the export needs: the bounds' corners in meters, Y up, the bounds, the turn, and the prim to reference.
     static func measure(modelAt url: URL) throws(PieceModelError) -> (
-        min: SIMD3<Double>, max: SIMD3<Double>, bounds: ItemSize, zUp: Bool, root: USDLayer.Path, usedFirstRoot: Bool
+        min: SIMD3<Double>, max: SIMD3<Double>, bounds: ItemSize, zUp: Bool, root: USDLayer.Path, usedFirstRoot: Bool,
+        triangles: Int
     ) {
         USDWork.begin()
         defer { USDWork.end() }
@@ -84,7 +94,9 @@ public struct PieceModelCheck: Sendable, Equatable {
         let zUp = stage.upAxis.description.uppercased() == "Z"
         var low = SIMD3<Double>(repeating: .infinity)
         var high = SIMD3<Double>(repeating: -.infinity)
-        let meshes = try eachMesh(in: stage, under: root) { points, _, _ in
+        var triangles = 0
+        let meshes = try eachMesh(in: stage, under: root) { points, counts, _ in
+            triangles += counts.reduce(0) { $0 + max(0, Int($1) - 2) }
             for world in points {
                 low = pointwiseMin(low, world)
                 high = pointwiseMax(high, world)
@@ -92,7 +104,9 @@ public struct PieceModelCheck: Sendable, Equatable {
         }
         guard meshes > 0 else { throw .noMeshes }
         let extent = high - low
-        return (low, high, ItemSize(width: extent.x, depth: extent.z, height: extent.y), zUp, root, usedFirstRoot)
+        return (
+            low, high, ItemSize(width: extent.x, depth: extent.z, height: extent.y), zUp, root, usedFirstRoot, triangles
+        )
     }
 
     /// Calls `body` with each mesh under `root`: its points in meters with Y up, through every ancestor's transform,

@@ -84,6 +84,14 @@
                 fullTriangles: largest.triangles, notes: notes)
         }
 
+        /// What a sheet says of a model it is about to use, or uses, with more than `simplifyAbove` triangles, whichever
+        /// way it came: generated, retextured, captured or a file (decision 1782); `nil` for one with no more.
+        public static func heavyNote(triangles: Int) -> String? {
+            guard triangles > simplifyAbove else { return nil }
+            return "This model has \(grouped(triangles)) triangles, over the usual \(grouped(simplifyAbove)). "
+                + "The room may draw slowly in 3D and on Vision Pro."
+        }
+
         /// `count` as an American reader writes it: 67,500.
         private static func grouped(_ count: Int) -> String {
             count.formatted(.number.locale(Locale(identifier: "en_US")))

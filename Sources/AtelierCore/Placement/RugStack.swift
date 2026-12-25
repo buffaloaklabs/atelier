@@ -22,4 +22,16 @@ public enum RugStack {
         }
         return lifts
     }
+
+    /// 2 mm: how far inside the rug's sides its underlay's lie, so that the two never share a face.
+    static let underlayInset = 0.002
+
+    /// The size of the second copy of a raised rug's model that stands on the floor under the first (decision 1783), so
+    /// that nothing past the rug below it floats. It reaches half way up into the raised model, inside its sides, so it
+    /// shows only below it, with the model's own outline and colors.
+    public static func underlay(of size: ItemSize, lift: Double) -> ItemSize {
+        ItemSize(
+            width: max(size.width - 2 * underlayInset, size.width / 2),
+            depth: max(size.depth - 2 * underlayInset, size.depth / 2), height: lift + size.height / 2)
+    }
 }

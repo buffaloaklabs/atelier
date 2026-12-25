@@ -103,7 +103,8 @@
         @State private var boardFolder: URL?
         @State private var boardProblem: String?
 
-        /// The models the style judge offers, and where the owner's choice is kept (decision 1069).
+        /// The models the style judge offers, and where the owner's choice is kept (decision 1069). No setting left out
+        /// falls back on the owner's (decision 1780).
         let styleJudgeModels: [String]
         let styleJudgeSetting: PieceStyleJudgeSetting
         @State private var styleJudgeModel = ""
@@ -122,13 +123,13 @@
 
         init(
             dataDirectory: URL, spending: (any GenerationSpending)?, secrets: any SecretStore,
-            boardLocation: HouseBoardLocation = HouseBoardLocation(defaults: .standard),
+            boardLocation: HouseBoardLocation,
             styleJudgeModels: [String] = [],
-            styleJudgeSetting: PieceStyleJudgeSetting = PieceStyleJudgeSetting(defaults: .standard),
+            styleJudgeSetting: PieceStyleJudgeSetting = .none,
             instructionModels: [String] = [],
             instructionSetting: PhotoInstructionSetting = .none,
             editParserModels: [String] = [],
-            editParserSetting: EditParserSetting = EditParserSetting(defaults: .standard)
+            editParserSetting: EditParserSetting = .none
         ) {
             self.instructionModels = instructionModels
             self.instructionSetting = instructionSetting
@@ -354,9 +355,8 @@
                 GenerationSettingsView(
                     dataDirectory: DataDirectory.url(), spending: model.listingServices?.spending,
                     secrets: StudioLaunch.secrets,
-                    // A screenshot never shows the owner's chosen folder: a throwaway suite holds none.
-                    boardLocation: HouseBoardLocation(
-                        defaults: UserDefaults(suiteName: "atelier-settings-shot-\(UUID().uuidString)") ?? .standard),
+                    // A screenshot never shows the owner's chosen folder: the launch's own settings hold none.
+                    boardLocation: HouseBoardLocation(defaults: model.settings),
                     styleJudgeSetting: .none, instructionSetting: .none,
                     // Only a script's made-up model, since no other screenshot launch has a parser.
                     editParserModels: model.editParser?.choices ?? [], editParserSetting: .none)
