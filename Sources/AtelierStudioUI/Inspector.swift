@@ -683,13 +683,14 @@
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 4) {
                     GridRow {
                         Text("Size").foregroundStyle(.secondary)
-                        HStack(spacing: 4) {
-                            field(.width)
-                            Text("×").foregroundStyle(.secondary)
-                            field(.depth)
-                            Text("×").foregroundStyle(.secondary)
-                            field(.height)
-                        }
+                    }
+                    // Under its label, the section's whole width: beside it, a field cut "2′ 11½″" short.
+                    HStack(spacing: 4) {
+                        field(.width)
+                        Text("×").foregroundStyle(.secondary)
+                        field(.depth)
+                        Text("×").foregroundStyle(.secondary)
+                        field(.height)
                     }
                     GridRow {
                         Text("Position").foregroundStyle(.secondary)
