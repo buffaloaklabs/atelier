@@ -134,6 +134,9 @@ struct DrawnPlan: Sendable {
     let scene: PlanScene
     let region: PlanScene.Rect?
 
+    /// The largest label tried, twice the usual: each size tried is a whole plan built, and larger ones rarely fit.
+    static let largestLabelPoints = 2 * PlanTextScale.targetPoints
+
     init(_ open: OpenRoom, in size: CGSize, labelPoints: Double = PlanTextScale.targetPoints) {
         let outlines = PlanPieces.outlines(of: open.pieces)
         func scene(textScale: Double) -> PlanScene {
@@ -154,7 +157,8 @@ struct DrawnPlan: Sendable {
                     viewWidth: size.width, viewHeight: size.height
                 ).scale
         }
-        let chosen = PlanTextScale.choose(from: PlanTextScale.candidates(viewportScale: scale, target: labelPoints)) {
+        let target = min(labelPoints, Self.largestLabelPoints)
+        let chosen = PlanTextScale.choose(from: PlanTextScale.candidates(viewportScale: scale, target: target)) {
             scene(textScale: $0).unplacedLabels.count
         }
         let drawn = chosen.map(scene(textScale:)) ?? plain

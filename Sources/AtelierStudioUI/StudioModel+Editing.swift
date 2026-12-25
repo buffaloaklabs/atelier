@@ -915,7 +915,7 @@
                 pendingMountedKind = nil
                 if case .applied = await apply(.place(item: item)) {
                     selectedItemID = item.id
-                    focusCanvasAfterAdding()
+                    focusCanvasAfterAdding(byPointer: true)
                 }
             }
         }

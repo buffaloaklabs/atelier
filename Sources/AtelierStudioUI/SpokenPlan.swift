@@ -7,15 +7,34 @@
         /// The edited plan as VoiceOver reads it (decision 1701): the room's name and size over one button per item,
         /// each where the plan draws it, whose press selects it.
         func spokenPlan(_ model: StudioModel, mapping: PlanMapping) -> some View {
-            accessibilityChildren {
-                ZStack {
-                    ForEach(model.planItems) { item in
-                        SpokenPlanItemView(model: model, item: item, mapping: mapping)
+            modifier(SpokenPlan(model: model, mapping: mapping))
+        }
+    }
+
+    /// `spokenPlan`'s elements, which are made only for VoiceOver, and not while an item is dragged: the plan is drawn
+    /// again for every step of a drag.
+    private struct SpokenPlan: ViewModifier {
+        let model: StudioModel
+        let mapping: PlanMapping
+        @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverIsOn
+
+        func body(content: Content) -> some View {
+            let speaks = voiceOverIsOn && !model.isDragging
+            let items = speaks ? model.planItems : []
+            let corners = mapping.viewPoints(items.flatMap(\.footprint.corners)) ?? []
+            let perItem = items.isEmpty ? 0 : corners.count / items.count
+            content
+                .accessibilityChildren {
+                    ZStack {
+                        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                            SpokenPlanItemView(
+                                model: model, item: item,
+                                corners: Array(corners[(index * perItem)..<((index + 1) * perItem)]))
+                        }
                     }
                 }
-            }
-            .accessibilityLabel("Plan of \(model.selectedRoomName)")
-            .accessibilityValue(model.spokenSummary)
+                .accessibilityLabel("Plan of \(model.selectedRoomName)")
+                .accessibilityValue(speaks ? model.spokenSummary : "")
         }
     }
 
@@ -28,12 +47,12 @@
     private struct SpokenPlanItemView: View {
         let model: StudioModel
         let item: StudioModel.SpokenPlanItem
-        let mapping: PlanMapping
+        /// Its footprint's corners as drawn.
+        let corners: [CGPoint]
 
         var body: some View {
-            let points = item.footprint.corners.compactMap(mapping.viewPoint)
-            let xs = points.map(\.x)
-            let ys = points.map(\.y)
+            let xs = corners.map(\.x)
+            let ys = corners.map(\.y)
             if let left = xs.min(), let right = xs.max(), let top = ys.min(), let bottom = ys.max() {
                 Color.clear
                     .frame(width: max(right - left, 8), height: max(bottom - top, 8))

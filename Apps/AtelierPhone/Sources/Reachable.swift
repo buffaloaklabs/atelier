@@ -9,6 +9,8 @@ extension View {
             .background {
                 Group {
                     Button("Zoom In") { zoom(true) }.keyboardShortcut("+", modifiers: .command)
+                    // The key as it is without Shift.
+                    Button("Zoom In") { zoom(true) }.keyboardShortcut("=", modifiers: .command)
                     Button("Zoom Out") { zoom(false) }.keyboardShortcut("-", modifiers: .command)
                     Button("Fit the Room", action: fit).keyboardShortcut("0", modifiers: .command)
                 }

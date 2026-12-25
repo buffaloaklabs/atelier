@@ -178,7 +178,7 @@
             camera.camera = SCNCamera()
             camera.camera?.zNear = 0.05
             camera.camera?.zFar = 200
-            camera.camera?.fieldOfView = 40
+            camera.camera?.fieldOfView = fieldOfView
             let previous = view.pointOfView
             let previousTarget = view.defaultCameraController.target
             if keepingCamera, let previous {
@@ -200,8 +200,13 @@
             let center = SCNVector3((low.x + high.x) / 2, 0, (low.z + high.z) / 2)
             camera.position = threeQuarterPosition(low: low, high: high)
             camera.look(at: center)
+            // A pinch may have changed it.
+            camera.camera?.fieldOfView = fieldOfView
             view.defaultCameraController.target = center
         }
+
+        /// The camera's field of view as the room is first framed, in degrees.
+        static let fieldOfView: CGFloat = 40
 
         /// A three-quarter view from above: off the room's +x and +z corner, looking into the room from twice its
         /// height, far enough that the whole room shows.

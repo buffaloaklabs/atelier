@@ -7,16 +7,17 @@
     extension StudioModel {
         // MARK: The plan's items
 
-        /// Whether Layout > Select Next Item and Select Previous Item are on: the plan or the 3D view shows a layout
-        /// with items, no drag is under way and no sheet is up.
+        /// Whether Layout > Select Next Item and Select Previous Item are on: the plan shows a layout with items, no drag
+        /// is under way and no sheet is up. Off in 3D, where nothing takes the keys that move an item.
         var canStepItems: Bool {
-            (mode == .edit || mode == .products) && !isDragging && !isPresentingSheet
+            (mode == .edit || mode == .products) && !showsRoom3D && !isDragging && !isPresentingSheet
                 && displayedLayout?.items.isEmpty == false
         }
 
         /// Layout > Select Next Item (1) and Select Previous Item (-1): selects the item after or before the one
-        /// selected last alone, around the end, and gives the plan the keys that move it (decision 1700). Returns what
-        /// VoiceOver says of it.
+        /// selected last alone, around the end, and gives the plan the keys that move it (decision 1700). A size or yaw
+        /// being typed for the item before lands on it, as when another item is clicked (`SizeFieldEntry`). Returns
+        /// what VoiceOver says of it.
         @discardableResult
         func selectAdjacentItem(_ offset: Int) -> String? {
             guard canStepItems, let layout = displayedLayout,
@@ -30,12 +31,18 @@
         func selectItem(_ id: String) {
             guard displayedLayout?.item(id) != nil else { return }
             selectedItemID = id
-            canvasFocusCount += 1
+            focusCanvas(byPointer: false)
         }
 
-        /// Gives the plan the keys after an item was added, unless words are being typed beside it (decision 1702).
-        func focusCanvasAfterAdding() {
-            if !isTyping { canvasFocusCount += 1 }
+        /// Gives the plan the keys after an item was added, unless words are being typed beside it; `byPointer` when a
+        /// click or a drop on the plan added it (decision 1702).
+        func focusCanvasAfterAdding(byPointer: Bool = false) {
+            if !isTyping { focusCanvas(byPointer: byPointer) }
+        }
+
+        private func focusCanvas(byPointer: Bool) {
+            canvasFocusIsByPointer = byPointer
+            canvasFocusCount += 1
         }
 
         /// One item as VoiceOver reads it on the plan.

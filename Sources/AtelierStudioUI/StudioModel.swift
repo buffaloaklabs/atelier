@@ -170,9 +170,13 @@
         /// `isTyping`. The field is off while a request is read, so the keys are the plan's then, whenever SwiftUI reports the
         /// lost focus.
         var isEditingRequest: Bool { requestFieldHasFocus && canAsk }
-        /// Whether any text field beside the plan has focus: the inspector's, the request's or Products' room budget.
+        /// Whether the studio's window sends what is typed to a text field, any of them, which `KeyWindowObserver` keeps
+        /// from the window itself (decision 1702).
+        var textHasFocus = false
+        /// Whether any text field beside the plan has focus: the inspector's, the request's, Products' room budget or
+        /// any other in the window, such as the piece search's.
         var isTyping: Bool {
-            isEditingText || isEditingRequest || isEditingNote || products?.isEditingBudget == true
+            isEditingText || isEditingRequest || isEditingNote || products?.isEditingBudget == true || textHasFocus
         }
         /// Whether the inspector scrolls to the selected item's section when it appears: `--show-selected`, for a
         /// screenshot of its fields (decision 1398).
@@ -679,6 +683,8 @@
         var requestFocusCount = 0
         /// Raised to give the edited plan the keyboard (`StudioModel+Accessibility`, decision 1702).
         var canvasFocusCount = 0
+        /// Whether the last raise followed a click or a drop on the plan, which needs no ring (decision 1702).
+        var canvasFocusIsByPointer = false
         /// The last camera move asked of the 3D view (`Room3DCameraControl`, decision 1710).
         var room3DCameraRequest: Room3DCameraRequest?
         /// Whether the field had the focus when the request being read was sent, so it gets it back with the answer.

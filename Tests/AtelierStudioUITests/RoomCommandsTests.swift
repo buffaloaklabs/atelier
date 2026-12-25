@@ -13,9 +13,12 @@
             model.selectRoom("living-rect")
             await model.waitForVariants()
             await model.waitForBuiltInsProblems()
-            #expect(model.canFindBuiltInsInSelectedRoom == model.canFindBuiltIns(inRoom: "living-rect"))
-            // Not from MagicPlan, so its row does not offer the closet either.
-            #expect(!model.canAttachSelectedRoom)
+            // Not from MagicPlan, so its row offers neither. `RoomUpdateModelTests` and `StudioClosetsTests` hold rooms
+            // that did come from it, for which both are on.
+            #expect(!model.canFindBuiltInsInSelectedRoom && !model.canAttachSelectedRoom)
+            model.findBuiltInsInSelectedRoom()
+            await model.requestSelectedRoomClosetAttach()
+            #expect(model.roomUpdate == nil && model.closetAttachRequest == nil)
         }
     }
 #endif

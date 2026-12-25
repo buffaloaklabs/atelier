@@ -82,12 +82,12 @@
             case .success(.setPiece(let itemID)):
                 if case .applied = await apply(.setPiece(itemID: itemID, piece: PieceAssignment(piece))) {
                     selectedItemID = itemID
-                    focusCanvasAfterAdding()
+                    focusCanvasAfterAdding(byPointer: true)
                 }
             case .success(.place(let item)):
                 if case .applied = await apply(.place(item: item)) {
                     selectedItemID = item.id
-                    focusCanvasAfterAdding()
+                    focusCanvasAfterAdding(byPointer: true)
                 }
             }
             if let selectedRoom { refreshPlacements(ofRoom: selectedRoom) }

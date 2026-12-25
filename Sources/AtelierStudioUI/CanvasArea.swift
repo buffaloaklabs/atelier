@@ -270,7 +270,7 @@
             }
             // An item chosen from the menu or added takes the keys (decisions 1700 and 1702).
             .onChange(of: model.canvasFocusCount) {
-                focusedByPointer = false
+                focusedByPointer = model.canvasFocusIsByPointer
                 focused = true
             }
             .onChange(of: focused) { _, isFocused in
@@ -437,14 +437,20 @@
         }
 
         /// A room point's view point.
-        func viewPoint(_ roomPoint: Vec2) -> CGPoint? {
+        func viewPoint(_ roomPoint: Vec2) -> CGPoint? { viewPoints([roomPoint])?.first }
+
+        /// Room points' view points, the painter and its viewport made once; `nil` for a scene without a frame.
+        func viewPoints(_ roomPoints: [Vec2]) -> [CGPoint]? {
             guard let frame = scene.frame else { return nil }
             let painter = painter
             let region = painter.region
-            let scenePoint = frame.scenePoint(roomPoint)
-            let view = painter.viewport(size: size, zoom: PlanMapping.zoom, pan: PlanMapping.pan).viewPoint(
-                PlanScene.Point(x: scenePoint.x - region.minX, y: scenePoint.y - region.minY))
-            return CGPoint(x: view.x, y: view.y)
+            let viewport = painter.viewport(size: size, zoom: PlanMapping.zoom, pan: PlanMapping.pan)
+            return roomPoints.map { roomPoint in
+                let scenePoint = frame.scenePoint(roomPoint)
+                let view = viewport.viewPoint(
+                    PlanScene.Point(x: scenePoint.x - region.minX, y: scenePoint.y - region.minY))
+                return CGPoint(x: view.x, y: view.y)
+            }
         }
     }
 
