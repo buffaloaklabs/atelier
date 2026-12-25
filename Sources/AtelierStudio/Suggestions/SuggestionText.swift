@@ -124,11 +124,11 @@ public enum SuggestionText {
         [size.width, size.depth, size.height].map(Length.feetAndInches).joined(separator: " × ")
     }
 
-    /// What the filters hid, "2 another size, 1 off the style"; empty when nothing was. Without
+    /// What the filters hid, "2 in another size, 1 off the style"; empty when nothing was. Without
     /// `includingSizeUnknown`, the products whose size is unknown are left out, for a list that shows them apart.
     public static func hidden(_ hidden: SuggestionHiddenCounts, includingSizeUnknown: Bool = true) -> String {
         var reasons: [String] = []
-        if hidden.sizeMismatch > 0 { reasons.append("\(hidden.sizeMismatch) another size") }
+        if hidden.sizeMismatch > 0 { reasons.append("\(hidden.sizeMismatch) in another size") }
         if includingSizeUnknown, hidden.sizeUnknown > 0 { reasons.append("\(hidden.sizeUnknown) size unknown") }
         if hidden.offStyle > 0 { reasons.append("\(hidden.offStyle) off the style") }
         if hidden.overBudget > 0 { reasons.append("\(hidden.overBudget) over budget") }
@@ -139,7 +139,7 @@ public enum SuggestionText {
 
     /// Why a list is empty, from what was hidden: "The index has no sofa yet.", or the filters that hid them. Without
     /// `includingSizeUnknown`, for a list that shows those apart, they are left out: "No sofa of a known size: of 12
-    /// in the index, 2 another size." or, with nothing else hidden, "No sofa of a known size."
+    /// in the index, 2 in another size." or, with nothing else hidden, "No sofa of a known size."
     public static func empty(
         _ hidden: SuggestionHiddenCounts, kind: FurnitureKind, includingSizeUnknown: Bool = true
     ) -> String {

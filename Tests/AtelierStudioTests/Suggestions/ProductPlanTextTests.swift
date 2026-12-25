@@ -109,7 +109,7 @@ struct ProductPlanTextTests {
         hidden.offStyle = 1
         #expect(
             words(.filteredOut(hidden, expired: 1))
-                == "Every product of this kind is hidden: 2 another size, 1 off the style, 1 expired.")
+                == "Every product of this kind is hidden: 2 in another size, 1 off the style, 1 expired.")
         #expect(
             words(.filteredOut(SuggestionHiddenCounts(), expired: 2))
                 == "Every product of this kind is hidden: 2 expired.")

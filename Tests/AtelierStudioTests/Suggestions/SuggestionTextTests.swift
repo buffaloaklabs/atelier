@@ -102,6 +102,12 @@ struct SuggestionTextTests {
         hidden.overBudget = 2
         #expect(
             SuggestionText.empty(hidden, kind: .sofa)
-                == "No sofa suggestions: of 5 in the index, 3 another size, 2 over budget.")
+                == "No sofa suggestions: of 5 in the index, 3 in another size, 2 over budget.")
+    }
+
+    /// A rug too thin to have a height in half inches reads as its width and depth.
+    @Test func aFlatSizeLeavesItsHeightOut() {
+        #expect(SuggestionText.size(ItemSize(width: 2.4384, depth: 3.048, height: 0.005)) == "8′ 0″ × 10′ 0″")
+        #expect(SuggestionText.size(ItemSize(width: 2.4384, depth: 3.048, height: 0.0127)) == "8′ 0″ × 10′ 0″ × 0′ ½″")
     }
 }
