@@ -28,6 +28,17 @@
             try house.store(forRoom: "living-rect").history()
         }
 
+        /// The sheet calls a rule by its name for people, never by its ID.
+        @Test func theSheetNamesRules() {
+            let move = RepairEntry(
+                itemID: "armchair-1", action: .shifted, ruleID: "doorSwingClear", displacement: 0.1, rotation: 0,
+                note: "Moved 4″ left to clear doorSwingClear.")
+            #expect(RepairSheet.moves([move]) == ["armchair-1: Moved 4″ left to clear “Door swing clear”."])
+            let loss = SoftLoss(ruleID: "coffeeTableGap", itemIDs: ["coffee-table-1", "sofa-1"], before: 1, after: 0.4)
+            let name = RuleCatalog.displayName(of: "coffeeTableGap")
+            #expect(RepairSheet.costs([loss]) == ["“\(name)” (coffee-table-1, sofa-1) 1.00 → 0.40"])
+        }
+
         @Test func anAcceptedRepairIsOneUndoableStep() async throws {
             let model = try await openBroken()
             let broken = try #require(model.session?.layout)
@@ -66,7 +77,8 @@
             await model.acceptRepair()
             #expect(model.session?.layout == locked)
             #expect(try history().count == before)
-            #expect(model.notice?.message == proposal.rejection?.message)
+            #expect(model.notice?.message == proposal.rejection.map { ProblemText.namingRules($0.message) })
+            #expect(model.notice?.message.contains("“Door swing clear”") == true)
             model.dismissRepair()
             #expect(model.repairProposal == nil)
         }

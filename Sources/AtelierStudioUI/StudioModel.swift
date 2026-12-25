@@ -2210,7 +2210,8 @@
                 return
             }
             guard let repaired = proposal.layout else {
-                notice = Notice(message: proposal.rejection?.message ?? "Repair found no layout.")
+                let reason = proposal.rejection.map { ProblemText.namingRules($0.message) }
+                notice = Notice(message: reason ?? "Repair found no layout.")
                 return
             }
             dismissRepair()
