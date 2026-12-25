@@ -54,18 +54,6 @@
             }
         }
 
-        /// Whether the open sessions of the room `slug`, which is not on screen, still stand on its files: the room and
-        /// the layouts' names are as they were. Another Mac recording the layout it shows changes neither, and nor does
-        /// this window's own record when the watcher reports it, so the sessions keep their undo.
-        func sessionsStand(ofRoom slug: String) -> Bool {
-            let open = sessions.filter { $0.key.hasPrefix(StudioModel.key(slug, "")) }
-            guard !open.isEmpty else { return true }
-            guard let store = try? house.store(forRoom: slug), let room = try? store.room(),
-                let names = try? store.manifest().variants.map(\.name)
-            else { return false }
-            return open.values.allSatisfy { $0.room.room == room && names.contains($0.variant) }
-        }
-
         /// Returns once every record asked for has been written.
         func waitForActiveLayoutRecord() async {
             while let task = activeLayoutRecord {

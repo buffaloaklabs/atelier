@@ -4,9 +4,9 @@
     import SwiftUI
 
     /// Quitting, or closing the window, while something the app started is under way (decision 376): a CLI leads its
-    /// own process group, so the app's exit does not end it. Two things are finished on the way out without a question:
-    /// a send's session is closed (decision 394), and the owner's session of hand edits is written to the taste log
-    /// (decision 1246). For the rest the question is asked first. Stop and Quit stops the run and the extraction, waits
+    /// own process group, so the app's exit does not end it. Three things are finished on the way out without a
+    /// question: what the window is still writing into the house is written (decision 1565), a send's session is closed
+    /// (decision 394), and the owner's session of hand edits is written to the taste log (decision 1246). For the rest the question is asked first. Stop and Quit stops the run and the extraction, waits
     /// for their calls to end their CLIs, ends any CLI left, and then quits. Cancel leaves everything running and the
     /// window open. Public so the app's `@main` type can set it with `@NSApplicationDelegateAdaptor`, which SwiftUI
     /// reads only there.
@@ -54,10 +54,13 @@
         /// (even when a call outlived `bound`, so the question is not asked twice); cancel when the person keeps it
         /// running, or while a confirmed stop is still under way, which quits when it ends; else later, once
         /// `StudioModel.stopEverything` has finished, through `reply` (decision 381). `tasteBound` is how long the
-        /// taste log's last events may hold the quit (decision 1246).
+        /// taste log's last events may hold the quit (decision 1246), and `houseBound` how long a write into the house
+        /// may; past it the quit is called off, saying what is still being written, and the next one does not wait
+        /// (decision 1565).
         static func shouldTerminate(
             model: StudioModel?, services: StudioServices, bound: Duration = .seconds(12),
-            tasteBound: Duration = .seconds(2), confirm: (String) -> Bool,
+            tasteBound: Duration = .seconds(2), houseBound: Duration = StudioQuit.houseBound,
+            clock: any Clock<Duration> = ContinuousClock(), confirm: (String) -> Bool,
             reply: @escaping @MainActor (Bool) -> Void
         ) -> NSApplication.TerminateReply {
             guard let model else { return .terminateNow }
@@ -71,9 +74,16 @@
             guard let question = model.quitQuestion else {
                 // A send's session alone asks nothing: it is closed, at most 3 s, before the reply (decision 394). Nor
                 // does the taste log, whose last events are written, at most 2 s, meanwhile (decision 1246).
-                guard model.hasSendSession || model.hasTasteToWrite else { return .terminateNow }
+                guard model.quitWaitsForHouse || model.hasSendSession || model.hasTasteToWrite else {
+                    return .terminateNow
+                }
                 model.quitStop = .stopping
                 Task {
+                    guard await model.finishHouseWrites(bound: houseBound, clock: clock) else {
+                        model.quitStop = .none
+                        reply(false)
+                        return
+                    }
                     let writes = Task { await model.finishTaste(bound: tasteBound) }
                     await model.closeSendSession()
                     await writes.value
@@ -85,20 +95,31 @@
             guard confirm(question) else { return .terminateCancel }
             model.quitStop = .stopping
             Task {
-                let writes = Task { await model.finishTaste(bound: tasteBound) }
                 await model.stopEverything(bound: bound, endChildProcesses: services.endChildProcesses)
-                await writes.value
+                guard await model.finishHouseWrites(bound: houseBound, clock: clock) else {
+                    model.quitStop = .none
+                    reply(false)
+                    return
+                }
+                await model.finishTaste(bound: tasteBound)
                 model.quitStop = .stopped
                 reply(true)
             }
             return .terminateLater
         }
 
+        /// How long a write into the house may hold a quit: far longer than a write takes, unless the disk or iCloud
+        /// Drive does not answer.
+        nonisolated static let houseBound = Duration.seconds(30)
+
         /// What the window's close does: closes at once with nothing under way, or once a confirmed stop has ended;
-        /// stays open without asking while a confirmed stop is under way; else asks, and with Stop and Quit stops
+        /// stays open without asking while a confirmed stop is under way, or while the house is being written, after
+        /// which it quits (decision 1565); else asks, and with Stop and Quit stops
         /// everything and then quits the app, of which the window is the one scene; Cancel leaves it open.
         static func shouldClose(
-            model: StudioModel?, services: StudioServices, bound: Duration = .seconds(12), confirm: (String) -> Bool,
+            model: StudioModel?, services: StudioServices, bound: Duration = .seconds(12),
+            houseBound: Duration = StudioQuit.houseBound, clock: any Clock<Duration> = ContinuousClock(),
+            confirm: (String) -> Bool,
             quit: @escaping @MainActor () -> Void
         ) -> Bool {
             guard let model else { return true }
@@ -108,6 +129,23 @@
             case .none: break
             }
             guard let question = model.quitQuestion else {
+                if model.quitWaitsForHouse {
+                    // Open until the write lands, so there is a window to say so in when it does not.
+                    model.quitStop = .stopping
+                    Task {
+                        guard await model.finishHouseWrites(bound: houseBound, clock: clock) else {
+                            model.quitStop = .none
+                            return
+                        }
+                        let writes = Task { await model.finishTaste() }
+                        await model.closeSendSession()
+                        await writes.value
+                        model.removeRoom3DFolder()
+                        model.quitStop = .stopped
+                        quit()
+                    }
+                    return false
+                }
                 // The window closes at once; its send's session is closed behind it (decision 394), and the 3D view's
                 // temporary folder removed (decision 834).
                 if model.hasSendSession { Task { await model.closeSendSession() } }
@@ -120,9 +158,12 @@
             guard confirm(question) else { return false }
             model.quitStop = .stopping
             Task {
-                let writes = Task { await model.finishTaste() }
                 await model.stopEverything(bound: bound, endChildProcesses: services.endChildProcesses)
-                await writes.value
+                guard await model.finishHouseWrites(bound: houseBound, clock: clock) else {
+                    model.quitStop = .none
+                    return
+                }
+                await model.finishTaste()
                 model.quitStop = .stopped
                 quit()
             }

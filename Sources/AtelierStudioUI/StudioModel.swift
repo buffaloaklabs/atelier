@@ -1039,9 +1039,16 @@
         @ObservationIgnored var designTimeZone: TimeZone = .current
         /// Where a confirmed quit stands, so the question is asked once (decision 381).
         @ObservationIgnored var quitStop = QuitStop.none
-        /// Whether a confirmed quit has begun, which nothing takes back: no paid work and no model call starts from then
-        /// on.
+        /// Whether a quit has begun: no paid work and no model call starts from then on. Only one that gave up waiting
+        /// for a write into the house is taken back (`finishHouseWrites(bound:clock:)`).
         var isStoppingToQuit: Bool { quitStop != .none }
+        /// A quit gave up waiting for a write into the house that is still under way, so the next one does not wait
+        /// (decision 1565).
+        @ObservationIgnored var quitsWithoutWaiting = false
+        /// The models being copied into the house for a piece.
+        @ObservationIgnored var attachesUnderWay = 0
+        /// The house is being copied into another folder (`moveHouse(to:)`).
+        @ObservationIgnored var isCopyingHouse = false
 
         // MARK: Sending to Vision Pro (`StudioModel+Vision`)
 
@@ -2405,19 +2412,46 @@
             return task
         }
 
-        /// Gives every other open session of the room `slug` the room-type event of the session `key` (the type it left
-        /// and the step on or off its undo), and the open room the type `roomType`, and reads the sidebar's rooms again
-        /// for its type and gap count.
         /// Everything that holds the room `slug` takes `room` after an answer changed it (decision 363): the open room
         /// when it is `slug`, and every session of it, selected or not, which checks its layout against the room and
         /// rescores it (`EditSession.adoptRoom`) off the main actor; a session whose layout no longer fits is read
         /// again. The style fits, Compare All's table and the repair and improve proposals are dropped, the plans and
         /// thumbnails built again, and the sidebar's rooms read again.
+        ///
+        /// The sessions take the room in the commit queue, after every edit asked for before this call and before every
+        /// one asked for after it, so neither is lost to the other (decision 1563). A caller may wait for the queue
+        /// before the call, but must not call this from work the queue runs, which would wait for itself.
         func roomChanged(to room: PreparedRoom, slug: String) async {
+            // At once, so a layout opened from here on opens in the new room.
+            if openRoom?.slug == slug { openRoom?.room = room }
+            let previous = commits
+            queuedCommitCount += 1
+            let adoption = Task { [weak self] in
+                await previous?.value
+                await self?.adoptRoom(room, slug: slug)
+                self?.queuedCommitCount -= 1
+            }
+            commits = adoption
+            await adoption.value
+        }
+
+        /// `room` with the type `room.json` holds now, when a change of type landed after `room` was read from it.
+        private func withLatestType(_ room: PreparedRoom, slug: String) -> PreparedRoom {
+            let type = room.room.roomType
+            guard sessions.contains(where: { $0.key.hasPrefix("\(slug)/") && $0.value.room.room.roomType != type }),
+                let stored = try? house.store(forRoom: slug).room()
+            else { return room }
+            return room.withRoomType(stored.roomType)
+        }
+
+        /// `roomChanged(to:slug:)`'s turn in the commit queue.
+        private func adoptRoom(_ read: PreparedRoom, slug: String) async {
+            let room = withLatestType(read, slug: slug)
             if openRoom?.slug == slug { openRoom?.room = room }
             let keys = sessions.keys.filter { $0.hasPrefix("\(slug)/") }
             for key in keys {
                 guard let session = sessions[key] else { continue }
+                let generation = sessionGenerations[key, default: 0]
                 var adopted = await Task.detached(priority: .userInitiated) {
                     var copy = session
                     do throws(EditSessionError) {
@@ -2427,6 +2461,8 @@
                         return nil
                     }
                 }.value
+                // Dropped, or read again from disk in the new room, meanwhile: no commit does that, but Reload may.
+                guard sessionGenerations[key, default: 0] == generation else { continue }
                 // The playbook may have been read again meanwhile, and the copy still have the profiles before it
                 // (decision 1250).
                 adopted?.adoptProfiles(StudioModel.profiles(in: playbook))
@@ -2478,6 +2514,9 @@
             piecePicker != nil || sendState != nil || isDeletingRoom || isMovingHouse
         }
 
+        /// Gives every other open session of the room `slug` the room-type event of the session `key` (the type it left
+        /// and the step on or off its undo), and the open room the type `roomType`, and reads the sidebar's rooms again
+        /// for its type and gap count.
         private func roomTypeChanged(
             _ event: RoomTypeEvent, to roomType: RoomType, slug: String, committedBy key: String
         ) {

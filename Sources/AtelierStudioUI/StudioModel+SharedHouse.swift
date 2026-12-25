@@ -116,40 +116,72 @@
         }
 
         /// The room's own files changed. The selected room is read again when its room or its list of layouts differs
-        /// from what the window holds; the window's own saves change neither, only `modifiedAt`. Another room's
-        /// sessions are dropped, so it is read again when opened. Returns whether the room shown was read again.
+        /// from what the window holds; the window's own saves change neither, only `modifiedAt`. In another room, or in
+        /// the import mode, only the sessions that differ from their files are dropped, to be read again when opened or
+        /// when the import mode ends (decisions 1560 and 1561). Returns whether the room shown was read again.
         private func roomFilesChanged(_ slug: String) -> Bool {
             refreshConflictCopies(of: slug)
-            guard slug == selectedRoom, let openRoom, mode != .importing else {
-                settleProposalsOfDeletedLayouts(inRoom: slug)
-                if sessionsStand(ofRoom: slug) {
-                    cardLayoutChanged(room: slug)
-                } else {
-                    forgetSessions(ofRoom: slug)
-                }
+            settleProposalsOfDeletedLayouts(inRoom: slug)
+            guard slug == selectedRoom, openRoom != nil, mode != .importing else {
+                forgetChangedSessions(ofRoom: slug)
                 reloadRooms()
                 return false
             }
-            let store = openRoom.store
-            let room = try? store.room()
-            let names = (try? store.manifest().variants.map(\.name)).map(Set.init)
-            let roomSame = room == openRoom.room.room
-            let namesSame = variants.isEmpty || names == Set(variants.map(\.id))
-            guard !(roomSame && namesSame) else { return false }
-            settleProposalsOfDeletedLayouts(inRoom: slug)
-            forgetSessions(ofRoom: slug)
-            selectRoom(slug)
+            guard openRoomChangedOnDisk else { return false }
+            readOpenRoomAgain()
             reloadRooms()
             return true
         }
 
+        /// Whether the open room's files hold another room or other layouts than the window does, or a session of it
+        /// was opened in another room than the files hold.
+        var openRoomChangedOnDisk: Bool {
+            guard let openRoom else { return false }
+            let room = try? openRoom.store.room()
+            let names = (try? openRoom.store.manifest().variants.map(\.name)).map(Set.init)
+            guard room == openRoom.room.room, variants.isEmpty || names == Set(variants.map(\.id)) else { return true }
+            return sessions.contains { $0.key.hasPrefix("\(openRoom.slug)/") && $0.value.room.room != room }
+        }
+
+        /// Selects the open room again from its files, on the layout it was on; the sessions that still match their
+        /// files keep their undo.
+        func readOpenRoomAgain() {
+            guard let slug = openRoom?.slug else { return }
+            forgetChangedSessions(ofRoom: slug)
+            selectRoom(slug)
+        }
+
+        /// Drops each session of the room `slug` whose room or layout is no longer what the files hold, so it is read
+        /// again when next opened. A session whose files hold what it last saved keeps its undo: the change was the
+        /// window's own write coming back, or was to another layout.
+        private func forgetChangedSessions(ofRoom slug: String) {
+            let store = try? house.store(forRoom: slug)
+            let room = try? store?.room()
+            for (key, session) in sessions where key.hasPrefix("\(slug)/") {
+                if let store, let room, room == session.room.room,
+                    (try? store.layout(variant: session.variant)) == session.persistedLayout
+                {
+                    continue
+                }
+                forgetSession(key)
+                pendingReleases.removeAll { $0.key == key }
+            }
+            cardLayoutChanged(room: slug)
+        }
+
         /// A variant's layout changed. The one shown is read again unless its file holds what this window last saved,
         /// which is its own write coming back. Another open variant of the room shown is scored again; a variant of
-        /// another room is dropped, to be read again when opened. Returns whether the layout shown was read again.
+        /// another room is dropped on the same terms, to be read again when opened (decision 1561). Returns whether the
+        /// layout shown was read again.
         private func variantChanged(_ slug: String, _ variant: String) -> Bool {
             refreshConflictCopies(of: slug)
             let key = StudioModel.key(slug, variant)
             guard slug == selectedRoom, let openRoom else {
+                if let session = sessions[key], let store = try? house.store(forRoom: slug),
+                    (try? store.layout(variant: variant)) == session.persistedLayout
+                {
+                    return false
+                }
                 forgetSession(key)
                 cardLayoutChanged(room: slug, variant: variant)
                 return false
@@ -244,7 +276,11 @@
                 return
             }
             isMovingHouse = true
-            defer { isMovingHouse = false }
+            isCopyingHouse = true
+            defer {
+                isMovingHouse = false
+                isCopyingHouse = false
+            }
             // The copy opens on the layout shown here (decision 1641).
             recordActiveLayout()
             await waitForActiveLayoutRecord()

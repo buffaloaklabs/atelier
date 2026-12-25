@@ -61,15 +61,46 @@ final class HouseMoveTests {
         let destination = directory.appending(path: "Empty")
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
         try Data().write(to: destination.appending(path: ".DS_Store"))
+        // The house's own is not moved in over it.
+        try Data([1]).write(to: house.url.appending(path: ".DS_Store"))
         let number = try destination.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
         let moved = try HouseMove.move(house, to: destination)
         #expect(try moved.rooms().map(\.slug) == house.rooms().map(\.slug))
         // The chosen folder is kept, not replaced, so a share or tag on it stays (the review's I5).
         let after = try destination.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
         #expect(number != nil && number?.isEqual(after) == true)
-        #expect(FileManager.default.fileExists(atPath: destination.appending(path: ".DS_Store").path))
+        #expect(try Data(contentsOf: destination.appending(path: ".DS_Store")).isEmpty)
         let siblings = try FileManager.default.contentsOfDirectory(atPath: directory.path)
         #expect(!siblings.contains { $0.contains(".moving-") })
+    }
+
+    /// A move that fails half way takes back what it had moved in, and `house.json` goes in last (decision 1568).
+    @Test func aMoveThatFailsPartWayEmptiesTheFolder() throws {
+        let destination = directory.appending(path: "Empty")
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        try Data().write(to: destination.appending(path: ".DS_Store"))
+        var moved: [String] = []
+        #expect {
+            try HouseMove.move(self.house, to: destination) { from, to in
+                if moved.count == 1 { throw CocoaError(.fileWriteFileExists) }
+                try FileManager.default.moveItem(at: from, to: to)
+                moved.append(to.lastPathComponent)
+            }
+        } throws: { error in
+            guard case HouseMoveError.copyFailed = error else { return false }
+            return true
+        }
+        #expect(moved.count == 1)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: destination.path) == [".DS_Store"])
+        let siblings = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        #expect(!siblings.contains { $0.contains(".moving-") })
+        moved = []
+        let house = try HouseMove.move(house, to: destination) { from, to in
+            try FileManager.default.moveItem(at: from, to: to)
+            moved.append(to.lastPathComponent)
+        }
+        #expect(moved.last == "house.json")
+        #expect(try house.rooms().map(\.slug) == self.house.rooms().map(\.slug))
     }
 
     @Test func moveRefusesANonEmptyDestination() throws {
