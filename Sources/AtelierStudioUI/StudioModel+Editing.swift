@@ -864,6 +864,8 @@
                 return
             }
             guard canChangeStyle, pieceSheet == nil, piecePicker == nil, !showsStyleGallery else { return }
+            // The click it waits for is on the plan (decision 1643).
+            hideRoom3D()
             pendingMountedKind = kind
         }
 

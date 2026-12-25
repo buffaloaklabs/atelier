@@ -1940,8 +1940,9 @@
         private func requestStep(undo: Bool) -> Task<Void, Never> {
             // The piece picker's cells describe the layouts it opened over, so no step is taken under it
             // (decision 316).
-            // Nor under the Send sheet, which names the layout it sent (decision 398).
-            guard piecePicker == nil, sendState == nil else { return Task {} }
+            // Nor under the Send sheet, which names the layout it sent (decision 398), nor in Compare All or the import
+            // mode, where the layout is not on screen (decision 1642).
+            guard !undoIsOff else { return Task {} }
             let resolve: @MainActor () -> (CommitTarget, RoomStepPlan?)?
             if queuedCommitCount == 0 {
                 guard let target = activeTarget else { return Task {} }

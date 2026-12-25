@@ -46,6 +46,22 @@
             _ = await model.apply(.move(itemID: "sofa-1", position: Vec2(x: sofa.x + step, z: sofa.z)))
         }
 
+        /// A wall, surface or ceiling item waits for a click on the plan, so the plan comes back for it, and showing the
+        /// room in 3D again gives the wait up (decision 1643).
+        @Test func addingAMountedItemPutsThePlanBack() async throws {
+            let (model, _) = await open()
+            model.showRoom3D()
+            await model.beginAdding(.wallArt)
+            #expect(!model.showsRoom3D)
+            #expect(model.pendingMountedKind == .wallArt)
+            model.showRoom3D()
+            #expect(model.showsRoom3D)
+            #expect(model.pendingMountedKind == nil)
+            // A floor item needs no click, so the 3D view stays.
+            await model.beginAdding(.plant)
+            #expect(model.showsRoom3D)
+        }
+
         @Test func theToggleShowsTheRoomIn3DAndPutsThePlanBack() async throws {
             let (model, _) = await open()
             #expect(!model.showsRoom3D)

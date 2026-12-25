@@ -264,6 +264,21 @@
             #expect(model.editsAreOff)
         }
 
+        /// The toolbar's Undo and Redo ask for a step as the Edit menu's do, and the layout they would change is not on
+        /// screen while a room's details are filled in (decision 1642).
+        @Test func theToolbarUndoesNothingWhileImporting() async throws {
+            let model = await model()
+            await model.apply(.rotate(itemID: "reading-chair-1", yawDegrees: 90))
+            let edited = try #require(model.session?.layout)
+            model.annotateRoom("living-rect")
+            await model.requestUndo().value
+            #expect(model.session?.layout == edited)
+            #expect(model.session?.canUndo == true)
+            model.endImport()
+            await model.requestUndo().value
+            #expect(model.session?.layout != edited)
+        }
+
         /// The traps plan's hall added with its closet, whose ceiling MagicPlan did not give.
         private func hallWithUnmeasuredCloset() async throws -> StudioModel {
             let folder = try temporaryDirectory().appending(path: "export")
