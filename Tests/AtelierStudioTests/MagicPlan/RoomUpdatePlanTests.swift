@@ -159,6 +159,19 @@ struct RoomUpdatePlanTests {
         #expect(plan.walls.contains { if case .merged = $0 { true } else { false } })
     }
 
+    /// The room holds a partition 0.11 m thick, and the plan has not changed (decision 1575).
+    @Test func aFinishOnOneFaceOfAThinPartitionIsCarried() throws {
+        var old = try PartitionSample.room()
+        let face = try PartitionSample.faces(of: old).west
+        let paint = WallFinish(wallID: face, finish: SurfaceFinish(kind: .paint, source: .lab))
+        old.surfaces = RoomSurfaces(wallFinishes: [paint])
+        let plan = closetPlan(old, from: try PartitionSample.room())
+        #expect(plan.issues.isEmpty, "\(plan.issues)")
+        #expect(plan.finishesCarried == [face] && plan.finishesDropped.isEmpty)
+        #expect(plan.room.surfaces?.wallFinishes == [paint])
+        #expect(plan.walls.isEmpty, "\(plan.walls)")
+    }
+
     // MARK: The owner's values (decision 1052)
 
     /// The setup with the owner's west-window sill measured at 0.9 m, and what MagicPlan said at the earlier import: the
