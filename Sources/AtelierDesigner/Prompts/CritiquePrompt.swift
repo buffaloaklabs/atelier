@@ -276,14 +276,19 @@ extension CritiquePrompt {
     /// room type with no profile), and the review procedure with no profile. Each round's prompts add the candidates,
     /// which come from the source run, so a case's text and the source run together fix every prompt the loop sends.
     public static func caseText(
-        room: Room, brief: DesignBrief, playbook: Playbook?, allowAdds: Bool = false
+        room: Room, brief: DesignBrief, playbook: Playbook?, allowAdds: Bool = false,
+        appearance: AppearanceNotes? = nil
     ) -> String {
         let selection = CritiqueLoop.selection(brief: brief, profile: nil, playbook: playbook)
         let (instructions, prompt) = choice(
             room: room, brief: brief, comparison: "", rationales: [], selection: selection,
-            allowAdds: allowAdds)
+            allowAdds: allowAdds, appearance: appearance)
         return "=== instructions ===\n\(instructions)\n=== choice prompt without candidates ===\n\(prompt)\n"
             + "=== review procedure ===\n\(reviewProcedure(room, profile: nil, allowAdds: allowAdds))\n"
+            + (appearance == nil
+                ? ""
+                : "=== review appearance ===\n"
+                    + "Each review describes the room's appearance as its candidate would have it.\n")
     }
 
     /// `type`'s generation schema with sorted keys, as `DirectLayoutPrompt.schemaText` writes its own.

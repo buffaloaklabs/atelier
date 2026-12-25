@@ -160,6 +160,58 @@ struct CritiquedRunTests {
         }
     }
 
+    /// A critic is told what the room looks like when the source's designer was: each review as its candidate would have
+    /// it, the choice as the room is (decision 1801). A source made without `--appearance` gives the prompts it always
+    /// did, whatever its layouts propose.
+    @Test func theCriticIsToldTheAppearanceItsSourcesDesignerWas() async throws {
+        let harness = try await source(profiles: .ids(["japandi", nil]))
+        defer { try? FileManager.default.removeItem(at: harness.directory) }
+        let japandi = try #require(harness.store.outcomes().first { $0.profileID == "japandi" })
+        let url = harness.store.layoutURL(for: japandi)
+        let bare = critic()
+        let (_, bareStore, _) = try await critique(harness, critic: bare, named: "bare")
+
+        var layout = try ContractCoding.decoder.decode(Layout.self, from: Data(contentsOf: url))
+        layout.proposedSurfaces = RoomSurfaces(
+            floor: SurfaceFinish(
+                kind: .tile, color: LabColor(l: 30, a: 0, b: -10), name: "Made-up Slate", source: .lab))
+        try ContractCoding.encoder.encode(layout).write(to: url)
+        let quiet = critic()
+        let (_, quietStore, _) = try await critique(harness, critic: quiet, named: "quiet")
+        #expect(quiet.requests.map(\.prompt).sorted() == bare.requests.map(\.prompt).sorted())
+
+        var info = try harness.store.runInfo()
+        info.includeAppearance = true
+        try harness.store.writeRunInfo(info)
+        let told = critic()
+        let (_, toldStore, _) = try await critique(harness, critic: told, named: "told")
+        let prompts = told.requests.map(\.prompt)
+        #expect(prompts.count == 3)
+        let withNotes = prompts.filter { $0.contains(AppearancePromptSection.title) }
+        #expect(withNotes.count == 1)
+        #expect(withNotes.first?.contains("Made-up Slate") == true)
+        #expect(withNotes.first?.contains("This review is of candidate japandi alone.") == true)
+        // The room itself records nothing, so the other review and the choice are what they were.
+        #expect(Set(prompts).subtracting(withNotes).isSubset(of: Set(bare.requests.map(\.prompt))))
+
+        // The record tells the two apart, so they do not pool even where their settings read the same.
+        let digests = try [bareStore, quietStore, toldStore].map { try $0.runInfo().prompts.last?.caseDigests }
+        #expect(digests[0] == digests[1] && digests[1] != digests[2])
+    }
+
+    /// The recorded case text holds the room's notes, and is what it was without them.
+    @Test func theRecordedCritiqueTextHoldsTheRoomsNotes() throws {
+        let room = try fixtures.room("dining-cabinets")
+        let brief = DesignBrief(
+            text: "Made-up dinners.", roomType: room.roomType, requiredZones: [], requiredKinds: [], keptItems: [])
+        let notes = AppearanceNotes.make(room: room, layout: nil)
+        #expect(!notes.isEmpty)
+        let plain = CritiquePrompt.caseText(room: room, brief: brief, playbook: nil)
+        let told = CritiquePrompt.caseText(room: room, brief: brief, playbook: nil, appearance: notes)
+        #expect(!plain.contains(AppearancePromptSection.title) && !plain.contains("review appearance"))
+        #expect(told.contains(notes.text) && told.contains("=== review appearance ==="))
+    }
+
     @Test func aUsageLimitStopsTheRunAndRecordsTheRestAsNotRun() async throws {
         let harness = try await source(profiles: .ids(["japandi", nil]), models: ["scripted:one", "scripted:two"])
         defer { try? FileManager.default.removeItem(at: harness.directory) }

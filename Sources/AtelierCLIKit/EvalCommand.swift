@@ -635,7 +635,8 @@ public struct EvalCommand: AsyncParsableCommand {
                 critiqued with the chosen layout, scored under its profile, the choice's rationale and every round; \
                 a case with fewer than two valid candidates is recorded as not critiqued, with the reason. Every \
                 call is counted in the budget ledger. With --critic-adds a revision may also add an item, naming its \
-                kind and zone, and run.json records criticAdds. Writes a new run directory under \
+                kind and zone, and run.json records criticAdds. When the run was made with --appearance or \
+                --finishes, the critic is told what the room looks like too. Writes a new run directory under \
                 ATELIER_DATA_DIR/evals; the \
                 source run is not changed.
 
