@@ -10,6 +10,7 @@
 
     /// The preview's copy of a model (decision 680): a generated model's texture, named on its material and connected
     /// to the texture's file, is read by SceneKit only once the copy carries it on the texture itself.
+    @Suite(.usesUSD)
     struct PieceModelPreviewTests {
         /// The diffuse contents of every material SceneKit reads from the model at `url`.
         private static func diffuseContents(of url: URL) throws -> [Any?] {

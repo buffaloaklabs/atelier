@@ -196,7 +196,7 @@
             let room = input.room
             let layout = input.layout
             let writer = room3DWriter
-            let result = await Task.detached {
+            let result = await Task.detached(executorPreference: USDWork.executor) {
                 do {
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 } catch {

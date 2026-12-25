@@ -7,7 +7,7 @@ import USDKit
 
 /// A normalized model scaled per axis to a piece's size (decision 439), over a made-up model in Tripo's frame: front
 /// along +x, centered, longest side 1.
-@Suite(.serialized)
+@Suite(.serialized, .usesUSD)
 struct PieceModelScalingTests {
     private static func folder() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

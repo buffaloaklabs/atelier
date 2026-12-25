@@ -7,6 +7,7 @@ import USDKit
 
 /// A model turned, centered and stood on the floor (decision 423), and its shape from above (decision 422), over made-up
 /// box models written at test time.
+@Suite(.usesUSD)
 struct PieceModelNormalizerTests {
     private static func folder() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

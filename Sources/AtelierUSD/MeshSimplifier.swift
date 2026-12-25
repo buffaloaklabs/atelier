@@ -21,6 +21,8 @@ public enum MeshSimplifier {
     public static func simplify(extractedRoot root: URL, toTriangles target: Int) throws(ModelConversionError)
         -> Result
     {
+        USDWork.begin()
+        defer { USDWork.end() }
         let stage: USDStage
         do {
             stage = try USDStage.open(root)

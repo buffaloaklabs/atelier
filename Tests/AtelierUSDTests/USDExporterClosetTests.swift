@@ -7,6 +7,7 @@ import USDKit
 
 /// A room's closets in the exported stage (decision 1437): their floors, walls and ceilings, and the room's wall as deep
 /// as the gap in front of each. Every stage is measured by its meshes. The rooms are made up.
+@Suite(.usesUSD)
 final class USDExporterClosetTests {
     private let directory: URL
 

@@ -6,6 +6,7 @@ import USDKit
 @testable import AtelierUSD
 
 /// Each wall and the floor drawn in its finish's flat color (decision 764).
+@Suite(.usesUSD)
 final class USDExporterFinishTests {
     private let directory: URL
 

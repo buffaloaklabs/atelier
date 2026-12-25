@@ -61,6 +61,8 @@ public enum USDExporter {
         }
         let room = try room.validated()
         let layout = try layout?.validated(in: room)
+        USDWork.begin()
+        defer { USDWork.end() }
         var notes: [String] = []
         let stage = try makeStage(room: room, layout: layout, options: options, notes: &notes)
 

@@ -308,7 +308,8 @@
         private nonisolated static func drawComparison(_ state: RetextureState, retextured: URL) async -> (
             CGImage?, CGImage?
         ) {
-            await Task.detached(priority: .userInitiated) { () -> (CGImage?, CGImage?) in
+            await Task.detached(executorPreference: USDWork.executor, priority: .userInitiated) {
+                () -> (CGImage?, CGImage?) in
                 func draw(_ model: URL, yaw: Double) async -> CGImage? {
                     guard let preview = ModelPreview.upright(modelAt: model, in: state.workFolder) else { return nil }
                     return await preview.image(turnedBy: yaw, size: CGSize(width: 230, height: 190), scale: 2)
@@ -355,7 +356,8 @@
                 attachment.mirrored = state.mirrored
                 attachment.retexture = comparison.record
                 let folder = state.workFolder
-                let pending = await Task.detached(priority: .userInitiated) { () -> PendingModel? in
+                let pending = await Task.detached(executorPreference: USDWork.executor, priority: .userInitiated) {
+                    () -> PendingModel? in
                     let working = folder.appending(path: "piece.usdz")
                     guard
                         let measured = try? PieceModelNormalizer.write(

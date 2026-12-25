@@ -7,6 +7,7 @@ import USDKit
 
 /// Pieces' models in the export (decision 312): an item whose piece has a model is drawn as the model, scaled to the
 /// item's size; everything else as before.
+@Suite(.usesUSD)
 final class USDExporterPieceTests {
     private let directory: URL
 

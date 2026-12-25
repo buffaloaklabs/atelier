@@ -140,7 +140,7 @@
             let cached = modelCheckCache
             modelChecksTask?.cancel()
             modelChecksTask = Task {
-                let results = await Task.detached(priority: .utility) {
+                let results = await Task.detached(executorPreference: USDWork.executor, priority: .utility) {
                     StudioModel.checkModels(pieces, catalog: catalog, cached: cached)
                 }.value
                 guard !Task.isCancelled else { return }
@@ -502,7 +502,7 @@
         func attachModel(from url: URL, to id: String) async {
             let catalog = pieceCatalog
             if pieceSheet?.pieceID == id { pieceSheet?.isAttaching = true }
-            let outcome = await Task.detached(priority: .userInitiated) {
+            let outcome = await Task.detached(executorPreference: USDWork.executor, priority: .userInitiated) {
                 () -> Result<(Piece, Result<PieceModelCheck, PieceModelError>), PieceCatalogError> in
                 do throws(PieceCatalogError) {
                     let piece = try catalog.attachModel(from: url, to: id)

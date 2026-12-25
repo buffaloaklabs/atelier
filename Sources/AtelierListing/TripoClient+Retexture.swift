@@ -23,12 +23,17 @@
         /// reserved, not sent by Tripo's multi-part route, which this client does not use (decision 605).
         public static let maximumUploadModelBytes = 60 * 1024 * 1024
 
-        public func checkUpload(_ model: URL) throws(GenerationError) {
-            _ = try Self.uploadableModel(from: model)
+        public func checkUpload(_ model: URL) async throws(GenerationError) {
+            _ = try await withTaskExecutorPreference(USDWork.executor) { () async throws(GenerationError) -> Data in
+                try Self.uploadableModel(from: model)
+            }
         }
 
         public func submit(_ request: RetextureRequest) async throws(GenerationError) -> SubmittedGeneration {
-            let model = try Self.uploadableModel(from: request.model)
+            let model = try await withTaskExecutorPreference(USDWork.executor) {
+                () async throws(GenerationError) -> Data in
+                try Self.uploadableModel(from: request.model)
+            }
             let key = try await self.key()
             let modelToken = try await upload(model, filename: "model.obj", mime: "model/obj", key: key)
             var prompt: [String: Any] = ["text": request.prompt.text]
@@ -76,15 +81,20 @@
                 throw .rejected(code: -1, message: "The model could not be read: \(error.description)")
             }
             let obj = folder.appending(path: "model.obj")
-            let asset = MDLAsset(url: upright)
-            guard MDLAsset.canExportFileExtension("obj"), asset.count > 0 else {
-                throw .rejected(code: -1, message: "The model could not be written as OBJ for upload.")
-            }
-            do {
-                try asset.export(to: obj)
-            } catch {
-                throw .rejected(
-                    code: -1, message: "The model could not be written as OBJ: \(error.localizedDescription)")
+            // Model I/O reads the USDZ through the USD the rest of the app uses, so it takes a turn (decision 1720).
+            try USDWork.exclusively { () throws(GenerationError) in
+                try autoreleasepool { () throws(GenerationError) in
+                    let asset = MDLAsset(url: upright)
+                    guard MDLAsset.canExportFileExtension("obj"), asset.count > 0 else {
+                        throw .rejected(code: -1, message: "The model could not be written as OBJ for upload.")
+                    }
+                    do {
+                        try asset.export(to: obj)
+                    } catch {
+                        throw .rejected(
+                            code: -1, message: "The model could not be written as OBJ: \(error.localizedDescription)")
+                    }
+                }
             }
             guard let data = try? Data(contentsOf: obj), !data.isEmpty else {
                 throw .rejected(code: -1, message: "The model could not be written as OBJ for upload.")

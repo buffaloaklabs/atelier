@@ -54,6 +54,8 @@ public enum ModelRoot {
     /// fix for that finding does, and the shading inputs the check refuses are rewritten where wrong (`rewriteShading`).
     @discardableResult
     public static func settle(layerAt url: URL) throws -> Changes {
+        USDWork.begin()
+        defer { USDWork.end() }
         let layer = try USDLayer.open(url.path)
         let stage = try USDStage.open(rootLayer: layer)
         var changes = Changes()

@@ -1,5 +1,6 @@
 #if os(macOS)
     import AppKit
+    import AtelierUSD
     import SceneKit
     import SwiftUI
 
@@ -135,7 +136,10 @@
                 loading?.cancel()
                 let url = scene.file
                 loading = Task { [weak view] in
-                    let loaded = await Task.detached { LoadedScene(scene: try? SCNScene(url: url, options: nil)) }.value
+                    let loaded = await Task.detached(executorPreference: USDWork.executor) {
+                        LoadedScene(
+                            scene: USDWork.exclusively { autoreleasepool { try? SCNScene(url: url, options: nil) } })
+                    }.value
                     guard !Task.isCancelled, let view, let room = loaded.scene else { return }
                     RoomSceneCanvas.stage(room, in: view, keepingCamera: scene.keepsCamera)
                     drawn(url)

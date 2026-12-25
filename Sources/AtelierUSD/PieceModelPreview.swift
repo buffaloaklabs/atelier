@@ -36,6 +36,8 @@
         /// how many textures it changed.
         @discardableResult
         static func inlineTextureFiles(layerAt root: URL) throws -> Int {
+            USDWork.begin()
+            defer { USDWork.end() }
             let stage = try USDStage.open(root)
             let folder = root.deletingLastPathComponent().path
             var changed = 0
