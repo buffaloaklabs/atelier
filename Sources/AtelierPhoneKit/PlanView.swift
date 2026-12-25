@@ -24,6 +24,16 @@ public struct PlanZoom: Sendable, Equatable {
         clamp(in: size)
     }
 
+    /// One step closer or back about the view's middle, for VoiceOver and a keyboard (decision 1712).
+    public mutating func step(closer: Bool, in size: CGSize) {
+        zoom(
+            by: closer ? Self.stepScale : 1 / Self.stepScale, about: CGPoint(x: size.width / 2, y: size.height / 2),
+            in: size)
+    }
+
+    /// How much one step enlarges what is shown, here and in 3D. Changeable.
+    public static let stepScale = 1.5
+
     /// The view took another size.
     public mutating func fit(in size: CGSize) { clamp(in: size) }
 
@@ -48,6 +58,8 @@ public struct PlanView: View {
     private let pictures: Set<URL>
     @State private var drawn: DrawnPlan?
     @State private var images: [String: PlanCanvas.RugImage] = [:]
+    /// The largest label's size, which follows the text size set in iOS (decision 1713).
+    @ScaledMetric(relativeTo: .caption2) private var labelPoints = PlanTextScale.targetPoints
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -66,6 +78,7 @@ public struct PlanView: View {
     private struct Request: Equatable {
         var open: OpenRoom
         var size: CGSize
+        var labelPoints: Double
     }
 
     public var body: some View {
@@ -77,9 +90,9 @@ public struct PlanView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .task(id: Request(open: open, size: geometry.size)) {
-                let (open, size) = (open, geometry.size)
-                let plan = await Task.detached { DrawnPlan(open, in: size) }.value
+            .task(id: Request(open: open, size: geometry.size, labelPoints: labelPoints)) {
+                let (open, size, labelPoints) = (open, geometry.size, labelPoints)
+                let plan = await Task.detached { DrawnPlan(open, in: size, labelPoints: labelPoints) }.value
                 if !Task.isCancelled { drawn = plan }
             }
         }
@@ -121,7 +134,7 @@ struct DrawnPlan: Sendable {
     let scene: PlanScene
     let region: PlanScene.Rect?
 
-    init(_ open: OpenRoom, in size: CGSize) {
+    init(_ open: OpenRoom, in size: CGSize, labelPoints: Double = PlanTextScale.targetPoints) {
         let outlines = PlanPieces.outlines(of: open.pieces)
         func scene(textScale: Double) -> PlanScene {
             var options = PlanOptions.canvas
@@ -141,7 +154,7 @@ struct DrawnPlan: Sendable {
                     viewWidth: size.width, viewHeight: size.height
                 ).scale
         }
-        let chosen = PlanTextScale.choose(from: PlanTextScale.candidates(viewportScale: scale)) {
+        let chosen = PlanTextScale.choose(from: PlanTextScale.candidates(viewportScale: scale, target: labelPoints)) {
             scene(textScale: $0).unplacedLabels.count
         }
         let drawn = chosen.map(scene(textScale:)) ?? plain

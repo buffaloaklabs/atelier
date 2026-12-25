@@ -60,7 +60,28 @@ public struct TileCropGeometry: Sendable, Equatable {
     public func dragging(
         _ corner: Corner, of crop: SurfaceTile.PixelRect, to point: (x: Double, y: Double)
     ) -> SurfaceTile.PixelRect {
-        let target = pixel(at: point)
+        moving(corner, of: crop, to: pixel(at: point))
+    }
+
+    /// The crop with `corner` moved by whole pixels, within the same limits: what the keys do (decision 1707).
+    public func nudging(
+        _ corner: Corner, of crop: SurfaceTile.PixelRect, dx: Int, dy: Int
+    ) -> SurfaceTile.PixelRect {
+        let from = Self.pixel(of: corner, of: crop)
+        return moving(corner, of: crop, to: (from.x + dx, from.y + dy))
+    }
+
+    /// Where a corner of the crop lies, in the original's pixels.
+    public static func pixel(of corner: Corner, of crop: SurfaceTile.PixelRect) -> (x: Int, y: Int) {
+        (
+            corner == .topLeft || corner == .bottomLeft ? crop.x : crop.x + crop.width,
+            corner == .topLeft || corner == .topRight ? crop.y : crop.y + crop.height
+        )
+    }
+
+    private func moving(
+        _ corner: Corner, of crop: SurfaceTile.PixelRect, to target: (x: Int, y: Int)
+    ) -> SurfaceTile.PixelRect {
         let minimum = Self.minimumSide
         var left = crop.x
         var top = crop.y

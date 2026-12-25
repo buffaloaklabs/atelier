@@ -366,6 +366,8 @@
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
             .background(isSelected ? colors.accent.opacity(0.18) : Color.clear)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
 
         /// "2 to add", "Added" once each is in the catalog, and nothing for a plan without a piece.
@@ -538,6 +540,8 @@
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
             .background(isSelected ? colors.accent.opacity(0.18) : Color.clear)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
 
         private var status: String {
@@ -782,6 +786,8 @@
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
             .background(isSelected ? colors.accent.opacity(0.14) : Color.clear)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
     }
 #endif

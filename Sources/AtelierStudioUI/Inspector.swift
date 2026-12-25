@@ -530,6 +530,7 @@
                 .buttonStyle(.borderless)
                 .controlSize(.small)
                 .help("Dismiss")
+                .accessibilityLabel("Dismiss")
             }
             .padding(8)
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))

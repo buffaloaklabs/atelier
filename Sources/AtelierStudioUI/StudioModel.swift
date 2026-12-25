@@ -624,6 +624,10 @@
         var requestDraft = ""
         /// Bumped by Designer > Ask the Designer, on which the field takes the focus.
         var requestFocusCount = 0
+        /// Raised to give the edited plan the keyboard (`StudioModel+Accessibility`, decision 1702).
+        var canvasFocusCount = 0
+        /// The last camera move asked of the 3D view (`Room3DCameraControl`, decision 1710).
+        var room3DCameraRequest: Room3DCameraRequest?
         /// Whether the field had the focus when the request being read was sent, so it gets it back with the answer.
         @ObservationIgnored var requestHadFocus = false
         /// The request being read, as typed, and its task.

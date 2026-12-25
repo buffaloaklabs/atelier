@@ -68,6 +68,13 @@
                     if let model = launch.model { RecentHouseMenu(model: model) }
                 }
                 .disabled(launch.model == nil)
+                // The selected room's, as its row's menu has them (decision 1706).
+                Button("Find Built-Ins in Its Plan…") { launch.model?.findBuiltInsInSelectedRoom() }
+                    .disabled(launch.model?.canFindBuiltInsInSelectedRoom != true)
+                Button("Attach to a Room as a Closet…") {
+                    if let model = launch.model { Task { await model.requestSelectedRoomClosetAttach() } }
+                }
+                .disabled(launch.model?.canAttachSelectedRoom != true)
                 // The selected room, after its confirmation (decision 720).
                 Button("Delete Room…") { launch.model?.requestSelectedRoomDeletion() }
                     .disabled(launch.model?.canDeleteSelectedRoom != true)
@@ -103,6 +110,12 @@
                 }
                 .keyboardShortcut("3", modifiers: .command)
                 .disabled(launch.model.map { !$0.showsRoom3D && !$0.canShowRoom3D } ?? true)
+                // The 3D view's camera, which otherwise takes a drag or a scroll (decision 1710).
+                cameraCommand("Turn Left", .turnLeft, .leftArrow, [.option, .command])
+                cameraCommand("Turn Right", .turnRight, .rightArrow, [.option, .command])
+                cameraCommand("Zoom In", .zoomIn, "+", .command)
+                cameraCommand("Zoom Out", .zoomOut, "-", .command)
+                cameraCommand("Reset View", .reset, "0", .command)
             }
             // The pasteboard group, so Delete is one item: the system's own Delete would stand beside it. Cut, Copy,
             // Paste and Select All are always on and go down the key window's responder chain, so they reach the text
@@ -125,6 +138,14 @@
                 .disabled(launch.model?.menuDeleteIsOn != true)
                 textCommand("Select All", "selectAll:", key: "a")
             }
+        }
+
+        private func cameraCommand(
+            _ title: String, _ move: Room3DCameraMove, _ key: KeyEquivalent, _ modifiers: EventModifiers
+        ) -> some View {
+            Button(title) { launch.model?.moveRoom3DCamera(move) }
+                .keyboardShortcut(key, modifiers: modifiers)
+                .disabled(launch.model?.canMoveRoom3DCamera != true)
         }
 
         /// A standard text command sent through the key window's responder chain; nothing takes it without text that
@@ -163,8 +184,9 @@
 
     /// The Layout menu: Editing and Reference, the layout edited and the one drawn beside it, each a submenu of the
     /// room's layouts with the chosen one checked; Style, the edited layout's style with the style gallery (decisions
-    /// 285 and 289); Products (⇧⌘P) and Export Shopping List… (decision 1233); Repair… and Improve… (decision 271); and
-    /// Next Layout and Previous Layout (⌘] and ⌘[), which edit the strip's neighbors.
+    /// 285 and 289); Products (⇧⌘P) and Export Shopping List… (decision 1233); Repair… and Improve… (decision 271);
+    /// Select Next Item and Select Previous Item (⌥⌘] and ⌥⌘[; decision 1700); and Next Layout and Previous Layout
+    /// (⌘] and ⌘[), which edit the strip's neighbors.
     struct LayoutMenu: View {
         @Bindable var model: StudioModel
 
@@ -227,12 +249,24 @@
             Button("Improve…") { Task { await model.proposeImprovement() } }
                 .disabled(!model.canImprove)
             Divider()
+            // The plan's items without a mouse; the arrows, R and Delete then act on the one selected (decision 1700).
+            Button("Select Next Item") { step(1) }
+                .keyboardShortcut("]", modifiers: [.option, .command])
+                .disabled(!model.canStepItems)
+            Button("Select Previous Item") { step(-1) }
+                .keyboardShortcut("[", modifiers: [.option, .command])
+                .disabled(!model.canStepItems)
+            Divider()
             Button("Next Layout") { model.selectAdjacentVariant(1) }
                 .keyboardShortcut("]", modifiers: .command)
                 .disabled(!model.canChooseLayout || model.variants.count < 2)
             Button("Previous Layout") { model.selectAdjacentVariant(-1) }
                 .keyboardShortcut("[", modifiers: .command)
                 .disabled(!model.canChooseLayout || model.variants.count < 2)
+        }
+
+        private func step(_ offset: Int) {
+            if let words = model.selectAdjacentItem(offset) { announce(words) }
         }
 
         private var edited: Binding<String?> {
@@ -275,13 +309,13 @@
         }
     }
 
-    /// The Designer menu: Designer… (⌥⌘D), Critique Layouts… (⌥⌘C), Stop Run (⌘.) and Model Calls… (decision 376).
+    /// The Designer menu: Designer… (⇧⌘D, since ⌥⌘D hides the Dock; decision 1704), Critique Layouts… (⌥⌘C), Stop Run (⌘.) and Model Calls… (decision 376).
     struct DesignerMenu: View {
         @Bindable var model: StudioModel
 
         var body: some View {
             Button("Designer…") { model.openDesigner() }
-                .keyboardShortcut("d", modifiers: [.option, .command])
+                .keyboardShortcut("d", modifiers: [.shift, .command])
                 .disabled(!model.canDesign)
             Button("Critique Layouts…") { model.openCritique() }
                 .keyboardShortcut("c", modifiers: [.option, .command])

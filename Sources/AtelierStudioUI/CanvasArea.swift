@@ -32,6 +32,8 @@
                         if let scene = model.referenceScene {
                             GeometryReader { geometry in
                                 PlanCanvas(scene: scene, region: model.canvasRegion)
+                                    .accessibilityElement()
+                                    .accessibilityLabel("Plan of \(model.selectedRoomName), beside the one edited")
                                     .overlay(alignment: .bottomTrailing) {
                                         ScaleNote(scene: scene, region: model.canvasRegion, size: geometry.size)
                                     }
@@ -116,7 +118,10 @@
     /// selection (Delete removes, R and Shift-R turn, the arrows move 1″ or with Shift 1′, Escape cancels a drag).
     private struct EditablePlan: View {
         @Bindable var model: StudioModel
+        @Environment(\.studioColors) private var colors
         @FocusState private var focused: Bool
+        /// Whether a click or drag gave the plan its focus, which then needs no ring (decision 1702).
+        @State private var focusedByPointer = false
         @State private var escapeWatch = EscapeWatch()
         /// True while a drag gesture is under way. SwiftUI resets it when the gesture ends or is canceled, even when it
         /// cancels without calling `onEnded`, so the Escape watch stops either way.
@@ -129,7 +134,11 @@
                         PlanCanvas(
                             scene: scene, zoom: PlanMapping.zoom, pan: PlanMapping.pan, drag: model.canvasDrag,
                             region: model.canvasRegion, selectedItemIDs: Set(model.selection.itemIDs),
-                            rugImages: model.canvasRugImages())
+                            rugImages: model.canvasRugImages()
+                        )
+                        .spokenPlan(
+                            model,
+                            mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))
                         ScaleNote(scene: scene, region: model.canvasRegion, size: geometry.size)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                         // The finish sheet's selected wall, drawn over the plan, never by the renderer (decision 768).
@@ -222,6 +231,7 @@
                     .gesture(dragGesture(scene: scene, size: geometry.size))
                     .simultaneousGesture(
                         SpatialTapGesture().onEnded { tap in
+                            focusedByPointer = true
                             focused = true
                             if let point = roomPoint(tap.location, scene: scene, size: geometry.size) {
                                 if model.pendingMountedKind != nil {
@@ -249,6 +259,23 @@
             .focusable()
             .focusEffectDisabled()
             .focused($focused)
+            .overlay {
+                if focused, !focusedByPointer {
+                    RoundedRectangle(cornerRadius: 4)
+                        .strokeBorder(colors.accent, lineWidth: 3)
+                        .padding(2)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            // An item chosen from the menu or added takes the keys (decisions 1700 and 1702).
+            .onChange(of: model.canvasFocusCount) {
+                focusedByPointer = false
+                focused = true
+            }
+            .onChange(of: focused) { _, isFocused in
+                if !isFocused { focusedByPointer = false }
+            }
             .onKeyPress(action: handle)
             .onDisappear { escapeWatch.stop() }
             .onChange(of: isGesturing) { _, gesturing in
@@ -266,6 +293,7 @@
                     let start = roomPoint(value.startLocation, scene: scene, size: size)
                     let extending = CanvasKeys.extendsSelection(NSEvent.modifierFlags)
                     if model.gestureMoved(gesture, from: start, to: point, extending: extending) {
+                        focusedByPointer = true
                         focused = true
                         // Key events do not reach the app while AppKit tracks the drag, so Escape is watched apart.
                         escapeWatch.start { _ = model.escapePressed() }

@@ -59,6 +59,18 @@ private struct PlanPane: View {
     var body: some View {
         GeometryReader { geometry in
             PlanView(open, zoom: zoom, pictures: pictures)
+                .reachable(
+                    zoom: { zoom.step(closer: $0, in: geometry.size) }, fit: { zoom = PlanZoom() }
+                )
+                .accessibilityScrollAction { edge in
+                    let half = CGSize(width: geometry.size.width / 2, height: geometry.size.height / 2)
+                    switch edge {
+                    case .leading: zoom.move(x: half.width, y: 0, in: geometry.size)
+                    case .trailing: zoom.move(x: -half.width, y: 0, in: geometry.size)
+                    case .top: zoom.move(x: 0, y: half.height, in: geometry.size)
+                    case .bottom: zoom.move(x: 0, y: -half.height, in: geometry.size)
+                    }
+                }
                 .overlay {
                     TouchSurface { touch in
                         switch touch {

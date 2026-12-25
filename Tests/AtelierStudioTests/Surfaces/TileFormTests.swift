@@ -272,6 +272,31 @@ struct TileFormTests {
         #expect(form.match == .halfDrop)
     }
 
+    /// The keys move a plank box from seam to seam, never under two planks, and any other box by pixels (decision 1707).
+    @Test func theKeysMoveTheBox() throws {
+        var form = try proposed(
+            Self.planks, SurfacePageReading(product: .plank, plankFaceWidth: 0.127), surface: .floor)
+        let geometry = TileCropGeometry(
+            imageSize: (Self.planks.width, Self.planks.height), viewSize: (width: 300, height: 200))
+        let whole = form
+        form.nudge(.bottomLeft, dx: 0, dy: -1, in: geometry)
+        #expect(form.plank?.count == 5)
+        form.nudge(.bottomLeft, dx: 0, dy: 10, in: geometry)
+        #expect(form.plank == whole.plank && form.crop == whole.crop)
+        form.nudge(.bottomRight, dx: 0, dy: 1, in: geometry)
+        form.nudge(.topLeft, dx: -1, dy: 0, in: geometry)
+        #expect(form.plank == whole.plank && form.crop == whole.crop)
+        for _ in 0..<8 { form.nudge(.topRight, dx: 0, dy: 1, in: geometry) }
+        #expect(form.plank?.count == TileForm.minimumPlanks)
+        #expect(form.plank?.seams.last == whole.plank?.seams.last)
+        form.notPlanks()
+        let crop = form.crop
+        form.nudge(.topLeft, dx: 3, dy: 2, in: geometry)
+        #expect(
+            form.crop
+                == SurfaceTile.PixelRect(x: crop.x + 3, y: crop.y + 2, width: crop.width - 3, height: crop.height - 2))
+    }
+
     /// A floor's direction: along the longest wall first, then along each wall by its ID.
     @Test func theFloorsDirectionChoicesNameEachWall() throws {
         let room = try room()

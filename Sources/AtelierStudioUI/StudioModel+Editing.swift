@@ -851,7 +851,10 @@
             guard let session else { return }
             let item = ItemFactory.item(
                 kind: kind, at: session.room.room.outlinePolygon.centroid, in: session.layout)
-            if case .applied = await apply(.place(item: item)) { selectedItemID = item.id }
+            if case .applied = await apply(.place(item: item)) {
+                selectedItemID = item.id
+                focusCanvasAfterAdding()
+            }
         }
 
         // MARK: Adding mounted items (decision 314)
@@ -880,7 +883,10 @@
                 notice = Notice(message: refusal.description)
             case .success(let item):
                 pendingMountedKind = nil
-                if case .applied = await apply(.place(item: item)) { selectedItemID = item.id }
+                if case .applied = await apply(.place(item: item)) {
+                    selectedItemID = item.id
+                    focusCanvasAfterAdding()
+                }
             }
         }
 

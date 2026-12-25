@@ -287,6 +287,8 @@
             .frame(width: RuleTable.columnWidth, height: RuleTable.headerHeight, alignment: .trailing)
             .background(pinned ? colors.accent.opacity(0.12) : .clear)
             .overlay(alignment: .trailing) { ColumnRule() }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(pinned ? .isSelected : [])
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { model.edit(column.id) }
             .onTapGesture { model.togglePin(column.id) }
@@ -330,9 +332,11 @@
 
         private func cell(_ index: Int, selected: Bool) -> some View {
             let variant = layout.columns[index].id
-            return CellView(cell: row.cells[index], severity: row.severity, isSelected: selected)
-                .onTapGesture(count: 2) { model.edit(variant) }
-                .onTapGesture { select() }
+            return CellView(
+                cell: row.cells[index], severity: row.severity, isSelected: selected, rule: row.name, variant: variant
+            )
+            .onTapGesture(count: 2) { model.edit(variant) }
+            .onTapGesture { select() }
         }
 
         private func select() {
@@ -422,6 +426,8 @@
             }
             .padding(.horizontal, 10)
             .help("\(row.name) (\(row.id.rawValue))")
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
 
         private var severity: String {
@@ -439,6 +445,9 @@
         let cell: ComparisonTable.Cell
         let severity: Severity
         let isSelected: Bool
+        /// The rule's name and the layout's, for VoiceOver.
+        let rule: String
+        let variant: String
 
         var body: some View {
             let text = CompareText.cell(cell, severity: severity)
@@ -469,6 +478,9 @@
             .overlay(alignment: .trailing) { ColumnRule() }
             .contentShape(Rectangle())
             .help(CompareText.help(cell) ?? "")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(CompareText.spoken(cell, severity: severity, rule: rule, variant: variant))
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
 
         private var isFailing: Bool { cell.status == .fail }
@@ -496,9 +508,10 @@
     /// The table's text, apart from the views so it can be tested. Values and scores are Core's own.
     enum CompareText {
         /// A cell's two lines: the measured value over the score for a soft rule, over "Pass" or "Fail" for a hard one;
-        /// "–" when not applicable. A cell whose findings are ignored reads as a pass does, and "–" for a soft rule,
-        /// which has no score then. `ignoredMark` is "1 ignored" when the rule ignores a finding, whatever the cell's
-        /// status (decision 1414).
+        /// "–" when not applicable. A failing soft rule's score is followed by "Fail", so its color is not all that
+        /// tells it from a pass (decision 1705). A cell whose findings are ignored reads as a pass does, and "–" for a
+        /// soft rule, which has no score then. `ignoredMark` is "1 ignored" when the rule ignores a finding, whatever
+        /// the cell's status (decision 1414).
         static func cell(_ cell: ComparisonTable.Cell, severity: Severity)
             -> (primary: String, secondary: String?, ignoredMark: String?)
         {
@@ -525,7 +538,30 @@
                 return (cell.value ?? score ?? verdict, verdict)
             }
             guard let value = cell.value else { return (score ?? verdict, cell.status == .fail ? verdict : nil) }
-            return (value, score)
+            guard cell.status == .fail else { return (value, score) }
+            return (value, [score, verdict].compactMap(\.self).joined(separator: " · "))
+        }
+
+        /// The cell for VoiceOver: "Main walkway, no-lamps: Fail, 2 feet 4 inches, score 0.62".
+        static func spoken(
+            _ cell: ComparisonTable.Cell, severity: Severity, rule: String, variant: String
+        ) -> String {
+            var parts: [String]
+            switch cell.status {
+            case .fail: parts = [cell.failureCount > 1 ? "\(cell.failureCount) fail" : "Fail"]
+            case .deferred: parts = ["Deferred"]
+            case .notApplicable: parts = ["Not applicable"]
+            case .ignored: parts = []
+            case .pass: parts = ["Pass"]
+            }
+            if cell.status == .fail || (cell.status != .notApplicable && severity != .hard), let value = cell.value {
+                parts.append(SpokenText.lengths(in: value))
+            }
+            if severity != .hard, cell.status != .notApplicable, cell.status != .ignored, let score = cell.score {
+                parts.append("score \(InspectorText.score(score))")
+            }
+            if let ignored = IgnoredFindingText.ringLine(count: cell.ignoredCount) { parts.append(ignored) }
+            return "\(rule), \(variant): \(parts.joined(separator: ", "))"
         }
 
         /// The worst finding in plain words and its message, for a cell's help text, after "1 ignored" when the rule

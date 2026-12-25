@@ -145,7 +145,7 @@
                 ZStack(alignment: .topTrailing) {
                     Group {
                         if let thumbnail {
-                            PlanCanvas(scene: thumbnail, detail: .thumbnail)
+                            PlanCanvas(scene: thumbnail, detail: .thumbnail).accessibilityHidden(true)
                         } else {
                             colors.card
                         }
@@ -205,6 +205,10 @@
             )
             .contentShape(Rectangle())
             .help(variant.problem ?? variant.id)
+            // Contained, not combined: the products' line in it is a button of its own.
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(variant.id)
+            .accessibilityAddTraits(isActive ? .isSelected : [])
         }
     }
 #endif

@@ -59,6 +59,14 @@ public struct OrbitCamera: Sendable, Equatable {
         pitch = min(max(pitch + y * 0.3, Self.pitches.lowerBound), Self.pitches.upperBound)
     }
 
+    /// One step around the room, for VoiceOver (decision 1712): to the right turns it as a finger dragged right does.
+    public mutating func step(right: Bool) {
+        yaw = Angle.normalized(yaw + (right ? -Self.stepDegrees : Self.stepDegrees))
+    }
+
+    /// Changeable.
+    static let stepDegrees = 15.0
+
     /// Fingers spread by `scale`: above 1 comes closer.
     public mutating func zoom(by scale: Double) {
         guard scale > 0, scale.isFinite else { return }

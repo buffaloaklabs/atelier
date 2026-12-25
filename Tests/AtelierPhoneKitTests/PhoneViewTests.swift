@@ -185,6 +185,9 @@ struct PhoneViewTests {
         #expect(region.maxX - region.minX > 100)
         // A view not laid out yet builds a plan at the plain size rather than failing.
         #expect(DrawnPlan(open, in: .zero).scene.textScale == 1)
+        // A larger text size in iOS never draws the plan's labels smaller (decision 1713).
+        let large = DrawnPlan(open, in: CGSize(width: 390, height: 640), labelPoints: 22)
+        #expect(large.scene.textScale >= plan.scene.textScale)
     }
 }
 

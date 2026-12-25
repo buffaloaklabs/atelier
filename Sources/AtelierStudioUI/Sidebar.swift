@@ -188,7 +188,10 @@
             .padding(.horizontal, 8)
             .frame(minHeight: 44)
             .background(
-                RoundedRectangle(cornerRadius: 7).fill(isSelected ? colors.selection : Color.clear))
+                RoundedRectangle(cornerRadius: 7).fill(isSelected ? colors.selection : Color.clear)
+            )
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
     }
 
