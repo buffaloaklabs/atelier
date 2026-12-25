@@ -261,20 +261,27 @@ public enum ConversationText {
     }
 
     /// "I found no other arrangement of the reading zone that differs enough and scores within 5% of this one."
-    /// (decisions 1210 and 1211).
-    public static func noArrangement(_ scope: AlternativeScope) -> String {
+    /// (decisions 1210 and 1211). With `worsening`, the rule of an ignored finding that an arrangement was turned down
+    /// for making worse: "… that differs enough, scores within 5% of this one and keeps a problem you accepted from
+    /// getting worse (Door swing clear)." (decision 1762). An answer reaches later prompts, so it says "accepted",
+    /// never that a finding is ignored (decision 1407).
+    public static func noArrangement(_ scope: AlternativeScope, worsening: RuleID? = nil) -> String {
         let percent = Int(((1 - ConversationConstants.alternativeScoreShare) * 100).rounded())
+        let start = "I found no other arrangement of \(scopeName(scope)) that differs enough"
+        guard let worsening else { return "\(start) and scores within \(percent)% of this one." }
         return
-            "I found no other arrangement of \(scopeName(scope)) that differs enough and scores within \(percent)% of this "
-            + "one."
+            "\(start), scores within \(percent)% of this one and keeps a problem you accepted from getting worse "
+            + "(\(RuleCatalog.displayName(of: worsening)))."
     }
 
     /// `noArrangement(_:)`, and, when the layout arranged is not valid, why another seed may find none either: "This
     /// layout fails a hard rule; repair it first." when the session's layout fails one itself, else "The rest of this
     /// request makes the layout fail a hard rule." (decisions 1210 and 1211).
-    public static func noArrangement(_ scope: AlternativeScope, isValid: Bool, sessionIsValid: Bool) -> String {
-        if isValid { return noArrangement(scope) }
-        return noArrangement(scope)
+    public static func noArrangement(
+        _ scope: AlternativeScope, isValid: Bool, sessionIsValid: Bool, worsening: RuleID? = nil
+    ) -> String {
+        if isValid { return noArrangement(scope, worsening: worsening) }
+        return noArrangement(scope, worsening: worsening)
             + (sessionIsValid
                 ? " The rest of this request makes the layout fail a hard rule."
                 : " This layout fails a hard rule; repair it first.")
@@ -282,8 +289,10 @@ public enum ConversationText {
 
     /// `noArrangement(_:isValid:sessionIsValid:)`, with "Ask again to try more." when the layout
     /// arranged is valid (decision 1210).
-    public static func noAlternative(_ scope: AlternativeScope, isValid: Bool, sessionIsValid: Bool) -> String {
-        noArrangement(scope, isValid: isValid, sessionIsValid: sessionIsValid)
+    public static func noAlternative(
+        _ scope: AlternativeScope, isValid: Bool, sessionIsValid: Bool, worsening: RuleID? = nil
+    ) -> String {
+        noArrangement(scope, isValid: isValid, sessionIsValid: sessionIsValid, worsening: worsening)
             + (isValid ? " Ask again to try more." : "")
     }
 
