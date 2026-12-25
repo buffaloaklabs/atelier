@@ -39,6 +39,14 @@ struct LengthTests {
         ("8′ 6½″", 2.6035),
         ("30 in", 0.762),
         ("1200mm", 1.2),
+    ])
+    func parseAcceptsCommonForms(text: String, meters: Double) throws {
+        let parsed = try #require(Length.parse(text))
+        #expect(isClose(parsed, meters, within: 1e-9))
+    }
+
+    /// Every fraction written as one character, with or without a space before it (decision 1681).
+    @Test(arguments: [
         ("8¼″", 0.20955),
         ("8′ 6¾″", 2.60985),
         ("6⅓ in", 0.16086666666666667),
@@ -50,7 +58,7 @@ struct LengthTests {
         ("8 ½″", 0.2159),
         ("8 ¼ inches", 0.20955),
     ])
-    func parseAcceptsCommonForms(text: String, meters: Double) throws {
+    func parseReadsEveryFractionCharacter(text: String, meters: Double) throws {
         let parsed = try #require(Length.parse(text))
         #expect(isClose(parsed, meters, within: 1e-9))
     }
