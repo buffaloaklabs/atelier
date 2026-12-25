@@ -174,7 +174,10 @@
             // results (decision 1750); a layout deleted later, or the room opened again, shows the active one.
             let count = model.variants.count
             #expect(model.stripRunAnchor == nil)
-            #expect(model.stripAnchor(countFrom: count - 1, to: count) == .variant("japandi-20261205-1432"))
+            // The two calls run at once, so either layout may be saved, and listed, first.
+            let made = model.variants.suffix(2).map(\.id)
+            #expect(Set(made) == ["japandi-20261205-1432", "none-20261205-1432"])
+            #expect(model.stripAnchor(countFrom: count - 1, to: count) == .variant(try #require(made.first)))
             #expect(model.stripAnchor(countFrom: count + 1, to: count) == nil)
             #expect(model.stripAnchor(countFrom: 0, to: count) == nil)
         }
