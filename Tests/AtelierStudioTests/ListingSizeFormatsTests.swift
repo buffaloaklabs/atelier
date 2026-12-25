@@ -102,4 +102,47 @@ struct ListingSizeFormatsTests {
         #expect(!ListingParser.isSlug("ls"))
         #expect(!ListingParser.isSlug("Made-Up-Maker"))
     }
+
+    /// A part's or the package's complete line never stands for the product, before or after its own (decision 1611).
+    @Test func aCompletePartLineIsNotTheProductsSize() throws {
+        let own = "Overall: 84\"W x 38\"D"
+        for part in [
+            "Seat: 60\"W x 22\"D x 18\"H", "Seat dimensions: 60\"W x 22\"D x 18\"H",
+            "Interior (W x D x H): 60\"W x 22\"D x 18\"H", "Package dimensions: 90\"W x 42\"D x 30\"H",
+            "Seat (with cushion): 60\"W x 22\"D x 18\"H", "Box 1 of 2: 90\"W x 42\"D x 30\"H",
+            "Seat cushions: 60\"W x 22\"D x 18\"H",
+        ] {
+            #expect(ListingParser.visibleDimensions(part) == nil, "\(part)")
+            for text in ["\(own)\nOverall height: 34\"\n\(part)", "\(part)\n\(own)"] {
+                let found = try #require(ListingParser.visibleDimensions(text), "\(text)")
+                #expect(abs((found.width?.value ?? 0) - 84 * Self.inch) < 1e-9, "\(text)")
+                #expect(abs((found.depth?.value ?? 0) - 38 * Self.inch) < 1e-9, "\(text)")
+                #expect(found.height == nil)
+            }
+        }
+        #expect(ListingParser.visibleDimensions("Package Width: 40 in\nPackage Depth: 30 in") == nil)
+    }
+
+    /// A line labeled as the product's own is taken over a longer one, unless the longer one agrees with it.
+    @Test func theOverallLineIsPreferred() throws {
+        let other = try #require(
+            ListingParser.visibleDimensions("60\"W x 22\"D x 18\"H\nOverall: 84\"W x 38\"D"))
+        #expect(abs((other.width?.value ?? 0) - 84 * Self.inch) < 1e-9 && other.height == nil)
+        let same = try #require(
+            ListingParser.visibleDimensions("Product: 84\"W x 38\"D\n84\"W x 38\"D x 34\"H"))
+        #expect(abs((same.height?.value ?? 0) - 34 * Self.inch) < 1e-9)
+    }
+
+    /// A word for a part inside a product's name is not a part's label.
+    @Test(arguments: [
+        "Made-Up Arm Chair: 30\"W x 32\"D x 30\"H", "It has a deep seat, 30\"W x 32\"D x 30\"H",
+        "Overall (with back cushions): 30\"W x 32\"D x 30\"H", "Dimensions (with cushions): 30\"W x 32\"D x 30\"H",
+        "Dimensions with legs: 30\"W x 32\"D x 30\"H", "Product dimensions (including legs): 30\"W x 32\"D x 30\"H",
+        "Width (with arms): 30\"\nDepth (with back cushions): 32\"",
+        "Made-Up Floating Shelf: 30\"W x 8\"D x 2\"H",
+    ])
+    func aProductNamedWithAPartsWordIsRead(_ line: String) throws {
+        let found = try #require(ListingParser.visibleDimensions(line))
+        #expect(abs((found.width?.value ?? 0) - 30 * Self.inch) < 1e-9)
+    }
 }

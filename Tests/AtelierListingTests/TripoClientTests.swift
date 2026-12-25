@@ -154,6 +154,31 @@
             }
         }
 
+        /// A create call answered 2xx without Tripo's code is no refusal: it names its task, or may hide one (decision
+        /// 1615).
+        @Test(arguments: [201, 202])
+        func aCreateAcceptedWithoutACodeIsNotARefusal(status: Int) async throws {
+            let photo = try photo()
+            let empty = StandInTransport([
+                Self.files: Self.response("upload"), Self.create: .body(Data(), status: status),
+            ])
+            do throws(GenerationError) {
+                _ = try await client(empty).submit(photo: photo, options: GenerationOptions())
+                Issue.record("expected an unknown outcome")
+            } catch {
+                guard case .outcomeUnknown = error else {
+                    Issue.record("expected an unknown outcome, got \(error)")
+                    return
+                }
+            }
+            let named = StandInTransport([
+                Self.files: Self.response("upload"),
+                Self.create: .body(Data(#"{"data": {"task_id": "made-up-task-0202"}}"#.utf8), status: status),
+            ])
+            let task = try await client(named).submit(photo: photo, options: GenerationOptions())
+            #expect(task.taskID == "made-up-task-0202")
+        }
+
         @Test func aFailedUploadOrARefusedCreateIsNotCharged() async throws {
             let photo = try photo()
             let upload = StandInTransport([Self.files: .failure(.unreachable("made-up reset"))])

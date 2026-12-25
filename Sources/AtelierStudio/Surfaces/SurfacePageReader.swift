@@ -117,7 +117,9 @@ public enum SurfacePageReader {
         // The match's values are read once the product is known, since a wallpaper's "offset" is its half drop.
         let matchValues = fields(lines, matchLabels)
         if matchValues.contains(where: isRandom) { randomRepeat = true }
-        reading.rollWidth = fields(lines, rollWidthLabels).lazy.compactMap { positiveLengths(in: $0).first }.first
+        reading.rollWidth =
+            fields(lines, rollWidthLabels).lazy.compactMap { positiveLengths(in: $0).first }.first
+            ?? fields(lines, rollSizeLabels).lazy.compactMap(rollWidth(inSize:)).first
 
         // A tile's face size.
         for value in fields(lines, tileSizeLabels) {
@@ -199,7 +201,8 @@ public enum SurfacePageReader {
         "h repeat", "horizontal", "repeat width",
     ]
     static let matchLabels: Set<String> = ["match", "pattern match", "match type", "pattern match type"]
-    static let rollWidthLabels: Set<String> = ["roll width", "width of roll", "roll size", "roll dimensions"]
+    static let rollWidthLabels: Set<String> = ["roll width", "width of roll"]
+    static let rollSizeLabels: Set<String> = ["roll size", "roll dimensions"]
     static let tileSizeLabels: Set<String> = [
         "tile size", "size", "nominal size", "actual size", "face size", "dimensions", "tile dimensions",
         "nominal dimensions", "actual dimensions", "product size",
@@ -387,15 +390,26 @@ public enum SurfacePageReader {
         }
     }
 
-    /// Which way a length runs, when the page marks it: "27 in V", "21 in (H)", "27 in vertical".
+    /// A roll's width from its size, which a page writes in either order: the length marked W, else the shortest, since
+    /// a roll is longer than it is wide (decision 1612). Of one width given in two units, the first written.
+    static func rollWidth(inSize value: String) -> Double? {
+        let found = markedLengths(in: value).filter { $0.meters.isFinite && $0.meters > 0 }
+        if let marked = found.first(where: { $0.marker == .width }) { return marked.meters }
+        guard let shortest = found.map(\.meters).min() else { return nil }
+        return found.first { $0.meters <= shortest * 1.02 }?.meters
+    }
+
+    /// Which way a length runs, when the page marks it: "27 in V", "21 in (H)", "27 in vertical", "20.5 in W".
     enum Marker: Equatable {
         case vertical
         case horizontal
+        /// A roll's width; a repeat's length marked so is read as an unmarked one.
+        case width
     }
 
-    /// A V or H marker, or the word, right after a length.
+    /// A V, H or W marker, or the word, right after a length.
     private static let markerPattern = try? NSRegularExpression(
-        pattern: #"^\s*\(?\s*(v|vert|vertical|h|horiz|horizontal)(?![a-z])"#, options: [.caseInsensitive])
+        pattern: #"^\s*\(?\s*(v|vert|vertical|h|horiz|horizontal|w|wide|width)(?![a-z])"#, options: [.caseInsensitive])
 
     /// Every length in `text`, in meters, in order: feet and inches together ("1 ft 8.5 in", `8' 6"`), a size with
     /// one unit for both numbers ("12 x 24 in", "30 x 60 cm"), and single lengths in millimeters, centimeters,
@@ -405,7 +419,7 @@ public enum SurfacePageReader {
         markedLengths(in: text).map(\.meters)
     }
 
-    /// `lengths(in:)`, each single length with the V or H marker written right after it, if any.
+    /// `lengths(in:)`, each single length with the V, H or W marker written right after it, if any.
     static func markedLengths(in text: String) -> [(meters: Double, marker: Marker?)] {
         let normalized = normalizedForLengths(text)
         let range = NSRange(normalized.startIndex..., in: normalized)
@@ -416,7 +430,11 @@ public enum SurfacePageReader {
             guard let found = markerPattern?.firstMatch(in: rest, range: NSRange(rest.startIndex..., in: rest)),
                 let word = group(found, 1, in: rest)
             else { return nil }
-            return word.lowercased().hasPrefix("v") ? .vertical : .horizontal
+            switch word.lowercased().first {
+            case "v": return .vertical
+            case "w": return .width
+            default: return .horizontal
+            }
         }
         for match in lengthPattern?.matches(in: normalized, range: range) ?? [] {
             if let feet = group(match, 1, in: normalized), let inches = group(match, 2, in: normalized) {
@@ -467,7 +485,7 @@ public enum SurfacePageReader {
         pattern: #"(?<![0-9./])([0-9]+)/([1-9][0-9]*)(?![0-9/])"#)
 
     /// `text` with typographic quotes and primes made ASCII, `20½` and `20 1/2` made `20.5`, and a lone `1/2` made
-    /// `0.5`.
+    /// `0.5`, and commas read by `ProductDimensions.plainCommas` (decision 1612).
     static func normalizedForLengths(_ text: String) -> String {
         var result = text
         for (from, to) in [
@@ -492,7 +510,7 @@ public enum SurfacePageReader {
             }
             return format(top / bottom)
         }
-        return result
+        return ProductDimensions.plainCommas(result)
     }
 
     /// `text` with each match of `regex` replaced by what `replacement` makes of its groups, from the first on; a

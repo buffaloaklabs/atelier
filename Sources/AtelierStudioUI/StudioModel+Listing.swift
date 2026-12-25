@@ -121,6 +121,8 @@
             var applied: [AppliedFinish] = []
             /// The paid retexture kept in place of the Mac's finish (decision 568), which the piece saves.
             var retexture: RetextureRecord?
+            /// The kept retexture's pending record, removed once the piece has the model (decision 1610).
+            var retexturePending: PendingGeneration?
         }
 
         /// The prefix of every listing's work folder in the temporary directory, removed and swept as a capture's are.
@@ -594,6 +596,10 @@
             default: break
             }
             endListingRow(id)
+            // The comparison is dropped, not what was paid for (decision 1610).
+            if case .retextured = row.phase, case .comparing? = row.stashedRetexture?.phase {
+                showChargeNotice(RetextureText.canceledLine, in: id)
+            }
         }
 
         /// Forgets row `id` and removes its work folder, unless the placing step or the piece sheet holds it.
@@ -683,10 +689,13 @@
                     let entry = try await job.retryPending(pending) { [weak studio] progress in
                         Task { @MainActor in studio?.showGenerationProgress(progress, in: id) }
                     }
+                    let isThisProducts = await job.isThisProducts(pending)
                     guard studio.listingRow(id) != nil else { return }
+                    let notes = isThisProducts ? [] : [ListingJob.perhapsAnotherVariant]
                     studio.updateListingRow(id) {
                         $0.entry = entry
-                        $0.phase = .review(review, ModelSearch(result: .generatedEarlier(entry), notes: []))
+                        $0.notes += notes
+                        $0.phase = .review(review, ModelSearch(result: .generatedEarlier(entry), notes: notes))
                     }
                 } catch {
                     guard studio.listingRow(id) != nil else { return }

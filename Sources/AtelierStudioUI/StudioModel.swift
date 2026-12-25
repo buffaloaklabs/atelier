@@ -779,6 +779,9 @@
         var retexture: RetextureState?
         @ObservationIgnored var retextureTask: Task<Void, Never>?
         @ObservationIgnored var retextureJob: RetextureJob?
+        /// Retextures dismissed while a step ran, by their state's ID: each ends, then removes its work folder
+        /// (decision 1610).
+        @ObservationIgnored var endingRetextures: [UUID: Task<Void, Never>] = [:]
         /// A pending model being attached to the piece just saved.
         @ObservationIgnored var pendingAttach: Task<Void, Never>?
         @ObservationIgnored var savedModelLookup: Task<Void, Never>?

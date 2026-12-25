@@ -1,5 +1,6 @@
 import AtelierCore
 import Foundation
+import Synchronization
 import Testing
 
 @testable import AtelierStudio
@@ -45,13 +46,15 @@ final class RetextureJobTests {
     }
 
     private func job(
-        _ entry: CatalogEntry, _ mode: StandInRetexturer.Mode, spending: StandInSpending
+        _ entry: CatalogEntry, _ mode: StandInRetexturer.Mode, spending: StandInSpending,
+        preparer: (any ModelPreparing)? = nil
     ) throws -> (RetextureJob, StandInRetexturer) {
         let retexturer = StandInRetexturer(mode)
         let services = ListingServices(
             pageLoader: StandInPageLoader(result: .failure(.notAWebAddress)), transport: StandInTransport(),
             catalog: catalog,
-            preparer: StandInPreparer(working: try fakeModel("working.usdz"), full: try fakeModel("full.usdz")),
+            preparer: try preparer
+                ?? StandInPreparer(working: try fakeModel("working.usdz"), full: try fakeModel("full.usdz")),
             generator: nil, spending: spending, photos: StandInPhotoSampler([:]), extractor: nil,
             retexturer: retexturer)
         let prompt = RetexturePrompt.make(
@@ -87,7 +90,8 @@ final class RetextureJobTests {
         #expect(legs.text == "A table lamp with walnut legs." && legs.image == nil && legs.imageRole == nil)
     }
 
-    /// Paid: the price reserved, the cost settled, the original model sent, the result prepared, the record removed.
+    /// Paid: the price reserved, the cost settled, the original model sent, the result prepared, the record kept
+    /// until the owner chooses.
     @Test func aRetextureIsPaidForAndPrepared() async throws {
         let spending = StandInSpending(capUSD: 10, spentUSD: 2)
         let entry = try entry()
@@ -102,6 +106,10 @@ final class RetextureJobTests {
         #expect(model.frontTurnDegrees == 90)
         #expect(model.record.prompt == "A sofa upholstered in Fennel Snow fabric, with walnut legs.")
         #expect(model.record.imageURL == "https://img.example.com/swatch.jpg" && model.record.imageRole == .style)
+        // The record stays until the owner chooses (decision 1610).
+        let record = try #require(try catalog.pendingRetextures(of: entry.id, now: Date()).first)
+        #expect(record.canRetry && record.chargedCost == model.record.cost && model.pending == record)
+        catalog.forgetPending(record)
         #expect(try catalog.pendingRetextures(of: entry.id, now: Date()).isEmpty)
         // The catalog's original is untouched.
         #expect(try catalog.entries().map(\.modelFile) == [entry.modelFile])
@@ -188,7 +196,58 @@ final class RetextureJobTests {
         #expect(offer.earlier?.taskID == records.first?.taskID)
         _ = try await second.run(offer)
         #expect(retexturer.submitCount == 0 && spending.reservations == 1 && spending.settled.count == 1)
-        #expect(try catalog.pendingRetextures(of: entry.id, now: Date()).isEmpty)
+        #expect(try catalog.pendingRetextures(of: entry.id, now: Date()).map(\.taskID) == records.map(\.taskID))
+    }
+
+    /// Prepared, a retexture is only in the work folder: until the owner chooses, the next try downloads it again
+    /// without paying or settling again (decision 1610).
+    @Test func aRetextureNotYetChosenIsDownloadedAgainWithoutPaying() async throws {
+        let spending = StandInSpending()
+        let entry = try entry()
+        let (first, _) = try job(entry, .done(model: try fakeModel("tripo.glb")), spending: spending)
+        let made = try await first.run(try await first.offer())
+        #expect(spending.settled.count == 1)
+
+        // As after a relaunch: another job over the same catalog.
+        let (second, retexturer) = try job(entry, .done(model: try fakeModel("tripo.glb")), spending: spending)
+        let offer = try await second.offer()
+        #expect(offer.earlier?.canRetry == true)
+        let again = try await second.run(offer)
+        #expect(retexturer.submitCount == 0 && retexturer.waitCount == 1 && spending.reservations == 1)
+        #expect(spending.settled.count == 1)
+        #expect(again.record.requestID == made.record.requestID && again.record.cost == made.record.cost)
+    }
+
+    /// Canceled while the model is prepared, the paid retexture is downloaded by the next try, whether the preparation
+    /// then succeeds or fails for the files a cancel took away (decision 1610).
+    @Test(arguments: [true, false])
+    func aCancelDuringPreparationKeepsTheRetexture(prepares: Bool) async throws {
+        let spending = StandInSpending()
+        let entry = try entry()
+        let preparer = HeldPreparer(
+            base: StandInPreparer(working: try fakeModel("working.usdz"), full: nil), succeeds: prepares)
+        let (job, _) = try job(
+            entry, .done(model: try fakeModel("tripo.glb")), spending: spending, preparer: preparer)
+        let offer = try await job.offer()
+        let running = Task { try await job.run(offer) }
+        while !preparer.hasStarted { try await Task.sleep(for: .milliseconds(5)) }
+        running.cancel()
+        preparer.release()
+        await #expect(throws: ListingFailure.canceledAfterCharge) { _ = try await running.value }
+        let record = try #require(try catalog.pendingRetextures(of: entry.id, now: Date()).first)
+        #expect(record.canRetry && spending.settled.count == 1 && spending.released == 0)
+    }
+
+    /// A record already gone was settled when it went: discarding it counts nothing (decisions 640 and 1613).
+    @Test func aRetextureThatIsGoneIsNotSettledByADiscard() async throws {
+        let spending = StandInSpending()
+        let entry = try entry()
+        let (job, _) = try job(entry, .timingOut, spending: spending)
+        await #expect(throws: ListingFailure.self) { try await job.run(try await job.offer()) }
+        let earlier = try #require(try await job.offer().earlier)
+        _ = await job.discard(earlier)
+        _ = await job.discard(earlier)
+        #expect(spending.settled.count == 1)
     }
 
     @Test func theCapIsKept() async throws {
@@ -196,5 +255,36 @@ final class RetextureJobTests {
         let (job, retexturer) = try job(try entry(), .done(model: try fakeModel("tripo.glb")), spending: spending)
         await #expect(throws: ListingFailure.self) { try await job.run(try await job.offer()) }
         #expect(retexturer.submitCount == 0)
+    }
+}
+
+/// A preparer held until it is released, whatever happens to the task meanwhile, as the live one does not look for a
+/// cancel; then it prepares, or fails as when its files are gone.
+final class HeldPreparer: ModelPreparing {
+    private let base: any ModelPreparing
+    private let succeeds: Bool
+    private let state = Mutex((started: false, released: false))
+
+    init(base: any ModelPreparing, succeeds: Bool) {
+        self.base = base
+        self.succeeds = succeeds
+    }
+
+    var hasStarted: Bool { state.withLock { $0.started } }
+    func release() { state.withLock { $0.released = true } }
+
+    func prepare(_ links: [PageModelLink], workFolder: URL, progress: @escaping @Sendable (String) -> Void)
+        async throws(ModelPreparationError) -> PreparedPageModel
+    {
+        try await base.prepare(links, workFolder: workFolder, progress: progress)
+    }
+
+    func prepare(file: URL, workFolder: URL) async throws(ModelPreparationError) -> PreparedModelFile {
+        state.withLock { $0.started = true }
+        while !state.withLock({ $0.released }) {
+            await Task.detached { try? await Task.sleep(for: .milliseconds(5)) }.value
+        }
+        guard succeeds else { throw .noUsableModel(["The made-up files are gone."]) }
+        return try await base.prepare(file: file, workFolder: workFolder)
     }
 }

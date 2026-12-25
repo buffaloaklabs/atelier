@@ -100,7 +100,7 @@
                 case .offering(let offer):
                     Button("Cancel", role: .cancel) { model.dismissRetexture() }
                         .keyboardShortcut(.cancelAction)
-                    if RetextureText.mustDiscard(offer) {
+                    if offer.earlier != nil {
                         Button("Discard", role: .destructive) { model.discardEarlierRetexture() }
                             .help("Counted as charged; then a new retexture is offered.")
                     }
@@ -110,8 +110,11 @@
                     .keyboardShortcut(.defaultAction)
                     .disabled(RetextureText.overCap(offer) || RetextureText.mustDiscard(offer))
                 case .comparing:
-                    Button("Keep Drawing Room's") { model.dismissRetexture() }
+                    // Escape closes and loses nothing; only a click gives the paid result up (decision 1610).
+                    Button("Close", role: .cancel) { model.dismissRetexture() }
                         .keyboardShortcut(.cancelAction)
+                        .help("Tripo's result can be downloaded again without paying, within 7 days.")
+                    Button("Keep Drawing Room's") { model.declineRetexture() }
                     Button("Keep Tripo's") { Task { await model.keepRetexture() } }
                         .keyboardShortcut(.defaultAction)
                 case .failed:

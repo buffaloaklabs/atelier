@@ -433,23 +433,31 @@ public enum ListingParser {
     /// when that line is a unit alone (`W: 19.69 x H: 21.65 x D: 15.75` then `in`), or a block of consecutive lines
     /// that each give one length by its axis (`Height (in): 28½`, then `Width (in): 110¼`); a line naming a part's
     /// length (`Seat Height (in): 18½`) or another measure (`Weight (lbs): 80`) stays in the block and is not read
-    /// (decision 1090).
+    /// (decision 1090). A run labeled as a part's or the package's is never read, and one labeled as the product's own is
+    /// taken over a longer one that does not say, unless that one agrees with it (decision 1611).
     static func visibleDimensions(_ text: String) -> StructuredDimensions? {
-        var best: StructuredDimensions?
-        var bestCount = 0
+        typealias Run = (axes: [Double?], quote: String, isOwn: Bool)
+        var runs: [Run] = []
         for run in dimensionRuns(text) {
+            let owner = ProductDimensions.owner(of: run.text)
+            guard owner != .part else { continue }
             let found = ProductDimensions.overall(run.text)
-            let count = [found.width, found.depth, found.height].compactMap { $0 }.count
-            guard count >= 2, count > bestCount else { continue }
-            let quote = String(run.quote.prefix(200))
-            best = StructuredDimensions(
-                width: found.width.map { ReadValue(value: $0, quote: quote) },
-                depth: found.depth.map { ReadValue(value: $0, quote: quote) },
-                height: found.height.map { ReadValue(value: $0, quote: quote) })
-            bestCount = count
-            if count == 3 { break }
+            let axes = [found.width, found.depth, found.height]
+            guard axes.compactMap({ $0 }).count >= 2 else { continue }
+            runs.append((axes, String(run.quote.prefix(200)), owner == .product))
         }
-        return best
+        func longest(_ runs: [Run]) -> Run? {
+            runs.first { $0.axes.allSatisfy { $0 != nil } } ?? runs.first
+        }
+        guard var best = longest(runs.filter(\.isOwn)) ?? longest(runs) else { return nil }
+        if let fuller = runs.first(where: { run in
+            run.axes.allSatisfy { $0 != nil }
+                && zip(run.axes, best.axes).allSatisfy { $1 == nil || abs($0! - $1!) < 0.001 }
+        }) {
+            best = fuller
+        }
+        let values = best.axes.map { axis in axis.map { ReadValue(value: $0, quote: best.quote) } }
+        return StructuredDimensions(width: values[0], depth: values[1], height: values[2])
     }
 
     /// The runs `visibleDimensions` reads, in text order: each line (with a lone unit line after it), and each block of
