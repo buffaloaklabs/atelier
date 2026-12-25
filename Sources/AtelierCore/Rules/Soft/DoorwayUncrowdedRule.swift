@@ -5,7 +5,7 @@ import Foundation
 /// at 0.15 m.
 ///
 /// An item stands beside the opening when some of its footprint lies in the band along the wall, as long as the wall and
-/// `doorApproachDepth` deep; its distance is measured along the wall, from the opening's edge to the nearest point of
+/// `doorApproachDepth` deep, and no partition divides that band between the two; its distance is measured along the wall, from the opening's edge to the nearest point of
 /// that part. An item reaching in front of the opening reads 0 on the side it reaches from (`doorApproachClear`, a hard
 /// rule, judges it too). A rug is not counted, nor anything not on the floor. A side with no item beside it is not
 /// measured, so the room's own corners never mark a layout down, and an opening with nothing beside it has no finding;
@@ -32,14 +32,26 @@ public struct DoorwayUncrowdedRule: DesignRule {
             let start = min((span.a - line.a).dot(along), (span.b - line.a).dot(along))
             let end = max((span.a - line.a).dot(along), (span.b - line.a).dot(along))
             let inward = wall.inwardNormal * constants.doorApproachDepth
-            let band = ConvexShape(vertices: [line.a, line.b, line.b + inward, line.a + inward])
+            func band(from low: Double, to high: Double) -> ConvexShape {
+                let (a, b) = (line.a + along * low, line.a + along * high)
+                return ConvexShape(vertices: [a, b, b + inward, a + inward])
+            }
+            let whole = ConvexShape(vertices: [line.a, line.b, line.b + inward, line.a + inward])
             var before: (gap: Double, item: PlacedItem)?
             var after: (gap: Double, item: PlacedItem)?
             for item in context.floorItems {
-                let part = Polygon(vertices: item.footprint.corners).clipped(to: band)
+                let part = Polygon(vertices: item.footprint.corners).clipped(to: whole)
                 guard part.vertices.count >= 3, part.area > 1e-9 else { continue }
                 let positions = part.vertices.map { ($0 - line.a).dot(along) }
                 guard let low = positions.min(), let high = positions.max() else { continue }
+                // Where a partition divides the band between the opening and the item, only the opening's side is
+                // beside it (decision 1771).
+                let run = band(from: min(low, start), to: max(high, end))
+                if let near = context.outline.clipped(to: run).part(reachedFrom: span, along: run),
+                    !near.overlaps(item.footprint.shape)
+                {
+                    continue
+                }
                 if low < start - 1e-9 {
                     let gap = max(0, start - high)
                     if before.map({ Self.nearer(gap, item, than: $0) }) ?? true { before = (gap, item) }

@@ -28,12 +28,22 @@ public struct AccessPoint: Codable, Sendable, Equatable {
     /// deep. Near it a person may step through gaps narrower than a walkway, such as the legroom between a sofa and its
     /// coffee table (spec section 6, "Reaching an item").
     public var useZone: OrientedBox
+    /// The edge the use zone starts at. It is not always the item's edge on `side`: a desk with a chair pulled up to it
+    /// is used from behind the chair.
+    var accessedEdge: Segment?
 
     public init(itemID: String, side: Side, position: Vec2, useZone: OrientedBox) {
         self.itemID = itemID
         self.side = side
         self.position = position
         self.useZone = useZone
+    }
+
+    /// The same point with the edge its use zone starts at.
+    private func starting(at edge: Segment) -> AccessPoint {
+        var point = self
+        point.accessedEdge = edge
+        return point
     }
 
     /// The access point on `side` of `item`.
@@ -45,19 +55,23 @@ public struct AccessPoint: Codable, Sendable, Equatable {
         case .front:
             return AccessPoint(
                 itemID: item.id, side: side, position: box.frontEdge.midpoint + box.forward * offset,
-                useZone: box.zone(inFront: depth))
+                useZone: box.zone(inFront: depth)
+            ).starting(at: box.frontEdge)
         case .back:
             return AccessPoint(
                 itemID: item.id, side: side, position: box.backEdge.midpoint - box.forward * offset,
-                useZone: box.zone(behind: depth))
+                useZone: box.zone(behind: depth)
+            ).starting(at: box.backEdge)
         case .left:
             return AccessPoint(
                 itemID: item.id, side: side, position: box.leftEdge.midpoint - box.right * offset,
-                useZone: box.zone(leftOf: depth))
+                useZone: box.zone(leftOf: depth)
+            ).starting(at: box.leftEdge)
         case .right:
             return AccessPoint(
                 itemID: item.id, side: side, position: box.rightEdge.midpoint + box.right * offset,
-                useZone: box.zone(rightOf: depth))
+                useZone: box.zone(rightOf: depth)
+            ).starting(at: box.rightEdge)
         }
     }
 
@@ -77,13 +91,15 @@ public struct AccessPoint: Codable, Sendable, Equatable {
             return AccessPoint(
                 itemID: item.id, side: side, position: box.leftFootHalf.midpoint - box.right * offset,
                 useZone: OrientedBox(
-                    center: zone.center + along, width: zone.width, depth: box.depth / 2, yawDegrees: box.yawDegrees))
+                    center: zone.center + along, width: zone.width, depth: box.depth / 2, yawDegrees: box.yawDegrees)
+            ).starting(at: box.leftFootHalf)
         case .right:
             let zone = box.zone(rightOf: depth)
             return AccessPoint(
                 itemID: item.id, side: side, position: box.rightFootHalf.midpoint + box.right * offset,
                 useZone: OrientedBox(
-                    center: zone.center + along, width: zone.width, depth: box.depth / 2, yawDegrees: box.yawDegrees))
+                    center: zone.center + along, width: zone.width, depth: box.depth / 2, yawDegrees: box.yawDegrees)
+            ).starting(at: box.rightFootHalf)
         case .front, .back:
             return on(side, of: item, constants: constants)
         }

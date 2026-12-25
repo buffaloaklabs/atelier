@@ -15,11 +15,12 @@ import Foundation
 ///   doorway's own width does not limit it. The wall across every door and passage opening is left out of the field
 ///   for every route, so doorways stay open floor; cells outside the room still have no clearance.
 /// - **Stage one.** An item's use zone is the rectangle along its accessed edge, as long as the edge and
-///   `accessZoneDepth` deep, clipped to the room. Its grown form is every cell any part of whose square lies within
-///   half a walkway of it, credited with the best clearance in the part within reach (see `grownZone(for:)`). The
-///   walkway arrives when it reaches such a cell with a measured width of at least `minimumPassageWidth`. Arrival and
-///   the reported width do not depend on where the item sits against the grid: a queen bed with 0.36 m beside a wall
-///   reads 0.617 m at every offset, and the 0.438 m boundary for a dresser behind a 0.51 m gap reads 0.435–0.440 m.
+///   `accessZoneDepth` deep, clipped to the room and to the item's side of a partition across it. Its grown form is
+///   every cell any part of whose square lies within half a walkway of it, credited with the best clearance in the part
+///   within reach (see `grownZone(for:)`). The walkway arrives when it reaches such a cell with a measured width of at
+///   least `minimumPassageWidth`. Arrival and the reported width do not depend on where the item sits against the grid:
+///   a queen bed with 0.36 m beside a wall reads 0.617 m at every offset, and the 0.438 m boundary for a dresser behind
+///   a 0.51 m gap reads 0.435–0.440 m.
 /// - **Stage two.** From the arrival cells to the access point, the route may narrow to `sidleWidth`, but only through
 ///   cells of the grown zone. The access point is snapped to the widest cell of the grown zone within half the
 ///   sidle width of it.
@@ -489,10 +490,15 @@ public struct RuleContext: Sendable {
     /// the samples beyond reach onto the reach boundary (where the best point often lies), or the point of the square
     /// nearest the zone when none of those is in the square. This keeps the arrival test and the reported
     /// walkway width from depending on where the item sits against the grid. A clipped zone that the room cuts into
-    /// pieces comes back joined by zero-width seams; those are not part of the zone and are ignored.
+    /// pieces comes back joined by zero-width seams; those are not part of the zone and are ignored. The pieces beyond
+    /// a partition are left out. The reach still passes a thin partition, but a cell there lies nearer the partition
+    /// than half a walkway, so no walkway arrives at it.
     private func grownZone(for accessPoint: AccessPoint) -> GrownZone {
         let reach = constants.minimumPassageWidth / 2
-        let zone = outline.clipped(to: accessPoint.useZone.shape)
+        let shape = accessPoint.useZone.shape
+        // Floor beyond a partition is not where a person stands to use the item (decision 1771).
+        let zone =
+            accessPoint.accessedEdge.map { outline.clipped(to: shape, reachedFrom: $0) } ?? outline.clipped(to: shape)
         guard zone.vertices.count >= 3, zone.area > 1e-9 else {
             return GrownZone(cells: [], columns: 1, partial: [], credit: CreditCache { _ in 0 })
         }

@@ -371,6 +371,50 @@ struct HardRuleTests {
         #expect(statuses(stool(x: 0.1)) == [.fail])
     }
 
+    /// A walkway that comes no nearer than the far side of a partition does not reach a piece in the corridor (decision
+    /// 1771): the widest way in is the corridor's own width.
+    @Test func aWalkwayBeyondAPartitionDoesNotReachThePiece() throws {
+        let room = try corridorRoom(corridor: 0.5)
+        var item = shelf(backAt: 0)
+        item.position.z = 2.6
+        let context = RuleContext(room: room, layout: makeLayout(items: [item], roomID: room.id))
+        let point = try #require(context.accessPoints.first)
+        let width = try #require(context.widestPath(from: context.entries[0], to: point))
+        #expect(abs(width - 0.5) <= 0.025, "\(width)")
+        let failure = try onlyFailure(
+            RuleCatalog.standard.evaluate(room: room, layout: context.layout), "passageConnectivity")
+        #expect(failure.measurements.first?.key != "stepWidth")
+    }
+
+    /// Every access point names the edge its use zone starts at, also a desk's behind its chair.
+    @Test(arguments: fixtureCatalog.rooms())
+    func accessPointsNameTheEdgeTheyAreReachedAt(room: String) throws {
+        for point in try fixtureContext(room, "good").accessPoints {
+            let edge = try #require(point.accessedEdge)
+            #expect(abs(edge.midpoint.distance(to: point.position) - 0.3) < 1e-9)
+            #expect(
+                point.useZone.shape.edges.contains { $0.distance(to: edge.a) < 1e-9 && $0.distance(to: edge.b) < 1e-9 })
+        }
+    }
+
+    @Test func aPieceBeyondAPartitionDoesNotCrowdTheDoorway() throws {
+        let room = try corridorRoom(
+            corridor: 0.65,
+            openings: [
+                Opening(
+                    id: "door-2", kind: .door, wallID: "wall-1", offset: 1, width: 0.8, sillHeight: 0, height: 2.03,
+                    swing: DoorSwing(style: .sliding, hinge: .nearStart, direction: .inward))
+            ])
+        func beside(_ item: PlacedItem) -> [RuleFinding] {
+            var item = item
+            item.position.z = 2.35
+            return RuleCatalog.standard.evaluate(room: room, layout: makeLayout(items: [item], roomID: room.id))
+                .findings("doorwayUncrowded").filter { $0.openingIDs == ["door-2"] }
+        }
+        #expect(beside(shelf(backAt: 0.75)).isEmpty)
+        #expect(beside(stool(x: 0.5)).map(\.itemIDs) == [["ottoman-1"]])
+    }
+
     @Test func aDresserBeforeTheClosetDoorsFailsDoorApproachClear() throws {
         // bedroom-bay's closet doors are a closet-door opening in wall-1.
         let failure = try onlyFailure(try fixtureReport("bedroom-bay", "dresser-before-closet"), "doorApproachClear")
