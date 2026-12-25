@@ -96,6 +96,24 @@ struct ReportTests {
         #expect(html.contains("<td>1 of 1 (100%)</td>"))
     }
 
+    /// A run recorded before `eval run` refused a repeated name can still be reported (decision 1670).
+    @Test func aRunThatNamesAModelTwiceHasAReport() throws {
+        let outcomes = [outcome("living-rect--a", model: "b"), outcome("living-rect--a", model: "a")]
+        var info = run()
+        info.models = ["b", "b", "a"]
+        let html = HTMLReport.render(
+            run: info, summaries: EvalMetrics.summarize(outcomes), outcomes: outcomes, plans: [:])
+        #expect(html.components(separatedBy: "<article class=\"card").count - 1 == 2)
+    }
+
+    /// Whatever reads the run after it was stored sees the model once, so a run made from it names it once too.
+    @Test func aStoredRunThatNamesAModelTwiceIsReadWithItOnce() throws {
+        var info = run()
+        info.models = ["b", "a", "b"]
+        let read = try ContractCoding.decoder.decode(RunInfo.self, from: ContractCoding.encoder.encode(info))
+        #expect(read.models == ["b", "a"])
+    }
+
     @Test func reportOpensWithTheRatingGuideBeforeTheModels() throws {
         let outcomes = [outcome("living-rect--a", model: "m"), outcome("living-rect--b", model: "m")]
         let html = HTMLReport.render(

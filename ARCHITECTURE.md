@@ -526,7 +526,7 @@ Drawing Room records what the owner rates, keeps and changes, and proposes targe
 | Constant | Value | Meaning |
 |---|---|---|
 | `minimumLiked` | 8 | Fewer liked samples propose nothing. |
-| `lowerPercentile`, `upperPercentile` | 0.2, 0.8 | The proposed range, between these percentiles of the liked readings, widened by `Tendency.tolerance`. A bound at the edge of the measure's unit is left open. |
+| `lowerPercentile`, `upperPercentile` | 0.2, 0.8 | The proposed range, between these percentiles of the liked readings, widened by `Tendency.tolerance`. A count's bounds are first rounded inward to whole numbers (decision 1671). A bound at the edge of the measure's unit is left open. |
 | `indifferenceShare` | 0.6 | The range must be narrower than this share of the span of every sample's readings. |
 | `minimumDislikedToJudge` | 5 | With fewer disliked samples the proposal is `likedOnly`. |
 | `dislikedOutsideShare` | 0.5 | The share of the disliked samples that must miss the target for it to be `supported`; otherwise it is `weak`. |
