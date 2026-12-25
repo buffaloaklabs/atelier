@@ -225,7 +225,8 @@ public struct RoomUpdatePlan: Sendable {
     /// Why the updated room does not validate; Update is off until it does.
     public var issues: [ValidationIssue]
     public var walls: [WallChange]
-    /// The old and new ceiling, when they differ by more than a millimeter.
+    /// The house room's ceiling and the updated room's, when they differ by more than a millimeter: not MagicPlan's where
+    /// the owner's stands (decision 1578).
     public var ceiling: (old: Double, new: Double)?
     public var openings: [OpeningChange]
     /// Every proposal MagicPlan places, in its order, and whether it is brought in.
@@ -390,7 +391,7 @@ public struct RoomUpdatePlan: Sendable {
             .ceiling, old: old.ceilingHeight, new: newCeiling, was: previousImport?.room.ceilingHeight)
         room.ceilingHeight = ceilingValue
         for index in room.walls.indices { room.walls[index].height = ceilingValue }
-        let ceiling = abs(old.ceilingHeight - newCeiling) > sameValue ? (old.ceilingHeight, newCeiling) : nil
+        let ceiling = abs(old.ceilingHeight - ceilingValue) > sameValue ? (old.ceilingHeight, ceilingValue) : nil
 
         // Openings.
         var openingChanges: [OpeningChange] = []

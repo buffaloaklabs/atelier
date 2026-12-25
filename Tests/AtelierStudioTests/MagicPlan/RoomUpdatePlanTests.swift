@@ -226,6 +226,18 @@ struct RoomUpdatePlanTests {
         let plan = plan(setup, previous: previous)
         #expect(plan.conflicts.isEmpty)
         #expect(abs(plan.room.ceilingHeight - 2.6) < 1e-9)
+        // The room's ceiling does not change, so the review announces nothing (decision 1578).
+        #expect(plan.ceiling == nil)
+        #expect(RoomUpdateText.sections(madeUpReview(of: plan)).first { $0.label == "Ceiling" }?.parts == ["unchanged"])
+    }
+
+    /// The Ceiling section says what the room will have, whichever value the owner chooses (decision 1578).
+    @Test func theCeilingSectionFollowsTheChoice() throws {
+        let setup = try setUp()
+        let keeping = plan(setup, choices: RoomUpdateChoices(keepOld: [.ceiling: true]))
+        #expect(keeping.conflicts.contains { $0.value == .ceiling } && keeping.ceiling == nil)
+        let taking = plan(setup, choices: RoomUpdateChoices(keepOld: [.ceiling: false]))
+        #expect(taking.ceiling?.new == taking.room.ceilingHeight && taking.ceiling?.old == setup.old.ceilingHeight)
     }
 
     @Test func anUnmeasuredSillTakesMagicPlansQuietly() throws {
