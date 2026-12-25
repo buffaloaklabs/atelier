@@ -724,9 +724,21 @@
             })
         }
 
+        /// Locks or unlocks the selection. Several items are one step, "Lock 3 items", of those whose lock it changes
+        /// in the layout as it stands when the commit runs; with none, nothing is written (decision 1535).
         func setSelectedLocked(_ locked: Bool) async {
-            guard let id = selectedItemID, session?.layout.item(id) != nil else { return }
-            await apply(locked ? .lock(itemID: id) : .unlock(itemID: id))
+            if let id = selectedItemID {
+                guard session?.layout.item(id) != nil else { return }
+                await apply(locked ? .lock(itemID: id) : .unlock(itemID: id))
+                return
+            }
+            let ids = selection.itemIDs
+            guard ids.count > 1 else { return }
+            await apply(computingGroup: { session in
+                let operations = GroupMove.operations(locking: locked, ids, in: session.layout)
+                guard !operations.isEmpty else { return nil }
+                return (operations, GroupMove.stepName(locked ? "Lock" : "Unlock", count: operations.count))
+            })
         }
 
         /// Whether Delete removes the selection: an item is selected in the edited layout, no inspector text field has

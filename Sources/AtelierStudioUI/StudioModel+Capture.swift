@@ -124,7 +124,7 @@
         var canImportCapture: Bool {
             // Not while the piece sheet's Save stores a crop, which a sheet set aside would leave unnamed (decision 1198).
             captureSheet == nil && captureTask == nil && sendState == nil && piecePicker == nil && designerSheet == nil
-                && critiqueSheet == nil && !showsStyleGallery && pieceSheet?.isStoringArt != true
+                && critiqueSheet == nil && !showsStyleGallery && pieceSheet?.isSaving != true
         }
 
         /// Opens the capture sheet over `url`, from the piece sheet when one is up (whose form it returns to), else for

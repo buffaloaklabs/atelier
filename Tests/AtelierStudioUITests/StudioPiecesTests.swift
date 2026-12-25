@@ -220,6 +220,48 @@
             #expect(model.pieces.first { $0.id == "harbor-sofa" }?.name == "Harbor Sofa, Linen")
         }
 
+        /// A change of kind is checked against every layout of the house, read off the main actor with the edits queued
+        /// before it landed (decision 1539).
+        @Test func aKindChangeReadsTheHouseOffTheMainActor() async throws {
+            let model = StudioModel(house: house, playbook: nil)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            let reads = Mutex<[Bool]>([])
+            model.placementReader = { house in
+                reads.withLock { $0.append(Thread.isMainThread) }
+                return PiecePlacements.read(house: house).byPiece
+            }
+            model.openPiece("harbor-sofa")
+            model.updateForm { $0.set(.name, to: "Harbor Sofa, Linen") }
+            await model.savePieceSheet()
+            #expect(model.pieceSheet == nil)
+            #expect(reads.withLock { $0 }.isEmpty)
+
+            let sofa = try #require(try PieceCatalog(house: house).piece("harbor-sofa"))
+            let place = Task.immediate {
+                await model.apply(.setPiece(itemID: "sofa-1", piece: PieceAssignment(sofa)))
+            }
+            model.openPiece("harbor-sofa")
+            model.updateForm { $0.kind = .loveseat }
+            let save = Task.immediate { await model.savePieceSheet() }
+            // A model dropped meanwhile is refused with a word, and does not stop the save.
+            #expect(model.pieceSheet?.isSaving == true)
+            await model.attachModel(from: URL(filePath: "/made-up/model.usdz"), to: "harbor-sofa")
+            #expect(model.pieceSheet?.isAttaching == false)
+            #expect(model.notice?.message.contains("being saved") == true)
+            await save.value
+            _ = await place.value
+            #expect(reads.withLock { $0 } == [false])
+            #expect(model.pieceSheet?.isSaving == false)
+            #expect(model.pieceSheet?.saveProblem?.contains("living-rect") == true)
+            #expect(try PieceCatalog(house: house).piece("harbor-sofa")?.kind == .sofa)
+
+            await model.undo()
+            await model.savePieceSheet()
+            #expect(model.pieceSheet == nil)
+            #expect(try PieceCatalog(house: house).piece("harbor-sofa")?.kind == .loveseat)
+        }
+
         /// A kept measurement is compared with the piece's size as it is now, so a flag follows a size edit (the
         /// review's I2). The made-up file cannot be measured, so the test puts a measurement in the cache for it.
         @Test func aModelsFlagFollowsAnEditOfThePiecesSize() async throws {

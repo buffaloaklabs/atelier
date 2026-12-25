@@ -21,7 +21,7 @@ Apple's "Running your Safari web extension" says: "If you're not part of the App
 3. In Safari > Settings > Extensions, check **Send to Drawing Room**. With Safari profiles, turn it on per profile, under Settings > Profiles > (the profile) > Extensions.
 4. Optionally, put its button in the toolbar: View > Customize Toolbar.
 5. On a product page, click the button. The first time on each site, Safari should ask whether to allow the extension on that site (the choices it offers are not yet confirmed; the hand check below records them). Allow it for as short a time as Safari offers; the extension never needs every website. If Safari refuses, the popup says "Drawing Room reads only web pages, and Safari did not let it read this one." (decision 511). The popup says what was sent: "Sent: <product name> to Drawing Room", or "No product found on this page; sent it anyway".
-6. Drawing Room shows the product under PIECES > **Waiting to import (n)**. Double-click it (or choose Open from its menu) to import it; the button with an x, or Remove Without Importing, takes it off the list. Sending the same page again replaces the earlier send (decision 512). A file that could not be read shows as "n files could not be read", and its Remove button deletes those files (decision 510).
+6. Drawing Room shows the product under PIECES > **Waiting to import (n)**. Click it (or choose Import from its menu) to import it; the button with an x, or Remove Without Importing, takes it off the list. Sending the same page again replaces the earlier send (decision 512). A file that could not be read shows as "n files could not be read", and its Remove button deletes those files (decision 510).
 
 If Safari does not list the extension after steps 1 to 3, do not turn on "Allow unsigned extensions". Run this, and send the output to whoever is working on Drawing Room:
 
@@ -35,7 +35,7 @@ codesign --display --verbose=2 "Apps/AtelierMac/build/Build/Products/Release/Dra
 - It makes no network request, keeps no analytics, and reads no cookies or other saved site data. It asks for no access to every website (decision 504).
 - It writes the page to a folder Drawing Room shares with it, the app group's `listing-queue/`. Drawing Room moves each page from there into its own data, `catalog/queue/`, when it reads it (decisions 501 and 502). Nothing goes to git.
 - It sends photo addresses, never photos. Drawing Room downloads photos only when the model search reaches a generation offer, as it does for a pasted address; if a site's photo server refuses, drag a photo onto the offer (decision 503).
-- A waiting product stays until you remove it or save a piece from it, at any age. Canceling the listing sheet, or a page that could not be read, leaves it waiting (decision 506).
+- A waiting product stays until you remove it, save a piece from it, or save a floor or wall finish with a tile from it, at any age. Canceling the listing sheet, or a page that could not be read, leaves it waiting (decision 506).
 
 ## The hand check
 

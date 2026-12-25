@@ -93,10 +93,10 @@
                     Button("Cancel", role: .cancel) { model.dismissPieceSheet() }
                         .keyboardShortcut(.cancelAction)
                         // Not while Save stores the crop, which would leave its file unnamed (decision 1198).
-                        .disabled(state.isStoringArt)
+                        .disabled(state.isSaving)
                     Button("Save") { Task { await model.savePieceSheet() } }
                         .keyboardShortcut(.defaultAction)
-                        .disabled(!problems.isEmpty || state.isExtracting || state.isAttaching || state.isStoringArt)
+                        .disabled(!problems.isEmpty || state.isExtracting || state.isAttaching || state.isSaving)
                 }
             }
             .padding(20)
@@ -113,7 +113,7 @@
                 SectionHeading("IMAGE")
                 if let art = state.art {
                     // A wall art photo's crop, stored on Save (decision 1198).
-                    ArtCropView(model: model, art: art, isEnabled: !state.isAttaching && !state.isStoringArt)
+                    ArtCropView(model: model, art: art, isEnabled: !state.isAttaching && !state.isSaving)
                     if let problem = state.imageProblem {
                         Text(problem).font(.caption).foregroundStyle(colors.hard)
                             .fixedSize(horizontal: false, vertical: true)
@@ -133,7 +133,7 @@
                         model.surfaceImageCache.image(for: $0, in: model.surfaceImageLibrary)
                     },
                     problem: state.imageProblem ?? model.surfaceImageProblem(state.surfaceImage),
-                    isEnabled: !state.isAttaching,
+                    isEnabled: !state.isAttaching && !state.isSaving,
                     onSource: { source in Task { await model.setPieceSheetImage(from: source) } },
                     onTurn: { model.turnPieceSheetImage() },
                     onRemove: { model.removePieceSheetImage() })
@@ -361,7 +361,7 @@
                             .foregroundStyle(isTargeted ? colors.accent : Color.secondary.opacity(0.5))
                     )
                     .dropDestination(for: URL.self) { urls, _ in
-                        guard let url = urls.first else { return false }
+                        guard let url = urls.first, !state.isSaving else { return false }
                         Task { await model.attachModel(from: url, to: id) }
                         return true
                     } isTargeted: {
