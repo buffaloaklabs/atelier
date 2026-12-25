@@ -633,10 +633,12 @@ public struct ProjectStore: Sendable {
         }
     }
 
+    /// Makes the variant named `name` the active one; writes nothing when it is already.
     public func setActiveVariant(_ name: String) throws(ProjectStoreError) {
         try withManifestLock { () throws(ProjectStoreError) in
             var manifest = try manifest()
             _ = try variantInfo(name, in: manifest)
+            guard manifest.activeVariant != name else { return }
             manifest.activeVariant = name
             manifest.modifiedAt = ProjectStore.now()
             try write(manifest, to: ProjectStore.manifestFile)
@@ -647,12 +649,17 @@ public struct ProjectStore: Sendable {
     /// then deletes its file, so a crash between the two leaves a file no manifest lists, never a listed file that is
     /// missing. A file that cannot be deleted once the manifest is written is left the same way, and the removal
     /// succeeds. Refuses an unknown name, the active variant, the only variant, and a variant whose file another
-    /// variant also names. History lines naming it stay.
-    public func removeVariant(named name: String) throws(ProjectStoreError) {
+    /// variant also names. History lines naming it stay. With `successor`, another of the variants, the active variant
+    /// is removed too and `successor` made active in the same write (decision 1640).
+    public func removeVariant(named name: String, activating successor: String? = nil) throws(ProjectStoreError) {
         try withManifestLock { () throws(ProjectStoreError) in
             var manifest = try manifest()
             let info = try variantInfo(name, in: manifest)
-            guard manifest.activeVariant != name else { throw .activeVariant(name: name) }
+            if manifest.activeVariant == name {
+                guard let successor, successor != name else { throw .activeVariant(name: name) }
+                _ = try variantInfo(successor, in: manifest)
+                manifest.activeVariant = successor
+            }
             guard manifest.variants.count > 1 else { throw .lastVariant(name: name) }
             let file = try checkedFile(info)
             if let other = manifest.variants.first(where: { $0.name != name && $0.file == info.file }) {

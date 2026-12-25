@@ -38,6 +38,8 @@
         /// Synchronous, so it can only kill: the last resort for a CLI the quit path missed.
         public func applicationWillTerminate(_ notification: Notification) {
             StudioLaunch.services.killChildProcesses()
+            // The layout on screen for less than `activeLayoutDelay` (decision 1641).
+            StudioLaunch.shared.model?.recordActiveLayoutBeforeQuitting()
             // A capture's work folders, which can hold hundreds of megabytes (decision 427).
             StudioLaunch.shared.model?.removeCaptureFolders()
             // A surface page's downloaded swatches, when the finish sheet is up as the app quits (decision 1190).

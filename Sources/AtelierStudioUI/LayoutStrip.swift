@@ -82,9 +82,12 @@
                                 Button("Critique Layouts…") { model.openCritique() }
                                     .disabled(!model.canCritique)
                                 Divider()
+                                let deletionBlock = model.deletionBlock(ofVariant: variant.id)
                                 Button("Delete Layout…", role: .destructive) {
                                     model.pendingVariantDeletion = variant.id
                                 }
+                                .disabled(deletionBlock != nil)
+                                .help(deletionBlock ?? "Delete this layout's file from the room")
                             }
                         }
                         // The run's calls, until each one's layout is listed above (decision 376).

@@ -41,6 +41,48 @@
             return try other.layout(variant: "good")
         }
 
+        /// Each Mac records the layout it shows, and neither switches the other's window, says anything or takes its undo
+        /// (decision 1641).
+        @Test func twoMacsShowingDifferentLayoutsLeaveEachOtherAlone() async throws {
+            let model = try await openLivingRect()
+            model.activeLayoutDelay = .milliseconds(1)
+            await model.apply(.rotate(itemID: "armchair-1", yawDegrees: 45))
+            try otherMac().setActiveVariant("no-lamps")
+            watcher.post(.room(slug: "living-rect"))
+            await Task.yield()
+            await model.waitForHouseChanges()
+            #expect(model.activeVariant == "good")
+            #expect(model.notice == nil)
+            #expect(model.session?.canUndo == true)
+            // Read again for a change of the other Mac's, the layout shown is not recorded over the other's.
+            try otherMac().addVariant(named: "third", copying: "good")
+            watcher.post(.room(slug: "living-rect"))
+            await Task.yield()
+            await model.waitForHouseChanges()
+            await model.waitForVariants()
+            #expect(model.variants.contains { $0.id == "third" })
+            #expect(model.activeVariant == "good")
+            try await Task.sleep(for: .milliseconds(100))
+            await model.waitForActiveLayoutRecord()
+            #expect(try otherMac().manifest().activeVariant == "no-lamps")
+        }
+
+        /// The room left is told of by the watcher when its layout is recorded: its undo stays.
+        @Test func recordingTheLayoutOfARoomLeftKeepsItsUndo() async throws {
+            let model = try await openLivingRect()
+            model.selectVariant("no-lamps")
+            await model.apply(.rotate(itemID: "armchair-1", yawDegrees: 45))
+            model.selectRoom("bedroom-rect")
+            await model.waitForActiveLayoutRecord()
+            #expect(try otherMac().manifest().activeVariant == "no-lamps")
+            watcher.post(.room(slug: "living-rect"))
+            await Task.yield()
+            await model.waitForHouseChanges()
+            model.selectRoom("living-rect")
+            #expect(model.activeVariant == "no-lamps")
+            #expect(model.session?.canUndo == true)
+        }
+
         @Test func moveHousePanelStartsAsBeforeWithoutTheContainer() async {
             let model = StudioModel(house: house, playbook: nil)
             let start = await model.moveHousePanelStart()

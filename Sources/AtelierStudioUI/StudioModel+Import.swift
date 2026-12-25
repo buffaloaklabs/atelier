@@ -431,6 +431,7 @@
 
         /// Cancels what the edit mode had under way, as entering Compare All does.
         private func leaveEditing() {
+            recordActiveLayout()
             closePiecePicker()
             cancelDrag()
             cancelAdding()

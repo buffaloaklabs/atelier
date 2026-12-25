@@ -112,7 +112,7 @@
         private func roomFilesChanged(_ slug: String) -> Bool {
             refreshConflictCopies(of: slug)
             guard slug == selectedRoom, let openRoom, mode != .importing else {
-                forgetSessions(ofRoom: slug)
+                if !sessionsStand(ofRoom: slug) { forgetSessions(ofRoom: slug) }
                 reloadRooms()
                 return false
             }
@@ -215,6 +215,7 @@
         /// session of hand edits ends (decision 1246).
         func tearDownForSwitch() {
             closeHandEdits()
+            recordActiveLayout()
             stopWatchingHouse()
             discardSurfaceRead()
             inboxWatcher?.stop()
@@ -233,6 +234,9 @@
             }
             isMovingHouse = true
             defer { isMovingHouse = false }
+            // The copy opens on the layout shown here (decision 1641).
+            recordActiveLayout()
+            await waitForActiveLayoutRecord()
             let watcher = houseWatcher
             stopWatchingHouse()
             let house = house

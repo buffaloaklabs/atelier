@@ -340,6 +340,19 @@
             }
         }
         private var variantsTask: Task<Void, Never>?
+
+        // MARK: The active layout (`StudioModel+ActiveLayout`, decision 1641)
+
+        /// The layout last shown.
+        @ObservationIgnored var chosenLayout: CommitTarget?
+        /// The layout shown and not yet recorded as its room's active one.
+        @ObservationIgnored var unrecordedLayout: CommitTarget?
+        @ObservationIgnored var layoutBeingRecorded: CommitTarget?
+        @ObservationIgnored var activeLayoutTimer: Task<Void, Never>?
+        @ObservationIgnored var activeLayoutRecord: Task<Void, Never>?
+        /// `StudioModel.activeLayoutDelay`; a test shortens it.
+        @ObservationIgnored var activeLayoutDelay = StudioModel.activeLayoutDelay
+
         /// The last commit queued; the next waits for it.
         private(set) var commits: Task<Void, Never>?
         /// The commits queued and not yet landed.
@@ -1156,6 +1169,7 @@
                 notice = Notice(message: "Room '\(slug)' cannot be opened: \(String(describing: error))")
                 return
             }
+            recordActiveLayout()
             variantsTask?.cancel()
             // Choosing a room in the sidebar leaves the import mode for it.
             if mode == .importing {
@@ -1192,12 +1206,14 @@
             let names = manifest.variants.map(\.name)
             let remembered = lastVariant[slug].flatMap { names.contains($0) ? $0 : nil }
             selectVariant(remembered ?? manifest.activeVariant)
+            if activeVariant == manifest.activeVariant { forgetUnrecordedLayout() }
             evaluateVariants(names, store: store, room: prepared, slug: slug)
             if comparing { Task { await enterCompareAll() } }
         }
 
         /// Shows no room, as an empty house does: after the last room is deleted (decision 723).
         func clearRoomSelection() {
+            recordActiveLayout()
             variantsTask?.cancel()
             closePiecePicker()
             cancelDrag()
@@ -1282,6 +1298,7 @@
             lastDelta = nil
             showLatestRelease()
             layoutShown()
+            activeLayoutShown()
             anchoredSelectionChanged()
             // Products follows the layout shown (decision 1231).
             productsLayoutChanged()
@@ -1595,10 +1612,10 @@
             return scene
         }
 
-        /// Deletes a variant of the selected room from its project. Refuses the variant shown on the canvas, as the
-        /// store refuses its own active variant, with the store's message. Waits first for the commits queued, so a
-        /// save of that variant still landing cannot put it back after the store removed it (decision 266), and drops
-        /// its session.
+        /// Deletes a variant of the selected room from its project. Refuses the variant shown on the canvas, and makes
+        /// that one the room's active layout when the manifest still names the one deleted (decision 1640). Waits first
+        /// for the commits queued, so a save of that variant still landing cannot put it back after the store removed
+        /// it (decision 266), and drops its session.
         func deleteVariant(_ name: String) async {
             guard let openRoom else { return }
             let key = StudioModel.key(openRoom.slug, name)
@@ -1613,8 +1630,10 @@
                 return
             }
             let deletion = tasteDeletion(of: name, in: openRoom)
+            // Another room may have been opened meanwhile; this one opens again on the layout it was left on.
+            let successor = selectedRoom == openRoom.slug ? activeVariant : lastVariant[openRoom.slug]
             do {
-                try openRoom.store.removeVariant(named: name)
+                try openRoom.store.removeVariant(named: name, activating: successor)
             } catch {
                 notice = Notice(message: error.description)
                 return
