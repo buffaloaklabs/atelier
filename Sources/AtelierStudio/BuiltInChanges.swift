@@ -47,6 +47,19 @@ public enum BuiltInChanges {
         return layouts.map(\.name).filter(names.contains)
     }
 
+    /// The items that stand on one of `featureIDs` in each layout, in the layouts' order, those without one left out
+    /// (decision 1845).
+    public static func standing(
+        on featureIDs: [String], in room: Room, layouts: [NamedLayout]
+    ) -> [(layout: String, itemIDs: [String])] {
+        layouts.compactMap { named in
+            let builtIns = Resting.builtIns(
+                under: named.layout.items, in: room, tolerance: RuleConstants.standard.restingTolerance)
+            let ids = named.layout.items.map(\.id).filter { builtIns[$0].map(featureIDs.contains) ?? false }
+            return ids.isEmpty ? nil : (named.name, ids)
+        }
+    }
+
     /// `answer` with a new feature given its ID: the next of its kind above every one the room, its layouts, its earlier
     /// rooms and its history name (decision 1725).
     public static func named(_ answer: RoomAnswer, in room: Room, store: ProjectStore) -> RoomAnswer {

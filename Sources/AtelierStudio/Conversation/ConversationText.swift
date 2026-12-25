@@ -330,6 +330,13 @@ public enum ConversationText {
             : "Everything in \(name) is locked or carries a locked item. Unlock something first, or ask to unlock it."
     }
 
+    /// Why another place is not looked for: the solver stands nothing on a built-in, so it leaves what a person stood on
+    /// one (decision 1844).
+    public static func standsOnBuiltIn(_ itemID: String, builtInID: String) -> String {
+        "\(itemID) stands on \(builtInID), which is built in, so I leave it there. Move it on the plan, or choose what it "
+            + "stands on in the inspector."
+    }
+
     /// "Set the reading zone to work" (decision 1211).
     public static func zonePurposeTitle(_ zoneID: String, purpose: ZonePurpose) -> String {
         "Set \(scopeName(.zone(id: zoneID))) to \(purpose.rawValue)"

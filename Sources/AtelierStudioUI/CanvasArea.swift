@@ -170,8 +170,7 @@
                         // What a drag with Option held stands its item on (decision 1834).
                         if let hover = model.standingHover {
                             StandingOverlay(
-                                support: hover.supportID.flatMap { model.displayedLayout?.item($0) }?.footprint.corners
-                                    ?? [],
+                                support: model.standingOutline,
                                 message: hover.message,
                                 mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))
                         }

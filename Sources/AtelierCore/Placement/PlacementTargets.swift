@@ -133,7 +133,8 @@ public enum PlacementTargets {
     /// wall's snap; a surface piece's support is what the rules read it as resting on (`Resting.supports`), or for one
     /// that rests on nothing, `MountedPlacement.support(at:among:)` among the layout's other items. Its ghost moves with
     /// the ghost of the piece at the bottom of its stack, so a lamp stays on a table that rides its wall, and so does a
-    /// box on a box on a dresser (decisions 1294 and 1837).
+    /// box on a box on a dresser (decisions 1294 and 1837). One on a built-in has no support ID and moves with the wall
+    /// behind the built-in (decision 1847).
     public static func make(layout: Layout, room: Room, snaps: [SnappedWall]) -> [PlacementTarget] {
         let placeable = layout.items.filter(isPlaceable)
         var groupOf: [String: String] = [:]
@@ -142,6 +143,8 @@ public enum PlacementTargets {
             for id in group { groupOf[id] = first }
         }
         let supports = Resting.supports(of: layout.items, tolerance: RuleConstants.standard.restingTolerance)
+        let builtIns = Resting.builtIns(
+            under: layout.items, in: room, tolerance: RuleConstants.standard.restingTolerance)
         let byID = Dictionary(layout.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return placeable.map { item in
             let placementClass = PlacementClass(item: item)
@@ -150,7 +153,7 @@ public enum PlacementTargets {
             let wall = WallBackedGhost.wall(behind: item, in: room)
             if let wall { pose.center = designed.center + WallBackedGhost.offset(of: wall, snaps: snaps) }
             let support =
-                placementClass == .surface
+                placementClass == .surface && builtIns[item.id] == nil
                 ? supports[item.id].flatMap { byID[$0] }
                     ?? MountedPlacement.support(at: item.position, among: layout.items.filter { $0.id != item.id })
                 : nil
@@ -159,13 +162,33 @@ public enum PlacementTargets {
                 while let next = supports[bottom.id].flatMap({ byID[$0] }), seen.insert(next.id).inserted {
                     bottom = next
                 }
-                pose.center = designed.center + WallBackedGhost.offset(for: bottom, in: room, snaps: snaps)
+                pose.center =
+                    designed.center + offset(under: bottom, on: builtIns[bottom.id], in: room, snaps: snaps)
+            } else if let builtInID = builtIns[item.id] {
+                pose.center = designed.center + offset(under: item, on: builtInID, in: room, snaps: snaps)
             }
             return PlacementTarget(
                 itemID: item.id, name: item.name, kind: item.kind, size: item.size, placementClass: placementClass,
                 designed: designed, pose: pose, wallID: wall?.id, supportID: support?.id,
                 groupID: groupOf[item.id] ?? item.id)
         }
+    }
+
+    /// How far the ghosts of a stack move with the wall behind its bottom piece, or behind the built-in that piece stands
+    /// on, which lies against the real wall as the wall is seen (decision 1847).
+    private static func offset(
+        under bottom: PlacedItem, on builtInID: String?, in room: Room, snaps: [SnappedWall]
+    ) -> Vec2 {
+        guard let box = builtInID.flatMap({ room.placedFeature($0) })?.footprint else {
+            return WallBackedGhost.offset(for: bottom, in: room, snaps: snaps)
+        }
+        var standIn = bottom
+        standIn.mount = .floor
+        standIn.elevation = 0
+        standIn.position = box.center
+        standIn.yawDegrees = box.yawDegrees
+        standIn.size = ItemSize(width: box.width, depth: box.depth, height: bottom.size.height)
+        return WallBackedGhost.offset(for: standIn, in: room, snaps: snaps)
     }
 
     private static func sameSize(_ a: ItemSize, _ b: ItemSize) -> Bool {

@@ -114,7 +114,8 @@ public enum PiecePlacing {
             case .failure(let refusal): return .refused(refusal.description)
             case .success(let (item, supportID)):
                 return .standing(
-                    supportID: supportID, support: layout.item(supportID)?.footprint.corners ?? [],
+                    supportID: supportID,
+                    support: Stacking.footprint(of: supportID, in: layout, room: room.room)?.corners ?? [],
                     footprint: item.footprint.corners)
             }
         }
@@ -143,7 +144,7 @@ public enum PiecePlacing {
         guard canStand(piece.kind) else { return nil }
         guard hasUsableSize(piece) else { return .failure(.badSize(pieceID: piece.id)) }
         let item = template(piece, at: point, in: layout)
-        switch Stacking.target(at: point, for: item, centeredAt: point, among: layout.items) {
+        switch Stacking.target(at: point, for: item, centeredAt: point, among: layout.items, in: room.room) {
         case .nothingUnder: return nil
         case .unsuitable(let reason): return .failure(.cannotStand(reason))
         case .support(let id):
@@ -161,10 +162,10 @@ public enum PiecePlacing {
         guard canStand(piece.kind) else {
             return .failure(.cannotStand("\(piece.name) stands on nothing."))
         }
-        guard let support = layout.item(supportID) else {
+        guard let support = Stacking.footprint(of: supportID, in: layout, room: room.room) else {
             return .failure(.cannotStand("\(supportID) is no longer in the layout."))
         }
-        let position = Stacking.landing(at: point ?? support.position, on: support)
+        let position = Stacking.landing(at: point ?? support.center, on: support)
         var item = template(piece, at: position, in: layout)
         let region = ItemFactory.region(at: position, in: room.room)
         item.yawDegrees = RoomDirections(region).nearest(to: support.yawDegrees).yaw
@@ -183,6 +184,17 @@ public enum PiecePlacing {
         guard canStand(piece.kind), hasUsableSize(piece) else { return [] }
         return layout.items.filter { support in
             Stacking.isOffered(support, to: template(piece, at: support.position, in: layout), at: support.position)
+        }.map(\.id)
+    }
+
+    /// The built-ins of the room and its closets a new item of `piece` could stand on, each at its center, in the room's
+    /// order (decision 1843).
+    public static func builtInChoices(for piece: Piece, in layout: Layout, room: Room) -> [String] {
+        guard canStand(piece.kind), hasUsableSize(piece) else { return [] }
+        return room.allFixedFeatures.filter { feature in
+            let center = feature.footprint.center
+            return layout.item(feature.id) == nil
+                && Stacking.isOffered(feature, to: template(piece, at: center, in: layout), at: center, in: room)
         }.map(\.id)
     }
 

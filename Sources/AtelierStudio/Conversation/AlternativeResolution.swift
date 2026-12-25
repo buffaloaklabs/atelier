@@ -146,6 +146,12 @@ enum AlternativeResolution {
         if case .item(let id) = scope, let closet = EditResolver.closet(of: layout.item(id), in: room) {
             return .nothingToArrange(ConversationText.arrangesOnlyTheRoom(id, closet: closet))
         }
+        if case .item(let id) = scope,
+            let builtIn = Resting.builtIns(
+                under: layout.items, in: room.room, tolerance: room.constants.restingTolerance)[id]
+        {
+            return .nothingToArrange(ConversationText.standsOnBuiltIn(id, builtInID: builtIn))
+        }
         let over = EditResolver.context(context, over: layout)
         // Locked in this copy alone, so no proposal locks an item the owner only moved.
         var holding = layout

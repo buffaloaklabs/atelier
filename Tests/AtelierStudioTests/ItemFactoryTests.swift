@@ -56,7 +56,7 @@ struct ItemFactoryTests {
         #expect(result == .failure(.noSupport(.tableLamp)))
         #expect(
             ItemFactory.MountedRefusal.noSupport(.tableLamp).description
-                == "Click on a table, shelf or other piece to stand the table lamp on.")
+                == "Click on a table, shelf, counter or other piece to stand the table lamp on.")
     }
 
     @Test func aLampOnASeatOrBedIsRefused() throws {

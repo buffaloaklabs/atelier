@@ -414,6 +414,13 @@ struct HillClimb {
             && IgnoredFindings.worsened(before: current.ignores, after: next.ignores) == nil
     }
 
+    /// Whether `item`, which `supports` has on no other item, stands on a built-in (`Resting.builtIns`).
+    private func isOnBuiltIn(_ item: PlacedItem, supports: [String: String]) -> Bool {
+        supports[item.id] == nil
+            && Resting.builtIn(
+                under: item, in: search.room.room, tolerance: search.room.constants.restingTolerance) != nil
+    }
+
     /// Every move open to `item`.
     func moves(for item: PlacedItem, in layout: Layout, supports: [String: String]) -> [Move] {
         var moves: [Move] = []
@@ -423,7 +430,7 @@ struct HillClimb {
             }
         }
         let carries = supports.values.contains(item.id)
-        let rides = supports[item.id] != nil
+        let rides = supports[item.id] != nil || isOnBuiltIn(item, supports: supports)
         if !faced.contains(item.id) && !carries && !rides {
             // Under a profile that allows angled furniture, a piece turns among its profile's yaws where it stands.
             let yaws =
@@ -443,7 +450,7 @@ struct HillClimb {
             for other in layout.items
             where other.id > item.id && other.kind == item.kind && other.size != item.size
                 && movable.contains(other.id) && !other.locked && !supports.values.contains(other.id)
-                && supports[other.id] == nil
+                && supports[other.id] == nil && !isOnBuiltIn(other, supports: supports)
             {
                 moves.append(.swap(item.id, other.id))
             }
@@ -516,6 +523,12 @@ struct HillClimb {
         for id in changed {
             guard let item = trial.item(id) else { return false }
             if QuickChecks.rejects(item, among: trial.items.filter { $0.id != id }, in: room) != nil { return false }
+            // What stands on a built-in stays on one (decision 1844).
+            if let before = base.item(id), isOnBuiltIn(before, supports: supports),
+                Resting.builtIn(under: item, in: room.room, tolerance: room.constants.restingTolerance) == nil
+            {
+                return false
+            }
         }
         if !supports.isEmpty
             && Resting.supports(of: trial.items, tolerance: room.constants.restingTolerance) != supports

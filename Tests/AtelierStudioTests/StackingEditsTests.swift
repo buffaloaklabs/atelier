@@ -66,7 +66,9 @@ final class StackingEditsTests {
         let layout = session.layout
         let plant = try #require(layout.item("plant-1")).position
         func operation(_ id: String, by offset: Vec2) -> EditOperation? {
-            GroupMove.operations(moving: [id], by: offset, in: layout, tolerance: tolerance).first
+            GroupMove.operations(
+                moving: [id], by: offset, in: layout, room: session.room.room, tolerance: tolerance
+            ).first
         }
         let within = Vec2(x: 0.5, z: 0)
         #expect(operation("plant-1", by: within) == .move(itemID: "plant-1", position: plant + within))
@@ -85,7 +87,8 @@ final class StackingEditsTests {
         var session = try openGood()
         try apply(.stand(itemID: "plant-1", on: "coffee-table-1"), to: &session)
         let operations = GroupMove.operations(
-            moving: ["plant-1", "armchair-1"], by: Vec2(x: 0, z: -1), in: session.layout, tolerance: tolerance)
+            moving: ["plant-1", "armchair-1"], by: Vec2(x: 0, z: -1), in: session.layout, room: session.room.room,
+            tolerance: tolerance)
         guard case .applied = try session.apply(operations, named: "Move 2 items") else {
             Issue.record("not applied")
             return
@@ -99,7 +102,8 @@ final class StackingEditsTests {
         let table = Vec2(x: 1.8, z: 3.2)
         func standing(_ id: String, _ point: Vec2, at position: Vec2? = nil) -> StandingDrag {
             GroupMove.standing(
-                id, at: position ?? point, pointer: point, in: session.layout, tolerance: tolerance)
+                id, at: position ?? point, pointer: point, in: session.layout, room: session.room.room,
+                tolerance: tolerance)
         }
         #expect(
             standing("plant-1", table)

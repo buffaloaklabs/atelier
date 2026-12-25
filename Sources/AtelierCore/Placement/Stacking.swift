@@ -1,7 +1,8 @@
 import Foundation
 
-/// Standing one piece on another (decision 1830): what may stand on what, what the studio offers, and how high a stack
-/// may go. What rests on what is `Resting.supports`' to say; nothing here is stored in a layout.
+/// Standing one piece on another, or on a built-in (decisions 1830 and 1843): what may stand on what, what the studio
+/// offers, and how high a stack may go. What rests on what is `Resting.supports`' and `Resting.builtIns`' to say; nothing
+/// here is stored in a layout.
 public enum Stacking {
     /// The kinds that belong on a piece, never on the floor.
     public static let needsSupport: Set<FurnitureKind> = [.tableLamp, .tv]
@@ -42,26 +43,88 @@ public enum Stacking {
         return top(of: item) + rise > ceiling + room.constants.containmentTolerance + 1e-9
     }
 
-    /// Where an item asked for at `point` stands on `support`: there when that is over the support, else at the
-    /// support's center.
-    public static func landing(at point: Vec2, on support: PlacedItem) -> Vec2 {
-        support.footprint.shape.contains(point) ? point : support.position
+    /// Where an item asked for at `point` stands on a support with this footprint: there when that is over the support,
+    /// else at the support's center.
+    public static func landing(at point: Vec2, on support: OrientedBox) -> Vec2 {
+        support.shape.contains(point) ? point : support.center
     }
 
-    /// The share of `item`'s footprint that `support` holds with the item's center at `position`.
-    public static func shareHeld(of item: PlacedItem, at position: Vec2, by support: PlacedItem) -> Double {
+    /// The share of `item`'s footprint that a support with this footprint holds with the item's center at `position`.
+    public static func shareHeld(of item: PlacedItem, at position: Vec2, by support: OrientedBox) -> Double {
         var footprint = item.footprint
         footprint.center = position
         let area = item.size.width * item.size.depth
         guard area > 0 else { return 0 }
-        return Polygon(vertices: support.footprint.corners).clipped(to: footprint.shape).area / area
+        return Polygon(vertices: support.corners).clipped(to: footprint.shape).area / area
+    }
+
+    // MARK: Built-ins (decision 1843)
+
+    /// The kinds of built-in with a level top a piece may stand on.
+    public static let builtInKinds: Set<FixedFeature.Kind> = [.baseCabinet, .island, .tallCabinet, .shelving, .builtIn]
+
+    /// Whether things stand on `feature`: one of `builtInKinds` that does not hang (`FixedFeature.hangs`),
+    /// so not a floating shelf. A counter drawn as a slab over its cabinets blocks the floor and does.
+    public static func holdsThings(_ feature: FixedFeature) -> Bool {
+        builtInKinds.contains(feature.kind) && !feature.hangs
+    }
+
+    /// What an item asked to stand on `feature`, which does not hold things, is told it is.
+    static func builtInWords(_ feature: FixedFeature) -> String {
+        feature.hangs ? "hung on a wall" : "built in, with no top to stand things on"
+    }
+
+    /// The built-ins that hold things where `point` lies: the closet's it is in, else the room's own.
+    static func builtIns(around point: Vec2, in room: Room) -> [FixedFeature] {
+        fixedFeatures(around: point, in: room).filter(holdsThings)
+    }
+
+    /// Every fixed feature where `point` lies, as `ClosetRegions` tells an item's closet.
+    private static func fixedFeatures(around point: Vec2, in room: Room) -> [FixedFeature] {
+        guard let closets = room.closets, !closets.isEmpty else { return room.fixedFeatures }
+        guard let closet = closets.first(where: { $0.polygon.contains(point) }) else { return room.fixedFeatures }
+        return closet.fixedFeatures ?? []
+    }
+
+    /// Whether `feature`'s top is open at `point`: over it, with nothing higher built over it there that stands on the
+    /// floor. A cabinet under a separate counter, as MagicPlan draws one, is not.
+    static func isOpen(_ feature: FixedFeature, at point: Vec2, in room: Room) -> Bool {
+        feature.footprint.shape.contains(point)
+            && !fixedFeatures(around: point, in: room).contains {
+                $0.id != feature.id && !$0.hangs && $0.top > feature.top + 1e-9 && $0.footprint.shape.contains(point)
+            }
+    }
+
+    /// The highest built-in open at `point`, the lower ID on a tie; `nil` when none holds things there.
+    public static func builtIn(at point: Vec2, in room: Room) -> FixedFeature? {
+        builtIns(around: point, in: room).filter { isOpen($0, at: point, in: room) }
+            .min { $0.top > $1.top + 1e-9 || (abs($0.top - $1.top) <= 1e-9 && $0.id < $1.id) }
+    }
+
+    /// Whether the studio offers `feature` to stand `item` on, asked for at `point`: it holds things, is open where the
+    /// item would stand, and holds at least `leastShareHeld` of it together with those beside it at the same height, so a
+    /// TV wider than one cabinet of a run is offered it.
+    public static func isOffered(_ feature: FixedFeature, to item: PlacedItem, at point: Vec2, in room: Room) -> Bool {
+        guard holdsThings(feature) else { return false }
+        let landing = landing(at: point, on: feature.footprint)
+        guard isOpen(feature, at: landing, in: room) else { return false }
+        let level = builtIns(around: landing, in: room).filter {
+            abs($0.top - feature.top) <= RuleConstants.standard.restingTolerance
+        }
+        return level.map { shareHeld(of: item, at: landing, by: $0.footprint) }.reduce(0, +) >= leastShareHeld - 1e-9
+    }
+
+    /// The footprint of what `supportID` names, an item of the layout or else a built-in of the room or a closet.
+    public static func footprint(of supportID: String, in layout: Layout, room: Room) -> OrientedBox? {
+        layout.item(supportID)?.footprint ?? room.placedFeature(supportID)?.footprint
     }
 
     /// Whether the studio offers `support` to stand `item` on, asked for at `point`: a piece with a level top that is
     /// no seat or bed, and that holds at least `leastShareHeld` of the item.
     public static func isOffered(_ support: PlacedItem, to item: PlacedItem, at point: Vec2) -> Bool {
         support.id != item.id && canStand(support) && !neverOffered.contains(support.kind)
-            && shareHeld(of: item, at: landing(at: point, on: support), by: support) >= leastShareHeld - 1e-9
+            && shareHeld(of: item, at: landing(at: point, on: support.footprint), by: support.footprint)
+                >= leastShareHeld - 1e-9
     }
 
     /// What is under a pointer that asks to stand an item.
@@ -72,43 +135,53 @@ public enum Stacking {
         case support(String)
     }
 
-    /// The highest piece under `pointer` that is offered to `item`, asked for with its center at `position`; so a table
-    /// with a lamp on it is found through the lamp. Rugs, ceiling lights and items on a wall are not under it, nor are
-    /// `excluded` items.
+    /// The highest piece or built-in under `pointer` that is offered to `item`, asked for with its center at `position`;
+    /// so a table with a lamp on it is found through the lamp, and a counter through the stool under it. Rugs, ceiling
+    /// lights and items on a wall are not under it, nor are `excluded` items, nor what is built in and holds nothing.
     public static func target(
-        at pointer: Vec2, for item: PlacedItem, centeredAt position: Vec2, among items: [PlacedItem],
+        at pointer: Vec2, for item: PlacedItem, centeredAt position: Vec2, among items: [PlacedItem], in room: Room,
         excluding excluded: Set<String> = []
     ) -> Target {
-        let under = items.enumerated()
-            .filter {
-                !excluded.contains($0.element.id) && canStand($0.element)
-                    && $0.element.footprint.shape.contains(pointer)
-            }
-            .sorted { a, b in
-                let (ta, tb) = (top(of: a.element), top(of: b.element))
-                return abs(ta - tb) > 1e-9 ? ta > tb : a.offset < b.offset
-            }
-            .map(\.element)
-        guard let highest = under.first else { return .nothingUnder }
-        if let support = under.first(where: { isOffered($0, to: item, at: position) }) { return .support(support.id) }
+        var under = items.filter {
+            !excluded.contains($0.id) && canStand($0) && $0.footprint.shape.contains(pointer)
+        }.map { support in
+            (
+                id: support.id, top: top(of: support), hasTop: !neverOffered.contains(support.kind),
+                isOffered: isOffered(support, to: item, at: position)
+            )
+        }
+        let isItem = Set(items.map(\.id))
+        under += builtIns(around: pointer, in: room).filter {
+            isOpen($0, at: pointer, in: room) && !isItem.contains($0.id)
+        }
+        .sorted { $0.id < $1.id }
+        .map { (id: $0.id, top: $0.top, hasTop: true, isOffered: isOffered($0, to: item, at: position, in: room)) }
+        let ranked = under.enumerated().sorted { a, b in
+            abs(a.element.top - b.element.top) > 1e-9 ? a.element.top > b.element.top : a.offset < b.offset
+        }.map(\.element)
+        guard let highest = ranked.first else { return .nothingUnder }
+        if let support = ranked.first(where: \.isOffered) { return .support(support.id) }
         // A piece that would do but for its size says more than the lamp on it.
-        if let small = under.first(where: { !neverOffered.contains($0.kind) }) {
+        if let small = ranked.first(where: \.hasTop) {
             return .unsuitable("\(item.id) is too big to stand on \(small.id).")
         }
         return .unsuitable("Nothing stands on \(highest.id).")
     }
 
-    /// A piece an item could stand on, for a menu.
+    /// A piece or a built-in an item could stand on, for a menu.
     public struct Choice: Sendable, Equatable {
         public var supportID: String
+        public var isBuiltIn = false
         /// Why the item cannot stand there, in words; `nil` when it can.
         public var refusal: String?
     }
 
     /// The pieces `itemID` could stand on, for its menu: those offered, less any that rests on it, those under it first,
     /// the one it covers most before the others, then in layout order. One `EditApplier` refuses, because it is locked
-    /// or the stack would pass the ceiling, is listed with the reason. What it stands on now is always listed. Empty
-    /// for an item that stands on nothing (`canStand`).
+    /// or the stack would pass the ceiling, is listed with the reason. What it stands on now is always listed. The
+    /// built-ins of the room and its closets follow in the same way (decision 1843), less one another built-in would be
+    /// read as holding the item in place of, such as the second of two that overlap. Empty for an item that stands on
+    /// nothing (`canStand`).
     public static func choices(for itemID: String, in layout: Layout, room: PreparedRoom) -> [Choice] {
         guard let item = layout.item(itemID), canStand(item) else { return [] }
         let tolerance = room.constants.restingTolerance
@@ -119,18 +192,45 @@ public enum Stacking {
                 && (support.id == current || isOffered(support, to: item, at: item.position))
         }
         let ranked = offered.map { index, support in
-            (index: index, support: support, held: shareHeld(of: item, at: item.position, by: support))
+            (index: index, support: support, held: shareHeld(of: item, at: item.position, by: support.footprint))
         }
         .sorted { a, b in abs(a.held - b.held) > 1e-9 ? a.held > b.held : a.index < b.index }
-        return ranked.map { entry in
-            guard entry.support.id != current else { return Choice(supportID: entry.support.id, refusal: nil) }
+        func refusal(on supportID: String) -> (words: String?, layout: Layout?) {
             let result = EditApplier.apply(
-                [.stand(itemID: itemID, on: entry.support.id)], to: layout, in: room, turnsFreely: true,
+                [.stand(itemID: itemID, on: supportID)], to: layout, in: room, turnsFreely: true,
                 placesInClosets: true)
-            let refusal =
+            let words =
                 result.refused.first?.message
                 ?? result.issues.first.map { "That leaves the layout invalid: \($0.problem)" }
-            return Choice(supportID: entry.support.id, refusal: refusal)
+            return (words, result.layout)
         }
+        let pieces = ranked.map { entry in
+            Choice(
+                supportID: entry.support.id,
+                refusal: entry.support.id == current ? nil : refusal(on: entry.support.id).words)
+        }
+
+        let isItem = Set(layout.items.map(\.id))
+        let onBuiltIn = Resting.builtIns(under: layout.items, in: room.room, tolerance: tolerance)[itemID]
+        let builtIns = room.room.allFixedFeatures.enumerated().filter { _, feature in
+            !isItem.contains(feature.id)
+                && (feature.id == onBuiltIn || isOffered(feature, to: item, at: item.position, in: room.room))
+        }.map { index, feature in
+            (index: index, id: feature.id, held: shareHeld(of: item, at: item.position, by: feature.footprint))
+        }
+        .sorted { a, b in abs(a.held - b.held) > 1e-9 ? a.held > b.held : a.index < b.index }
+        return pieces
+            + builtIns.compactMap { entry in
+                guard entry.id != onBuiltIn else {
+                    return Choice(supportID: entry.id, isBuiltIn: true, refusal: nil)
+                }
+                let asked = refusal(on: entry.id)
+                if asked.words == nil, let stood = asked.layout,
+                    Resting.builtIns(under: stood.items, in: room.room, tolerance: tolerance)[itemID] != entry.id
+                {
+                    return nil
+                }
+                return Choice(supportID: entry.id, isBuiltIn: true, refusal: asked.words)
+            }
     }
 }

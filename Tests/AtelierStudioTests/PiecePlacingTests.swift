@@ -155,7 +155,7 @@ struct PiecePlacingTests {
         #expect(floor == .failure(.noSupport(.tableLamp)))
         #expect(
             PiecePlacing.Refusal.noSupport(.tableLamp).description
-                == "Drop it on a table, shelf or other piece to stand the table lamp on.")
+                == "Drop it on a table, shelf, counter or other piece to stand the table lamp on.")
     }
 
     @Test func artHangsOnTheNearestWallAtThePiecesSize() throws {

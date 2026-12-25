@@ -396,8 +396,9 @@ struct RepairSession {
     /// Sets each unlocked surface item that fails `surfaceSupported` on the piece under it, in item order: the floor or
     /// surface item (not a rug, a ceiling light or something resting on it) whose footprint holds its center and whose
     /// top lies within `RuleConstants.settleReach` below or above its elevation, the nearest top first, the lower ID on
-    /// a tie. What rests on the item moves up or down with it. A ceiling light, an item that carries a locked rider and
-    /// an item with no such piece under it are left for clearing, which has no move for `surfaceSupported`.
+    /// a tie; for an item a person placed, also the built-in there (decision 1845). What rests on the item moves
+    /// up or down with it. A ceiling light, an item that carries a locked rider and an item with no such piece under it
+    /// are left for clearing, which has no move for `surfaceSupported`.
     ///
     /// The settled layout is judged as a clearing candidate is (`Judge`): kept only when it clears the item's failure,
     /// adds no hard failure, keeps the soft score at the floor, zeros no soft finding the input passed, makes no ignored
@@ -410,11 +411,13 @@ struct RepairSession {
         while true {
             // Nothing to settle costs no evaluation, so a repair of a layout whose surface items all rest on something
             // makes exactly the evaluations it made before the settle existed.
-            let supports = Resting.supports(of: current.items, tolerance: prepared.constants.restingTolerance)
+            let tolerance = prepared.constants.restingTolerance
+            let supports = Resting.supports(of: current.items, tolerance: tolerance)
             guard
                 current.items.contains(where: {
                     $0.mount == .surface && $0.kind != .ceilingLight && !$0.locked && supports[$0.id] == nil
                         && !attempted.contains($0.id)
+                        && Resting.builtIn(under: $0, in: prepared.room, tolerance: tolerance) == nil
                 })
             else { break }
             guard affords(1) else { return capRejection(nil) }
@@ -431,13 +434,19 @@ struct RepairSession {
                     continue
                 }
                 let riders = Set(carried[id] ?? [])
-                let tops = current.items.compactMap { piece -> (top: Double, id: String)? in
+                var tops = current.items.compactMap { piece -> (top: Double, id: String)? in
                     guard piece.id != id, !riders.contains(piece.id), piece.kind != .rug, piece.kind != .ceilingLight,
                         piece.mount == .floor || piece.mount == .surface,
                         piece.footprint.shape.contains(item.position)
                     else { return nil }
                     let top = piece.elevation + piece.size.height
                     return abs(top - item.elevation) <= reach + 1e-9 ? (top, piece.id) : nil
+                }
+                // What a person stood on a built-in follows its top when the room's answer changed it (decision 1845).
+                if item.placedBy == .user, let builtIn = Stacking.builtIn(at: item.position, in: prepared.room),
+                    abs(builtIn.top - item.elevation) <= reach + 1e-9
+                {
+                    tops.append((builtIn.top, builtIn.id))
                 }
                 guard
                     let best = tops.min(by: {

@@ -12,6 +12,7 @@ public enum PlanItemText {
     /// in a closet "In Walk-in, facing down". The ninths are of the plan as drawn, the top being the room's −z side.
     public static func places(of layout: Layout, in room: Room, tolerance: Double) -> [String: String] {
         let supports = Resting.supports(of: layout.items, tolerance: tolerance)
+            .merging(Resting.builtIns(under: layout.items, in: room, tolerance: tolerance)) { item, _ in item }
         let box = room.outlinePolygon.boundingBox
         return Dictionary(
             layout.items.map { item -> (String, String) in

@@ -681,7 +681,8 @@
             let model = try await openLivingRect()
             await model.beginAdding(.tableLamp)
             await model.placePending(at: Vec2(x: 2.0, z: 2.3))
-            #expect(model.notice?.message == "Click on a table, shelf or other piece to stand the table lamp on.")
+            #expect(
+                model.notice?.message == "Click on a table, shelf, counter or other piece to stand the table lamp on.")
             #expect(model.pendingMountedKind == .tableLamp)
             model.cancelAdding()
             #expect(model.pendingMountedKind == nil)

@@ -259,10 +259,14 @@
                             }
                             Button("Cancel", role: .cancel) {}
                         } message: {
-                            Text(
-                                BuiltInText.removeNote(
-                                    state.featureIDs.compactMap(room.placedFeature),
-                                    layoutCount: state.layouts?.count ?? 0))
+                            let note = BuiltInText.removeNote(
+                                state.featureIDs.compactMap(room.placedFeature),
+                                layoutCount: state.layouts?.count ?? 0)
+                            let strands = BuiltInText.strands(
+                                BuiltInChanges.standing(
+                                    on: state.featureIDs, in: room, layouts: state.layouts ?? []),
+                                count: state.featureIDs.count)
+                            Text([strands, note].compactMap(\.self).joined(separator: " "))
                         }
                 }
                 Spacer()

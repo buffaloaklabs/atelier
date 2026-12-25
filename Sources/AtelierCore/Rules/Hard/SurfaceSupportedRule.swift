@@ -12,7 +12,8 @@ import Foundation
 /// One finding per surface item, in layout order; `notApplicable` when the layout has none. `gapBelow` is the vertical
 /// gap between the item's bottom and the top of the piece it rests on, or, when it rests on nothing, of the nearest
 /// piece whose footprint overlaps its own; an item over nothing but the floor or a rug has no measurement. A rug is
-/// not a support: a lamp on a rug stands on the floor, where a surface item does not belong.
+/// not a support: a lamp on a rug stands on the floor, where a surface item does not belong. An item a person stood on a
+/// built-in passes too (`Resting.builtIns`, decisions 1843 and 1844), and the finding names the fixed feature.
 public struct SurfaceSupportedRule: DesignRule {
     public let id: RuleID = "surfaceSupported"
     public let name = "Resting on something"
@@ -29,6 +30,7 @@ public struct SurfaceSupportedRule: DesignRule {
         let surface = items.filter { $0.mount == .surface }
         guard !surface.isEmpty else { return [notApplicable("No surface item.")] }
         let supports = Resting.supports(of: items, tolerance: tolerance)
+        let builtIns = Resting.builtIns(under: items, in: context.room, tolerance: tolerance)
         return surface.map { item in
             if item.kind == .ceilingLight { return ceilingFinding(item, room: context.room, tolerance: tolerance) }
             let overlay = Overlay(.shape(item.footprint.shape), kind: .violation)
@@ -38,7 +40,12 @@ public struct SurfaceSupportedRule: DesignRule {
                     .pass, "\(item.name) rests on \(support.name).", itemIDs: [item.id],
                     measurements: [measurement(gap, tolerance: tolerance)])
             }
-            guard let nearest = Self.nearestUnder(item, in: items) else {
+            if let builtInID = builtIns[item.id], let builtIn = context.room.fixedFeature(builtInID) {
+                return finding(
+                    .pass, "\(item.name) rests on \(builtInID).", itemIDs: [item.id], featureIDs: [builtInID],
+                    measurements: [measurement(abs(builtIn.top - item.elevation), tolerance: tolerance)])
+            }
+            guard let nearest = Self.nearestUnder(item, in: items, room: context.room) else {
                 return finding(
                     .fail,
                     "\(item.name) has nothing under it but the floor\(Self.overRug(item, in: items) ? " and a rug" : ""); "
@@ -46,10 +53,10 @@ public struct SurfaceSupportedRule: DesignRule {
                     itemIDs: [item.id], overlays: [overlay])
             }
             let gap = nearest.gap
-            let place = nearest.item.elevation + nearest.item.size.height > item.elevation ? "below" : "above"
+            let place = nearest.top > item.elevation ? "below" : "above"
             return finding(
                 .fail,
-                "\(item.name) is \(feetAndInches(gap)) \(place) the top of \(nearest.item.name); it must rest within "
+                "\(item.name) is \(feetAndInches(gap)) \(place) the top of \(nearest.name); it must rest within "
                     + "\(feetAndInches(tolerance)) of the top of what is under it.",
                 itemIDs: [item.id], measurements: [measurement(gap, tolerance: tolerance)],
                 overlays: [overlay])
@@ -90,11 +97,17 @@ public struct SurfaceSupportedRule: DesignRule {
         }
     }
 
-    /// The piece under `item` whose top lies nearest its elevation, and that gap; the lower ID on a tie.
-    static func nearestUnder(_ item: PlacedItem, in items: [PlacedItem]) -> (item: PlacedItem, gap: Double)? {
-        piecesUnder(item, in: items)
-            .map { ($0, abs($0.elevation + $0.size.height - item.elevation)) }
-            .min { $0.1 < $1.1 - 1e-9 || (abs($0.1 - $1.1) <= 1e-9 && $0.0.id < $1.0.id) }
+    /// The piece under `item` whose top lies nearest its elevation, by name, with that top and gap; the lower ID on a tie.
+    /// For an item a person placed, a built-in under its center counts too, after the pieces (decision 1843).
+    static func nearestUnder(_ item: PlacedItem, in items: [PlacedItem], room: Room) -> (
+        id: String, name: String, top: Double, gap: Double
+    )? {
+        var under = piecesUnder(item, in: items).map { (id: $0.id, name: $0.name, top: $0.elevation + $0.size.height) }
+        if item.placedBy == .user, let builtIn = Stacking.builtIn(at: item.position, in: room) {
+            under.append((builtIn.id, builtIn.id, builtIn.top))
+        }
+        return under.map { (id: $0.id, name: $0.name, top: $0.top, gap: abs($0.top - item.elevation)) }
+            .min { $0.gap < $1.gap - 1e-9 || (abs($0.gap - $1.gap) <= 1e-9 && $0.id < $1.id) }
     }
 
     private static func overRug(_ item: PlacedItem, in items: [PlacedItem]) -> Bool {
