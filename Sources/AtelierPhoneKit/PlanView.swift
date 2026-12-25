@@ -79,8 +79,14 @@ public struct PlanView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .task(id: Request(open: open, size: geometry.size)) {
                 let (open, size) = (open, geometry.size)
-                let plan = await Task.detached { DrawnPlan(open, in: size) }.value
-                if !Task.isCancelled { drawn = plan }
+                // The view takes many sizes while a window is resized, and each builds the plan several times over.
+                let build = Task.detached { DrawnPlan(open, in: size) { Task.isCancelled } }
+                let plan = await withTaskCancellationHandler {
+                    await build.value
+                } onCancel: {
+                    build.cancel()
+                }
+                if !Task.isCancelled, let plan { drawn = plan }
             }
         }
         .task(id: Pictures(open: open, here: pictures)) {
@@ -121,7 +127,8 @@ struct DrawnPlan: Sendable {
     let scene: PlanScene
     let region: PlanScene.Rect?
 
-    init(_ open: OpenRoom, in size: CGSize) {
+    /// `shouldStop`, asked before each time the plan is built, abandons it (`nil`; decision 1633).
+    init?(_ open: OpenRoom, in size: CGSize, shouldStop: () -> Bool = { false }) {
         let outlines = PlanPieces.outlines(of: open.pieces)
         func scene(textScale: Double) -> PlanScene {
             var options = PlanOptions.canvas
@@ -132,6 +139,7 @@ struct DrawnPlan: Sendable {
         func region(of scene: PlanScene) -> PlanScene.Rect? {
             scene.contentBounds(leavingOut: PlanPainter.cornerStyles)?.expanded(by: 8)
         }
+        if shouldStop() { return nil }
         let plain = scene(textScale: 1)
         var scale = 0.0
         if let region = region(of: plain) {
@@ -141,9 +149,15 @@ struct DrawnPlan: Sendable {
                     viewWidth: size.width, viewHeight: size.height
                 ).scale
         }
-        let chosen = PlanTextScale.choose(from: PlanTextScale.candidates(viewportScale: scale)) {
-            scene(textScale: $0).unplacedLabels.count
-        }
+        var stopped = false
+        let chosen = PlanTextScale.choose(
+            from: PlanTextScale.candidates(viewportScale: scale),
+            shouldStop: {
+                stopped = shouldStop()
+                return stopped
+            },
+            unplaced: { scene(textScale: $0).unplacedLabels.count })
+        if stopped { return nil }
         let drawn = chosen.map(scene(textScale:)) ?? plain
         self.scene = drawn
         self.region = region(of: drawn)

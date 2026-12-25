@@ -173,6 +173,8 @@ public final class HeadsetModel {
     /// Forgets the paired Mac.
     public func unpair() async {
         await server.unpair()
+        // Nothing listens now, so nothing fails to.
+        networkLine = nil
         pairedMacName = nil
         isConnected = false
         statusLine = Self.unpairedLine
@@ -306,6 +308,14 @@ public final class HeadsetModel {
         guard transform != anchorTransform else { return }
         anchorTransform = transform
         placePaint()
+    }
+
+    /// The room's immersive space closed (decision 1626). The next one's origin is wherever the owner then stands, so no
+    /// place in the world outlasts it: an anchored room is lost until its anchor is found again, and one not anchored
+    /// yet is fitted from the start.
+    public func roomClosed() {
+        roomAnchorPlaced(nil, floorHeight: nil)
+        alignment.closed(hasAnchor: rememberedAnchorID != nil)
     }
 
     private func saveSettings() {

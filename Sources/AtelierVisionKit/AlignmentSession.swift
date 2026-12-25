@@ -234,6 +234,20 @@ public struct AlignmentSession: Sendable, Equatable {
         }
     }
 
+    /// The room's space closed, and the world's frame with it (decision 1626): the walls seen and any place on them are
+    /// forgotten. A room on its anchor is lost until the anchor is found, and any other starts its fit over.
+    public mutating func closed(hasAnchor: Bool) {
+        detectedWalls = []
+        cornerError = nil
+        fitVersion += 1
+        switch phase {
+        case .noRoom, .waitingForAnchor: return
+        case .anchored(let transform) where hasAnchor, .trackingLost(let transform) where hasAnchor:
+            phase = .trackingLost(transform)
+        default: phase = .fitting(nil)
+        }
+    }
+
     /// Pieces show once anchored, while confirming, and while a fit is confident; never while tracking is lost.
     public var showsPieces: Bool {
         switch phase {

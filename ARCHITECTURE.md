@@ -1194,12 +1194,15 @@ owner's device check is `docs/anchored-viewer.md`.
   complete scene (`last-scene.json`) at launch, its missing models as boxes, and steps `AlignmentSession` through the
   automatic fit, a choice of turns, or two corners pinched on the real room, then confirming with nudges and Accept,
   which puts a world anchor at the room and remembers it per room (`anchors.json`). A relaunch waits for that anchor
-  and puts the room's origin on it; a lost anchor hides the pieces until it is found. Fits run off the main actor,
+  and puts the room's origin on it; a lost anchor hides the pieces until it is found. Closing the room
+  forgets every place in the world, so an anchored room is lost until its anchor is found again (`roomClosed()`,
+  decision 1626). Fits run off the main actor,
   and one asked for before newer walls or another room is dropped; Align Again starts the fit over from any later
   step (decision 533). The app holds only views,
   ARKit (`RoomTracking`: world tracking, wall and floor planes, the reconstructed mesh a pinch lands on) and RealityKit
   (the floor outline, pieces at `ItemPose` with `ModelFit`, lit boxes with a darker front, each casting a grounding
-  shadow). `just vision-app` builds it; only the owner installs it, with `just install-vision-app`.
+  shadow). Loaded models are kept, one a file, while the room is open (`ModelLoads`, decision 1634), and a plane counts
+  as what ARKit last called it (`SeenPlanes`, decision 1635). `just vision-app` builds it; only the owner installs it, with `just install-vision-app`.
 - **Finishes** (decisions 840 to 848). Only proposals are painted: a wall whose `Layout.proposedSurfaces` finish has a
   color or an image, and a rug item whose piece has an image and no model (`ScenePaint`). The room's recorded finishes
   and the floor are never drawn. Each painted wall's plan line is slid onto the real wall the headset sees
@@ -1283,7 +1286,7 @@ headset measures never changes the design. The owner's check is steps 23 to 37 o
 
 - **`HouseSource`** is where houses and files come from. `CloudHouseSource` lists the iCloud folder with an `NSMetadataQuery` and downloads each file asked for whose copy is not current; `FolderHouseSource` is a plain folder, for tests and the simulator.
 - **`HouseIndex`** is the house's name and its rooms by floor, as `SidebarGroups` groups them, and **`OpenRoom`** one layout of one room with the pieces it names. Both are read through `House`, `ProjectStore` and `PieceCatalog`.
-- **`PhoneModel`** is the app's state: it fetches the house's JSON, opens the room's active layout or the one picked, reads again when a file changes, and exports the 3D scene while 3D shows.
+- **`PhoneModel`** is the app's state: it fetches the house's JSON, opens the room's active layout or the one picked, reads again when a file changes, and exports the 3D scene while 3D shows. A layout picked that has not arrived is said over the view and opens when it does (decision 1627), and a file the house names that is not on the device is still arriving (decision 1631).
 - **`PlanView`** draws the plan with the studio's `PlanCanvas`, at a text scale chosen for the view (`PlanTextScale`), and `PlanZoom` is its zoom and pan.
 - **`RoomScene`** is the room exported with `USDExporter`, without a ceiling, to a temporary folder; `OrbitCamera` is the camera the fingers move. The app draws the scene with RealityKit, without the walls between the camera and the room (decision 1470). `RoomCamera` frames the room again when the view changes size, until fingers move the camera (decision 1512). While a piece's model has not arrived, a line at the bottom says that some furniture is shown as boxes (`RoomScene.awaitsModels`, decision 1514).
 - **VoiceOver** reads the plan and the 3D view as one element each: the room's name, then its size and how many pieces stand in it (`OpenRoom.spokenSummary`, decision 1513).
