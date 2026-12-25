@@ -180,7 +180,8 @@ public enum USDExporter {
             return key.wrap.materialName(ordinal)
         }
         func missing(_ subject: String, _ image: SurfaceImage) {
-            notes.append("\(subject): its image \(image.fileName) is not on this Mac, so it is drawn in its color.")
+            notes.append(
+                "\(subject): its image \(image.fileName) is not on \(ThisDevice.name), so it is drawn in its color.")
         }
         var floorImage: (material: String, coordinates: (Vec2) -> Vec2)?
         if let finish = surfaces.floor, let image = finish.image {

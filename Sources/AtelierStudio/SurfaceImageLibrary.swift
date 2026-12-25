@@ -99,7 +99,7 @@ public enum SurfaceImageProblem: Error, Sendable, Equatable, CustomStringConvert
 
     public var description: String {
         switch self {
-        case .missing(let fileName): "The image \(fileName) is not on this Mac yet."
+        case .missing(let fileName): "The image \(fileName) is not on \(ThisDevice.name) yet."
         case .notAFile(let fileName): "The image \(fileName) is not a regular file in the house's images folder."
         case .notAnImage(let fileName): "The image \(fileName) can't be read as an image."
         }
