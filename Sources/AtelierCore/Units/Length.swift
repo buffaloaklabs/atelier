@@ -38,8 +38,8 @@ public enum Length {
 
     /// Parses a length typed by a person and returns meters, or `nil` when the text is not a length.
     ///
-    /// Accepts feet and inches (`8'`, `8' 6"`, `8ft 6in`, `102"`, `8′ 6½″`) and a single metric value (`2.5m`,
-    /// `250 cm`, `1200mm`). Every number needs a unit.
+    /// Accepts feet and inches (`8'`, `8' 6"`, `8ft 6in`, `102"`, `8′ 6½″`, `6¼ inches`,
+    /// `8 ¾″`) and a single metric value (`2.5m`, `250 cm`, `1200mm`). Every number needs a unit.
     public static func parse(_ text: String) -> Double? {
         var scanner = Substring(text)
         var feet: Double?
@@ -51,7 +51,7 @@ public enum Length {
             if scanner.isEmpty { break }
             guard let value = scanNumber(&scanner) else { return nil }
             scanner = scanner.drop { $0.isWhitespace }
-            let unitText = scanner.prefix { !$0.isNumber && !$0.isWhitespace && $0 != "½" && $0 != "." }
+            let unitText = scanner.prefix { !$0.isNumber && !$0.isWhitespace && fractions[$0] == nil && $0 != "." }
             scanner = scanner.dropFirst(unitText.count)
             guard let unit = Unit(unitText.lowercased()) else { return nil }
             switch unit {
@@ -89,7 +89,13 @@ public enum Length {
         }
     }
 
-    /// Reads an unsigned decimal number, optionally followed by `½`, or a lone `½`.
+    /// The fractions written as one character, those `LengthWords` counts as a stated length (decision 1681).
+    private static let fractions: [Character: Double] = [
+        "½": 0.5, "¼": 0.25, "¾": 0.75, "⅓": 1.0 / 3, "⅔": 2.0 / 3, "⅛": 0.125, "⅜": 0.375, "⅝": 0.625, "⅞": 0.875,
+    ]
+
+    /// Reads an unsigned decimal number, optionally followed by one of `fractions`, or a lone fraction. A space may stand
+    /// between a whole number and its fraction.
     private static func scanNumber(_ scanner: inout Substring) -> Double? {
         let digits = scanner.prefix { $0.isASCII && ($0.isNumber || $0 == ".") }
         scanner = scanner.dropFirst(digits.count)
@@ -98,9 +104,10 @@ public enum Length {
             guard let parsed = Double(digits) else { return nil }
             value = parsed
         }
-        if scanner.first == "½" {
-            scanner = scanner.dropFirst()
-            value = (value ?? 0) + 0.5
+        let rest = digits.contains(".") ? scanner : scanner.drop { $0.isWhitespace }
+        if let fraction = rest.first.flatMap({ fractions[$0] }) {
+            scanner = rest.dropFirst()
+            value = (value ?? 0) + fraction
         }
         return value
     }
