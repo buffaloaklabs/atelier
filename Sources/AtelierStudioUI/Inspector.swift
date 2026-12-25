@@ -5,10 +5,10 @@
     import SwiftUI
 
     /// The right-hand panel (decision 414), on the palette's inspector color: the score card with its ring, counts and,
-    /// when invalid, the first hard failure in words with Repair; the style and the room in one card; the notice; the
-    /// findings as cards, changed first after an edit, the passing ones folded and the ignored ones in a group of their
-    /// own (decision 1413); the style fit (decision 286); the
-    /// selected item; the layout's history, collapsed (decision 1527); and Add Item.
+    /// when invalid, the first hard failure in words with Repair; the notice; the selected item or items (decision 1740);
+    /// the style and the room in one card; the findings as cards, changed first after an edit, the passing ones folded
+    /// and the ignored ones in a group of their own (decision 1413); the style fit (decision 286); the layout's history,
+    /// collapsed (decision 1527); and Add Item.
     struct Inspector: View {
         @Bindable var model: StudioModel
         @State private var showsPassing = false
@@ -25,6 +25,26 @@
                                 // The proposal beside the layout (decision 1214).
                                 if let proposal = model.shownProposal {
                                     ProposalSection(model: model, proposal: proposal)
+                                }
+                                if let notice = model.notice {
+                                    NoticeView(notice: notice, model: model)
+                                }
+                                // Above the style and the room, whose rows would push it out of sight (decision 1740).
+                                if let id = model.selectedItemID, let item = model.displayedLayout?.item(id) {
+                                    SelectedItemView(model: model, item: item)
+                                        .id(Self.selectedSectionID)
+                                        .onAppear {
+                                            // `--show-selected`: the section in view for a screenshot (decision 1398).
+                                            if model.inspectorShowsSelection {
+                                                proxy.scrollTo(Self.selectedSectionID, anchor: .bottom)
+                                            }
+                                        }
+                                } else if let layout = model.displayedLayout,
+                                    case let ids = model.selection.itemIDs.filter({ layout.item($0) != nil }),
+                                    ids.count > 1
+                                {
+                                    // The count shown is the count checked: the selected items the layout holds.
+                                    SelectionSummaryView(model: model, layout: layout, ids: ids)
                                 }
                                 Card(padding: 0) {
                                     VStack(spacing: 0) {
@@ -44,28 +64,9 @@
                                         RoomSection(model: model)
                                     }
                                 }
-                                if let notice = model.notice {
-                                    NoticeView(notice: notice, model: model)
-                                }
                                 findings(report)
                                     .id(InspectorSection.findings)
                                 StyleFitSection(model: model)
-                                if let id = model.selectedItemID, let item = model.displayedLayout?.item(id) {
-                                    SelectedItemView(model: model, item: item)
-                                        .id(Self.selectedSectionID)
-                                        .onAppear {
-                                            // `--show-selected`: the section in view for a screenshot (decision 1398).
-                                            if model.inspectorShowsSelection {
-                                                proxy.scrollTo(Self.selectedSectionID, anchor: .bottom)
-                                            }
-                                        }
-                                } else if let layout = model.displayedLayout,
-                                    case let ids = model.selection.itemIDs.filter({ layout.item($0) != nil }),
-                                    ids.count > 1
-                                {
-                                    // The count shown is the count checked: the selected items the layout holds.
-                                    SelectionSummaryView(model: model, layout: layout, ids: ids)
-                                }
                                 HistorySection(model: model)
                                     .id(InspectorSection.history)
                             }
