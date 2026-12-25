@@ -513,7 +513,7 @@
                         .font(.caption)
                         .fixedSize(horizontal: false, vertical: true)
                     if notice.offersReload {
-                        Button("Open Again") { model.reloadActiveVariant() }
+                        Button("Open Again") { model.openAgain(notice) }
                             .controlSize(.small)
                     }
                     if let file = notice.revealedFile {

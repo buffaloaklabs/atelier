@@ -61,12 +61,18 @@
         struct Notice: Equatable, Sendable {
             var message: String
             var offersReload: Bool
+            /// The layout Open Again reads when `offersReload`: the one whose edit failed, which an undo of a room-type
+            /// step may have left for the layout that made the step (decision 1537); `nil` for the one shown.
+            var reloads: CommitTarget?
             /// A file the notice offers to show in Finder: an export's (decision 402).
             var revealedFile: URL?
 
-            init(message: String, offersReload: Bool = false, revealedFile: URL? = nil) {
+            init(
+                message: String, offersReload: Bool = false, reloads: CommitTarget? = nil, revealedFile: URL? = nil
+            ) {
                 self.message = message
                 self.offersReload = offersReload
+                self.reloads = reloads
                 self.revealedFile = revealedFile
             }
         }
@@ -344,8 +350,14 @@
         private(set) var commits: Task<Void, Never>?
         /// The commits queued and not yet landed.
         @ObservationIgnored private(set) var queuedCommitCount = 0
-        /// The undos and redos queued whose room-type plan waits for their turn (decision 330).
-        @ObservationIgnored private var unplannedSteps = 0
+        /// The last undo or redo queued behind other commits, planned when its turn comes (decision 330).
+        @ObservationIgnored private var lastStepPress: StepPress?
+        /// How many edits wait their turn for each layout, by key: a room-type undo ahead of them keeps the view where
+        /// they land (decision 1537).
+        @ObservationIgnored private var waitingEdits: [String: Int] = [:]
+        /// The notice of a room-type undo that kept the view for edits waiting behind it, and how many of those edits
+        /// have still to land: an edit applied clears the notice shown, but not this one (decision 1537).
+        @ObservationIgnored private var heldNotice: HeldNotice?
         /// The drag in progress.
         @ObservationIgnored var drag: DragState?
         /// The layout `dragScene` was built from.
@@ -1305,6 +1317,17 @@
             showsSidebar.toggle()
         }
 
+        /// The notice's Open Again: reads again the layout whose edit failed, showing it first when an undo had left it
+        /// for the layout that made a room-type step (decision 1537). Nothing when it can't be shown.
+        func openAgain(_ notice: Notice) {
+            if let target = notice.reloads, target != activeTarget {
+                guard target.room == selectedRoom else { return }
+                selectVariant(target.variant)
+                guard activeTarget == target else { return }
+            }
+            reloadActiveVariant()
+        }
+
         /// Rereads the active variant from disk, dropping its own undo steps (after a `changedOnDisk` notice); the
         /// room's room-type steps come back from another open session of the room (decision 291).
         func reloadActiveVariant() {
@@ -1935,8 +1958,9 @@
 
         /// Queues an undo or a redo. With nothing queued, the sessions show what it will undo, so it is planned now:
         /// the layout that made a room-type step is shown at once. With commits queued, it is planned when its turn
-        /// comes, on the sessions as they then are; and when an undo or redo queued before it is still to be planned,
-        /// it also takes as its layout the one shown at its turn, which that one may have changed.
+        /// comes, on the sessions as they then are. A press made in the layout an earlier press was made in, while that
+        /// one still waits, follows it: to the layout it showed, else to the one it undid in (decision 1537). A layout
+        /// chosen between two presses is the later one's own.
         private func requestStep(undo: Bool) -> Task<Void, Never> {
             // The piece picker's cells describe the layouts it opened over, so no step is taken under it
             // (decision 316).
@@ -1948,13 +1972,17 @@
                 let plan = planRoomStep(undo: undo, at: target)
                 resolve = { (target, plan) }
             } else {
-                unplannedSteps += 1
-                let pressed = unplannedSteps > 1 ? nil : activeTarget
+                guard let pressed = activeTarget else { return Task {} }
+                let press = StepPress(pressed: pressed)
+                let earlier = lastStepPress.flatMap { $0.next == nil && $0.pressed == pressed ? $0 : nil }
+                lastStepPress = press
                 resolve = { [weak self] in
                     guard let self else { return nil }
-                    self.unplannedSteps -= 1
-                    guard let target = pressed ?? self.activeTarget else { return nil }
-                    return (target, self.planRoomStep(undo: undo, at: target))
+                    let target = earlier?.next ?? pressed
+                    let plan = self.planRoomStep(undo: undo, at: target)
+                    press.next = target
+                    if let plan, plan.reveals { press.next = CommitTarget(room: target.room, variant: plan.origin) }
+                    return (target, plan)
                 }
             }
             let task = enqueueCommit(
@@ -1964,6 +1992,32 @@
                 return nil
             }
             return Task { _ = await task.value }
+        }
+
+        /// An undo or redo waiting its turn: the layout it was asked for in, and once planned, the layout a press
+        /// that follows it acts on.
+        @MainActor
+        private final class StepPress {
+            let pressed: CommitTarget
+            var next: CommitTarget?
+
+            init(pressed: CommitTarget) {
+                self.pressed = pressed
+            }
+        }
+
+        private struct HeldNotice {
+            var notice: Notice
+            var key: String
+            var edits: Int
+        }
+
+        /// The held notice when the edit landing now is one it is held for, counted off.
+        private func takeHeldNotice(for key: String) -> Notice? {
+            guard var held = heldNotice, held.key == key else { return nil }
+            held.edits -= 1
+            heldNotice = held.edits > 0 ? held : nil
+            return held.notice
         }
 
         /// What an undo or redo of a room-type step made in another layout does to the view (decision 330).
@@ -1977,7 +2031,8 @@
 
         /// Plans an undo or redo of `target`: when the step it will take is a room-type step made in another open
         /// layout of the room, shows that layout, unless the view is busy (a drag, a repair or an improvement under
-        /// way or proposed, Compare All or the style gallery), where it stays and a notice names the layout instead.
+        /// way or proposed, Compare All or the style gallery) or an edit of `target` waits behind this step, which
+        /// would then land off screen (decision 1537); there it stays, and a notice names the layout instead.
         /// `nil` for a layout step, a step made in `target`, or one whose layout is not open.
         private func planRoomStep(undo: Bool, at target: CommitTarget) -> RoomStepPlan? {
             guard let session = sessions[StudioModel.key(target.room, target.variant)],
@@ -1989,9 +2044,15 @@
             let busy =
                 mode != .edit || showsStyleGallery || isDragging || isRepairing || repairProposal != nil
                 || isImproving || improvementProposal != nil || piecePicker != nil
+                || hasWaitingEdit(StudioModel.key(target.room, target.variant))
             let reveals = shown && !busy
             if reveals { selectVariant(origin) }
             return RoomStepPlan(step: step, origin: origin, reveals: reveals)
+        }
+
+        /// Whether an edit of the layout waits its turn, or a drag released there has not landed yet.
+        private func hasWaitingEdit(_ key: String) -> Bool {
+            waitingEdits[key] != nil || pendingReleases.contains { $0.key == key }
         }
 
         /// The notice of an undo or redo of a room-type step made in the layout `origin`, which was not shown.
@@ -2175,20 +2236,30 @@
         ) async -> EditOutcome? {
             // The variant active when the edit was asked for, whatever is selected by the time it runs.
             guard let target = target ?? activeTarget else { return nil }
-            return await enqueueCommit(resolving: { (target, nil) }, source: source, work).value
+            return await enqueueCommit(
+                resolving: { (target, nil) }, editing: StudioModel.key(target.room, target.variant), source: source,
+                work
+            ).value
         }
 
         /// Queues `work` behind every commit queued before it and returns its task. `resolve`, called when its turn
         /// comes, names the room and variant to commit to and any plan for a room-type step (decision 330); `nil`
         /// commits nothing. `showsDroppedStep` shows a dropped room-type step's notice, for an undo or a redo.
         private func enqueueCommit(
-            resolving resolve: @escaping @MainActor () -> (CommitTarget, RoomStepPlan?)?, source: CommitSource,
-            showsDroppedStep: Bool = false, _ work: @escaping Work
+            resolving resolve: @escaping @MainActor () -> (CommitTarget, RoomStepPlan?)?, editing edited: String? = nil,
+            source: CommitSource, showsDroppedStep: Bool = false, _ work: @escaping Work
         ) -> Task<EditOutcome?, Never> {
             let previous = commits
             queuedCommitCount += 1
+            if let edited { waitingEdits[edited, default: 0] += 1 }
             let task = Task<EditOutcome?, Never> { [weak self] in
                 await previous?.value
+                var held: Notice?
+                if let self, let edited {
+                    held = self.takeHeldNotice(for: edited)
+                    let left = self.waitingEdits[edited, default: 1] - 1
+                    self.waitingEdits[edited] = left > 0 ? left : nil
+                }
                 defer { self?.queuedCommitCount -= 1 }
                 // Nothing is written while the house is moved, so no edit is left behind in its old folder
                 // (decision 755). A playbook read again writes nothing, so it is let through.
@@ -2239,7 +2310,7 @@
                 let originShown =
                     plan?.reveals == true && self.selectedRoom == selectedRoom && self.activeVariant == plan?.origin
                 if committerShown || originShown {
-                    self.finish(result, before: session, after: updated)
+                    self.finish(result, before: session, after: updated, target: target, keeping: held)
                     if showsDroppedStep, let message = updated.droppedStepNotice {
                         self.notice = Notice(message: message)
                     }
@@ -2255,7 +2326,9 @@
                     if !plan.reveals, committerShown,
                         let message = StudioModel.roomStepNotice(event, origin: plan.origin)
                     {
-                        self.notice = Notice(message: message)
+                        let shown = Notice(message: message)
+                        self.notice = shown
+                        self.heldNotice = self.waitingEdits[key].map { HeldNotice(notice: shown, key: key, edits: $0) }
                     }
                 }
                 // An improvement proposed for, or searching from, the layout this commit changed no longer applies to it.
@@ -2371,8 +2444,10 @@
             return part
         }
 
-        private func finish(
-            _ result: Result<EditOutcome?, EditSessionError>, before: EditSession, after: EditSession
+        /// Says what a commit to `target` did. `held` is a notice an applied edit leaves up (decision 1537).
+        func finish(
+            _ result: Result<EditOutcome?, EditSessionError>, before: EditSession, after: EditSession,
+            target: CommitTarget, keeping held: Notice? = nil
         ) {
             // Products' plan is built again after every edit, undo and redo that changed the layout; a refused one, or
             // a room type, which no check reads, builds nothing (decision 1231).
@@ -2385,7 +2460,7 @@
                 notice = Notice(message: "The edit was not applied: the layout would not be valid (\(problems)).")
             case .success(.applied(let delta)):
                 lastDelta = delta
-                notice = nil
+                if held == nil || notice != held { notice = nil }
             case .success(nil):
                 // An undo or a redo: what changed, when anything did. A proposal of finishes changes no score, so a
                 // change of it alone, with the provenance every commit stamps, leaves the last change shown (decision
@@ -2403,7 +2478,7 @@
             case .failure(let error):
                 switch error {
                 case .changedOnDisk, .unconfirmedSave:
-                    notice = Notice(message: error.description, offersReload: true)
+                    notice = Notice(message: error.description, offersReload: true, reloads: target)
                 case .store:
                     notice = Notice(message: error.description)
                 }
