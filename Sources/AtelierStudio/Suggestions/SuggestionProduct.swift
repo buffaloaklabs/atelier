@@ -185,11 +185,12 @@ public struct SuggestionProduct: Codable, Sendable, Equatable, Identifiable {
     /// variant, the prices seen on pages no entry left has, and its source's evidence when the source has no other
     /// entry. When the first goes, the product shows the next entry's name, size, page and affiliate address, from its
     /// variant, and no photo: `photoURL` is the first record's own, and the record that becomes first sets its own when
-    /// it is next indexed (decision 1018). The maker, category, kind and identifiers are kept once for the product and
-    /// not per entry, so they stay until then, as every field does for a product indexed before variants were kept.
+    /// it is next indexed (decision 1018). A variant stays while its entry does; `drop` is never asked about a variant's
+    /// own entry, which has no `expiresAt`. A variant whose entry went earlier goes too, whatever `drop`
+    /// names. The maker, category, kind and identifiers are kept once for the product and not per entry, so they stay
+    /// until then, as every field does for a product indexed before variants were kept.
     public mutating func removeSources(where drop: (ProductSourceRef) -> Bool) {
         let gone = sources.filter(drop)
-        guard !gone.isEmpty else { return }
         let first = sources.first
         sources.removeAll(where: drop)
         let lostFirst = sources.first != first
@@ -198,14 +199,15 @@ public struct SuggestionProduct: Codable, Sendable, Equatable, Identifiable {
             evidence = evidence.filter { !$0.key.hasPrefix("\(source).") }
         }
         guard let known = variants else { return }
-        let left = known.filter { !drop($0.entry) }
+        let left = known.filter { sources.contains($0.entry) }
+        guard lostFirst || left.count < known.count else { return }
         if lostFirst, let next = left.first(where: { $0.entry == sources.first }) {
             name = next.name
             size = next.size
             pageURL = next.pageURL
             affiliateURL = next.affiliateURL
         }
-        var stalePages = Set(known.filter { drop($0.entry) }.map(\.pageURL))
+        var stalePages = Set(known.filter { !sources.contains($0.entry) }.map(\.pageURL))
         stalePages.subtract(left.map(\.pageURL))
         stalePages.remove(pageURL)
         prices.removeAll { stalePages.contains($0.pageURL) }

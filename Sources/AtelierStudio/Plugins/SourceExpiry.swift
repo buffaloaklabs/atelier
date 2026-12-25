@@ -59,7 +59,7 @@ public enum SuggestionSources {
             let standings = product.sources.map(standing)
             let wanted: Standing = standings.contains(.current) ? .current : .expired
             guard standings.contains(wanted) else { return nil }
-            guard standings.contains(where: { $0 != wanted }) else { return product }
+            // Asked even when every entry stays: an index an earlier version purged may hold sizes with no entry.
             var product = product
             product.removeSources { standing($0) != wanted }
             return product

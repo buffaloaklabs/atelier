@@ -111,10 +111,12 @@ struct SuggestionSizeVariantTests {
 
     // MARK: Entries a list may not show (decision 1586)
 
-    /// One rug listed by two sources: 5' x 8' by `example-furniture`, 6' x 9' by `other`, whose entry expires at `otherExpiresAt`.
-    static func sharedRug(_ other: String, otherExpiresAt: Date?) -> [SuggestionProduct] {
+    /// One rug listed by two sources: 5' x 8' by `first`, 6' x 9' by `other`, whose entry expires at `otherExpiresAt`.
+    static func sharedRug(
+        _ other: String, otherExpiresAt: Date?, first firstSource: String = "example-furniture"
+    ) -> [SuggestionProduct] {
         var small = lines[0]
-        small.source = "example-furniture"
+        small.source = firstSource
         var big = lines[1]
         big.source = other
         let first = SuggestionNormalizer.normalize([small], source: small.source, into: [], seenAt: seen)
@@ -165,7 +167,47 @@ struct SuggestionSizeVariantTests {
         ] {
             #expect(shown.first?.sources.map(\.source) == ["example-furniture"])
             #expect(shown.first?.usdPrice?.amount == 300)
+            // The expired size itself is gone, with its price, though a variant's own entry holds no `expiresAt`.
+            #expect(shown.first?.variants == nil && shown.first?.sizeVariants.isEmpty == true)
+            #expect(shown.first?.prices.map(\.price.amount) == [300])
+            #expect(Self.bigRugCandidate(shown)?.product.pageURL.hasSuffix("size=R-6-9") != true)
         }
+    }
+
+    /// With expired products asked for, a hidden first entry gives way to the expired one, which the row then shows.
+    @Test func anExpiredEntryIsShownInPlaceOfAHiddenFirstOne() throws {
+        let registry = try Self.hiddenRegistry()
+        let now = Self.seen.addingTimeInterval(86_400)
+        let products = Self.sharedRug("example-credit", otherExpiresAt: Self.seen, first: "example-hidden")
+        #expect(SuggestionSources.showable(products, registry: registry, now: now).isEmpty)
+        let shown = try #require(
+            SuggestionSources.showable(products, registry: registry, now: now, includeExpired: true).first)
+        #expect(shown.sources.map(\.source) == ["example-credit"])
+        #expect(shown.name == Self.lines[1].name && shown.pageURL == Self.lines[1].pageURL)
+        #expect(abs((shown.size?.width ?? 0) - feet(9)) < 1e-6)
+        #expect(shown.prices.map(\.price.amount) == [420])
+        #expect(shown.shownEntry?.source == "example-credit" && shown.variants == nil)
+        #expect(SuggestionAttribution.isExpired(shown, now: now, registry: registry))
+    }
+
+    @Test func aPurgeTakesTheExpiredEntrysSize() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        try store.write(products: Self.sharedRug("example-credit", otherExpiresAt: Self.seen))
+        let summary = try store.purgeExpired(now: Self.seen.addingTimeInterval(86_400), graceDays: { _ in 0 })
+        #expect(summary.sourceEntriesDropped == 1 && summary.productsDropped == 0)
+        let left = try #require(try store.products().first)
+        #expect(left.variants == nil && left.prices.map(\.price.amount) == [300])
+        #expect(left.name == Self.lines[0].name && left.pageURL == Self.lines[0].pageURL)
+    }
+
+    /// An index an earlier version purged holds the size of an entry that is gone; no list offers it.
+    @Test func aSizeWithNoEntryIsNeverSuggested() throws {
+        var products = Self.sharedRug("example-credit", otherExpiresAt: nil)
+        products[0].sources.removeLast()
+        #expect(products[0].variants?.count == 2)
+        let shown = SuggestionSources.showable(products, registry: try Self.hiddenRegistry(), now: Self.seen)
+        #expect(shown.count == 1 && shown.first?.variants == nil)
+        #expect(shown.first?.prices.map(\.price.amount) == [300])
     }
 
     @Test func theChosenSizesSourceIsCredited() throws {
