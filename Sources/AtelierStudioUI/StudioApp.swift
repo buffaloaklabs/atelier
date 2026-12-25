@@ -929,6 +929,18 @@
                     await model.askAtLaunch(options.asks, keeping: options.keepProposal)
                 }
             }
+            // The history of every edit above (decision 1528).
+            if options.showHistory {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    model.showsHistory = true
+                    await model.waitForHistory()
+                    // Once the inspector has drawn the steps.
+                    try? await Task.sleep(for: .milliseconds(500))
+                    model.inspectorScrollTarget = .history
+                }
+            }
             if options.compareAll {
                 let rule = options.rule.map(RuleID.init(rawValue:))
                 let previous = pendingEdit

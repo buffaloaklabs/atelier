@@ -82,6 +82,9 @@
                     if roomFilesChanged(slug) { updated = true }
                 case .variant(let slug, let variant):
                     if variantChanged(slug, variant) { updated = true }
+                case .history(let slug):
+                    // iCloud may bring the lines after the layout they are of (decision 1527).
+                    if slug == selectedRoom { refreshHistory() }
                 }
             }
             if updated { showUpdatedNotice(afterRefusal: refused) }

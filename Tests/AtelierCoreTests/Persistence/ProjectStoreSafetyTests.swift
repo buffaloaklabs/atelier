@@ -125,6 +125,45 @@ struct ProjectStoreSafetyTests {
         }
     }
 
+    /// Showing the history survives what `readHistory()` refuses (decision 1525).
+    @Test func visitingTheHistoryHandsOverBadLinesAndStopsWhenAsked() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        let date = Date(timeIntervalSince1970: 1_790_000_000)
+        let entries = ["a", "b"].map {
+            HistoryEntry(timestamp: date, variant: "main", operation: .unlock(itemID: $0), actor: .user)
+        }
+        try store.append(entries)
+        let url = package.appendingPathComponent("history.jsonl")
+        let text = try String(contentsOf: url, encoding: .utf8)
+        let newer = "{\"schemaVersion\":\(HistoryEntry.currentSchemaVersion + 1)}\n"
+        try Data((text + "not json\n\n" + newer + "{\"schemaVersion\":1").utf8).write(to: url)
+
+        var numbers: [Int] = []
+        var lines: [HistoryLine] = []
+        try store.visitHistoryFromNewest {
+            numbers.append($0)
+            lines.append($1)
+            return true
+        }
+        // The fragment and the empty line are skipped, and the numbers are the file's.
+        #expect(numbers == [5, 3, 2, 1])
+        #expect(lines == [.newer, .unreadable, .entry(entries[1]), .entry(entries[0])])
+
+        var visited = 0
+        try store.visitHistoryFromNewest { _, _ in
+            visited += 1
+            return visited < 2
+        }
+        #expect(visited == 2)
+
+        try FileManager.default.removeItem(at: url)
+        #expect(throws: ProjectStoreError.missingFile(file: "history.jsonl", project: package.path)) {
+            try store.visitHistoryFromNewest { _, _ in true }
+        }
+    }
+
     @Test func roomAndLayoutComeBackValidatedAndSaveChecksTheRoom() throws {
         let (directory, package) = try scratch()
         defer { try? FileManager.default.removeItem(at: directory) }
