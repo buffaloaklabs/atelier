@@ -170,6 +170,9 @@
         }
 
         /// A card's stage in words: "Asking <model> · 0:42", "Placing with the solver", "Saved · INVALID", ….
+        static let showReview = "Show Review"
+        static let showReviewHelp = "What the critic said of each layout, what it changed and why it chose"
+
         static func stage(_ stage: DesignRunState.Stage, model: String, now: Date) -> String {
             switch stage {
             case .queued: "Waiting"

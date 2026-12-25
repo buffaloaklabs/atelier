@@ -12,6 +12,7 @@
         var body: some View {
             VStack(spacing: 0) {
                 CompareBar(model: model)
+                CompareRunBar(model: model)
                 if model.comparison != nil {
                     VSplitView {
                         PinnedPlans(model: model)
@@ -58,6 +59,74 @@
                 .background(.bar)
                 Divider()
             }
+        }
+    }
+
+    /// The room's designer or critique run, whose cards stand in a strip Compare All does not show (decision 1648): its
+    /// stage with Stop, then a critique's review and a button that takes the line away.
+    private struct CompareRunBar: View {
+        let model: StudioModel
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            if let run = model.compareRun {
+                VStack(spacing: 0) {
+                    HStack(spacing: 8) {
+                        if !run.isFinished { ProgressView().controlSize(.small) }
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            Text(CompareText.run(run, now: context.date))
+                                .font(.callout)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .help(CompareText.run(run, now: context.date))
+                        }
+                        Spacer(minLength: 0)
+                        if !run.isFinished {
+                            Button("Stop") { model.stopRun() }
+                                .help("Stop the run: the calls under way end, and no other starts")
+                        }
+                        if run.hasReview {
+                            Button(DesignerText.showReview) { model.showCritiqueResult() }
+                                .disabled(!model.canShowCritiqueResult)
+                                .help(DesignerText.showReviewHelp)
+                        }
+                        if run.isFinished {
+                            Button("Close", systemImage: "xmark.circle.fill") { model.dismissRun() }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.plain)
+                                .foregroundStyle(colors.secondaryText)
+                                .help("Put the critique away")
+                        }
+                    }
+                    .controlSize(.small)
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
+                    Divider()
+                }
+            }
+        }
+    }
+
+    /// Compare All's words.
+    enum CompareText {
+        /// "Critic · call 2 of at most 7", or for a designer run "Designer · 1 of 4 styles done".
+        static func run(_ run: DesignRunState, now: Date) -> String {
+            switch run.kind {
+            case .critique:
+                let words = run.cards.first.map { DesignerText.stage($0.stage, model: run.modelName, now: now) } ?? ""
+                return words.hasPrefix("Critic") ? words : "Critic · \(words)"
+            case .design:
+                let done = run.cards.filter(\.stage.isEnded).count
+                return "Designer · \(done) of \(run.cards.count) style\(run.cards.count == 1 ? "" : "s") done"
+            }
+        }
+
+        /// A column's header as VoiceOver reads it: "good, pinned, score 0.91".
+        static func columnLabel(_ column: ComparisonTable.Column, isPinned: Bool) -> String {
+            [
+                column.id, isPinned ? "pinned" : "not pinned", column.isValid ? nil : "invalid",
+                "score \(InspectorText.score(column.plainScore))",
+            ].compactMap { $0 }.joined(separator: ", ")
         }
     }
 

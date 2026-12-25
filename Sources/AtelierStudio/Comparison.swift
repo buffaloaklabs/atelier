@@ -88,6 +88,22 @@ public struct ComparisonTable: Sendable {
         return sorted
     }
 
+    /// The table with `other`'s columns after its own, `other` holding the same rules; a column already here is left as
+    /// it is.
+    public func adding(_ other: ComparisonTable) -> ComparisonTable {
+        let new = other.columns.indices.filter { index in
+            !columns.contains { $0.id == other.columns[index].id }
+        }
+        var table = self
+        table.columns += new.map { other.columns[$0] }
+        for index in table.rows.indices {
+            guard let row = other.rows.first(where: { $0.id == table.rows[index].id }) else { continue }
+            table.rows[index].cells += new.map { row.cells[$0] }
+            table.rows[index].spread = Comparison.spread(of: table.rows[index].cells)
+        }
+        return table
+    }
+
     /// `report` of `column` keeping only `rule`'s findings and summary (validity and scores as in the full report),
     /// for drawing one rule's overlays on every pinned plan; nil when no column has that ID.
     public func report(column: String, onlyRule rule: RuleID) -> RuleReport? {
@@ -150,7 +166,7 @@ public enum Comparison {
     }
 
     /// 1 when the cells' statuses differ, else the highest score less the lowest among the cells with one.
-    private static func spread(of cells: [ComparisonTable.Cell]) -> Double {
+    static func spread(of cells: [ComparisonTable.Cell]) -> Double {
         guard let first = cells.first else { return 0 }
         if cells.contains(where: { $0.status != first.status }) { return 1 }
         let scores = cells.compactMap(\.score)

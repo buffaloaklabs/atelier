@@ -275,7 +275,8 @@
         }
     }
 
-    /// The Designer menu: Designer… (⌥⌘D), Critique Layouts… (⌥⌘C), Stop Run (⌘.) and Model Calls… (decision 376).
+    /// The Designer menu: Designer… (⌥⌘D), Critique Layouts… (⌥⌘C), Stop Run (⌘.), Show Last Critique (decision 1645)
+    /// and Model Calls… (decision 376).
     struct DesignerMenu: View {
         @Bindable var model: StudioModel
 
@@ -293,7 +294,9 @@
             Button("Stop Run") { model.stopRun() }
                 .keyboardShortcut(".", modifiers: .command)
                 .disabled(model.designRun.map { $0.isFinished } ?? true)
-            Divider()
+            // The card's Show Review, while the run is held (decision 1645).
+            Button("Show Last Critique") { model.showCritiqueResult() }
+                .disabled(!model.canShowCritiqueResult)
             Button("Model Calls…") { model.showsModelCalls = true }
                 .disabled(!model.canShowModelCalls)
         }

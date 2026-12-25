@@ -432,6 +432,8 @@
 
         /// The layouts Compare All's table was built from, by variant.
         @ObservationIgnored private(set) var comparisonLayouts: [String: Layout] = [:]
+        /// The layouts a run saved while the table was being built, added to it once it is (decision 1648).
+        @ObservationIgnored private var comparisonArrivals: [String] = []
         /// The pinned plans, by variant, with the rule each was drawn for.
         @ObservationIgnored private var pinnedScenes:
             [String: (rule: RuleID?, outlines: [String: PieceOutline], scene: PlanScene)] = [:]
@@ -922,6 +924,8 @@
         /// `--screenshot`, and then the box opens on and nothing is written (decision 1272).
         @ObservationIgnored var appearanceDefaults: UserDefaults?
         var designerSheet: DesignerSheetState?
+        /// The brief last written in the Designer sheet for each room, by slug, until the app quits (decision 1649).
+        @ObservationIgnored var designBriefs: [String: String] = [:]
         var critiqueSheet: CritiqueSheetState?
         var showsCritiqueResult = false
         var showsModelCalls = false
@@ -2438,6 +2442,7 @@
             let generation = comparisonGeneration
             comparison = nil
             comparisonLayouts = [:]
+            comparisonArrivals = []
             pinnedScenes = [:]
             // An edit asked for before Compare All belongs in its table.
             await waitForQueuedCommits()
@@ -2494,6 +2499,35 @@
             if let selectedRule, !built.table.rows.contains(where: { $0.id == selectedRule }) {
                 self.selectedRule = nil
             }
+            for variant in comparisonArrivals where !built.layouts.keys.contains(variant) {
+                await addToComparison(variant, room: openRoom.slug)
+            }
+        }
+
+        /// Adds the column of a layout a run saved in the room `slug` to Compare All's table, judged as the others are,
+        /// the pins and the order as they were (decision 1648). Nothing outside Compare All or in another room.
+        func addToComparison(_ variant: String, room slug: String) async {
+            guard mode == .compareAll, let openRoom, openRoom.slug == slug, selectedRoom == slug else { return }
+            guard comparison != nil else {
+                comparisonArrivals.append(variant)
+                return
+            }
+            let generation = comparisonGeneration
+            let store = openRoom.store
+            let room = openRoom.room
+            let playbook = playbook
+            let opened = sessions[StudioModel.key(slug, variant)]?.layout
+            let added = await Task.detached(priority: .userInitiated) { () -> (ComparisonTable, Layout)? in
+                guard let layout = opened ?? (try? store.layout(variant: variant)) else { return nil }
+                let input = ComparisonInput(
+                    variant: variant, layout: layout, profile: StudioModel.profile(for: layout, in: playbook))
+                return (Comparison.build(room: room, inputs: [input]), layout)
+            }.value
+            guard let (column, layout) = added, comparisonGeneration == generation, mode == .compareAll,
+                let table = comparison
+            else { return }
+            comparison = table.adding(column)
+            comparisonLayouts[variant] = layout
         }
 
         /// Returns to editing the active layout, its undo as it was; a table still being built is canceled.

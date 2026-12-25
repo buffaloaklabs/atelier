@@ -60,6 +60,9 @@
         var recordID: String?
         /// A critique's summary, once it ends.
         var critique: CritiqueSummary?
+
+        /// Whether the run is a critique that ended with a review to show.
+        var hasReview: Bool { kind == .critique && isFinished && critique != nil }
     }
 
     /// The Designer sheet's choices (decision 376).
@@ -283,7 +286,7 @@
         /// window coverings suggested; the room's appearance considered as the last run was, and no finishes suggested
         /// (decision 1272). Reads the tally again.
         func openDesigner() {
-            guard canDesign, let session, let activeVariant else { return }
+            guard canDesign, let session, let activeVariant, let openRoomSlug = openRoom?.slug else { return }
             let active = session.layout.provenance.profileID
             let offered = designStyles
             let checkedID = offered.contains { $0.id == active } ? active : nil
@@ -298,7 +301,7 @@
                 return kept
             }
             designerSheet = DesignerSheetState(
-                brief: "", styles: styles, modelName: modelChoices.first?.name ?? "",
+                brief: designBriefs[openRoomSlug] ?? "", styles: styles, modelName: modelChoices.first?.name ?? "",
                 keepsLockedPieces: !locked.isEmpty,
                 lockedItems: locked, closetItems: split.closets.flatMap(\.items), layoutName: activeVariant,
                 considerAppearance: considersAppearance)
@@ -324,7 +327,14 @@
         }
 
         func dismissDesigner() {
+            keepBrief()
             designerSheet = nil
+        }
+
+        /// Keeps the sheet's brief for the next time it opens over the room, until the app quits (decision 1649).
+        private func keepBrief() {
+            guard let designerSheet, let slug = openRoom?.slug else { return }
+            designBriefs[slug] = designerSheet.brief
         }
 
         /// Starts the run the Designer sheet describes, closing the sheet. The run carries on when another room is
@@ -335,6 +345,7 @@
                 designBlock(besides: .designer) == nil,
                 let designer, let openRoom
             else { return }
+            keepBrief()
             designerSheet = nil
             rememberConsidersAppearance(sheet.considerAppearance)
             let kept = sheet.keepsLockedPieces ? sheet.lockedItems : []
@@ -398,7 +409,10 @@
             case .repairing(let index): set(index, .repairing)
             case .saved(let index, let variant, let isValid, let score):
                 set(index, .saved(isValid: isValid, score: score), variant: variant)
-                if let slug = designRun?.roomSlug { await addSavedVariant(variant, room: slug) }
+                if let slug = designRun?.roomSlug {
+                    await addSavedVariant(variant, room: slug)
+                    await addToComparison(variant, room: slug)
+                }
                 queueCardProducts(index, variant: variant)
             case .failed(let index, let failure):
                 set(index, .failed("\(failure.kind.rawValue) — \(failure.message)"))
@@ -848,7 +862,10 @@
             case .progress(.call(let number, let atMost)): set(.critic(call: number, ofAtMost: atMost))
             case .saved(let variant, _, _):
                 set(.chose(variant), variant: variant)
-                if let slug = designRun?.roomSlug { await addSavedVariant(variant, room: slug) }
+                if let slug = designRun?.roomSlug {
+                    await addSavedVariant(variant, room: slug)
+                    await addToComparison(variant, room: slug)
+                }
             case .choseNothing(let why): set(.choseNothing(why))
             case .canceled: set(.canceled)
             case .recordNotSaved(let words):
@@ -857,11 +874,23 @@
             }
         }
 
+        /// The run Compare All's line speaks of: the selected room's while it is under way, and a critique until it is
+        /// put away; a designer run's results are columns of the table once it ends (decision 1648).
+        var compareRun: DesignRunState? {
+            guard mode == .compareAll, let run = designRun, run.roomSlug == selectedRoom,
+                !run.isFinished || run.kind == .critique
+            else { return nil }
+            return run
+        }
+
+        /// Whether the run held is a finished critique whose review can be opened now (decision 1645).
+        var canShowCritiqueResult: Bool {
+            designRun?.hasReview == true && sheetBlock(besides: nil) == nil
+        }
+
         /// Opens the critique's result sheet.
         func showCritiqueResult() {
-            guard designRun?.kind == .critique, designRun?.critique != nil, sheetBlock(besides: nil) == nil else {
-                return
-            }
+            guard canShowCritiqueResult else { return }
             showsCritiqueResult = true
         }
 
