@@ -235,7 +235,7 @@ public struct BuiltInForm: Sendable, Equatable {
                 return BuiltInText.aboveCeiling(name, limit: room.openingLimit)
             }
         }
-        do {
+        do throws(RoomAnswerError) {
             _ = try room.answering(.setFixedFeatures(features))
             return nil
         } catch .noChange {

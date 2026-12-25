@@ -598,8 +598,8 @@
             }
         }
 
-        /// Refuses a built-in `--finish-sheet`, `--built-in-sheet` or `--built-in-finish` names that `room`, the room opened, does not have,
-        /// that has no row in the Built-ins group, or that has no such scope (decision 1378).
+        /// Refuses a built-in `--finish-sheet`, `--built-in-sheet` or `--built-in-finish` names that `room`, the room
+        /// opened, does not have, that has no row in the Built-ins group, or that has no such scope (decision 1378).
         func checkFeatures(in room: Room) throws(ParseError) {
             for launch in builtInFinishes where room.fixedFeature(launch.featureID) == nil {
                 throw .invalidValue("--built-in-finish", launch.text)
