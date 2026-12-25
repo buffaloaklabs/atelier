@@ -73,6 +73,12 @@ public struct EditSession: Sendable {
             if case .roomType(let step) = self { step } else { nil }
         }
 
+        /// The layout an undo (or, with `undoing` false, a redo) of the step restores; `nil` for a room-type step.
+        func restored(undoing: Bool) -> Layout? {
+            guard case .layout(_, let before, let after) = self else { return nil }
+            return undoing ? before : after
+        }
+
         var name: String {
             switch self {
             case .layout(let name, _, _): name
@@ -210,8 +216,8 @@ public struct EditSession: Sendable {
         return .applied(commit.change)
     }
 
-    /// Set by an undo or redo that dropped a room-type step the room no longer matches, saying so; `nil` after any
-    /// other undo or redo.
+    /// Set by an undo or redo that dropped a step the room no longer matches or allows, saying so; `nil` after any other
+    /// undo or redo.
     public private(set) var droppedStepNotice: String?
 
     /// The notice of an undo that dropped a stale room-type step.
@@ -219,15 +225,44 @@ public struct EditSession: Sendable {
     /// The notice of a redo that dropped a stale room-type step.
     public static let staleRedoNotice = "The room's type has changed since; nothing to redo."
 
+    /// The notice of an undo that dropped a step whose layout the room no longer allows (decision 1562).
+    public static let unfitUndoNotice = "The room has changed since, so that step can't be undone. It was skipped."
+    /// The notice of a redo that dropped such a step.
+    public static let unfitRedoNotice = "The room has changed since, so that step can't be redone. It was skipped."
+
+    /// Whether `layout` still validates in the session's room, as a save requires.
+    private func roomAllows(_ layout: Layout) -> Bool {
+        (try? layout.validated(in: room.room)) != nil
+    }
+
+    /// Drops the next layout step when the room no longer allows the layout it restores, such as a covering proposed on
+    /// a door that has lost its glass, with the layout steps after it that the room does not allow either or that would
+    /// now change nothing. Writes nothing, and says so in `droppedStepNotice`. `false`, dropping nothing, when the room
+    /// allows the step (decision 1562).
+    private mutating func dropUnfitSteps(undoing: Bool) -> Bool {
+        let steps: WritableKeyPath<EditSession, [Step]> = undoing ? \.undoSteps : \.redoSteps
+        guard let first = self[keyPath: steps].last?.restored(undoing: undoing), !roomAllows(first)
+        else { return false }
+        self[keyPath: steps].removeLast()
+        while let next = self[keyPath: steps].last?.restored(undoing: undoing),
+            !roomAllows(next) || LayoutDiff.operations(from: layout, to: next).isEmpty
+        {
+            self[keyPath: steps].removeLast()
+        }
+        droppedStepNotice = undoing ? EditSession.unfitUndoNotice : EditSession.unfitRedoNotice
+        return true
+    }
+
     /// Restores the layout before the last step, saves it, and records the diff with actor `.user`. `false` when there
     /// is nothing to undo. A room-type step writes its earlier type only while the room still holds the type it set;
     /// when the room holds another (changed since in another variant, or on disk), the step is dropped, writing
     /// nothing, the session takes the room's type, and `droppedStepNotice` says so, so the steps beneath stay
-    /// reachable.
+    /// reachable. A layout step the room no longer allows is dropped likewise (decision 1562).
     @discardableResult
     public mutating func undo(at date: Date = Date()) throws(EditSessionError) -> Bool {
         droppedStepNotice = nil
         guard let step = undoSteps.last else { return false }
+        if dropUnfitSteps(undoing: true) { return true }
         switch step {
         case .layout(_, let before, _):
             _ = try commit(before, operations: LayoutDiff.operations(from: layout, to: before), at: date)
@@ -247,11 +282,12 @@ public struct EditSession: Sendable {
 
     /// Restores the layout after the last undone step, saves it, and records the diff with actor `.user`. `false` when
     /// there is nothing to redo. A room-type step writes its later type only while the room still holds the type it
-    /// replaced; otherwise it is dropped as `undo` drops one.
+    /// replaced; otherwise it is dropped as `undo` drops one, as is a layout step the room no longer allows.
     @discardableResult
     public mutating func redo(at date: Date = Date()) throws(EditSessionError) -> Bool {
         droppedStepNotice = nil
         guard let step = redoSteps.last else { return false }
+        if dropUnfitSteps(undoing: false) { return true }
         switch step {
         case .layout(_, _, let after):
             _ = try commit(after, operations: LayoutDiff.operations(from: layout, to: after), at: date)

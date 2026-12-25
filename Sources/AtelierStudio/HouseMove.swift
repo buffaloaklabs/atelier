@@ -9,6 +9,13 @@ public enum HouseMove {
     /// coordinator. Refuses a destination
     /// that holds anything but `.DS_Store`, and one at or inside the house, changing nothing.
     public static func move(_ house: House, to destination: URL) throws(HouseMoveError) -> House {
+        try move(house, to: destination) { try FileManager.default.moveItem(at: $0, to: $1) }
+    }
+
+    /// `move(_:to:)`, with `moveItem` moving each of the copy's items into a chosen folder that exists; for tests.
+    static func move(
+        _ house: House, to destination: URL, moveItem: (_ from: URL, _ to: URL) throws -> Void
+    ) throws(HouseMoveError) -> House {
         let manager = FileManager.default
         let source = house.url.standardizedFileURL.resolvingSymlinksInPath()
         let target = resolved(destination)
@@ -41,18 +48,32 @@ public enum HouseMove {
             try? manager.removeItem(at: staging)
             throw .verifyFailed(path: destination.appending(path: different).path)
         }
+        var moved: [String] = []
         do {
             if exists {
                 // The chosen folder is kept, so a share or tag on it stays: each item is moved into it, refused when
-                // something of that name appeared there meanwhile.
-                for name in try manager.contentsOfDirectory(atPath: staging.path) {
-                    try manager.moveItem(at: staging.appending(path: name), to: destination.appending(path: name))
+                // something of that name appeared there meanwhile. `house.json` goes last, so a folder left part way,
+                // by a crash say, never opens as a house with rooms missing (decision 1568).
+                // The house's `.DS_Store` stays behind: the folder may have its own, and Finder makes another.
+                let names = try manager.contentsOfDirectory(atPath: staging.path).filter { $0 != ".DS_Store" }
+                for name in names.filter({ $0 != House.manifestFile }) + names.filter({ $0 == House.manifestFile }) {
+                    try moveItem(staging.appending(path: name), destination.appending(path: name))
+                    moved.append(name)
                 }
                 try manager.removeItem(at: staging)
             } else {
                 try manager.moveItem(at: staging, to: destination)
             }
         } catch {
+            // What was moved in goes back out, so the folder is as empty as it was chosen and can be chosen again.
+            for name in moved {
+                let item = destination.appending(path: name)
+                do {
+                    try manager.moveItem(at: item, to: staging.appending(path: name))
+                } catch {
+                    try? manager.removeItem(at: item)
+                }
+            }
             try? manager.removeItem(at: staging)
             throw .copyFailed(path: destination.path, reason: error.localizedDescription)
         }

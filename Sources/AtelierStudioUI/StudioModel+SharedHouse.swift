@@ -265,7 +265,11 @@
                 return
             }
             isMovingHouse = true
-            defer { isMovingHouse = false }
+            isCopyingHouse = true
+            defer {
+                isMovingHouse = false
+                isCopyingHouse = false
+            }
             let watcher = houseWatcher
             stopWatchingHouse()
             let house = house

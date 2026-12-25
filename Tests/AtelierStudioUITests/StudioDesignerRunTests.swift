@@ -414,6 +414,126 @@
             await model.waitForRun()
         }
 
+        /// Holds the thread a commit runs on until opened.
+        private final class CommitGate: Sendable {
+            private let isOpen = Mutex(false)
+            func open() { isOpen.withLock { $0 = true } }
+            func wait() { while !isOpen.withLock({ $0 }) { Thread.sleep(forTimeInterval: 0.005) } }
+        }
+
+        /// What the quit answered; `nil` while it waits.
+        @MainActor private final class QuitReply {
+            var value: Bool?
+        }
+
+        private func quit(_ model: StudioModel, replied: QuitReply) -> NSApplication.TerminateReply {
+            StudioQuit.shouldTerminate(
+                model: model, services: StudioServices(),
+                confirm: { _ in
+                    Issue.record("the quit asked a question")
+                    return false
+                }, reply: { quit in replied.value = quit })
+        }
+
+        /// An edit still landing is written before the app quits, with no taste log to wait for it (decision 1565).
+        @Test func quittingWaitsForAQueuedEdit() async throws {
+            let model = await open()
+            #expect(model.taste == nil)
+            let gate = CommitGate()
+            defer { gate.open() }
+            let start = try #require(model.session?.layout.item("armchair-1")).position
+            let moved = start + Vec2(x: 0.1, z: 0)
+            let edit = Task.immediate {
+                await model.commit { session throws(EditSessionError) in
+                    gate.wait()
+                    return try session.apply(.move(itemID: "armchair-1", position: moved))
+                }
+            }
+            let replied = QuitReply()
+            #expect(quit(model, replied: replied) == .terminateLater)
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(replied.value == nil)
+            gate.open()
+            for _ in 0..<1000 where replied.value == nil { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(replied.value == true)
+            let stored = try house.store(forRoom: "living-rect").layout(variant: "good")
+            #expect(stored.item("armchair-1")?.position == moved)
+            _ = await edit.value
+        }
+
+        /// So is a room's finish, whose sheet closed as if it were saved.
+        @Test func quittingWaitsForARoomsFinishes() async throws {
+            let model = await open()
+            model.isWritingFinishes = true
+            let replied = QuitReply()
+            #expect(quit(model, replied: replied) == .terminateLater)
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(replied.value == nil)
+            model.isWritingFinishes = false
+            for _ in 0..<1000 where replied.value == nil { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(replied.value == true)
+        }
+
+        /// A clock whose sleeps end at once, so a wait of any length takes no time.
+        private final class SkippingClock: Clock {
+            private let time = Mutex(ContinuousClock.now)
+            var now: ContinuousClock.Instant { time.withLock { $0 } }
+            var minimumResolution: Duration { .zero }
+            func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
+                time.withLock { $0 = max($0, deadline) }
+                await Task.yield()
+            }
+        }
+
+        /// A write that never ends calls the quit off at the bound, says what is still being written, and lets the next
+        /// quit go without waiting (decision 1565).
+        @Test func aQuitGivesUpOnAWriteThatNeverEnds() async throws {
+            let model = await open()
+            model.isWritingFinishes = true
+            defer { model.isWritingFinishes = false }
+            let replied = QuitReply()
+            let clock = SkippingClock()
+            let start = clock.now
+            let answer = StudioQuit.shouldTerminate(
+                model: model, services: StudioServices(), clock: clock, confirm: { _ in false },
+                reply: { replied.value = $0 })
+            #expect(answer == .terminateLater)
+            while replied.value == nil { await Task.yield() }
+            #expect(replied.value == false)
+            #expect(start.duration(to: clock.now) >= StudioQuit.houseBound)
+            #expect(start.duration(to: clock.now) < StudioQuit.houseBound + .seconds(1))
+            #expect(model.notice?.message == StudioModel.quitGaveUp("the room's finish"))
+            #expect(!model.isStoppingToQuit)
+            #expect(quit(model, replied: QuitReply()) == .terminateNow)
+        }
+
+        /// So does closing the window, which stays open; a write that ends in time lets it quit.
+        @Test func closingTheWindowWaitsForAWriteOrGivesUp() async throws {
+            let model = await open()
+            model.isWritingFinishes = true
+            defer { model.isWritingFinishes = false }
+            var quits = 0
+            let closes = StudioQuit.shouldClose(
+                model: model, services: StudioServices(), confirm: { _ in false }, quit: { quits += 1 })
+            #expect(!closes)
+            #expect(model.isStoppingToQuit)
+            model.isWritingFinishes = false
+            for _ in 0..<1000 where quits == 0 { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(quits == 1)
+
+            let stuck = await open()
+            stuck.isWritingFinishes = true
+            defer { stuck.isWritingFinishes = false }
+            var stuckQuits = 0
+            let stuckCloses = StudioQuit.shouldClose(
+                model: stuck, services: StudioServices(), clock: SkippingClock(), confirm: { _ in false },
+                quit: { stuckQuits += 1 })
+            #expect(!stuckCloses)
+            while stuck.isStoppingToQuit { await Task.yield() }
+            #expect(stuckQuits == 0)
+            #expect(stuck.notice?.message == StudioModel.quitGaveUp("the room's finish"))
+        }
+
         /// Once a quit has begun, neither sheet's Start nor Read Description starts a call (decision 1505).
         @Test func quittingStartsNoRunAndNoExtraction() async throws {
             let designer = StandIn(["none": .layout("good")])

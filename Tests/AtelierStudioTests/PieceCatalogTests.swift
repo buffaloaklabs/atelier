@@ -344,6 +344,30 @@ final class PieceCatalogTests {
         #expect(!FileManager.default.fileExists(atPath: catalog.url.appending(path: "models/harbor-sofa.usdz").path))
     }
 
+    /// Refuses every write of `catalog.json`.
+    private struct CatalogRefused: FileCoordinating {
+        func coordinateWriting(at url: URL, _ accessor: (URL) throws -> Void) throws {
+            if url.lastPathComponent == PieceCatalog.catalogFile { throw CocoaError(.fileWriteOutOfSpace) }
+            try accessor(url)
+        }
+    }
+
+    /// The catalog stops naming a model before the file goes, so a write that fails leaves both (decision 1567).
+    @Test func aDetachThatCannotBeWrittenKeepsTheModel() throws {
+        let catalog = catalog()
+        let piece = try catalog.attachModel(from: try model(), to: try catalog.add(draft("Harbor Sofa")).id)
+        _ = try catalog.attachFullModel(from: try model(), to: piece.id)
+        let stored = try #require(try catalog.piece(piece.id))
+        let refusing = PieceCatalog(url: catalog.url, coordinator: CatalogRefused())
+        #expect(throws: PieceCatalogError.self) { try refusing.detachModel(from: piece.id) }
+        #expect(try catalog.piece(piece.id) == stored)
+        #expect((try? catalog.modelURL(for: stored).get()) != nil)
+        #expect((try? catalog.fullModelURL(for: stored).get()) != nil)
+        // Nor is the full-detail model of the one replaced.
+        #expect(throws: PieceCatalogError.self) { try refusing.attachModel(from: self.model(), to: piece.id) }
+        #expect((try? catalog.fullModelURL(for: stored).get()) != nil)
+    }
+
     // MARK: The folder's hardening (the review's M3)
 
     @Test func aPiecesFolderThatIsALinkIsRefused() throws {

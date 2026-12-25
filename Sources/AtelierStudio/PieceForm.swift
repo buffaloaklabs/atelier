@@ -124,7 +124,7 @@ public struct PieceForm: Sendable, Equatable {
     public private(set) var proposed: Set<Field> = []
     /// Whether the height is one nobody measured, such as MagicPlan's (decision 576): shown beside the field, cleared
     /// by typing a height or by `confirmHeight()`, and never blocking a save.
-    public private(set) var heightUnconfirmed = false
+    public internal(set) var heightUnconfirmed = false
 
     public init(unit: Unit = .inches) {
         self.unit = unit

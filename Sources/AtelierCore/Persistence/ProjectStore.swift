@@ -198,7 +198,9 @@ public struct ProjectStore: Sendable {
         try save(layout: layout, variant: variant, check: .some(expected))
     }
 
-    /// `check` is `nil` for an unchecked save, else the layout expected on disk (itself `nil` for none).
+    /// `check` is `nil` for an unchecked save, else the layout expected on disk (itself `nil` for none). For a variant
+    /// the manifest lists already, a manifest that cannot be written after the layout keeps its earlier `modifiedAt`,
+    /// and the save succeeds (decision 1566); a new variant's is an error, since nothing lists it.
     private func save(layout: Layout, variant: String, check: Layout??) throws(ProjectStoreError) {
         // The room is read inside the lock, so a save racing `replaceRoom` never validates against the room being
         // replaced (decision 352).
@@ -218,9 +220,12 @@ public struct ProjectStore: Sendable {
                 }
             }
             let info: VariantInfo
+            let isListed: Bool
             if let existing = manifest.variants.first(where: { $0.name == variant }) {
                 info = existing
+                isListed = true
             } else {
+                isListed = false
                 info = VariantInfo(
                     name: variant, file: fileName(for: variant, in: manifest), createdAt: ProjectStore.now())
                 manifest.variants.append(info)
@@ -234,7 +239,12 @@ public struct ProjectStore: Sendable {
             }
             try write(valid, to: file)
             manifest.modifiedAt = ProjectStore.now()
-            try write(manifest, to: ProjectStore.manifestFile)
+            do throws(ProjectStoreError) {
+                try write(manifest, to: ProjectStore.manifestFile)
+            } catch {
+                // The layout is saved by now, so a date that cannot be written is not reported (decision 1566).
+                guard isListed else { throw error }
+            }
         }
     }
 

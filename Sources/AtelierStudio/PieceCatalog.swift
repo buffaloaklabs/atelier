@@ -263,18 +263,19 @@ public struct PieceCatalog: Sendable {
     private func recordModel(_ name: String, of id: String, full: Bool) throws(PieceCatalogError) -> Piece {
         var list = try list()
         guard let index = list.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
+        var hadFullModel = false
         if full {
             list.pieces[index].fullModelFile = name
         } else {
             list.pieces[index].modelFile = name
             // What came from the model it replaces: its full-detail model and its outline (decision 421).
-            if list.pieces[index].fullModelFile != nil {
-                removeModelFile(Piece.fullModelFileName(for: id))
-                list.pieces[index].fullModelFile = nil
-            }
+            hadFullModel = list.pieces[index].fullModelFile != nil
+            list.pieces[index].fullModelFile = nil
             list.pieces[index].planOutline = nil
         }
         try write(list)
+        // The file goes once the catalog has stopped naming it (decision 1567).
+        if hadFullModel { removeModelFile(Piece.fullModelFileName(for: id)) }
         return list.pieces[index]
     }
 
@@ -286,8 +287,9 @@ public struct PieceCatalog: Sendable {
         }
     }
 
-    /// Removes `models/<id>.usdz`, and `models/<id>.full.usdz` with it, and clears `modelFile`, `fullModelFile` and
-    /// `planOutline`, which was traced from the model.
+    /// Clears `modelFile`, `fullModelFile` and `planOutline`, which was traced from the model, then removes
+    /// `models/<id>.usdz` and `models/<id>.full.usdz`. The catalog goes first, as in `remove(_:)`, so a model that
+    /// cannot be removed is left as a file no piece names, never a piece whose model is gone (decision 1567).
     public func detachModel(from id: String) throws(PieceCatalogError) {
         try withLock { () throws(PieceCatalogError) in try detachModelLocked(from: id) }
     }
@@ -295,22 +297,12 @@ public struct PieceCatalog: Sendable {
     private func detachModelLocked(from id: String) throws(PieceCatalogError) {
         var list = try list()
         guard let index = list.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
-        let target = modelsURL.appending(path: Piece.modelFileName(for: id))
-        // Only a file or a link is removed, never a folder put there.
-        if FileKind.of(modelsURL) == .directory, [.regular, .other].contains(FileKind.of(target)) {
-            try coordinated(target) { () throws(PieceCatalogError) in
-                do {
-                    try FileManager.default.removeItem(at: target)
-                } catch {
-                    throw .unwritable(path: target.path, reason: error.localizedDescription)
-                }
-            }
-        }
-        removeModelFile(Piece.fullModelFileName(for: id))
         list.pieces[index].modelFile = nil
         list.pieces[index].fullModelFile = nil
         list.pieces[index].planOutline = nil
         try write(list)
+        removeModelFile(Piece.modelFileName(for: id))
+        removeModelFile(Piece.fullModelFileName(for: id))
     }
 
     /// Removes the piece from the catalog, then its working and full-detail models under `models/` (decision 661). The

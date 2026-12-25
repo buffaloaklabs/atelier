@@ -259,6 +259,23 @@ struct ProjectStoreTests {
         #expect(try store.manifest() == before)
     }
 
+    /// So is a layout (decision 1566); a new variant the manifest cannot list is still refused.
+    @Test func aLayoutWhoseManifestCannotBeDatedIsStillASave() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        try store.save(layout: Samples.layout, variant: "main")
+        let before = try store.manifest()
+        var layout = Samples.layout
+        layout.name = "Another made-up name"
+        let refusing = ProjectStore(url: package, coordinator: ManifestRefused())
+        try refusing.save(layout: layout, variant: "main")
+        #expect(try store.layout(variant: "main").name == layout.name)
+        #expect(try store.manifest() == before)
+        #expect(throws: ProjectStoreError.self) { try refusing.save(layout: layout, variant: "another") }
+        #expect(try store.manifest() == before)
+    }
+
     /// A manifest that cannot be read is found before anything is written.
     @Test func aRoomTypeIsNotWrittenUnderAnUnreadableManifest() throws {
         let (directory, package) = try scratch()

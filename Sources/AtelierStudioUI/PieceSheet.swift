@@ -678,6 +678,14 @@
             "This piece was given a model while its sheet was open. Save again to replace that model with this one, "
             + "or Cancel to keep it."
 
+        /// Why Save stopped for a piece whose `fields` were changed while its sheet was open, to other values than the
+        /// sheet's (decision 1564).
+        static func changedMeanwhile(_ fields: [String]) -> String {
+            let names = fields.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
+            return "This piece's \(names) \(fields.count == 1 ? "was" : "were") changed while its sheet was open. Save "
+                + "again to use what the sheet has, or Cancel to keep the change."
+        }
+
         /// What a piece whose model did not attach says until one does (decision 835).
         static func attachProblem(_ reason: String) -> String {
             "\(reason) Use the Saved Model… to place it again."
