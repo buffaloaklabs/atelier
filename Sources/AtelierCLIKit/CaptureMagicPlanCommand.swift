@@ -20,8 +20,8 @@ extension CaptureCommand {
                 plan-wide log. Under a room it lists the closets its doors open into, each also written as a room of its \
                 own; with --attach-closets each is written inside its room's file instead (decision 1325). It lists the \
                 fixed objects MagicPlan places in the room, such as cabinets, by run, and where each lands; the files \
-                hold none of them unless --accept-features brings in the recommended ones (decision 1374). Exit 0; 1 \
-                when the import fails; 2 on a usage error.
+                hold none of them unless --accept-features brings in the recommended ones (decision 1374), into the \
+                closet for one that --attach-closets writes inside its room (decision 1819). Exit 0; 1 when the import fails; 2 on a usage error.
 
                 With --update and --house, updates instead the rooms the house already holds from an earlier MagicPlan \
                 import (decisions 1041 to 1050): each found room matched by its MagicPlan room ID, else by the import \
@@ -86,8 +86,8 @@ extension CaptureCommand {
 
         @Flag(
             help: """
-                Bring in the recommended fixed objects: cabinets, and those MagicPlan names exactly. With --update, also \
-                take out those gone from the plan.
+                Bring in the recommended fixed objects: cabinets, and those MagicPlan names exactly, a closet's into the \
+                closet. With --update, also take out those gone from the plan.
                 """)
         var acceptFeatures = false
 
@@ -164,7 +164,7 @@ extension CaptureCommand {
             let features = FeaturesInRooms(
                 result.rooms, readings: FeatureReading.read(planXML: planXML, rooms: result.rooms),
                 accepting: acceptFeatures)
-            let closets = attachClosets ? ClosetsInRooms(features.rooms) : nil
+            let closets = attachClosets ? ClosetsInRooms(features) : nil
             var taken = Set<String>()
             var written: [Int] = []
             for index in indices {
@@ -182,8 +182,10 @@ extension CaptureCommand {
                 for line in Self.lines(found, stem: stem, insideRooms: parents) { Self.output(line) }
                 for reason in closets?.refusals[index] ?? [] { Self.output("  \(reason)") }
                 let isWritten = found.issues.isEmpty && parents == nil
-                for line in features.lines(for: index, isWritten: isWritten) { Self.output(line) }
-                if parents != nil, let left = features.leftBehind(by: index) { Self.output("  \(left)") }
+                let builtIns =
+                    closets?.builtIns[index].map { FeaturesInRooms.lines($0.features, brought: $0.brought) }
+                    ?? features.lines(for: index, isWritten: isWritten)
+                for line in builtIns { Self.output(line) }
                 guard isWritten else { continue }
                 written.append(index)
                 try ContractCoding.encoder.encode(found.extracted.room).write(
@@ -195,7 +197,9 @@ extension CaptureCommand {
             }
             Self.output("Plan:")
             for entry in result.log.entries { Self.output("  \(entry)") }
-            if let hint = features.hint(for: written) { Self.output(hint) }
+            if let hint = features.hint(for: written + indices.filter { closets?.parents[$0] != nil }) {
+                Self.output(hint)
+            }
         }
 
         /// `--update`: matches, reviews and (without `--dry-run`) applies each room's update.
@@ -305,12 +309,15 @@ extension CaptureCommand {
                         record: record, match: match, house: target, choices: choices, checkingLayouts: false,
                         planXML: planXML)
                     choices.features = Dictionary(
-                        first.plan.proposals.map { proposal in
-                            let isYours = first.plan.uncheckedFeatures[proposal.id].map(\.isYours)
-                            return (
-                                proposal.id,
-                                acceptFeatures && proposal.isRecommended && isYours.map { $0 && takeMagicplan } ?? true
-                            )
+                        first.plan.parts.flatMap { part in
+                            part.proposals.map { proposal in
+                                let isYours = part.uncheckedFeatures[proposal.id].map(\.isYours)
+                                return (
+                                    proposal.id,
+                                    acceptFeatures && proposal.isRecommended
+                                        && isYours.map { $0 && takeMagicplan } ?? true
+                                )
+                            }
                         },
                         uniquingKeysWith: { first, _ in first })
                     choices.keepOld = Dictionary(
@@ -450,10 +457,20 @@ extension CaptureCommand {
             /// "Fixed objects:", then each group and its proposals; nothing for a room without any. A room that gets no
             /// file of its own (`isWritten` false) brings none in.
             func lines(for index: Int, isWritten: Bool = true) -> [String] {
-                let reading = readings[index]
-                guard !reading.proposals.isEmpty else { return [] }
-                let room = rooms[index].extracted.room
                 let brought = accepted.map { isWritten ? $0[index] ?? [] : [] }
+                var lines = Self.lines(readings[index], in: rooms[index].extracted.room, brought: brought)
+                if let reason = refusals[index] { lines.append("    Not brought in: \(reason)") }
+                return lines
+            }
+
+            /// The same for a closet written inside its room's file, with what stayed out of it and why.
+            static func lines(_ features: ClosetFeatures, brought: Set<String>?) -> [String] {
+                lines(features.reading, in: features.room, brought: brought)
+            }
+
+            /// `brought` is `nil` when none were asked for.
+            private static func lines(_ reading: FeatureReading, in room: Room, brought: Set<String>?) -> [String] {
+                guard !reading.proposals.isEmpty else { return [] }
                 let byID = Dictionary(reading.proposals.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                 var lines = [
                     "  Fixed objects"
@@ -472,13 +489,7 @@ extension CaptureCommand {
                 }
                 lines += RoomUpdateText.notBroughtOver(wallMounted: reading.wallMounted, others: reading.others)
                     .map { "    " + $0 }
-                if let reason = refusals[index] { lines.append("    Not brought in: \(reason)") }
                 return lines
-            }
-
-            /// What the closet at `index` leaves behind when it is written inside another room (decision 1380).
-            func leftBehind(by index: Int) -> String? {
-                ClosetText.builtInsLeft(rooms[index].extracted.room.name, readings[index])
             }
 
             /// What `--accept-features` would bring into the rooms at `indices`; `nil` when it was given or would bring
@@ -496,13 +507,19 @@ extension CaptureCommand {
             var rooms: [Int: Room] = [:]
             /// The closets that get no file of their own, each with the names of the rooms that took it.
             var parents: [Int: [String]] = [:]
-            /// Why a room did not take a closet, in words, by the room's index.
+            /// Why a room did not take a closet, or a closet its built-ins, in words, by the room's index.
             var refusals: [Int: [String]] = [:]
+            /// What the plan has in each closet that gets no file of its own, as the first room that took it has it, and
+            /// what was brought in; `nil` when none was asked for.
+            var builtIns: [Int: (features: ClosetFeatures, brought: Set<String>?)] = [:]
 
             /// Attaches every proposal MagicPlan names a closet to its room, as `addCloset` would. A room that does not
             /// validate is not written, so it takes none. A closet every one of whose rooms took it gets no file, unless
             /// none of those rooms gets one either: two closets that open into each other must not both vanish.
-            init(_ found: [MagicPlanImport.Found]) {
+            /// With the recommended fixed objects accepted, each is built into the closet (decision 1819); a closet the
+            /// room does not take with them goes in without, and the room says why.
+            init(_ inRooms: FeaturesInRooms) {
+                let found = inRooms.rooms
                 var hosts: [Int: [(index: Int, took: Bool)]] = [:]
                 for index in found.indices {
                     var room = found[index].extracted.room
@@ -511,10 +528,26 @@ extension CaptureCommand {
                             proposal.closet.name
                             ?? (found.indices.contains(proposal.foundIndex)
                                 ? found[proposal.foundIndex].extracted.room.name : "A closet")
+                        let features =
+                            found.indices.contains(proposal.foundIndex)
+                            ? ClosetFeatures(
+                                inRooms.readings[proposal.foundIndex],
+                                of: found[proposal.foundIndex].extracted.room, as: proposal,
+                                of: found[index].extracted.room, parentReading: inRooms.readings[index]) : nil
+                        var brought = inRooms.accepted.map { _ in features?.recommendedIDs ?? [] }
                         var reason: String?
                         if found[index].issues.isEmpty {
                             do throws(RoomAnswerError) {
-                                room = try room.answering(.addCloset(proposal.closet, door: nil))
+                                let bare = room
+                                do {
+                                    let closet = try proposal.closet.holding(brought ?? [], of: features, in: bare)
+                                    room = try bare.answering(.addCloset(closet, door: nil))
+                                } catch {
+                                    room = try bare.answering(.addCloset(proposal.closet, door: nil))
+                                    refusals[index, default: []].append(
+                                        ClosetText.builtInsNotTaken(name, reason: String(describing: error)))
+                                    brought = []
+                                }
                                 rooms[index] = room
                             } catch {
                                 reason = error.description
@@ -525,6 +558,9 @@ extension CaptureCommand {
                         if let reason {
                             refusals[index, default: []].append(ClosetText.notAttached(name, reason: reason))
                         }
+                        if reason == nil, builtIns[proposal.foundIndex] == nil, let features {
+                            builtIns[proposal.foundIndex] = (features, brought)
+                        }
                         hosts[proposal.foundIndex, default: []].append((index, reason == nil))
                     }
                 }
@@ -532,6 +568,7 @@ extension CaptureCommand {
                 for index in inside.sorted() where hosts[index]!.allSatisfy({ inside.contains($0.index) }) {
                     inside.remove(index)
                 }
+                builtIns = builtIns.filter { inside.contains($0.key) }
                 for index in inside { parents[index] = hosts[index]!.map { found[$0.index].extracted.room.name } }
             }
         }
@@ -625,7 +662,7 @@ extension CaptureCommand {
                 (capture magicplan --update). With --cabinets too, the pair has a cabinet that stays, one moved, \
                 one gone and one new, in place of the cabinets --cabinets adds to one plan. With --closets and no \
                 --room, the pair is of a made-up suite instead: one closet moved, one made deeper, one gone and one \
-                new.
+                new, and with --cabinets, built-ins in two of them.
                 """
         )
 
@@ -666,8 +703,8 @@ extension CaptureCommand {
         public func validate() throws {
             guard !closets || !traps else { throw ValidationError("--closets cannot be used with --traps.") }
             if closets, after != nil {
-                guard rooms.isEmpty, !cabinets else {
-                    throw ValidationError("--closets with --after writes a made-up suite: no --room and no --cabinets.")
+                guard rooms.isEmpty else {
+                    throw ValidationError("--closets with --after writes a made-up suite, so it takes no --room.")
                 }
                 return
             }
@@ -680,7 +717,7 @@ extension CaptureCommand {
 
         public func run() throws {
             if closets, let after {
-                let pair = SyntheticMagicPlanUpdate.closetPair()
+                let pair = SyntheticMagicPlanUpdate.closetPair(cabinets: cabinets)
                 try pair.before.write(to: URL(fileURLWithPath: output))
                 try pair.after.write(to: URL(fileURLWithPath: after))
                 print("Wrote a made-up MagicPlan plan.xml of a suite to \(output) and its after plan to \(after)")

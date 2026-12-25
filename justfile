@@ -199,6 +199,8 @@ mac-app-shots:
     swift run atelier capture synthesize-magicplan --room living-rect --output "$PWD/build/import-shot/update-before" --after "$PWD/build/import-shot/update-after" >&2
     # A made-up suite before and after its closets change (decision 1466): one moves, one is deeper, one is gone, one new.
     swift run atelier capture synthesize-magicplan --closets --output "$PWD/build/import-shot/closets-before" --after "$PWD/build/import-shot/closets-after" >&2
+    # The same suite with built-ins in its closets (decision 1819).
+    swift run atelier capture synthesize-magicplan --closets --cabinets --output "$PWD/build/import-shot/closet-built-ins-before" --after "$PWD/build/import-shot/closet-built-ins-after" >&2
     # Made-up plans with cabinets (decision 1378): a dining room with a run, wall cabinets and an island, and a before
     # and after plan of a living room where one cabinet stays, one moves, one is gone and one is new.
     swift run atelier capture synthesize-magicplan --room dining-rect --cabinets --output "$PWD/build/import-shot/cabinets" >&2
@@ -574,6 +576,26 @@ mac-app-shots:
         shot dining-cabinets-change-run --fixture-house "$house" --room dining-cabinets --layout good --built-in-sheet baseCabinet-1@run
         shot dining-cabinets-add --fixture-house "$house" --room dining-cabinets --layout good --built-in-sheet add
         shot dining-cabinets-add-island --fixture-house "$house" --room dining-cabinets --layout good --built-in-sheet add@island
+        # A closet's built-ins (decisions 1812 and 1814): on the plan and in the Built-ins group, in 3D, shelves of the
+        # walk-in changed, a cabinet added to it, and the closet sheet with them on its plan.
+        shot bedroom-closet-shelves --fixture-house "$house" --room bedroom-closet-shelves --layout good
+        shot bedroom-closet-shelves-3d --fixture-house "$house" --room bedroom-closet-shelves --layout good --show-3d
+        shot bedroom-closet-shelves-change --fixture-house "$house" --room bedroom-closet-shelves --layout good --built-in-sheet shelving-2
+        shot bedroom-closet-shelves-add --fixture-house "$house" --room bedroom-closet-shelves --layout good --built-in-sheet add@baseCabinet@closet-2
+        shot bedroom-closet-shelves-finish --fixture-house "$house" --room bedroom-closet-shelves --layout good --finish-sheet built-ins@shelving-2
+        shot bedroom-closet-shelves-closet --fixture-house "$house" --room bedroom-closet-shelves --layout good --closet-sheet closet-2
+        # The question before a closet's built-in is removed and before a closet is, and the list of closets.
+        shot bedroom-closet-shelves-remove --fixture-house "$house" --room bedroom-closet-shelves --layout good --built-in-sheet shelving-2 --ask-removal
+        shot bedroom-closet-shelves-remove-closet --fixture-house "$house" --annotate bedroom-closet-shelves --answer-row closet-closet-1 --ask-removal
+        shot bedroom-closet-shelves-closets --fixture-house "$house" --room bedroom-closet-shelves --layout good --show-closets
+        # A plan's built-ins in closets (decision 1815): in the Add sheet, in Attach as a Closet to…, in Attach to a Room as a Closet…
+        # with the room's own and with only its plan's, in Find Built-Ins and in an update.
+        shot import-closet-built-ins-add --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/closet-built-ins-before" --select-found 0 --add-sheet --window-size 1512x1000
+        shot import-closet-built-ins-attach --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/closet-built-ins-before" --add-found 0=Made-up-Suite --no-closets --attach-found 2=made-up-suite
+        shot import-closet-built-ins-attach-room --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/closet-built-ins-before" --add-found 0=Made-up-Suite --add-found 2=Made-up-Walk-in --no-closets --accept-features --attach-room made-up-walk-in
+        shot import-closet-built-ins-attach-room-plan --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/closet-built-ins-before" --add-found 0=Made-up-Suite --add-found 2=Made-up-Walk-in --no-closets --attach-room made-up-walk-in
+        shot import-closet-built-ins-find --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/closet-built-ins-before" --add-found 0=Made-up-Suite --find-built-ins made-up-suite --window-size 1512x1000
+        shot import-closet-built-ins-update --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/closet-built-ins-before" --add-found 0=Made-up-Suite --accept-features --update-from "$PWD/build/import-shot/closet-built-ins-after" --check-feature 2/a17e1023.00001023 --now 2026-12-25T18:00:00Z --window-size 1512x1000
         shot dining-cabinets-3d --fixture-house "$house" --room dining-cabinets --layout good --show-3d
         # A plan's cabinets by run: in the Add sheet, in Find Built-Ins' review of a room added without them, and in an
         # update's review, one of the run's three boxes checked and a cabinet gone from the plan checked for removal.

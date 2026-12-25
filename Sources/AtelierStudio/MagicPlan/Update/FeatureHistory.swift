@@ -30,7 +30,7 @@ struct FeatureHistory: Equatable, Sendable {
                 case .removeFixedFeatures(let ids, let uids):
                     result.removedIDs.formUnion(ids)
                     result.removedUIDs.formUnion(uids.values)
-                case .setFixedFeatures(let features):
+                case .setFixedFeatures(let features, _):
                     for feature in features where isSettled.insert(feature.id).inserted {
                         if feature.kind == .builtIn { result.builtInByHand.insert(feature.id) }
                     }

@@ -44,7 +44,7 @@
                 && !isReadingImport && piecePicker == nil && pieceSheet == nil && !showsStyleGallery
                 && sendState == nil && finishSheet == nil && coveringSheet == nil
                 && closetAttachRequest == nil && closetSheet == nil && builtInSheet == nil
-                && addRoomForm == nil
+                && addRoomForm == nil && foundClosetRequest == nil
         }
 
         var importLibrary: ImportLibrary { ImportLibrary(house: house) }
@@ -120,20 +120,25 @@
             addRoomForm = AddRoomForm(importID: review.record.id, index: index, found: rooms[index])
         }
 
-        /// The fixed objects the import's plan has in the found room `index` under `ceilingHeight`, read off the main
-        /// actor; none for a capture.
-        func foundFeatures(_ index: Int, ceilingHeight: Double) async -> FeatureReading {
-            guard let id = importReview?.record.id else { return .none }
+        /// The fixed objects the import's plan has in the found room `index` under `ceilingHeight`, and in each room it
+        /// opens into as a closet of it, read off the main actor; none for a capture.
+        func foundFeatures(
+            _ index: Int, ceilingHeight: Double
+        ) async -> (room: FeatureReading, closets: [ClosetFeatures]) {
+            guard let id = importReview?.record.id else { return (.none, []) }
             let library = importLibrary
             return await Task.detached(priority: .userInitiated) {
-                library.features(of: index, in: id, ceilingHeight: ceilingHeight)
+                (
+                    library.features(of: index, in: id, ceilingHeight: ceilingHeight),
+                    library.closetFeatures(of: index, in: id)
+                )
             }.value
         }
 
         /// Adds the found room `index` to the house (`ImportLibrary.add`) and shows its checklist. `closets` are the
         /// adjoining rooms to attach, as indices into the found room's `adjoining`: the recognized ones for `nil`, none
         /// for an empty list (decision 1322); `features` the fixed objects to bring in, by their proposals' IDs (decision
-        /// 1374).
+        /// 1374), those of the closets among them (decision 1815).
         func addFoundRoom(
             _ index: Int, name: String, ceilingHeight: Double, roomType: RoomType, closets: [Int]? = nil,
             features: Set<String> = []
@@ -146,7 +151,7 @@
             let id = review.record.id
             let result = await Task.detached(priority: .userInitiated) {
                 Result {
-                    () throws(ImportLibraryError) -> (room: HouseRoom, notAttached: [String], builtInsLeft: [String]) in
+                    () throws(ImportLibraryError) -> (room: HouseRoom, notAttached: [String], builtInNotes: [String]) in
                     try library.addReporting(
                         index, of: id, name: name, ceilingHeight: ceilingHeight, roomType: roomType, closets: closets,
                         features: features)
@@ -159,7 +164,7 @@
                 annotateRoom(added.room.slug)
                 // The room was added without a closet that was checked, or without a closet's built-ins: its log says
                 // so, and so does this.
-                let words = added.notAttached + added.builtInsLeft
+                let words = added.notAttached + added.builtInNotes
                 if !words.isEmpty { notice = Notice(message: words.joined(separator: " ")) }
             case .failure(let error):
                 notice = Notice(message: error.description)
@@ -176,7 +181,7 @@
             }
             await addFoundRoom(
                 form.index, name: form.name, ceilingHeight: height, roomType: form.roomType, closets: closets,
-                features: form.chosenFeatures)
+                features: form.chosenFeatures(inClosets: closetRooms(closets, forFound: form.index)))
         }
 
         /// Marks the found room `index` skipped.

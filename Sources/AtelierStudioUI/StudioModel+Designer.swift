@@ -251,7 +251,8 @@
                 return "Close the Repair or Improve sheet first."
             }
             if pieceSheet != nil || piecePicker != nil || showsStyleGallery || finishSheet != nil
-                || coveringSheet != nil || closetAttachRequest != nil || closetSheet != nil || builtInSheet != nil
+                || coveringSheet != nil || closetAttachRequest != nil || foundClosetRequest != nil
+                || closetSheet != nil || builtInSheet != nil
             {
                 return "Close the open sheet first."
             }

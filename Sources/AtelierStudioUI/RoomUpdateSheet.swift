@@ -77,7 +77,11 @@
                     case RoomUpdateText.closetsLabel:
                         closets(review)
                     case RoomUpdateText.featuresLabel where RoomUpdateText.hasFeatureChoices(review.plan):
-                        features(review)
+                        features(review.plan.ownPart, isRereading: review.isRereading)
+                        ForEach(review.plan.closetFeatures) { closet in
+                            Text(ClosetText.inside(closet.title)).fontWeight(.medium)
+                            features(closet.plan, isRereading: review.isRereading)
+                        }
                     case "Answers" where !RoomUpdateText.answerConflicts(review.plan).isEmpty:
                         lines(section.parts.filter { !$0.contains(": yours ") })
                         conflicts(review)
@@ -107,26 +111,27 @@
         }
 
         /// A box per proposal MagicPlan places, checked as the plan brings it in, under one for its group when it has
-        /// several, and one per feature gone from the plan, checked when it is taken out; then the rest of the section.
+        /// several, and one per feature gone from the plan, checked when it is taken out; then the rest of what `plan`, the
+        /// room's own part or a closet's, says of them.
         @ViewBuilder
-        private func features(_ review: RoomUpdateReview) -> some View {
+        private func features(_ plan: RoomUpdatePlan, isRereading: Bool) -> some View {
             FeatureChoiceRows(
-                groups: RoomUpdateText.featureGroups(review.plan), proposals: review.plan.proposals,
-                chosen: review.plan.accepted, label: { RoomUpdateText.label($0, in: review.plan) },
+                groups: RoomUpdateText.featureGroups(plan), proposals: plan.proposals,
+                chosen: plan.accepted, label: { RoomUpdateText.label($0, in: plan) },
                 choose: { model.setRoomUpdateFeatures($0, included: $1) }
             )
             .disabled(state.isChecking)
-            ForEach(RoomUpdateText.removals(review.plan), id: \.featureID) { removal in
+            ForEach(RoomUpdateText.removals(plan), id: \.featureID) { removal in
                 Toggle(
                     isOn: Binding(
                         get: { removal.isRemoved },
                         set: { model.setRoomUpdateRemoval(removal.featureID, removed: $0) })
                 ) {
-                    Text(RoomUpdateText.removal(of: removal.featureID, in: review.plan))
+                    Text(RoomUpdateText.removal(of: removal.featureID, in: plan))
                         .foregroundStyle(colors.text)
                 }
                 .disabled(state.isChecking)
-                if let isKept = RoomUpdateText.isKept(removal.featureID, in: review.plan) {
+                if let isKept = RoomUpdateText.isKept(removal.featureID, in: plan) {
                     HStack(spacing: 8) {
                         if isKept {
                             Text("Kept. Later plans will not ask about it.").foregroundStyle(colors.secondaryText)
@@ -143,8 +148,7 @@
                 }
             }
             lines(
-                review.isRereading
-                    ? RoomUpdateText.builtInNotes(review.plan) : RoomUpdateText.featuresWithoutBoxes(review.plan))
+                isRereading ? RoomUpdateText.builtInNotes(plan) : RoomUpdateText.featuresWithoutBoxes(plan))
         }
 
         /// A box per new closet, checked when it is added, one per closet the owner may take out, checked when it is, a

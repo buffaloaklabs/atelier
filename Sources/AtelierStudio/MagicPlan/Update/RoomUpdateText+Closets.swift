@@ -260,6 +260,8 @@ extension RoomUpdateText {
                 "\(title), which is yours,"
             } else if mayTakeCeiling {
                 "\(title), whose ceiling may be yours,"
+            } else if let builtIns = plan.before.closet(closetID)?.fixedFeatures?.count {
+                "\(title), which has \(ClosetText.builtInCount(builtIns)),"
             } else {
                 "\(title), whose shape may be yours,"
             }
@@ -276,7 +278,7 @@ extension RoomUpdateText {
         plan.room.closet(closetID).map(ClosetUpdate.isDrawn) ?? false
     }
 
-    /// Why the defaults leave a closet gone from the plan, when they do for a reason of its own: its furniture, or a
+    /// Why the defaults leave a closet gone from the plan, when they do for a reason of its own: what is in it, or a
     /// shape that is not known to be MagicPlan's.
     private static func reasonToKeep(_ closetID: String, in review: RoomUpdateReview) -> String? {
         if let items = itemsInside(closetID, in: review) { return items }
@@ -289,8 +291,8 @@ extension RoomUpdateText {
         return "the layout\(review.unread.count == 1 ? "" : "s") \(list(review.unread)) cannot be read"
     }
 
-    /// "bookcase-1 stands in it in good and dressed", the layouts that hold the same items together; `nil` for an empty
-    /// closet.
+    /// "bookcase-1 stands in it in good and dressed", the layouts that hold the same items together, then "shelving-1 is
+    /// built into it"; `nil` for an empty closet.
     private static func itemsInside(_ closetID: String, in review: RoomUpdateReview) -> String? {
         var groups: [(items: [String], variants: [String])] = []
         for variant in review.variantNames {
@@ -301,10 +303,13 @@ extension RoomUpdateText {
                 groups.append((items, [variant]))
             }
         }
-        guard !groups.isEmpty else { return nil }
-        return groups.map { group in
+        var parts = groups.map { group in
             "\(list(group.items)) \(group.items.count == 1 ? "stands" : "stand") in it in \(list(group.variants))"
-        }.joined(separator: "; ")
+        }
+        if let builtIns = review.plan.before.closet(closetID)?.fixedFeatures?.map(\.id), !builtIns.isEmpty {
+            parts.append("\(list(builtIns)) \(builtIns.count == 1 ? "is" : "are") built into it")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "; ")
     }
 
     // MARK: What changed

@@ -71,7 +71,7 @@ enum ClosetSamples {
     }
 
     /// `hallPlan` whose closet, "Made-up Closet", holds three base cabinets and a wall shelf, one cabinet lying outside
-    /// it, and what is said of them (decision 1380).
+    /// it.
     static func cabinetPlan() -> SyntheticMagicPlanExport {
         var export = hallPlan(neighbor: ("Closet", "Made-up Closet"))
         export.floors[0].rooms[1].furniture =
@@ -86,8 +86,4 @@ enum ClosetSamples {
             ]
         return export
     }
-
-    static let cabinetsLeft =
-        "Made-up Closet has 3 base cabinets and 1 set of built-in shelves in its plan. A closet can't hold built-ins, so "
-        + "they are not brought in."
 }

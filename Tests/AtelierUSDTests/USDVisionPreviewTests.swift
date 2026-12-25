@@ -11,13 +11,16 @@
     /// `USDVisionPreview` without a device: what is decided before anything reaches the network (decision 392), and the
     /// routes, their time bound and their closing over scripted sessions (decision 396).
     ///
-    /// Only a route meant to time out gets the short bound; every other route gets the long one, a hundred times
+    /// Only a route meant to time out gets the short bound; every other route gets the long one, far
     /// longer, so a test does not flake when the machine is loaded (the fixes review's N6).
     struct USDVisionPreviewTests {
         /// The bound of a route meant to time out.
         private static let short: Duration = .milliseconds(300)
-        /// The bound of every other route.
-        private static let long: Duration = .seconds(30)
+        /// The bound of every other route, and how long a hang lasts: only a broken bound waits for it.
+        fileprivate static let long: Duration = .seconds(600)
+        /// What a bounded wait must stay under: a loaded CI runner took over 15 s where 300 ms is asked for, so this is
+        /// far above that and well below `long`.
+        private static let bounded: Duration = .seconds(300)
 
         private func preview(room: Room, layout: Layout) -> USDVisionPreview {
             USDVisionPreview(
@@ -86,7 +89,7 @@
             #expect(stage.closed)
             #expect(document.started && !document.closed)
             // A start that never returns is bounded like a session that never connects: well inside the long bound.
-            #expect(clock.now - began < .seconds(15))
+            #expect(clock.now - began < Self.bounded)
         }
 
         @Test func theLastRoutesErrorIsThrown() async throws {
@@ -163,7 +166,7 @@
         }
 
         @Test func aBoundedWaitReturnsItsValueOrGivesUp() async throws {
-            #expect(try await USDVisionPreview.bounded(.seconds(30), onTimeout: ScriptedRefusal()) { 7 } == 7)
+            #expect(try await USDVisionPreview.bounded(Self.long, onTimeout: ScriptedRefusal()) { 7 } == 7)
             let clock = ContinuousClock()
             let began = clock.now
             await #expect(throws: USDVisionPreviewError.timedOut(.usdStage)) {
@@ -172,11 +175,11 @@
                 ) { () async -> Int in
                     // Deaf to cancellation, as an endpoint that never comes would be: a detached task does not
                     // inherit the cancel, so this waits without spinning.
-                    await Task.detached { try? await Task.sleep(for: .seconds(40)) }.value
+                    await Task.detached { try? await Task.sleep(for: Self.long) }.value
                     return 0
                 }
             }
-            #expect(clock.now - began < .seconds(15))
+            #expect(clock.now - began < Self.bounded)
         }
 
         /// The studio reads Mac Virtual Display's endpoint, a main-actor getter, through `bounded`; the work must reach
@@ -186,7 +189,7 @@
         /// pattern works, not that the release build keeps it.
         @Test func boundedWaitsForWorkStartedOnTheMainActor() async throws {
             let reading = Task { @MainActor in Self.mainActorOnly() }
-            let onMain = try await USDVisionPreview.bounded(.seconds(30), onTimeout: ScriptedRefusal()) {
+            let onMain = try await USDVisionPreview.bounded(Self.long, onTimeout: ScriptedRefusal()) {
                 await reading.value
             }
             #expect(onMain)
@@ -213,8 +216,8 @@
             let began = clock.now
             let result = await start(preview, [stage])
             #expect(throws: USDVisionPreviewError.timedOut(.usdStage)) { try result.get() }
-            // The close hangs for 40 s; the send gives up on it after `closeBound`, 2 s, so 20 s is a tenfold margin.
-            #expect(clock.now - began < .seconds(20))
+            // The close hangs for `long`; the send gives up on it after `closeBound`, 2 s.
+            #expect(clock.now - began < Self.bounded)
         }
 
         @Test(.usesUSD) func aRoomThatCannotBeStagedThrowsBeforeAnyConnection() throws {
@@ -312,7 +315,7 @@
             if closeHangs {
                 // Far longer than `closeBound`, and deaf to cancellation, as a close that hangs would be: a
                 // detached task does not inherit the cancel, so this waits without spinning.
-                await Task.detached { try? await Task.sleep(for: .seconds(40)) }.value
+                await Task.detached { try? await Task.sleep(for: USDVisionPreviewTests.long) }.value
             }
         }
 

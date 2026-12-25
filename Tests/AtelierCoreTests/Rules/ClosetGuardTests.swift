@@ -62,6 +62,33 @@ struct ClosetGuardTests {
         #expect(found.isEmpty, "\(found)")
     }
 
+    /// What finds a closet's built-ins beside the room's own, which only what changes, names or draws them may use: a rule,
+    /// a search, a prompt or the notes on a room's looks reads the room's own list (decision 1812).
+    @Test func noRuleSearchOrPromptReadsAClosetsBuiltIns() throws {
+        let folders = [
+            "Sources/AtelierCore/Rules", "Sources/AtelierCore/Solver", "Sources/AtelierCore/Repair",
+            "Sources/AtelierCore/Improve", "Sources/AtelierCore/Profiles", "Sources/AtelierCore/Critique",
+            "Sources/AtelierCore/Appearance", "Sources/AtelierDesigner", "Sources/AtelierEvals",
+        ]
+        let repo = fixturesRoot.deletingLastPathComponent()
+        var found: [String] = []
+        for folder in folders {
+            var files = 0
+            let enumerator = FileManager.default.enumerator(
+                at: repo.appending(path: folder), includingPropertiesForKeys: nil)
+            while let url = enumerator?.nextObject() as? URL {
+                guard url.pathExtension == "swift" else { continue }
+                files += 1
+                let text = try String(contentsOf: url, encoding: .utf8)
+                for name in ["allFixedFeatures", "placedFeature(", "closet(holding"] where text.contains(name) {
+                    found.append("\(folder)/\(url.lastPathComponent): \(name)")
+                }
+            }
+            #expect(files > 0, "\(folder)")
+        }
+        #expect(found.isEmpty, "\(found)")
+    }
+
     /// The designer's one file that reads closets, and what its other files may say: its name and its results, the
     /// closet doors and closet features every room could already have, in code and in the rule digest's words.
     static let noteFile = "ClosetItemsNote.swift"

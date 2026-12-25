@@ -34,13 +34,17 @@ public struct BuiltInSetForm: Sendable, Equatable {
     public var movesLeft = true
     /// The one wall they all stand on; `nil` when they do not, and they are then not moved together.
     public let wallID: String?
+    /// The closet they stand in; `nil` for the room.
+    public let closetID: String?
 
     init(_ features: [FixedFeature], in room: Room) {
         self.features = features
         height = SharedLengthEntry(features.map(\.height))
         depth = SharedLengthEntry(features.map(\.footprint.depth))
         bottom = SharedLengthEntry(features.map(\.bottom))
-        let walls = features.map { CabinetRuns.wall(behind: $0.footprint, in: room.walls)?.id }
+        closetID = features.first.flatMap { room.closet(holding: $0.id)?.id }
+        let within = room.space(inCloset: closetID)?.walls ?? []
+        let walls = features.map { CabinetRuns.wall(behind: $0.footprint, in: within)?.id }
         wallID = Set(walls).count == 1 ? walls.first ?? nil : nil
     }
 
@@ -73,7 +77,7 @@ public struct BuiltInSetForm: Sendable, Equatable {
             if BuiltInForm.length(typed, mayBeZero: mayBeZero) == nil { return BuiltInText.enterLength(name) }
         }
         guard let changed = changed(in: room) else { return BuiltInText.enterLength("move along the wall") }
-        return BuiltInForm.problem(with: changed, in: room)
+        return BuiltInForm.problem(with: changed, inCloset: closetID, of: room)
     }
 }
 
@@ -82,9 +86,14 @@ public enum BuiltInDraft: Sendable, Equatable {
     case one(BuiltInForm)
     case several(BuiltInSetForm)
 
-    /// The features `ids` of `room`, or a new one for none. `nil` when the room has none of them.
+    /// The features `ids` of `room` or of one of its closets, or a new one for none. `nil` when the room has none of
+    /// them, when they do not all stand in one place, and for those of a closet whose doors have no place on it.
     public init?(_ ids: [String], in room: Room) {
-        let features = ids.compactMap(room.fixedFeature)
+        let features = ids.compactMap(room.placedFeature)
+        if !features.isEmpty {
+            guard let closetID = room.sharedCloset(of: features.map(\.id)), room.space(inCloset: closetID) != nil
+            else { return nil }
+        }
         if ids.isEmpty {
             self = .one(.adding(to: room))
         } else if features.count == 1 {
@@ -93,6 +102,14 @@ public enum BuiltInDraft: Sendable, Equatable {
             self = .several(BuiltInSetForm(features, in: room))
         } else {
             return nil
+        }
+    }
+
+    /// The closet the fields measure in; `nil` for the room.
+    public var closetID: String? {
+        switch self {
+        case .one(let form): form.closetID
+        case .several(let form): form.closetID
         }
     }
 
@@ -116,11 +133,13 @@ public enum BuiltInDraft: Sendable, Equatable {
     public func answer(in room: Room) -> RoomAnswer? {
         guard problem(in: room) == nil, let features = features(in: room) else { return nil }
         let changed = features.filter { feature in
-            guard var stored = room.fixedFeature(feature.id) else { return true }
+            guard var stored = room.placedFeature(feature.id) else { return true }
             stored.origin = feature.origin
             return stored != feature
         }
-        return .setFixedFeatures(changed.isEmpty ? features : changed)
+        // Only a new one is told its closet: a stored one stays where it is.
+        let isNew = features.contains { room.placedFeature($0.id) == nil }
+        return .setFixedFeatures(changed.isEmpty ? features : changed, closetID: isNew ? closetID : nil)
     }
 
     /// What Save would do besides, in words: another built-in it would stand in, and a top's finish that goes with it.
@@ -128,16 +147,16 @@ public enum BuiltInDraft: Sendable, Equatable {
         guard let features = features(in: room) else { return [] }
         let ids = Set(features.map(\.id))
         var notes: [String] = []
-        let inTheWay = room.fixedFeatures.filter { other in
+        let inTheWay = (room.space(inCloset: closetID)?.fixedFeatures ?? []).filter { other in
             !ids.contains(other.id)
                 && features.contains { feature in
                     BuiltInChanges.overlap(feature, other)
-                        && !(room.fixedFeature(feature.id).map { BuiltInChanges.overlap($0, other) } ?? false)
+                        && !(room.placedFeature(feature.id).map { BuiltInChanges.overlap($0, other) } ?? false)
                 }
         }
         if !inTheWay.isEmpty { notes.append(BuiltInText.overlaps(inTheWay.map(\.id))) }
         for feature in features where feature.counterFinish == nil {
-            if let finish = room.fixedFeature(feature.id)?.counterFinish {
+            if let finish = room.placedFeature(feature.id)?.counterFinish {
                 notes.append(BuiltInText.losesTop(feature.kind, finish))
             }
         }
@@ -153,7 +172,7 @@ public struct BuiltInChoice: Sendable, Equatable, Identifiable {
 
     /// The choices of a row of the Built-ins group, whose features are `featureIDs`.
     public static func choices(for featureIDs: [String], in room: Room) -> [BuiltInChoice] {
-        let features = featureIDs.compactMap(room.fixedFeature)
+        let features = featureIDs.compactMap(room.placedFeature)
         let singles = features.map {
             BuiltInChoice(label: BuiltInText.choice($0, among: features.count), featureIDs: [$0.id])
         }

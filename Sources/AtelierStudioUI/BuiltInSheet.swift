@@ -14,6 +14,7 @@
         @State private var opened: BuiltInDraft?
         @State private var isRemoving = false
         @Environment(\.studioColors) private var colors
+        @Environment(\.launchQuestion) private var launchQuestion
 
         init(model: StudioModel, state: StudioModel.BuiltInSheetState) {
             self.model = model
@@ -24,6 +25,8 @@
         }
 
         private var room: Room { state.room }
+        /// The closet a stored built-in stands in.
+        private var closet: Closet? { state.featureIDs.first.flatMap(room.closet(holding:)) }
 
         /// What the layouts are checked for, again when any of it changes.
         private struct Check: Equatable {
@@ -36,7 +39,7 @@
             HStack(alignment: .top, spacing: 20) {
                 BuiltInSheetPlan(
                     room: room, changing: state.featureIDs, features: draft?.features(in: room) ?? [],
-                    wallIDs: BuiltInSheet.wallIDs(of: draft)
+                    wallIDs: BuiltInSheet.wallIDs(of: draft), closetID: draft?.closetID
                 )
                 .frame(width: 300)
                 fields(answer: answer)
@@ -53,6 +56,10 @@
                 if state.layouts != nil { try? await Task.sleep(for: .milliseconds(250)) }
                 guard !Task.isCancelled else { return }
                 await model.checkBuiltIns(answer)
+            }
+            // Once the layouts are read, as the button waits for them.
+            .onChange(of: state.layouts == nil, initial: true) { _, isReading in
+                if launchQuestion == .removal, !isReading, !state.featureIDs.isEmpty { isRemoving = true }
             }
         }
 
@@ -77,11 +84,12 @@
                     .font(.headline)
                     .foregroundStyle(colors.text)
                     .accessibilityAddTraits(.isHeader)
+                if let closet { note(BuiltInText.standsIn(closet)) }
                 choices
                 switch draft {
                 case .one(let form)?: one(form)
                 case .several(let form)?: several(form)
-                case nil: EmptyView()
+                case nil: callout(BuiltInText.closetUnreadable)
                 }
                 ForEach(draft?.notes(in: room) ?? [], id: \.self) { note($0) }
                 if let reason = draft?.problem(in: room) ?? BuiltInText.fails(failing) { callout(reason) }
@@ -120,7 +128,22 @@
             Binding(get: { form[keyPath: path].text }, set: { text in edit { $0[keyPath: path].text = text } })
         }
 
+        /// Where a new one goes, in a room with a closet that can take one (decision 1814).
+        @ViewBuilder private func place(_ form: BuiltInForm) -> some View {
+            let closets = form.stored == nil ? room.closetsForBuiltIns : []
+            if !closets.isEmpty {
+                choice(
+                    BuiltInText.place,
+                    selection: Binding(get: { form.closetID }, set: { id in edit { $0.setCloset(id, in: room) } })
+                ) {
+                    Text(BuiltInText.theRoom).tag(String?.none)
+                    ForEach(closets, id: \.id) { Text(ClosetText.title($0)).tag(Optional($0.id)) }
+                }
+            }
+        }
+
         @ViewBuilder private func one(_ form: BuiltInForm) -> some View {
+            place(form)
             choice(
                 "Kind",
                 selection: Binding(get: { form.kind }, set: { kind in edit { $0.setKind(kind, in: room) } })
@@ -131,7 +154,9 @@
                 "Wall",
                 selection: Binding(get: { form.wallID }, set: { id in edit { $0.setWall(id, in: room) } })
             ) {
-                ForEach(room.walls, id: \.id) { Text(BuiltInText.wall($0)).tag(Optional($0.id)) }
+                ForEach(room.space(inCloset: form.closetID)?.walls ?? [], id: \.id) {
+                    Text(BuiltInText.wall($0, inCloset: form.closetID)).tag(Optional($0.id))
+                }
                 Text(BuiltInText.noWall).tag(String?.none)
             }
             switch form.place {
@@ -145,11 +170,11 @@
                             changed.text = text
                             edit { $0.place = .wall(wallID: id, offset: changed) }
                         }))
-                note(DoorText.wallSide)
+                note(BuiltInText.wallSide(inCloset: form.closetID))
             case .free(let sides):
                 ForEach(sides.indices, id: \.self) { index in
                     length(
-                        BuiltInText.fromWall(sides[index].wallID),
+                        BuiltInText.fromWall(sides[index].wallID, inCloset: form.closetID),
                         Binding(
                             get: { sides[index].distance.text },
                             set: { text in
@@ -213,7 +238,7 @@
                     Text("The left").tag(true)
                     Text("The right").tag(false)
                 }
-                note(DoorText.wallSide)
+                note(BuiltInText.wallSide(inCloset: form.closetID))
             }
         }
 
@@ -227,7 +252,7 @@
                     Button(BuiltInText.removeTitle(state.featureIDs.count), role: .destructive) { isRemoving = true }
                         .disabled(faced != nil || state.layouts == nil || !model.canEditBuiltIns)
                         .confirmationDialog(
-                            BuiltInText.removeQuestion(state.featureIDs), isPresented: $isRemoving
+                            BuiltInText.removeQuestion(state.featureIDs, closet: closet), isPresented: $isRemoving
                         ) {
                             Button("Remove", role: .destructive) {
                                 save(BuiltInChanges.removal(of: state.featureIDs, in: room))
@@ -236,7 +261,7 @@
                         } message: {
                             Text(
                                 BuiltInText.removeNote(
-                                    state.featureIDs.compactMap(room.fixedFeature),
+                                    state.featureIDs.compactMap(room.placedFeature),
                                     layoutCount: state.layouts?.count ?? 0))
                         }
                 }
@@ -299,6 +324,8 @@
         let changing: [String]
         let features: [FixedFeature]
         let wallIDs: [String]
+        /// The closet those walls are of; `nil` for the room's own.
+        var closetID: String?
         @State private var scene: PlanScene?
         @Environment(\.studioColors) private var colors
 
@@ -312,6 +339,9 @@
         static func scene(of room: Room, without ids: [String]) -> PlanScene {
             var rest = room
             rest.fixedFeatures.removeAll { ids.contains($0.id) }
+            for index in (rest.closets ?? []).indices {
+                rest.closets?[index].fixedFeatures?.removeAll { ids.contains($0.id) }
+            }
             return ClosetSheetPlan.scene(of: rest)
         }
 
@@ -322,7 +352,7 @@
                     let mapping = PlanMapping(scene: scene, size: geometry.size, region: region)
                     ZStack {
                         PlanCanvas(scene: scene, detail: .thumbnail, region: region)
-                        ForEach(wallIDs.compactMap { room.wall($0) }, id: \.id) {
+                        ForEach(wallIDs.compactMap { room.space(inCloset: closetID)?.wall($0) }, id: \.id) {
                             WallHighlight(wall: $0, mapping: mapping)
                         }
                         ForEach(features, id: \.id) { feature in

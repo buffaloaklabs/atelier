@@ -25,8 +25,8 @@
         }
     }
 
-    /// Attach to…: the rooms a found room can be a closet of. One in the house takes it at once; one still pending opens
-    /// its own Add sheet with this closet checked.
+    /// Attach as a Closet to…: the rooms a found room can be a closet of. One in the house takes it at once, or after asking which
+    /// of its plan's built-ins to bring in; one still pending opens its own Add sheet with this closet checked.
     struct AttachToMenu: View {
         let model: StudioModel
         let index: Int
@@ -34,10 +34,9 @@
         var body: some View {
             let targets = model.attachTargets(forFound: index)
             if !targets.isEmpty {
-                Menu("Attach to…") {
-                    // What it would leave behind heads the rooms to choose from (decision 1380).
-                    if let left = model.foundClosets.builtInsLeft[index] {
-                        Section(left) { rooms(targets) }
+                Menu(ClosetText.attachMenu) {
+                    if let heading = model.attachMenuHeading(forFound: index) {
+                        Section(heading) { rooms(targets) }
                     } else {
                         rooms(targets)
                     }
@@ -49,14 +48,77 @@
         private func rooms(_ targets: [ClosetAttachTarget]) -> some View {
             ForEach(targets, id: \.parentIndex) { target in
                 Button(target.parentName) {
-                    if let slug = target.slug {
-                        Task { await model.attachFoundRoom(index, toRoom: slug) }
+                    if target.slug != nil {
+                        Task { await model.requestAttach(index, to: target) }
                     } else {
                         model.checkCloset(of: target)
                         model.openAddRoomForm(target.parentIndex)
                     }
                 }
             }
+        }
+    }
+
+    /// A closet's built-ins to choose from under its name, for the sheets that attach it (decision 1815).
+    struct ClosetFeatureRows: View {
+        let features: ClosetFeatures
+        let chosen: Set<String>
+        let choose: ([String], Bool) -> Void
+
+        var body: some View {
+            Text(ClosetText.inside(features.title)).fontWeight(.medium)
+            FeatureChoiceRows(
+                groups: FeatureProposalGroups.groups(of: features.reading, in: features.room),
+                proposals: features.reading.proposals, chosen: chosen,
+                label: { FeatureProposalGroups.line(for: $0, in: features.room) }, choose: choose)
+        }
+    }
+
+    /// Attach as a Closet to… for a found closet whose plan has built-ins (decision 1815): each to be checked, then Attach.
+    struct FoundClosetSheet: View {
+        @Environment(\.studioColors) private var colors
+        let model: StudioModel
+        let request: FoundClosetRequest
+        @State private var chosen: Set<String>
+
+        init(model: StudioModel, request: FoundClosetRequest) {
+            self.model = model
+            self.request = request
+            _chosen = State(
+                initialValue: Set(request.features.reading.proposals.filter(\.isCheckedByDefault).map(\.id)))
+        }
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(ClosetText.attachQuestion(request.features.title, to: request.parentName)).font(.headline)
+                VStack(alignment: .leading, spacing: 6) {
+                    SectionHeading(RoomUpdateText.featuresLabel)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 5) {
+                            ClosetFeatureRows(features: request.features, chosen: chosen) { ids, included in
+                                if included { chosen.formUnion(ids) } else { chosen.subtract(ids) }
+                            }
+                        }
+                        .font(.callout)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 260)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Text(AddRoomFeatures.footer).font(.caption).foregroundStyle(colors.secondaryText)
+                }
+                HStack {
+                    Spacer()
+                    Button("Cancel", role: .cancel) { model.foundClosetRequest = nil }
+                        .keyboardShortcut(.cancelAction)
+                    Button("Attach") {
+                        let chosen = chosen
+                        Task { await model.attachFoundRoom(request, features: chosen) }
+                    }
+                    .keyboardShortcut(.defaultAction)
+                }
+            }
+            .padding(20)
+            .frame(width: 460)
         }
     }
 
@@ -83,8 +145,8 @@
                         Text(AddRoomClosets.label(adjoining[position], in: record, parent: found.room))
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if let left = model.foundClosets.builtInsLeft[adjoining[position].foundIndex] {
-                        Text(left)
+                    if let unread = model.foundClosets.unreadBuiltIns[adjoining[position].foundIndex] {
+                        Text(unread)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -107,7 +169,7 @@
             }
         }
 
-        /// A recognized closet reads "Closet · …"; another room its doors open into, by its name.
+        /// A recognized closet reads as `foundRow` has it; another room its doors open into, by its name.
         static func label(_ proposal: ClosetProposal, in record: ImportRecord, parent: Room) -> String {
             guard !proposal.recognized, record.rooms.indices.contains(proposal.foundIndex) else {
                 return ClosetText.foundRow(proposal, in: parent)
@@ -130,6 +192,7 @@
         var change: (@MainActor () -> Void)?
         let remove: @MainActor () async -> Void
         @State private var isAsking = false
+        @Environment(\.launchQuestion) private var launchQuestion
 
         var body: some View {
             if itemCount > 0 {
@@ -153,8 +216,9 @@
                     Button("Remove", role: .destructive) { Task { await remove() } }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text(ClosetText.removeNote)
+                    Text(ClosetText.removeNote(closet))
                 }
+                .onAppear { if launchQuestion == .removal { isAsking = true } }
             }
         }
     }
@@ -169,6 +233,7 @@
         /// The closet Change… was pressed for, and its room then: its sheet opens once the popover has gone, never over
         /// it, and not at all when the window has gone on to another room (decision 1456).
         @State private var changing: (slug: String, closetID: String)?
+        @Environment(\.launchQuestion) private var launchQuestion
 
         var body: some View {
             let closets = room.closets ?? []
@@ -176,6 +241,12 @@
                 InspectorRow(title: "Closets", showsDivider: true) {
                     Button(ClosetText.summary(closets)) { isShown = true }
                         .controlSize(.small)
+                        .task {
+                            guard launchQuestion == .closets else { return }
+                            // Once the inspector has the row on screen, which the popover is anchored to.
+                            try? await Task.sleep(for: .milliseconds(300))
+                            isShown = true
+                        }
                         .popover(isPresented: $isShown, arrowEdge: .leading) {
                             ClosetsList(room: room, layout: layout, canChange: model.canEditClosets) { closetID in
                                 changing = model.selectedRoom.map { (slug: $0, closetID: closetID) }
@@ -214,7 +285,7 @@
                         VStack(alignment: .leading, spacing: 2) {
                             Text(ClosetText.title(closet)).font(.callout.weight(.medium))
                             Text(ClosetText.detail(closet, in: room)).font(.caption)
-                            Text(ClosetText.itemCount(counts[closet.id] ?? 0))
+                            Text(ClosetText.holds(closet, items: counts[closet.id] ?? 0))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -238,19 +309,34 @@
         }
     }
 
-    /// Attach to a Room as a Closet… (decision 1323): the rooms this one opens into, whether to remove this one too, and
-    /// what stays behind when it is kept.
+    /// Attach to a Room as a Closet… (decision 1323): the rooms this one opens into, what becomes of its built-ins there
+    /// with those of its plan to choose from (decision 1818), whether to remove this one too, and what stays behind when
+    /// it is kept.
     struct ClosetAttachSheet: View {
         let model: StudioModel
         let request: ClosetAttachRequest
         @State private var parentSlug: String?
         @State private var removesRoom: Bool
+        /// The plan's built-ins to bring in besides the room's own: none until the owner checks one, since the room was
+        /// left without them.
+        @State private var chosen: Set<String> = []
 
         init(model: StudioModel, request: ClosetAttachRequest) {
             self.model = model
             self.request = request
-            _parentSlug = State(initialValue: request.candidates.first?.parentSlug)
-            _removesRoom = State(initialValue: HouseClosetAttach.removesByDefault(request.contents))
+            let first = request.candidates.first?.parentSlug
+            _parentSlug = State(initialValue: first)
+            _removesRoom = State(initialValue: Self.removesByDefault(request, to: first))
+        }
+
+        /// Whether the room goes too unless the owner says otherwise: not when a built-in of it would stay behind.
+        static func removesByDefault(_ request: ClosetAttachRequest, to parentSlug: String?) -> Bool {
+            let left = parentSlug.flatMap { request.builtIns[$0]?.left } ?? []
+            return HouseClosetAttach.removesByDefault(request.contents, left: left)
+        }
+
+        private var builtIns: HouseClosetAttach.BuiltIns {
+            parentSlug.flatMap { request.builtIns[$0] } ?? HouseClosetAttach.BuiltIns()
         }
 
         var body: some View {
@@ -266,24 +352,38 @@
                     }
                     .pickerStyle(.radioGroup)
                     .labelsHidden()
+                    .onChange(of: parentSlug) {
+                        chosen = []
+                        removesRoom = Self.removesByDefault(request, to: parentSlug)
+                    }
+                    if let offered = builtIns.offered {
+                        VStack(alignment: .leading, spacing: 5) {
+                            SectionHeading(ClosetText.alsoInItsPlan)
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    ClosetFeatureRows(features: offered, chosen: chosen) { ids, included in
+                                        if included { chosen.formUnion(ids) } else { chosen.subtract(ids) }
+                                    }
+                                }
+                                .font(.callout)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .frame(maxHeight: 200)
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                     VStack(alignment: .leading, spacing: 2) {
                         Toggle(ClosetText.alsoRemove(request.name), isOn: $removesRoom)
                         Text(ClosetText.contents(request.contents)).font(.caption).foregroundStyle(.secondary)
                     }
-                    if request.contents.builtIns > 0 {
-                        Text(ClosetText.builtInsStayBehind(request.contents.builtIns))
+                    ForEach(ClosetText.builtIns(builtIns), id: \.self) { line in
+                        Text(line)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let finishes = ClosetText.finishesNotKept(request.contents.finishes) {
                         Text(finishes)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let inPlan = request.planBuiltIns {
-                        Text(inPlan)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -302,14 +402,18 @@
                     if let candidate = request.candidates.first(where: { $0.parentSlug == parentSlug }) {
                         Button("Attach") {
                             let removing = removesRoom
-                            Task { await model.attachRoomAsCloset(request, to: candidate, removingRoom: removing) }
+                            let chosen = chosen
+                            Task {
+                                await model.attachRoomAsCloset(
+                                    request, to: candidate, removingRoom: removing, features: chosen)
+                            }
                         }
                         .keyboardShortcut(.defaultAction)
                     }
                 }
             }
             .padding(20)
-            .frame(width: 400)
+            .frame(width: builtIns.offered == nil ? 400 : 460)
         }
     }
 #endif

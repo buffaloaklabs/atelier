@@ -133,15 +133,20 @@ struct CaptureMagicPlanFeaturesCommandTests {
             let room = try #require(written["bedroom.room.json"])
             #expect(room.fixedFeatures.map(\.sourceUID) == ["mu-island"])
             #expect(room.closets?.map(\.name) == ["Made-up Reach-in"])
-            // The closet that got no file does not claim its own cabinet was brought in.
-            let features = try features(plan, accepting: true)
-            #expect(features.lines(for: 1)[0] == "  Fixed objects, 1 of 1 brought in:")
-            let inside = features.lines(for: 1, isWritten: false)
-            #expect(inside[0] == "  Fixed objects, 0 of 1 brought in:" && inside[1].hasSuffix(": not brought in"))
+            // The closet's own goes into the closet (decision 1819), numbered after the room's.
+            let held = try #require(room.closets?.first?.fixedFeatures)
+            #expect(held.map(\.id) == ["island-2"] && held.map(\.sourceUID) == ["mu-inside"])
+            #expect(room.schemaVersion == 12)
+            let closets = Magicplan.ClosetsInRooms(try features(plan, accepting: true))
+            #expect(closets.builtIns[1]?.brought == ["1/mu-inside"] && closets.refusals.isEmpty)
+            // Without the flag the file holds none, at the version it had.
+            let bare = try rooms(plan, into: directory.appending(path: "bare"), ["--attach-closets"])
+            #expect(bare["bedroom.room.json"]?.allFixedFeatures.isEmpty == true)
+            #expect(bare["bedroom.room.json"]?.schemaVersion == 10)
         }
     }
 
-    /// What the closet leaves behind is said under it (decision 1380), and what is still to supply only of a room with a
+    /// What the closet has in its plan is listed under it (decision 1819), and what is still to supply only of a room with a
     /// file to supply it in.
     @Test func theCommandNamesTheClosetsCabinets() throws {
         try withDirectory { directory in
@@ -154,11 +159,10 @@ struct CaptureMagicPlanFeaturesCommandTests {
             ]
             try export.write(to: directory)
             let features = try features(directory, accepting: true)
-            #expect(
-                features.leftBehind(by: 1)
-                    == "Made-up Reach-in has 1 island in its plan. A closet can't hold built-ins, so it is not brought in."
-            )
-            #expect(features.leftBehind(by: 0) == nil)
+            let inCloset = try #require(Magicplan.ClosetsInRooms(features).builtIns[1])
+            let listed = Magicplan.FeaturesInRooms.lines(inCloset.features, brought: inCloset.brought)
+            #expect(listed.first == "  Fixed objects, 1 of 1 brought in:" && listed.count == 2, "\(listed)")
+            #expect(listed.last?.contains("the closet's wall ") == true, "\(listed)")
             let closet = features.rooms[1]
             #expect(Magicplan.lines(closet, stem: "closet").contains { $0.contains("island-1") })
             let inside = Magicplan.lines(closet, stem: "closet", insideRooms: ["Bedroom"])
@@ -167,12 +171,10 @@ struct CaptureMagicPlanFeaturesCommandTests {
     }
 
     /// What `run()` prints under a closet written inside its room, and nowhere else.
-    @Test func attachClosetsPrintsWhatTheClosetLeavesBehind() throws {
+    @Test func attachClosetsPrintsWhatTheClosetHas() throws {
         try withDirectory { directory in
             let plan = directory.appending(path: "plan")
             try writeClosets(to: plan)
-            let sentence =
-                "  Made-up Reach-in has 1 island in its plan. A closet can't hold built-ins, so it is not brought in."
             func printed(_ extra: [String]) throws -> [String] {
                 let lines = PrintedLines()
                 try Magicplan.$output.withValue({ lines.add($0) }) {
@@ -181,9 +183,10 @@ struct CaptureMagicPlanFeaturesCommandTests {
                 return lines.all
             }
             let attached = try printed(["--attach-closets"])
-            #expect(attached.filter { $0 == sentence }.count == 1)
+            #expect(attached.filter { $0.contains("the closet's wall ") }.count == 1, "\(attached)")
             #expect(attached.contains("Plan:"))
-            #expect(try !printed([]).contains(sentence))
+            #expect(attached.last == "Run again with --accept-features to bring in 2 fixed objects.")
+            #expect(try !printed([]).contains { $0.contains("the closet's wall ") })
         }
     }
 

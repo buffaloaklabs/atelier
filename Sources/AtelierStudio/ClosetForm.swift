@@ -172,6 +172,11 @@ public struct ClosetForm: Sendable, Equatable {
         case .closet(let id): return ClosetText.overlaps(room.closet(id).map(ClosetText.title) ?? id)
         case nil: break
         }
+        let left = (closetID.flatMap { room.closet($0) }?.fixedFeatures ?? []).filter { feature in
+            !closet.polygon.contains(feature.footprint.shape, tolerance: 0.01)
+                || feature.top > closet.ceilingHeight + 0.01
+        }
+        if !left.isEmpty { return ClosetText.leavesOut(left.map(\.id)) }
         do {
             _ = try room.answering(answer(with: closet, in: room))
             return nil
@@ -309,7 +314,7 @@ public struct ClosetForm: Sendable, Equatable {
     }
 
     private func answer(with closet: Closet, in room: Room) -> RoomAnswer {
-        closetID == nil ? .addCloset(closet, door: newDoor(in: room)) : .setCloset(closet)
+        closetID == nil ? .addCloset(closet, door: newDoor(in: room)) : .setCloset(closet.withoutFixedFeatures)
     }
 
     /// Why `door` cannot stand on its wall, as validation judges it.

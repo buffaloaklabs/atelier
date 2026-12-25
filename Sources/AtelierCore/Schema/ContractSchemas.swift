@@ -268,8 +268,9 @@ extension Closet: SchemaDescribed {
                 "openingIDs": .array(items: .identifier, minItems: nil),
                 "origin": .origin,
                 "sourceUID": .string(enum: nil, pattern: "\\S", description: "The source's own ID for the closet."),
+                "fixedFeatures": .array(items: FixedFeature.reference, minItems: 1),
             ],
-            optional: ["name", "origin", "sourceUID"],
+            optional: ["name", "origin", "sourceUID", "fixedFeatures"],
             description: "A closet behind one of its room's walls, in the room's frame, reached through the room's "
                 + "openings it names (decision 1310).")
     }
@@ -955,9 +956,11 @@ extension RoomAnswer: SchemaDescribed {
                     "featureIDs": .array(items: .identifier, minItems: 1), "body": FinishChange.reference,
                     "counter": FinishChange.reference,
                 ]),
-            // Fixed features added, changed or taken out by hand (decision 1725).
+            // Fixed features added, changed or taken out by hand (decision 1725), new ones into a closet (decision 1811).
             .tagged(
-                Tag.setFixedFeatures.rawValue, ["features": .array(items: FixedFeature.reference, minItems: 1)]),
+                Tag.setFixedFeatures.rawValue,
+                ["features": .array(items: FixedFeature.reference, minItems: 1), "closetID": .identifier],
+                optional: ["closetID"]),
             .tagged(
                 Tag.removeFixedFeatures.rawValue,
                 [

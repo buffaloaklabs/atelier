@@ -182,7 +182,7 @@ extension Closet {
     }
 
     /// This closet as a room in the same frame, validated: its polygon as the outline, `ceilingHeight`, walls
-    /// "<closet-id>-wall-<n>" around it, no features, type `.other`, and each of its openings placed on the facing
+    /// "<closet-id>-wall-<n>" around it, its built-ins (decision 1810), type `.other`, and each of its openings placed on the facing
     /// edge under its own ID as a `door` (a passage stays a passage), same width, sill and height, the swing seen from
     /// inside: `inward` and `outward` exchanged, `nearStart` and `nearEnd` exchanged, style and leaves kept, nil kept.
     /// An opening taller than the closet is cut to its ceiling, so the items of a closet stored lower than its door are
@@ -232,7 +232,7 @@ extension Closet {
         }
         let derived = Room(
             id: id, name: name ?? id, roomType: .other, outline: outline, ceilingHeight: ceilingHeight, walls: walls,
-            openings: openings, fixedFeatures: [], provenance: room.provenance)
+            openings: openings, fixedFeatures: fixedFeatures ?? [], provenance: room.provenance)
         return try? derived.validated()
     }
 }

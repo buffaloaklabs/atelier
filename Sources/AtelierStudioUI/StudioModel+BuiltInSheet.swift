@@ -18,6 +18,8 @@
             var featureIDs: [String]
             /// The kind Add starts with.
             var addingKind = FixedFeature.Kind.baseCabinet
+            /// The closet Add starts in; `nil` for the room.
+            var addingClosetID: String?
             /// The room's layouts, once read.
             var layouts: [BuiltInChanges.NamedLayout]?
             /// The last answer the layouts were checked against, and those that would then fail a hard rule.
@@ -32,7 +34,8 @@
             /// The fields as they open.
             var draft: BuiltInDraft? {
                 featureIDs.isEmpty
-                    ? BuiltInDraft.one(.adding(addingKind, to: room)) : BuiltInDraft(featureIDs, in: room)
+                    ? BuiltInDraft.one(.adding(addingKind, to: room, closetID: addingClosetID))
+                    : BuiltInDraft(featureIDs, in: room)
             }
         }
 
@@ -40,11 +43,12 @@
         /// nothing writing the house.
         var canEditBuiltIns: Bool { canChangeRoomType && !isWritingHouse }
 
-        /// Opens the sheet to add a built-in.
-        func openBuiltInSheet(adding kind: FixedFeature.Kind = .baseCabinet) {
+        /// Opens the sheet to add a built-in, to the closet `closetID` when it is given.
+        func openBuiltInSheet(adding kind: FixedFeature.Kind = .baseCabinet, inCloset closetID: String? = nil) {
             guard let (slug, room) = roomForBuiltInSheet() else { return }
             builtInSheet = BuiltInSheetState(
-                id: UUID(), slug: slug, room: room, rowFeatureIDs: [], featureIDs: [], addingKind: kind)
+                id: UUID(), slug: slug, room: room, rowFeatureIDs: [], featureIDs: [], addingKind: kind,
+                addingClosetID: closetID)
         }
 
         /// Opens the sheet to change the features `rowFeatureIDs` of the room, one row of the Built-ins group: on the
@@ -52,7 +56,7 @@
         func openBuiltInSheet(changing rowFeatureIDs: [String], selecting featureIDs: [String]? = nil) {
             guard let (slug, room) = roomForBuiltInSheet(), let first = rowFeatureIDs.first else { return }
             let selected = featureIDs ?? [first]
-            guard (rowFeatureIDs + selected).allSatisfy({ room.fixedFeature($0) != nil }) else { return }
+            guard (rowFeatureIDs + selected).allSatisfy({ room.placedFeature($0) != nil }) else { return }
             builtInSheet = BuiltInSheetState(
                 id: UUID(), slug: slug, room: room, rowFeatureIDs: rowFeatureIDs, featureIDs: selected)
         }
@@ -154,7 +158,7 @@
                     if builtInSheet?.id == state.id {
                         let room = prepared.room
                         let subjects = state.rowFeatureIDs + state.featureIDs
-                        if subjects.contains(where: { room.fixedFeature($0) != expected.fixedFeature($0) }) {
+                        if subjects.contains(where: { room.placedFeature($0) != expected.placedFeature($0) }) {
                             closeBuiltInSheet()
                         } else {
                             builtInSheet?.room = room

@@ -11,19 +11,32 @@
         var name: String
         var candidates: [HouseClosetAttach.Candidate]
         var contents: HouseClosetAttach.Contents
-        /// What is said of its plan's built-ins when they are more than the room holds (decision 1380).
-        var planBuiltIns: String?
+        /// What becomes of its built-ins in each candidate's room, by that room's slug (decision 1818).
+        var builtIns: [String: HouseClosetAttach.BuiltIns] = [:]
+    }
+
+    /// What Attach as a Closet to… asks before attaching a found closet whose plan has built-ins (decision 1815): which to bring in.
+    struct FoundClosetRequest: Identifiable, Equatable {
+        var id: String { "\(importID)/\(index)/\(slug)" }
+        var importID: String
+        /// The found room, by its index in the import.
+        var index: Int
+        var slug: String
+        var parentName: String
+        var features: ClosetFeatures
     }
 
     extension ClosetAttachRequest {
         /// What the house and its imports say now, read from disk.
         init(slug: String, name: String, house: House, imports: ImportLibrary) {
-            let contents = HouseClosetAttach.contents(of: slug, house: house)
+            let candidates = HouseClosetAttach.candidates(for: slug, house: house, imports: imports)
             self.init(
-                slug: slug, name: name,
-                candidates: HouseClosetAttach.candidates(for: slug, house: house, imports: imports),
-                contents: contents,
-                planBuiltIns: HouseClosetAttach.planBuiltIns(of: slug, beyond: contents.builtIns, imports: imports))
+                slug: slug, name: name, candidates: candidates,
+                contents: HouseClosetAttach.contents(of: slug, house: house),
+                builtIns: Dictionary(
+                    candidates.map {
+                        ($0.parentSlug, HouseClosetAttach.builtIns(of: $0, house: house, imports: imports))
+                    }, uniquingKeysWith: { first, _ in first }))
         }
     }
 
@@ -44,11 +57,9 @@
             /// The adjoining rooms checked for a found room, as indices into its `adjoining`; the recognized closets
             /// for a room not listed.
             var checked: [Int: Set<Int>] = [:]
-            /// What each found room that can be a closet would leave behind, by its index (decision 1380), read from the
-            /// plan once per import.
-            var builtInsLeft: [Int: String] = [:]
-            /// Whether that plan could be read; one that could not is read again when the import changes.
-            var isPlanRead = true
+            /// What is said of each found room that can be a closet when the plan cannot be read for its built-ins, by
+            /// its index (decision 1380); it is read again when the import changes.
+            var unreadBuiltIns: [Int: String] = [:]
         }
 
         // MARK: The import mode
@@ -68,8 +79,7 @@
             let record = review.record
             let roomNames = Dictionary(rooms.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
             var read = FoundClosets(
-                checked: foundClosets.checked, builtInsLeft: foundClosets.builtInsLeft,
-                isPlanRead: foundClosets.isPlanRead)
+                checked: foundClosets.checked, unreadBuiltIns: foundClosets.unreadBuiltIns)
             read.marks = RoomUpdateMatcher.attachedClosets(record: record, rooms: updatableRooms)
             read.attached = Set(read.marks.keys)
             let recorded = imports.flatMap(\.rooms).flatMap { $0.attachments ?? [] }
@@ -116,10 +126,10 @@
             }
             foundClosets = read
             // The plan may be there by now.
-            if !read.isPlanRead { startReadingClosetBuiltIns(record) }
+            if !read.unreadBuiltIns.isEmpty { startReadingClosetBuiltIns(record) }
         }
 
-        /// Reads what the closets of `record` leave behind after any read already started, which
+        /// Reads whether the plan of `record` says what is built into its closets, after any read already started, which
         /// `importFurnitureRead` is.
         private func startReadingClosetBuiltIns(_ record: ImportRecord) {
             let previous = importFurnitureRead
@@ -129,17 +139,24 @@
             }
         }
 
-        /// Reads, off the main actor, what the rooms of `record` that can be closets leave behind.
+        /// Reads, off the main actor, whether the plan of `record` says what is built into its rooms that can be
+        /// closets.
         func readClosetBuiltIns(_ record: ImportRecord) async {
             guard record.kind == .magicPlan else { return }
             let library = importLibrary
             let indices = Set(record.rooms.flatMap { ($0.adjoining ?? []).map(\.foundIndex) }).sorted()
-            let read = await Task.detached(priority: .userInitiated) {
-                library.readBuiltInsLeft(in: record, at: indices)
+            let unread = await Task.detached(priority: .userInitiated) {
+                library.unreadBuiltIns(in: record, at: indices)
             }.value
             guard importReview?.record.id == record.id else { return }
-            foundClosets.builtInsLeft = read.left
-            foundClosets.isPlanRead = read.isPlanRead
+            foundClosets.unreadBuiltIns = unread
+        }
+
+        /// The found rooms at `positions` of the found room `index`'s `adjoining`.
+        func closetRooms(_ positions: [Int], forFound index: Int) -> Set<Int> {
+            guard let record = importReview?.record, record.rooms.indices.contains(index) else { return [] }
+            let adjoining = record.rooms[index].adjoining ?? []
+            return Set(positions.filter(adjoining.indices.contains).map { adjoining[$0].foundIndex })
         }
 
         /// The adjoining rooms checked for the found room `index`, as indices into its `adjoining`, in order: the
@@ -196,9 +213,50 @@
             setCloset(position, checked: true, forFound: target.parentIndex)
         }
 
-        /// Attaches the found room `index` of the import shown to the house room `slug` (`ImportLibrary.attach`), then
-        /// shows that room's checklist, with the closet's ceiling to measure. A refusal becomes the notice.
-        func attachFoundRoom(_ index: Int, toRoom slug: String) async {
+        /// What heads the rooms in Attach as a Closet to…: that a closet's built-ins cannot be read (decision 1380).
+        /// Nothing over a room MagicPlan does not call a closet, whose owner may be there for something else.
+        func attachMenuHeading(forFound index: Int) -> String? {
+            guard attachTargets(forFound: index).contains(where: \.proposal.recognized) else { return nil }
+            return foundClosets.unreadBuiltIns[index]
+        }
+
+        /// Attach as a Closet to…: asks which of the built-ins in the found room `index`'s plan to bring into the house room `slug`
+        /// with it, or attaches it at once when the plan has none there.
+        func requestAttach(_ index: Int, to target: ClosetAttachTarget) async {
+            guard let slug = target.slug else { return }
+            await requestAttach(index, toRoom: slug)
+        }
+
+        /// The same, of a house room by its slug.
+        func requestAttach(_ index: Int, toRoom slug: String) async {
+            guard let review = importReview, !isPresentingSheet, !isWritingHouse else { return }
+            let library = importLibrary
+            let id = review.record.id
+            let features = await Task.detached(priority: .userInitiated) {
+                library.closetFeatures(of: index, in: id, attachingTo: slug)
+            }.value
+            guard importReview?.record.id == id, !isPresentingSheet else { return }
+            guard let features else { return await attachFoundRoom(index, toRoom: slug) }
+            foundClosetRequest = FoundClosetRequest(
+                importID: id, index: index, slug: slug, parentName: rooms.first { $0.id == slug }?.name ?? slug,
+                features: features)
+        }
+
+        /// Attaches what `request`'s sheet asked about with the built-ins `features`; nothing when another import is open
+        /// by then.
+        func attachFoundRoom(_ request: FoundClosetRequest, features: Set<String>) async {
+            foundClosetRequest = nil
+            guard importReview?.record.id == request.importID else {
+                notice = Notice(message: "Another import is open now, so the closet was not attached.")
+                return
+            }
+            await attachFoundRoom(request.index, toRoom: request.slug, features: features)
+        }
+
+        /// Attaches the found room `index` of the import shown to the house room `slug` (`ImportLibrary.attach`) with the
+        /// built-ins `features` names, then shows that room's checklist, with the closet's ceiling to measure. A refusal
+        /// becomes the notice.
+        func attachFoundRoom(_ index: Int, toRoom slug: String, features: Set<String> = []) async {
             guard let review = importReview, !isWritingHouse else { return }
             isAnswering = true
             defer { isAnswering = false }
@@ -207,16 +265,15 @@
             let house = house
             let id = review.record.id
             let result = await Task.detached(priority: .userInitiated) {
-                () -> Result<(parent: PreparedRoom?, left: String?), ImportLibraryError> in
-                Result { () throws(ImportLibraryError) -> (parent: PreparedRoom?, left: String?) in
-                    try library.attach(index, of: id, toRoom: slug)
-                    let left = (try? library.record(id)).flatMap { library.builtInsLeft(in: $0, at: [index])[index] }
-                    return (StudioModel.prepared(slug, in: house), left)
+                () -> Result<(parent: PreparedRoom?, note: String?), ImportLibraryError> in
+                Result { () throws(ImportLibraryError) -> (parent: PreparedRoom?, note: String?) in
+                    let note = try library.attachReporting(index, of: id, toRoom: slug, features: features).note
+                    return (StudioModel.prepared(slug, in: house), note)
                 }
             }.value
             switch result {
             case .success(let attached):
-                notice = attached.left.map { Notice(message: $0) }
+                notice = attached.note.map { Notice(message: $0) }
                 if let parent = attached.parent { await roomChanged(to: parent, slug: slug) } else { reloadRooms() }
                 reloadImports()
                 // The person may have left the import, or opened another, meanwhile.
@@ -257,7 +314,7 @@
                 return
             }
             closet.ceilingHeight = height
-            await answer(.setCloset(closet))
+            await answer(.setCloset(closet.withoutFixedFeatures))
         }
 
         /// Marks the ceiling of the closet `closetID` of the room `slug` measured as it is.
@@ -309,13 +366,14 @@
 
         /// Attaches `request`'s room to `candidate`'s as a closet and, with `removingRoom`, moves the room to the Trash
         /// (`HouseClosetAttach.attach`); then selects the parent. A refusal, or what failed after the closet was
-        /// attached, becomes the notice.
+        /// attached, becomes the notice. `features` are the built-ins of its plan to bring in besides the room's own.
         ///
         /// The sheet may have been up for a while: a run, or another Mac, may have written since. The room and its
-        /// candidates are read again first, and when `candidate` is no longer one as the sheet showed it, or a room to
-        /// remove holds something else, nothing is written and the notice says so (decision 1325).
+        /// candidates are read again first, and when `candidate` is no longer one as the sheet showed it, what becomes of
+        /// the built-ins has changed, or a room to remove holds something else, nothing is written and the notice says so (decision 1325).
         func attachRoomAsCloset(
-            _ request: ClosetAttachRequest, to candidate: HouseClosetAttach.Candidate, removingRoom: Bool
+            _ request: ClosetAttachRequest, to candidate: HouseClosetAttach.Candidate, removingRoom: Bool,
+            features: Set<String> = []
         ) async {
             closetAttachRequest = nil
             guard canDeleteRoom(request.slug) else {
@@ -348,11 +406,12 @@
                 Result { () throws(ImportLibraryError) -> Attached? in
                     let now = ClosetAttachRequest(
                         slug: request.slug, name: request.name, house: house, imports: library)
-                    guard now.candidates.contains(candidate), !removingRoom || now.contents == request.contents
+                    guard now.candidates.contains(candidate), !removingRoom || now.contents == request.contents,
+                        now.builtIns[parentSlug] == request.builtIns[parentSlug]
                     else { return nil }
                     let outcome = try HouseClosetAttach.attach(
-                        request.slug, to: candidate, removingRoom: removingRoom, house: house, imports: library,
-                        trash: trash)
+                        request.slug, to: candidate, removingRoom: removingRoom, features: features, house: house,
+                        imports: library, trash: trash)
                     return (outcome, StudioModel.prepared(parentSlug, in: house))
                 }
             }.value

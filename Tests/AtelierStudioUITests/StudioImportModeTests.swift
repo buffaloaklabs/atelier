@@ -567,7 +567,7 @@
         /// What the sheet does when its ceiling changes.
         private func read(_ form: inout AddRoomForm, _ model: StudioModel) async throws {
             let height = try #require(form.ceiling.value)
-            form.show(await model.foundFeatures(form.index, ceilingHeight: height), at: height)
+            form.show(await model.foundFeatures(form.index, ceilingHeight: height).room, at: height)
         }
 
         private func groups(_ form: AddRoomForm) -> [FeatureProposalGroup] {

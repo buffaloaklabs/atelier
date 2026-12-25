@@ -9,6 +9,12 @@ extension FixedFeature.Kind {
     }
 }
 
+/// Where else in the room the plan has an object, "Made-up Closet" or "the room", and whether it is brought in there.
+struct FeatureElsewhere: Equatable {
+    var place: String
+    var isBroughtIn: Bool
+}
+
 /// What a room update does with the room's fixed features (decisions 1045, 1055 and 1375).
 struct FeatureUpdate {
     /// The updated room's features: the old ones kept, in their order, then those added.
@@ -32,6 +38,8 @@ struct FeatureUpdate {
     var slidIn: [String: Double] = [:]
     var lowered: [String] = []
     var dropped: [DroppedAnswer] = []
+    /// An old feature's ID to where the plan now has it, another part of the same room, in words (decision 1817).
+    var nowIn: [String: String] = [:]
 
     /// The features of `old` updated from `reading`, whose proposals `shift` moves into the old frame, for `room`, the
     /// updated room with its outline, walls and ceiling settled. `facing` holds the variants with a focal point on each
@@ -42,21 +50,22 @@ struct FeatureUpdate {
     /// When `rereading` the room's own plan (decision 1376) a proposal comes in only when `choices` names it, a feature
     /// already matched changes only when it is a `builtIn` that becomes the cabinet it is, which then takes the plan's
     /// place, size and height too, and nothing is taken out.
+    ///
+    /// `placing` fits the proposals, in the old frame, to a closet, whose features are updated as a room's are (decision
+    /// 1816), and `elsewhere` holds the uids the plan has in another part of the room: what that part is called, and
+    /// whether the object is brought in there.
     static func make(
         old: Room, room: Room, reading: FeatureReading, shift: Vec2, usedIDs: Set<String>,
         facing: [String: [String]], unread: [String], moved: [String: MovedFinish] = [:],
         earlier: [String: FeatureProposal]? = nil, history: FeatureHistory = .none, rereading: Bool = false,
+        elsewhere: [String: FeatureElsewhere] = [:], placing: (FeatureReading) -> FeatureReading = { $0 },
         choices: RoomUpdateChoices
     ) -> FeatureUpdate {
-        var update = FeatureUpdate(features: old.fixedFeatures, proposals: reading.proposals)
+        let shifted = reading.moved(by: shift)
+        let read = shifted.proposals
+        var update = FeatureUpdate(features: old.fixedFeatures, proposals: placing(shifted).proposals)
         var fitted = Set<String>()
-        let read = reading.proposals.map { proposal in
-            var proposal = proposal
-            proposal.feature.footprint.center = proposal.feature.footprint.center + shift
-            return proposal
-        }
         for index in update.proposals.indices {
-            update.proposals[index].feature.footprint.center = update.proposals[index].feature.footprint.center + shift
             hang(&update.proposals[index].feature, under: room.ceilingHeight)
             if fit(&update.proposals[index].feature, under: room.ceilingHeight) {
                 fitted.insert(update.proposals[index].id)
@@ -65,7 +74,9 @@ struct FeatureUpdate {
         let twins = twins(of: update.proposals, among: old.fixedFeatures, inPlan: reading.furnitureUIDs)
         for (index, proposal) in update.proposals.enumerated() where proposal.placement == .placed {
             guard let twin = twins[index].map({ old.fixedFeatures[$0] }) else {
-                update.unchecked[proposal.id] = whyUnchecked(proposal.feature, newTo: old, history: history)
+                update.unchecked[proposal.id] =
+                    whyUnchecked(proposal.feature, newTo: old, history: history)
+                    ?? (reading.sharedProposals.contains(proposal.id) ? .sharedID : nil)
                 continue
             }
             let isKept = history.builtInByHand.contains(twin.id) && becomes(proposal.feature, twin)
@@ -95,7 +106,7 @@ struct FeatureUpdate {
         } else {
             update.settleUnmatched(
                 of: old, claimed: Set(twins.values), reading: reading, facing: facing, unread: unread,
-                removedUIDs: history.removedUIDs, choices: choices)
+                removedUIDs: history.removedUIDs, elsewhere: elsewhere, choices: choices)
             update.keepInside(room, old: old)
         }
         update.keepMovedFinishes(moved)
@@ -267,10 +278,11 @@ struct FeatureUpdate {
     /// with why. One the owner keeps is theirs from then on: it loses its uid, so the next update does not ask again. One
     /// they confirmed or changed stays, uid and all, until they choose (decision 1727). `removedUIDs` are the objects
     /// they took out by hand, which are no other's redrawing. A plan that was not read takes out nothing
-    /// (`FeatureReading.isRead`).
+    /// (`FeatureReading.isRead`). One the plan now has in another part of the room, as `elsewhere` says, goes only when
+    /// it is brought in there, and one whose uid two parts of the room have stays.
     private mutating func settleUnmatched(
         of old: Room, claimed: Set<Int>, reading: FeatureReading, facing: [String: [String]], unread: [String],
-        removedUIDs: Set<String>, choices: RoomUpdateChoices
+        removedUIDs: Set<String>, elsewhere: [String: FeatureElsewhere], choices: RoomUpdateChoices
     ) {
         var removed = Set<String>()
         let uids = Set(old.fixedFeatures.compactMap(\.sourceUID)).union(removedUIDs)
@@ -279,8 +291,12 @@ struct FeatureUpdate {
                 outcomes.append(.onlyInDrawingRoom(featureID: feature.id))
                 continue
             }
-            if reading.furnitureUIDs.contains(uid) {
-                let proposal = reading.proposals.first { $0.feature.sourceUID == uid }
+            nowIn[feature.id] = elsewhere[uid]?.place
+            if reading.sharedUIDs.contains(uid) {
+                nowIn[feature.id] = nil
+                outcomes.append(.keptAmbiguous(featureID: feature.id))
+            } else if reading.furnitureUIDs.contains(uid) {
+                let proposal = proposals.first { $0.feature.sourceUID == uid }
                 outcomes.append(.keptUnplaced(featureID: feature.id, placement: proposal?.placement))
             } else if let variants = facing[feature.id], !variants.isEmpty {
                 outcomes.append(.keptThoughGone(featureID: feature.id, namedBy: variants))
@@ -288,7 +304,9 @@ struct FeatureUpdate {
                 outcomes.append(.keptUnread(featureID: feature.id, unread: unread))
             } else {
                 let isYours = feature.origin == .annotated
-                let isRedrawn = choices.gone == .removeUnlessRedrawn && mayBeRedrawn(feature, knownUIDs: uids)
+                let isRedrawn =
+                    elsewhere[uid].map { !$0.isBroughtIn }
+                    ?? (choices.gone == .removeUnlessRedrawn && mayBeRedrawn(feature, knownUIDs: uids))
                 // With `.leave` there is no box to have a default, but for one the owner changed.
                 if isYours || choices.gone != .leave { removalDefaults[feature.id] = !isYours && !isRedrawn }
                 if choices.removals[feature.id] == false {

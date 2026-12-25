@@ -55,11 +55,18 @@ struct ClosetTextTests {
     }
 
     @Test func aProposalSaysWhatItIs() {
-        let proposal = ClosetProposal(
-            foundIndex: 3, closet: closet, recognized: true, ceilingUnconfirmed: false, gap: 0.12)
-        #expect(
-            ClosetText.foundRow(proposal, in: ClosetSamples.hall())
-                == "Closet · 9′ 10″ × 6′ 6½″ · through door-6, door-7")
+        func row(_ name: String?) -> String {
+            var closet = closet
+            closet.name = name
+            let proposal = ClosetProposal(
+                foundIndex: 3, closet: closet, recognized: true, ceilingUnconfirmed: false, gap: 0.12)
+            return ClosetText.foundRow(proposal, in: ClosetSamples.hall())
+        }
+        let detail = " · 9′ 10″ × 6′ 6½″ · through door-6, door-7"
+        #expect(row(nil) == "Closet" + detail)
+        #expect(row("Closet") == "Closet" + detail)
+        #expect(row("Made-up Linen Closet") == "Made-up Linen Closet" + detail)
+        #expect(row("Made-up Walk-in") == "Closet: Made-up Walk-in" + detail)
         #expect(ClosetText.closetOf("Made-up Hall") == "Closet of Made-up Hall")
         #expect(
             ClosetText.alreadyAttached("closet-1", "Made-up Hall") == "Already attached to Made-up Hall as closet-1.")
@@ -97,7 +104,7 @@ struct ClosetTextTests {
             ClosetText.unconnectedNote
                 == "No door to another room was found. Add it as a room.")
         #expect(
-            ClosetText.removeNote
+            ClosetText.removeNote(closet)
                 == "Its doors stay in the room. You can't undo this here. You can add the closet again, or attach it again "
                 + "if it came from an imported room.")
     }

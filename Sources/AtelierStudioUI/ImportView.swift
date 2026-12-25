@@ -84,6 +84,8 @@
         var room: Room
         /// The plan's fixed objects under the ceiling `readAt` (decision 1374).
         private(set) var features = FeatureReading.none
+        /// The same in each room it opens into, as a closet of it (decision 1815).
+        private(set) var closetFeatures: [ClosetFeatures] = []
         private(set) var readAt: Double?
         /// The owner's checks by proposal, kept while another ceiling is read.
         private var checks: [String: Bool] = [:]
@@ -100,9 +102,12 @@
         }
 
         /// Shows the objects read under `ceilingHeight`, unless another height was typed meanwhile.
-        mutating func show(_ reading: FeatureReading, at ceilingHeight: Double) {
+        mutating func show(
+            _ reading: FeatureReading, closets: [ClosetFeatures] = [], at ceilingHeight: Double
+        ) {
             guard ceiling.value == ceilingHeight else { return }
             features = reading
+            closetFeatures = closets
             readAt = ceilingHeight
         }
 
@@ -110,10 +115,18 @@
             for id in ids { checks[id] = included }
         }
 
-        /// The objects to bring in: those checked that the plan places.
-        var chosenFeatures: Set<String> {
+        /// The room's objects to bring in: those checked that the plan places.
+        var chosenFeatures: Set<String> { chosen(of: features) }
+
+        /// The same with those of the closets that are the found rooms `closets`: one unchecked takes none.
+        func chosenFeatures(inClosets closets: Set<Int>) -> Set<String> {
+            closetFeatures.filter { closets.contains($0.foundIndex) }
+                .reduce(into: chosenFeatures) { $0.formUnion(chosen(of: $1.reading)) }
+        }
+
+        private func chosen(of reading: FeatureReading) -> Set<String> {
             Set(
-                features.proposals.filter { proposal in
+                reading.proposals.filter { proposal in
                     FeatureChoiceRows.canChoose(proposal) && (checks[proposal.id] ?? proposal.isCheckedByDefault)
                 }.map(\.id))
         }
@@ -174,7 +187,7 @@
             }
         }
 
-        /// A found room's menu on a right click: Add to House…, Attach to… and Skip for that room, which it selects
+        /// A found room's menu on a right click: Add to House…, Attach as a Closet to… and Skip for that room, which it selects
         /// first (decisions 590 and 1325). A closet of a house room already is not offered as a room to add.
         @ViewBuilder
         private func menu(for index: Int) -> some View {
@@ -581,16 +594,22 @@
         var body: some View {
             VStack(alignment: .leading, spacing: 12) {
                 fields
-                AddRoomFeatures(form: $form)
+                AddRoomFeatures(form: $form, closets: closets)
                 buttons
             }
             .padding(20)
-            .frame(width: form.features.proposals.isEmpty ? 380 : 460)
+            .frame(width: form.features.proposals.isEmpty && closets.isEmpty ? 380 : 460)
             .task(id: form.ceiling.value) {
                 guard let height = form.ceiling.value else { return }
                 let reading = await model.foundFeatures(form.index, ceilingHeight: height)
-                form.show(reading, at: height)
+                form.show(reading.room, closets: reading.closets, at: height)
             }
+        }
+
+        /// The checked closets that have built-ins to choose from.
+        private var closets: [ClosetFeatures] {
+            let rooms = model.closetRooms(model.checkedClosets(forFound: form.index), forFound: form.index)
+            return form.closetFeatures.filter { rooms.contains($0.foundIndex) }
         }
 
         private var fields: some View {
@@ -631,15 +650,16 @@
         }
     }
 
-    /// The Add sheet's fixed objects: nothing when the plan has none in the room.
+    /// The Add sheet's fixed objects, the room's and then each checked closet's: nothing when the plan has none.
     struct AddRoomFeatures: View {
         @Environment(\.studioColors) private var colors
         @Binding var form: AddRoomForm
+        let closets: [ClosetFeatures]
 
         static let footer = "Check where each lands before bringing it in."
 
         var body: some View {
-            if !form.features.proposals.isEmpty {
+            if !form.features.proposals.isEmpty || !closets.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     SectionHeading(RoomUpdateText.featuresLabel)
                     ScrollView {
@@ -649,6 +669,12 @@
                                 proposals: form.features.proposals, chosen: form.chosenFeatures,
                                 label: { FeatureProposalGroups.line(for: $0, in: form.room) },
                                 choose: { form.choose($0, $1) })
+                            ForEach(closets) { closet in
+                                ClosetFeatureRows(
+                                    features: closet, chosen: form.chosenFeatures(inClosets: [closet.foundIndex]),
+                                    choose: { form.choose($0, $1) }
+                                )
+                            }
                         }
                         .font(.callout)
                         .frame(maxWidth: .infinity, alignment: .leading)

@@ -12,6 +12,7 @@ struct RoomSourceUIDTests {
         // `bedroom-closets` is version 10 for its closets alone, `dining-cabinets` later still for its cabinets.
         switch name {
         case "bedroom-closets": #expect(room.schemaVersion == 10)
+        case "bedroom-closet-shelves": #expect(room.schemaVersion == Room.closetFeaturesSchemaVersion)
         case "dining-cabinets": #expect(room.schemaVersion == Room.cabinetrySchemaVersion)
         default: #expect(room.schemaVersion < 8)
         }
@@ -23,7 +24,7 @@ struct RoomSourceUIDTests {
         var room = Samples.room
         room.sourceUID = "0a1b2c3d.00000007"
         let validated = try room.validated()
-        #expect(validated.schemaVersion == 8 && Room.currentSchemaVersion == Room.cabinetrySchemaVersion)
+        #expect(validated.schemaVersion == 8 && Room.currentSchemaVersion == Room.closetFeaturesSchemaVersion)
         let data = try ContractCoding.encoder.encode(validated)
         #expect(try ContractCoding.decoder.decode(Room.self, from: data) == validated)
         #expect(

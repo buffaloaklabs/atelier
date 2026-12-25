@@ -125,7 +125,7 @@ extension Room {
         // Each covering stays on the opening it names, in the openings' order (decision 881).
         room.coverings = coverings?.sorted(by: movedOpenings)
         room.fixedFeatures = features
-        // Written at the lowest version that holds it (decisions 364, 761, 860, 881, 1311 and 1361), once a
+        // Written at the lowest version that holds it (decisions 364, 761, 860, 881, 1311, 1361 and 1810), once a
         // too-new version has been reported.
         if schemaVersion >= 1 && schemaVersion <= Room.currentSchemaVersion {
             room.schemaVersion = room.lowestSchemaVersion
@@ -371,7 +371,7 @@ extension Room {
                         "faces a wall; a fireplace's front (local +z) must face into the room")
                 }
             }
-            checkCabinetry(of: feature, at: path, into: &issues)
+            checkCabinetry(of: feature, at: path, under: openingLimit, into: &issues)
             if let sourceUID = feature.sourceUID?.trimmingCharacters(in: .whitespacesAndNewlines) {
                 if sourceUID.isEmpty {
                     issues.add("\(path)/sourceUID", "is empty")
@@ -386,14 +386,57 @@ extension Room {
         return result
     }
 
+    /// What is built into the room's closets, checked under `/closets/<i>/fixedFeatures/<j>` (decision 1810): each as
+    /// one of the room's own is, inside its closet's normalized outline (`nil` for one that is unusable) and under its
+    /// ceiling, no fireplace, and with an ID and a `sourceUID` used nowhere else in the room. A problem of place names
+    /// the feature, since a closet's change may be what caused it.
+    func checkClosetFeatures(outlines: [Polygon?], usedIDs: Set<String>, into issues: inout IssueList) {
+        var used = usedIDs
+        var uids = Set(
+            fixedFeatures.compactMap { $0.sourceUID?.trimmingCharacters(in: .whitespacesAndNewlines) })
+        for (position, closet) in (closets ?? []).enumerated() {
+            for (index, feature) in (closet.fixedFeatures ?? []).enumerated() {
+                let path = "/closets/\(position)/fixedFeatures/\(index)"
+                if issues.checkID(feature.id, at: "\(path)/id"), !used.insert(feature.id).inserted {
+                    issues.add("\(path)/id", "is '\(feature.id)', already the ID of something else in the room")
+                }
+                if feature.kind == .fireplace {
+                    issues.add("\(path)/kind", "is a fireplace, which a closet cannot hold")
+                }
+                var ok = issues.checkFootprint(feature.footprint, at: "\(path)/footprint")
+                ok = issues.checkYaw(feature.footprint.yawDegrees, at: "\(path)/footprint/yawDegrees") && ok
+                if ok, let outline = outlines[position],
+                    !outline.contains(feature.footprint.shape, tolerance: geometryTolerance)
+                {
+                    issues.add("\(path)/footprint", "puts '\(feature.id)' outside the closet's outline")
+                }
+                if issues.checkPositive(feature.height, at: "\(path)/height"), feature.bottom.isFinite,
+                    closet.ceilingHeight.isFinite, feature.top > closet.ceilingHeight + geometryTolerance
+                {
+                    issues.add("\(path)/height", "puts the top of '\(feature.id)' above the closet's ceiling")
+                }
+                checkCabinetry(of: feature, at: path, under: nil, into: &issues)
+                if let sourceUID = feature.sourceUID?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                    if sourceUID.isEmpty {
+                        issues.add("\(path)/sourceUID", "is empty")
+                    } else if !uids.insert(sourceUID).inserted {
+                        issues.add("\(path)/sourceUID", "is already the source's ID of another fixed feature")
+                    }
+                }
+            }
+        }
+    }
+
     /// A feature's elevation and finishes (decision 1362). Its top is checked against the ceiling only when it has an
     /// elevation, so a room from before cabinetry gains no issue, and only when its height is valid, so a bad height is
-    /// reported once.
-    private func checkCabinetry(of feature: FixedFeature, at path: String, into issues: inout IssueList) {
+    /// reported once. With no `limit` the top is the caller's to check.
+    private func checkCabinetry(
+        of feature: FixedFeature, at path: String, under limit: Double?, into issues: inout IssueList
+    ) {
         if let elevation = feature.elevation, issues.checkFinite(elevation, at: "\(path)/elevation") {
             if elevation < 0 {
                 issues.add("\(path)/elevation", "is negative")
-            } else if feature.height.isFinite, feature.height > 0, feature.top > openingLimit + geometryTolerance {
+            } else if let limit, feature.height.isFinite, feature.height > 0, feature.top > limit + geometryTolerance {
                 issues.add("\(path)/elevation", "puts the feature's top above the ceiling")
             }
         }

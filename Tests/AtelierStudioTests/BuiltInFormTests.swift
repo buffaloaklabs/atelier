@@ -202,7 +202,7 @@ struct BuiltInFormTests {
         form.move.text = "6″"
         let draft = BuiltInDraft.several(form)
         #expect(draft.problem(in: room) == nil && draft.notes(in: room).isEmpty)
-        guard case .setFixedFeatures(let moved)? = draft.answer(in: room) else {
+        guard case .setFixedFeatures(let moved, _)? = draft.answer(in: room) else {
             Issue.record("no answer")
             return
         }

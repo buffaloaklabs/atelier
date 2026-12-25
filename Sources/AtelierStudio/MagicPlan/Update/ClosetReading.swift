@@ -22,6 +22,11 @@ struct ClosetReading: Sendable, Equatable {
     /// The IDs of the room's closets no record attaches whose ceiling is still a height some plan only guessed, applied
     /// or not: an update that could not save its record left them (decision 1521).
     var guessedCeilings: Set<String> = []
+    /// The fixed objects of the found rooms that are closets of the found parent, by index, in the parent's frame
+    /// (decision 1815).
+    var features: [Int: FeatureReading] = [:]
+    /// Whether the plan could not be read, so `features` says nothing.
+    var isUnread = false
 
     /// Nothing known: every closet stays as it is, or goes with its door.
     static let none = ClosetReading(

@@ -7,6 +7,9 @@ import Foundation
 ///
 /// A field nobody edited keeps the exact length it opened with, so changing a height never moves a cabinet by the half
 /// inch its other fields are rounded to.
+///
+/// A built-in of a closet (decision 1814) is measured from the closet's walls and has to fit the closet. Every method
+/// takes the whole room, and reads the closet out of it.
 public struct BuiltInForm: Sendable, Equatable {
     /// How far the nearest side of a feature on no wall is from one of the two walls it is placed by.
     public struct NearSide: Sendable, Equatable {
@@ -28,6 +31,8 @@ public struct BuiltInForm: Sendable, Equatable {
 
     /// The feature being changed; `nil` while adding.
     public let stored: FixedFeature?
+    /// The closet it stands in, or is added to; `nil` for the room. A stored one stays where it is.
+    public private(set) var closetID: String?
     public private(set) var kind: FixedFeature.Kind
     public var place: Place
     public var width: LengthEntry
@@ -47,19 +52,29 @@ public struct BuiltInForm: Sendable, Equatable {
 
     // MARK: Opening the form
 
-    /// `feature`, a fixed feature of `room`, as it is stored.
+    /// `feature`, a fixed feature of `room` or of one of its closets, as it is stored.
     public static func changing(_ feature: FixedFeature, in room: Room) -> BuiltInForm {
-        BuiltInForm(feature, stored: feature, in: room)
+        let closetID = room.closet(holding: feature.id)?.id
+        return BuiltInForm(
+            feature, stored: feature, closetID: closetID, in: room.space(inCloset: closetID) ?? room)
     }
 
     /// A new `kind` of a usual size, on the first wall with space for it that no other built-in, door or window takes,
-    /// else on the room's first wall; an island or a column in the middle of the room.
-    public static func adding(_ kind: FixedFeature.Kind = .baseCabinet, to room: Room) -> BuiltInForm {
-        BuiltInForm(newFeature(kind, in: room), stored: nil, in: room)
+    /// else on the room's first wall; an island or a column in the middle of the room. With `closetID` the same in that
+    /// closet, or in the room when the closet cannot take one.
+    public static func adding(
+        _ kind: FixedFeature.Kind = .baseCabinet, to room: Room, closetID: String? = nil
+    ) -> BuiltInForm {
+        guard let closetID, let space = room.space(inCloset: closetID) else {
+            return BuiltInForm(newFeature(kind, in: room), stored: nil, closetID: nil, in: room)
+        }
+        return BuiltInForm(newFeature(kind, in: space), stored: nil, closetID: closetID, in: space)
     }
 
-    private init(_ feature: FixedFeature, stored: FixedFeature?, in room: Room) {
+    /// `room` is the space the feature stands in, as in every private function here.
+    private init(_ feature: FixedFeature, stored: FixedFeature?, closetID: String?, in room: Room) {
         self.stored = stored
+        self.closetID = closetID
         kind = feature.kind
         width = LengthEntry(feature.footprint.width)
         depth = LengthEntry(feature.footprint.depth)
@@ -82,8 +97,11 @@ public struct BuiltInForm: Sendable, Equatable {
 
     /// The kinds the sheet offers. A closet has a sheet of its own, and a vent or an outlet has no row in the Built-ins
     /// group to change it by again; each is still offered for a feature that is one.
+    /// No closet has a fireplace (decision 1810).
     public var kinds: [FixedFeature.Kind] {
-        FixedFeature.Kind.allCases.filter { ![.closet, .vent, .outlet].contains($0) || $0 == stored?.kind }
+        let left: Set<FixedFeature.Kind> =
+            closetID == nil ? [.closet, .vent, .outlet] : [.closet, .vent, .outlet, .fireplace]
+        return FixedFeature.Kind.allCases.filter { !left.contains($0) || $0 == stored?.kind }
     }
 
     // MARK: Changing it
@@ -94,7 +112,7 @@ public struct BuiltInForm: Sendable, Equatable {
     public mutating func setKind(_ new: FixedFeature.Kind, in room: Room) {
         guard new != kind else { return }
         if stored == nil {
-            let usual = Self.adding(new, to: room)
+            let usual = Self.adding(new, to: room, closetID: closetID)
             if place == startPlace && ![width, depth, height, bottom].contains(where: \.isEdited) {
                 self = usual
                 return
@@ -108,6 +126,21 @@ public struct BuiltInForm: Sendable, Equatable {
         kind = new
     }
 
+    /// Puts a new feature into the closet `id`, or into the room for `nil`, where one of its kind would usually go there
+    /// (decision 1814). The lengths typed are kept. Nothing for a stored one, or for a closet that cannot take one; a
+    /// kind the closet does not take becomes a base cabinet.
+    public mutating func setCloset(_ id: String?, in room: Room) {
+        guard stored == nil, id != closetID, room.space(inCloset: id) != nil else { return }
+        var moved = Self.adding(kind, to: room, closetID: id)
+        if !moved.kinds.contains(kind) { moved = Self.adding(to: room, closetID: id) }
+        if width.isEdited { moved.width = width }
+        if depth.isEdited { moved.depth = depth }
+        if height.isEdited { moved.height = height }
+        if bottom.isEdited { moved.bottom = bottom }
+        if moved.kind == kind { moved.blocksFloor = blocksFloor }
+        self = moved
+    }
+
     /// The wall it stands on; `nil` on no wall.
     public var wallID: String? {
         if case .wall(let id, _) = place { id } else { nil }
@@ -116,7 +149,7 @@ public struct BuiltInForm: Sendable, Equatable {
     /// Stands it on another wall, as near along it as the wall allows to where it is, or on no wall, where it is. The
     /// wall it opened on gives its place there back.
     public mutating func setWall(_ id: String?, in room: Room) {
-        guard id != wallID else { return }
+        guard id != wallID, let room = room.space(inCloset: closetID) else { return }
         let box = footprint(in: room) ?? startBox
         guard let id else {
             freeYaw = box.yawDegrees
@@ -147,7 +180,8 @@ public struct BuiltInForm: Sendable, Equatable {
 
     /// The feature the fields describe; `nil` while a field holds no usable length or `room` lacks its wall.
     public func feature(in room: Room) -> FixedFeature? {
-        guard let footprint = footprint(in: room), let height = Self.length(height),
+        guard let space = room.space(inCloset: closetID), let footprint = footprint(in: space),
+            let height = Self.length(height),
             let bottom = Self.length(bottom, mayBeZero: true)
         else { return nil }
         var feature =
@@ -196,7 +230,7 @@ public struct BuiltInForm: Sendable, Equatable {
     /// `setFixedFeatures` with the feature; `nil` with a problem.
     public func answer(in room: Room) -> RoomAnswer? {
         guard problem(in: room) == nil else { return nil }
-        return feature(in: room).map { .setFixedFeatures([$0]) }
+        return feature(in: room).map { .setFixedFeatures([$0], closetID: stored == nil ? closetID : nil) }
     }
 
     // MARK: Why it cannot be saved
@@ -206,37 +240,41 @@ public struct BuiltInForm: Sendable, Equatable {
         for field in fields where Self.length(field.entry, mayBeZero: field.mayBeZero) == nil {
             return BuiltInText.enterLength(field.name)
         }
-        guard let feature = feature(in: room) else { return BuiltInText.wallIsGone }
-        if case .wall(let id, let offset) = place, place != startPlace || width.isEdited, let wall = room.wall(id),
-            let offset = offset.value, offset + feature.footprint.width > wall.length + 0.01,
-            !room.outlinePolygon.contains(feature.footprint.shape, tolerance: 0.01)
-        {
-            return BuiltInText.runsPast(wall, stored?.id)
+        guard let space = room.space(inCloset: closetID), let feature = feature(in: room) else {
+            return BuiltInText.wallIsGone
         }
-        return Self.problem(with: [feature], in: room)
+        if case .wall(let id, let offset) = place, place != startPlace || width.isEdited, let wall = space.wall(id),
+            let offset = offset.value, offset + feature.footprint.width > wall.length + 0.01,
+            !space.outlinePolygon.contains(feature.footprint.shape, tolerance: 0.01)
+        {
+            return BuiltInText.runsPast(wall, stored?.id, inCloset: closetID)
+        }
+        return Self.problem(with: [feature], inCloset: closetID, of: room)
     }
 
-    /// Why `features` cannot be set in `room`: the first that leaves it, stands above its ceiling or below its floor,
-    /// else whatever the room's validation says, in words with no path and no meters.
-    static func problem(with features: [FixedFeature], in room: Room) -> String? {
+    /// Why `features` cannot be set in `room`, or in its closet `closetID`: the first that leaves it, stands above its
+    /// ceiling or below its floor, else whatever the room's validation says, in words with no path and no meters.
+    static func problem(with features: [FixedFeature], inCloset closetID: String?, of room: Room) -> String? {
+        guard let space = room.space(inCloset: closetID) else { return BuiltInText.wallIsGone }
+        let closet = closetID.flatMap { room.closet($0) }.map(ClosetText.title)
         for feature in features {
-            let stored = room.fixedFeature(feature.id)
+            let stored = room.placedFeature(feature.id)
             let name = stored?.id
             if feature.bottom < 0 { return BuiltInText.belowFloor(name) }
             if feature.footprint != stored?.footprint,
-                !room.outlinePolygon.contains(feature.footprint.shape, tolerance: 0.01)
+                !space.outlinePolygon.contains(feature.footprint.shape, tolerance: 0.01)
             {
-                return BuiltInText.outsideRoom(name)
+                return BuiltInText.outsideRoom(name, closet: closet)
             }
             // Validation asks this only of a feature with an elevation (decision 1362).
             if feature.height != stored?.height || feature.bottom != stored?.bottom,
-                feature.top > room.openingLimit + 0.01
+                feature.top > space.openingLimit + 0.01
             {
-                return BuiltInText.aboveCeiling(name, limit: room.openingLimit)
+                return BuiltInText.aboveCeiling(name, limit: space.openingLimit, closet: closet)
             }
         }
         do throws(RoomAnswerError) {
-            _ = try room.answering(.setFixedFeatures(features))
+            _ = try room.answering(.setFixedFeatures(features, closetID: closetID))
             return nil
         } catch .noChange {
             return nil
@@ -261,7 +299,9 @@ public struct BuiltInForm: Sendable, Equatable {
             fields.append(Field(name: DoorText.fromWallStart("distance"), entry: offset, mayBeZero: true))
         case .free(let sides):
             fields += sides.map {
-                Field(name: "distance from \($0.wallID)", entry: $0.distance, mayBeZero: true)
+                Field(
+                    name: "distance from \(BuiltInText.wallName($0.wallID, inCloset: closetID))", entry: $0.distance,
+                    mayBeZero: true)
             }
         }
         return fields + [

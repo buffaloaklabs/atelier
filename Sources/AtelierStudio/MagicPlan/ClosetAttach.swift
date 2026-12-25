@@ -142,17 +142,31 @@ extension ImportLibrary {
     ///
     /// A closet the room already holds is refused when any import's record says so. When none does, an earlier attach
     /// wrote the room and then failed to save the record, so the attachment is recorded and returned.
+    ///
+    /// The fixed objects `features` names, by their IDs in `closetFeatures(of:in:attachingTo:)`, are built into the
+    /// closet by the same answer (decision 1815); none by default. A closet the room already has takes none: Find
+    /// Built-Ins offers them.
     @discardableResult
     public func attach(
-        _ index: Int, of id: String, toRoom slug: String, at date: Date = Date()
+        _ index: Int, of id: String, toRoom slug: String, features: Set<String> = [], at date: Date = Date()
     ) throws(ImportLibraryError) -> ClosetAttachment {
+        try attachReporting(index, of: id, toRoom: slug, features: features, at: date).attachment
+    }
+
+    /// `attach`, with what is said of the closet's built-ins: those chosen that a closet already there did not take, or
+    /// that its plan could not be read.
+    public func attachReporting(
+        _ index: Int, of id: String, toRoom slug: String, features chosen: Set<String> = [], at date: Date = Date()
+    ) throws(ImportLibraryError) -> (attachment: ClosetAttachment, note: String?) {
         guard let target = try attachTargets(for: index, of: id).first(where: { $0.slug == slug }) else {
             throw .notAdjoining(index)
         }
         var record = try record(id)
         let (store, room) = try house.closetParent(slug)
         let uid = target.proposal.closet.sourceUID
-        let parent = record.rooms[target.parentIndex].room
+        let found = record.rooms[target.parentIndex]
+        let parent = found.room
+        let unread = unreadBuiltIns(in: record, at: [index])[index]
         // Settled by the source's ID whatever has become of the room's doors since; without one, by the outline.
         let existing: Closet?
         if let uid {
@@ -169,20 +183,25 @@ extension ImportLibrary {
             let attachment = ClosetAttachment(
                 slug: slug, closetID: existing.id, ceilingUnconfirmed: target.proposal.ceilingUnconfirmed)
             record.rooms[index].attach(attachment)
-            if let words = builtInsLeft(in: record, at: [index])[index] {
-                record.rooms[index].note(builtInsLeft: words)
-            }
+            record.rooms[index].note(unreadBuiltIns: unread)
             try save(record)
-            return attachment
+            let note = chosen.isEmpty ? unread : ClosetText.builtInsNotAdded(ClosetText.title(existing))
+            return (attachment, note)
         }
-        let closet = try Self.closet(of: target.proposal, from: parent, in: room)
+        var closet = try Self.closet(of: target.proposal, from: parent, in: room)
+        if !chosen.isEmpty {
+            let features = Self.closetFeatures(
+                of: index, in: record, as: closet, proposed: target.proposal, by: found, in: room,
+                planXML: planXML(of: id), names: SymbolNames(house: house))
+            closet = try closet.holding(chosen, of: features, in: room)
+        }
         let attachment = ClosetAttachment(
             slug: slug, closetID: try Self.addCloset(closet, to: room, in: store, at: date),
             ceilingUnconfirmed: target.proposal.ceilingUnconfirmed)
         record.rooms[index].attach(attachment)
-        if let words = builtInsLeft(in: record, at: [index])[index] { record.rooms[index].note(builtInsLeft: words) }
+        record.rooms[index].note(unreadBuiltIns: unread)
         try save(record)
-        return attachment
+        return (attachment, unread)
     }
 
     /// `proposal`'s closet in the frame and by the opening IDs of `houseRoom`, where `parent` is the found room it was
@@ -362,7 +381,8 @@ public enum HouseClosetAttach {
         public var unreadable: Int
         /// The closets the room has of its own, which go with it: a closet has none.
         public var closets: Int
-        /// The room's fixed features, which a closet cannot hold (decision 1380).
+        /// The room's fixed features, which come with it but for those `builtIns(of:)` says the closet cannot take
+        /// (decision 1818).
         public var builtIns: Int
         /// The finishes a person set, which a closet does not keep (decision 1389): the room's without a floor that is
         /// MagicPlan's.
@@ -381,14 +401,34 @@ public enum HouseClosetAttach {
         }
     }
 
+    /// A built-in of the room that its closet cannot take, and why: "a closet can't hold a fireplace".
+    public struct LeftBehind: Sendable, Equatable {
+        public var featureID: String
+        public var why: String
+    }
+
+    /// What becomes of the built-ins of a room attached to one candidate (decision 1818).
+    public struct BuiltIns: Sendable, Equatable {
+        /// The room's own that its closet takes, in the parent's frame and with IDs free there.
+        public var carried: [FixedFeature] = []
+        /// The room's own that it cannot.
+        public var left: [LeftBehind] = []
+        /// What its plan has and the room does not, to choose from; `nil` with none.
+        public var offered: ClosetFeatures?
+        /// That its plan could not be read, in words.
+        public var unread: String?
+
+        public init() {}
+    }
+
     public struct Outcome: Sendable, Equatable {
         public var closetID: String
         /// The closet's own room is no longer in the house.
         public var removed: Bool
         /// What followed the attaching and failed, which did not undo it.
         public var warnings: [String]
-        /// What the closet could not take along: the room's built-ins, and those its plan has when they are more
-        /// (decision 1380).
+        /// The room's built-ins that the closet could not take, and that its plan could not be read, in words
+        /// (decisions 1380 and 1818).
         public var builtInsLeft: String?
 
         public init(closetID: String, removed: Bool, warnings: [String], builtInsLeft: String? = nil) {
@@ -458,23 +498,86 @@ public enum HouseClosetAttach {
             builtIns: room.fixedFeatures.count, finishes: finishes)
     }
 
-    /// What is said of the plan the room `slug` was added from when it has more built-ins than the `builtIns` the room
-    /// holds, or cannot be read; else `nil`.
-    public static func planBuiltIns(of slug: String, beyond builtIns: Int, imports: ImportLibrary) -> String? {
-        guard let origin = imports.adding(slug) else { return nil }
-        return imports.closetBuiltIns(in: origin.record, at: [origin.index])[origin.index]
-            .flatMap { beyond(builtIns, $0) }
+    /// What becomes of the built-ins of `candidate`'s room when it is attached (decision 1818). Its own come with it,
+    /// whoever entered them, with their finishes, in the place and at the size they have; one the closet cannot hold is
+    /// left with the reason, and so is one a closet already there does not have. What the plan it was added from has
+    /// besides is offered, unless the closet is there already, when Find Built-Ins offers it.
+    public static func builtIns(of candidate: Candidate, house: House, imports: ImportLibrary) -> BuiltIns {
+        guard let room = try? house.store(forRoom: candidate.slug).room(),
+            let parent = try? house.closetParent(candidate.parentSlug).room
+        else { return BuiltIns() }
+        let origin = imports.adding(candidate.slug)
+        var builtIns = carried(from: room, as: candidate.closet, in: parent)
+        builtIns.unread = origin.flatMap { imports.unreadBuiltIns(in: $0.record, at: [$0.index])[$0.index] }
+        guard let origin, attached(candidate.closet, in: parent) == nil,
+            let reading = ImportLibrary.closetReadings(
+                [origin.index], in: origin.record, of: parent, planXML: imports.planXML(of: origin.record.id),
+                names: SymbolNames(house: house))?[origin.index]
+        else { return builtIns }
+        var offered = reading.fitted(to: candidate.closet, in: parent)
+        // Those left behind are the room's own too, so the plan's are not offered in their place.
+        let shift = ClosetAdjacency.shift(from: room, to: parent) ?? .zero
+        let own = room.fixedFeatures.map { feature in
+            var feature = feature
+            feature.footprint.center = feature.footprint.center + shift
+            return feature
+        }
+        offered.proposals.removeAll { proposal in own.contains { $0.isSameObject(as: proposal.feature) } }
+        guard !offered.proposals.isEmpty else { return builtIns }
+        builtIns.offered = ClosetFeatures(
+            foundIndex: origin.index, title: candidate.closet.name ?? origin.record.name(ofRoom: origin.index),
+            room: candidate.closet.space(in: parent), reading: offered)
+        return builtIns
     }
 
-    private static func beyond(_ builtIns: Int, _ plan: ClosetBuiltIns) -> String? {
-        guard let count = plan.count else { return plan.words }
-        return count > builtIns ? plan.words : nil
+    /// The built-ins of `room` as those of `closet`, which it becomes in `parent`.
+    private static func carried(from room: Room, as closet: Closet, in parent: Room) -> BuiltIns {
+        var builtIns = BuiltIns()
+        guard !room.fixedFeatures.isEmpty else { return builtIns }
+        guard let shift = ClosetAdjacency.shift(from: room, to: parent) else {
+            builtIns.left = room.fixedFeatures.map {
+                LeftBehind(featureID: $0.id, why: "where it stands in \(parent.name) is not known")
+            }
+            return builtIns
+        }
+        let space = closet.space(in: parent)
+        let existing = attached(closet, in: parent)
+        var numbers = FeatureNumbers(room: parent)
+        var uids = Set(parent.allFixedFeatures.compactMap(\.sourceUID))
+        for feature in room.fixedFeatures {
+            var moved = feature
+            moved.footprint.center = MagicPlanImporter.round(feature.footprint.center + shift)
+            func leave(_ why: String) { builtIns.left.append(LeftBehind(featureID: feature.id, why: why)) }
+            if let existing {
+                if !(existing.fixedFeatures ?? []).contains(where: { $0.isSameObject(as: moved) }) {
+                    leave("\(parent.name) already has this closet, without it")
+                }
+                continue
+            }
+            guard feature.kind.isAllowedInClosets else {
+                leave("a closet can't hold a fireplace")
+                continue
+            }
+            guard moved.bottom + moved.height <= closet.ceilingHeight + 0.01 else {
+                leave("it reaches above the closet's ceiling")
+                continue
+            }
+            guard FeatureReading.slide(moved.footprint, into: space, upTo: 0) != nil else {
+                leave("it is outside the closet")
+                continue
+            }
+            // The room's own ID may be another built-in's in the parent.
+            moved = numbers.named(moved)
+            if let uid = moved.sourceUID, !uids.insert(uid).inserted { moved.sourceUID = nil }
+            builtIns.carried.append(moved)
+        }
+        return builtIns
     }
 
     /// Whether the room is removed unless the owner says otherwise: no layout holds an item, every one was read, and the
-    /// room has no closet of its own, no built-in and no finish a person set.
-    public static func removesByDefault(_ contents: Contents) -> Bool {
-        contents.items == 0 && contents.unreadable == 0 && contents.closets == 0 && contents.builtIns == 0
+    /// room has no closet of its own, no built-in that stays behind (`left`) and no finish a person set.
+    public static func removesByDefault(_ contents: Contents, left: [LeftBehind] = []) -> Bool {
+        contents.items == 0 && contents.unreadable == 0 && contents.closets == 0 && left.isEmpty
             && contents.finishes.isEmpty
     }
 
@@ -482,24 +585,22 @@ public enum HouseClosetAttach {
     /// already holds this closet; (2) the attachment on the found room that added `slug`, when it lacks it; (3) with
     /// `removingRoom`, the room to the Trash and its found room offered again, as Delete Room does (decision 725). Only
     /// the first can fail the call: a failure after it is a warning, and calling again finishes the rest. When the second
-    /// fails the room is kept, since its found room is what the next call records on. The room's layouts, items,
-    /// finishes, coverings, closets and answers are not carried. A candidate read from another room is refused before
-    /// anything is written.
+    /// fails the room is kept, since its found room is what the next call records on. The room's built-ins come as
+    /// `builtIns(of:)` says, with those of its `offered` that `features` names; its layouts, items, finishes, coverings,
+    /// closets and answers are not carried. A candidate read from another room is refused before anything is written.
     public static func attach(
-        _ slug: String, to candidate: Candidate, removingRoom: Bool, house: House, imports: ImportLibrary,
-        trash: any Trashing, at date: Date = Date()
+        _ slug: String, to candidate: Candidate, removingRoom: Bool, features: Set<String> = [], house: House,
+        imports: ImportLibrary, trash: any Trashing, at date: Date = Date()
     ) throws(ImportLibraryError) -> Outcome {
         guard candidate.slug == slug else { throw .closetOfAnotherRoom(candidate.slug) }
         let (store, parent) = try house.closetParent(candidate.parentSlug)
         let origin = imports.adding(slug)
         // Read before the room may go.
-        let builtIns = contents(of: slug, house: house).builtIns
+        let builtIns = builtIns(of: candidate, house: house, imports: imports)
         let name = (try? house.rooms())?.first { $0.slug == slug }?.name ?? candidate.closet.name ?? slug
-        let left = origin.flatMap { imports.closetBuiltIns(in: $0.record, at: [$0.index])[$0.index] }
-        let unsaid = left.flatMap { beyond(builtIns, $0) }
         func outcome(_ closetID: String, removed: Bool, warnings: [String]) -> Outcome {
-            let stayed = builtIns > 0 ? ClosetText.builtInsStayed(name, builtIns, removed: removed) : nil
-            let words = [stayed, unsaid].compactMap(\.self)
+            let stayed = ClosetText.builtInsStayed(name, builtIns.left, removed: removed)
+            let words = [stayed, builtIns.unread].compactMap(\.self)
             return Outcome(
                 closetID: closetID, removed: removed, warnings: warnings,
                 builtInsLeft: words.isEmpty ? nil : words.joined(separator: " "))
@@ -512,7 +613,11 @@ public enum HouseClosetAttach {
         if let existing {
             closetID = existing.id
         } else {
-            closetID = try ImportLibrary.addCloset(candidate.closet, to: parent, in: store, at: date)
+            var closet = candidate.closet
+            closet.fixedFeatures = builtIns.carried
+            closet = try closet.holding(features, of: builtIns.offered, in: parent)
+            if closet.fixedFeatures?.isEmpty == true { closet.fixedFeatures = nil }
+            closetID = try ImportLibrary.addCloset(closet, to: parent, in: store, at: date)
         }
         // A closet just added is recorded even under an ID already there, which was another closet's.
         if let origin, existing == nil || recorded?.closetID != closetID {
@@ -521,7 +626,7 @@ public enum HouseClosetAttach {
             let unconfirmed = ImportLibrary.pending(of: record.rooms[index]).unconfirmed.contains(.ceiling)
             record.rooms[index].attach(
                 ClosetAttachment(slug: candidate.parentSlug, closetID: closetID, ceilingUnconfirmed: unconfirmed))
-            if let left { record.rooms[index].note(builtInsLeft: left.words) }
+            record.rooms[index].note(unreadBuiltIns: builtIns.unread)
             do throws(ImportLibraryError) {
                 try imports.save(record)
             } catch {

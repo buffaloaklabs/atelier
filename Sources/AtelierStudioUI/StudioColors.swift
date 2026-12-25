@@ -28,8 +28,15 @@ package struct StudioAppearance: Equatable, Sendable {
     }
 #endif
 
+/// A question or popover a screenshot opens in place of a click: `--ask-removal` and `--show-closets`.
+package enum LaunchQuestion: Sendable {
+    case removal, closets
+}
+
 extension EnvironmentValues {
     @Entry package var studioAppearance = StudioAppearance(increasedContrast: false, reduceTransparency: false)
+    /// What a launch from the command line asks for once its view shows (decision 1819).
+    @Entry package var launchQuestion: LaunchQuestion?
 }
 
 /// The palette and the plan's theme resolved for the window's appearance (decision 406): every color the window

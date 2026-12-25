@@ -890,7 +890,8 @@
             let fixture = ["app", "--fixture-house", "/tmp/h", "--room", "dining-cabinets", "--built-in-sheet"]
             let room = try fixtureCatalog.room("dining-cabinets")
             for (text, action) in [
-                ("add", BuiltInSheetLaunch.Action.add(.baseCabinet)), ("add@island", .add(.island)),
+                ("add", BuiltInSheetLaunch.Action.add(.baseCabinet, closetID: nil)),
+                ("add@island", .add(.island, closetID: nil)),
                 ("baseCabinet-2", .change("baseCabinet-2", .feature)),
                 ("baseCabinet-1@run", .change("baseCabinet-1", .run)),
             ] {
@@ -906,6 +907,24 @@
             for missing in ["baseCabinet-9", "island-1@run"] {
                 #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--built-in-sheet", missing)) {
                     try StudioLaunchOptions.parse(fixture + [missing]).checkFeatures(in: room)
+                }
+            }
+            // One in a closet, or added to it (decision 1814).
+            let closets = try fixtureCatalog.room("bedroom-closet-shelves").validated()
+            for (text, action) in [
+                ("add@shelving@closet-2", BuiltInSheetLaunch.Action.add(.shelving, closetID: "closet-2")),
+                ("shelving-2@kindInRun", .change("shelving-2", .kindInRun)),
+            ] {
+                let options = try StudioLaunchOptions.parse(fixture + [text])
+                #expect(options.builtInSheet?.action == action)
+                try options.checkFeatures(in: closets)
+                #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--built-in-sheet", text)) {
+                    try options.checkFeatures(in: room)
+                }
+            }
+            for bad in ["add@shelving@", "shelving-2@run@closet-2", "add@@closet-2"] {
+                #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--built-in-sheet", bad)) {
+                    try StudioLaunchOptions.parse(fixture + [bad])
                 }
             }
             for (arguments, other) in [
@@ -936,6 +955,29 @@
             ] {
                 #expect(throws: StudioLaunchOptions.ParseError.conflicting("--closet-sheet", other)) {
                     try StudioLaunchOptions.parse(start + arguments)
+                }
+            }
+        }
+
+        /// `--ask-removal` and `--show-closets` open one question and one popover (decision 1819).
+        @Test func theQuestionsNeedWhatTheyAskAbout() throws {
+            let room = ["app", "--fixture-house", "/tmp/h", "--room", "bedroom-closet-shelves"]
+            func question(_ arguments: [String]) throws -> LaunchQuestion? {
+                try StudioLaunchOptions.parse(room + arguments).launchQuestion
+            }
+            #expect(try question([]) == nil)
+            #expect(try question(["--built-in-sheet", "shelving-2", "--ask-removal"]) == .removal)
+            #expect(try question(["--show-closets"]) == .closets)
+            let checklist = ["app", "--fixture-house", "/tmp/h", "--annotate", "bedroom-closet-shelves"]
+            let asking = try StudioLaunchOptions.parse(
+                checklist + ["--answer-row", "closet-closet-1", "--ask-removal"])
+            #expect(asking.launchQuestion == .removal)
+            for refused in [
+                room + ["--ask-removal"], room + ["--built-in-sheet", "add", "--ask-removal"],
+                room + ["--show-closets", "--compare-all"], ["app", "--show-closets"],
+            ] {
+                #expect(throws: StudioLaunchOptions.ParseError.self, "\(refused)") {
+                    try StudioLaunchOptions.parse(refused)
                 }
             }
         }

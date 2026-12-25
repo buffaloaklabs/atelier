@@ -532,10 +532,10 @@ struct RoomUpdaterTests {
             record.rooms[1].attachments == [
                 ClosetAttachment(slug: fixture.slug, closetID: "closet-1", ceilingUnconfirmed: true)
             ])
-        // Its found room is still its own, and says what the closet leaves behind.
+        // Its found room is still its own. What its plan has is offered by Find Built-Ins, so nothing is left behind.
         #expect(record.rooms[1].status == .pending)
         let notes = record.rooms[1].log.warnings.map(\.message).filter { $0.contains("built-in") }
-        #expect(notes == [ClosetSamples.cabinetsLeft])
+        #expect(notes.isEmpty)
         let ceiling = UnconfirmedValue.closetCeiling(closetID: "closet-1")
         #expect(fixture.library.pending(forRoom: fixture.slug).unconfirmed.contains(ceiling))
     }

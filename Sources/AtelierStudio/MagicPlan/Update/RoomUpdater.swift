@@ -142,29 +142,40 @@ public enum RoomUpdater {
                     names: SymbolNames(house: house))
             } ?? .none
         let history = FeatureHistory.read(store)
-        var plan =
+        let records = library.records().records
+        var closetReading =
+            rereading
+            ? .none
+            : ClosetReading.make(
+                record: record, foundIndex: match.foundIndex, old: old, slug: match.slug, house: house,
+                records: records)
+        // A rereading asks only of the closets the room has.
+        let closets = rereading ? closetsRead(of: old, slug: match.slug, in: record) : [:]
+        let closetIndices = rereading ? Array(closets.values) : (found.adjoining ?? []).map(\.foundIndex)
+        if let features = ImportLibrary.closetReadings(
+            closetIndices, in: record, of: found.room, planXML: data, names: SymbolNames(house: house))
+        {
+            closetReading.features = features
+        } else {
+            closetReading.isUnread = true
+        }
+        let plan =
             rereading
             ? RoomUpdatePlan.rereading(
                 old: old, found: found, reading: reading, match: match,
                 usedIDs: usedIDs(store, history: history), pending: (pending.proposals, pending.unconfirmed),
-                featureHistory: history, choices: choices)
+                featureHistory: history, closets: closets, closetReading: closetReading, choices: choices)
             : RoomUpdatePlan.make(
                 old: old, oldUnconfirmed: pending.unconfirmed,
                 previous: previousImport(of: match.slug, excluding: record.id, library: library), found: found,
                 reading: reading, match: match,
                 usedIDs: usedIDs(store, history: history),
-                closets: ClosetReading.make(
-                    record: record, foundIndex: match.foundIndex, old: old, slug: match.slug, house: house,
-                    records: library.records().records),
-                closetContents: contents, facing: facing, unread: unread,
-                movedFinishes: MovedFinish.find(for: reading, old: old, slug: match.slug, house: house),
+                closets: closetReading, closetContents: contents, facing: facing, unread: unread,
+                movedFinishes: MovedFinish.find(
+                    for: [reading] + closetReading.features.sorted { $0.key < $1.key }.map(\.value), old: old,
+                    slug: match.slug, house: house),
                 earlierFeatures: earlierFeatures(of: match.slug, excluding: record.id, old: old, house: house),
                 featureHistory: history, choices: choices)
-        plan.closetBuiltIns =
-            data.map {
-                ImportLibrary.builtInsLeft(
-                    byClosetsOf: plan.room, in: record, planXML: $0, names: SymbolNames(house: house))
-            } ?? []
         // Nothing chosen yet changes no layout.
         let layouts =
             checkingLayouts && !(rereading && plan.room == old) ? RoomUpdateLayouts.check(store: store, plan: plan) : []
@@ -204,23 +215,34 @@ public enum RoomUpdater {
 
     /// The fixed objects of the plan the room `slug` last came from, other than `recordID`'s, by uid and in the frame of
     /// `old`, the house room: what says whether MagicPlan moved one since (decision 1726). `nil` when that plan is not
-    /// kept or says nothing of how its room lies on `old`, and when `old` has nothing of the owner's to compare.
+    /// kept or says nothing of how its room lies on `old`, and when `old` has nothing of the owner's to compare. Those of
+    /// its closets are among them; a uid two of the plan's rooms have says nothing.
     private static func earlierFeatures(
         of slug: String, excluding recordID: String, old: Room, house: House
     ) -> [String: FeatureProposal]? {
         let library = ImportLibrary(house: house)
-        guard old.fixedFeatures.contains(where: { $0.origin == .annotated && $0.sourceUID != nil }),
+        guard old.allFixedFeatures.contains(where: { $0.origin == .annotated && $0.sourceUID != nil }),
             let newest = imports(of: slug, excluding: recordID, library: library).first,
             let data = library.planXML(of: newest.recordID)
         else { return nil }
         let room = newest.found.magicPlanRoom
-        let reading = FeatureReading.read(
-            planXML: data, floor: newest.found.floor ?? "", room: newest.found.name, found: room,
-            names: SymbolNames(house: house))
+        let names = SymbolNames(house: house)
+        var reading = FeatureReading.read(
+            planXML: data, floor: newest.found.floor ?? "", room: newest.found.name, found: room, names: names)
+        var closets: [Int: FeatureReading] = [:]
+        if let record = try? library.record(newest.recordID) {
+            let indices =
+                (newest.found.adjoining ?? []).map(\.foundIndex)
+                + record.rooms.indices.filter { index in
+                    (record.rooms[index].attachments ?? []).contains { $0.slug == slug }
+                }
+            closets = ImportLibrary.closetReadings(indices, in: record, of: room, planXML: data, names: names) ?? [:]
+        }
+        reading = FeatureReading.settingApart(reading, &closets)
         let frame = RoomCorrespondence.make(old: old, new: room, usedIDs: [])
         guard reading.isRead, frame.alignment != .none else { return nil }
         var features: [String: FeatureProposal] = [:]
-        for var proposal in reading.proposals {
+        for var proposal in reading.proposals + closets.values.flatMap(\.proposals) {
             guard let uid = proposal.feature.sourceUID else { continue }
             proposal.feature.footprint.center = proposal.feature.footprint.center + frame.shift
             features[uid] = proposal
@@ -254,7 +276,7 @@ public enum RoomUpdater {
         for room in store.beforeRooms() {
             ids.formUnion(room.walls.map(\.id))
             ids.formUnion(room.openings.map(\.id))
-            ids.formUnion(room.fixedFeatures.map(\.id))
+            ids.formUnion(room.allFixedFeatures.map(\.id))
             ids.formUnion((room.closets ?? []).map(\.id))
         }
         return ids
@@ -321,7 +343,7 @@ public enum RoomUpdater {
             throw .house(error)
         }
         let active = review.newActiveVariant
-        let gone = review.plan.before.fixedFeatures.map(\.id).filter { review.plan.room.fixedFeature($0) == nil }
+        let gone = review.plan.before.allFixedFeatures.map(\.id).filter { review.plan.room.placedFeature($0) == nil }
         var write = RoomUpdateWrite(
             room: review.plan.room, expected: review.plan.before, variants: review.newVariants, activeVariant: active,
             record: RoomUpdateRecord(
@@ -409,18 +431,36 @@ public enum RoomUpdater {
             activeVariant: active, piecesAdded: piecesAdded, warnings: warnings)
     }
 
+    /// The found room of `record` that each closet of `room`, the house room `slug`, is, by the closet's ID: the one with
+    /// its uid, which no other of either has, else the one the record attached as it.
+    private static func closetsRead(of room: Room, slug: String, in record: ImportRecord) -> [String: Int] {
+        let closets = room.closets ?? []
+        var found: [String: Int] = [:]
+        for closet in closets {
+            if let uid = closet.sourceUID {
+                let same = record.rooms.indices.filter { record.rooms[$0].room.sourceUID == uid }
+                if same.count == 1, closets.filter({ $0.sourceUID == uid }).count == 1 { found[closet.id] = same[0] }
+                if !same.isEmpty { continue }
+            }
+            found[closet.id] = record.rooms.firstIndex { room in
+                (room.attachments ?? []).contains { $0.slug == slug && $0.closetID == closet.id }
+            }
+        }
+        return found
+    }
+
     /// Records in `record`, a newer plan's, the found rooms that are closets of the updated room `slug`, each with a note
-    /// of the fixed objects its plan has, which the closet cannot hold (decisions 1380 and 1463).
+    /// when its fixed objects could not be read (decisions 1380 and 1463).
     private static func attach(
         _ attachments: [PlannedAttachment], toRoom slug: String, in record: inout ImportRecord, library: ImportLibrary
     ) {
-        let left = library.builtInsLeft(in: record, at: attachments.map(\.foundIndex))
+        let unread = library.unreadBuiltIns(in: record, at: attachments.map(\.foundIndex))
         for attachment in attachments where record.rooms.indices.contains(attachment.foundIndex) {
             let index = attachment.foundIndex
             record.rooms[index].attach(
                 ClosetAttachment(
                     slug: slug, closetID: attachment.closetID, ceilingUnconfirmed: attachment.ceilingUnconfirmed))
-            if let words = left[index] { record.rooms[index].note(builtInsLeft: words) }
+            record.rooms[index].note(unreadBuiltIns: unread[index])
         }
     }
 }

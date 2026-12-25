@@ -43,7 +43,7 @@ struct CabinetReadingTests {
     }
 
     private func base(
-        at center: Vec2, angle: Double = 0, width: Double = 0.6, height: Double? = 0.9, uid: String? = nil
+        at center: Vec2, angle: Double = .pi, width: Double = 0.6, height: Double? = 0.9, uid: String? = nil
     ) -> Furniture {
         .plain("basecabinet15.us", width: width, depth: 0.6, height: height, at: center, angle: angle, uid: uid)
     }
@@ -84,49 +84,52 @@ struct CabinetReadingTests {
 
     // MARK: Where it lands
 
-    /// The file's own axes are x right and y down the page: a point turns by (x cos − y sin, x sin + y cos).
-    @Test(arguments: [0.5, 1.5708, 2.8492, -0.7])
-    func aCabinetInARotatedRoomLandsOnItsWall(rotation: Double) throws {
-        func written(_ point: Vec2) -> Vec2 {
-            let (c, s) = (cos(rotation), sin(rotation))
-            return Vec2(x: point.x * c + point.z * s, z: -point.x * s + point.z * c)
-        }
+    /// A position and an angle are in the floor's axes already, whatever the room's `rotation` (decision 1840).
+    @Test(arguments: [0, 0.5, 1.5708, .pi, -0.7])
+    func aRoomsRotationMovesNothing(rotation: Double) throws {
         let (reading, room) = try reading(
             [
-                base(at: written(Vec2(x: 1.5, z: 0.3)), angle: -rotation),
-                .plain(
-                    "islandkitchen", width: 1.2, depth: 0.6, height: 0.9, at: written(Vec2(x: 2.5, z: 2)), angle: 0.3),
+                base(at: Vec2(x: 1.5, z: 0.3), angle: .pi),
+                .plain("islandkitchen", width: 1.2, depth: 0.6, height: 0.9, at: Vec2(x: 2.5, z: 2), angle: 0.3),
             ], rotation: rotation)
         let cabinet = reading.proposals[0].feature.footprint
         #expect(reading.proposals.map(\.placement) == [.placed, .placed])
         #expect(isClose(cabinet.center, Vec2(x: 1.5, z: 0.3), 1e-3))
         let near = try wall(facing: Vec2(x: 0, z: 1), in: room)
         #expect(near.segment.distance(to: cabinet.backEdge.midpoint) < 1e-6)
-        // The island's width runs along the file's angle and the room's rotation together, in the file's axes.
         let island = reading.proposals[1].feature.footprint
         #expect(isClose(island.center, Vec2(x: 2.5, z: 2), 1e-3))
-        #expect(isClose(island.right, Vec2(x: cos(0.3 + rotation), z: sin(0.3 + rotation)), 1e-3))
+        #expect(isClose(island.right, Vec2(x: -cos(0.3), z: -sin(0.3)), 1e-3))
     }
 
-    /// Two rooms of one floor turned differently: each one's furniture is read under its own `rotation` and origin.
+    /// A made-up kitchen turned half around, with a run on the far wall and a row standing free of the near one: both
+    /// face into the room.
+    @Test func aRowClearOfTheWallsFacesTheRunAcrossFromIt() throws {
+        let (reading, _) = try reading(
+            [
+                base(at: Vec2(x: 1.5, z: 0.3), angle: .pi, uid: "mu-run"),
+                base(at: Vec2(x: 1.5, z: 3), angle: 0, uid: "mu-row"),
+            ], rotation: .pi)
+        #expect(isClose(reading.proposals[0].feature.footprint.forward, Vec2(x: 0, z: 1), 1e-3))
+        #expect(isClose(reading.proposals[1].feature.footprint.forward, Vec2(x: 0, z: -1), 1e-3))
+        #expect(isClose(reading.proposals[1].feature.footprint.center, Vec2(x: 1.5, z: 3), 1e-3))
+    }
+
+    /// Two rooms of one floor turned differently: each one's furniture is read from its own origin.
     @Test func twoTurnedRoomsOfOneFloorAreEachReadUnderTheirOwn() throws {
         let rotations = [0.5, -1.2]
         let rooms = rotations.enumerated().map { index, rotation in
-            let (c, s) = (cos(rotation), sin(rotation))
-            func written(_ point: Vec2) -> Vec2 {
-                Vec2(x: point.x * c + point.z * s, z: -point.x * s + point.z * c)
-            }
             return SyntheticMagicPlanExport.RoomSpec(
                 type: "Kitchen", label: "Made-up Kitchen \(index + 1)", origin: Vec2(x: 2 + 8 * Double(index), z: 3),
                 rotation: rotation,
                 points: [Vec2(x: 0, z: 0), Vec2(x: 5, z: 0), Vec2(x: 5, z: 4), Vec2(x: 0, z: 4)], ceilingHeight: 2.5,
                 furniture: [
                     .plain(
-                        "basecabinet", width: 0.6, depth: 0.6, height: 0.9, at: written(Vec2(x: 1.5, z: 0.3)),
-                        angle: -rotation, uid: "mu-base-\(index)"),
+                        "basecabinet", width: 0.6, depth: 0.6, height: 0.9, at: Vec2(x: 1.5, z: 0.3),
+                        angle: .pi, uid: "mu-base-\(index)"),
                     .plain(
-                        "islandkitchen", width: 1.2, depth: 0.6, height: 0.9, at: written(Vec2(x: 2.5, z: 2)),
-                        angle: 0.3 - rotation, uid: "mu-island-\(index)"),
+                        "islandkitchen", width: 1.2, depth: 0.6, height: 0.9, at: Vec2(x: 2.5, z: 2),
+                        angle: 0.3, uid: "mu-island-\(index)"),
                 ])
         }
         let export = SyntheticMagicPlanExport(floors: [.init(floorType: 0, floorName: "Made-up Floor", rooms: rooms)])
@@ -143,8 +146,19 @@ struct CabinetReadingTests {
             #expect(near.segment.distance(to: cabinet.backEdge.midpoint) < 1e-6)
             let island = reading.proposals[1].feature.footprint
             #expect(isClose(island.center, Vec2(x: 2.5, z: 2), 1e-3))
-            #expect(isClose(island.right, Vec2(x: cos(0.3), z: sin(0.3)), 1e-3))
+            #expect(isClose(island.right, Vec2(x: -cos(0.3), z: -sin(0.3)), 1e-3))
         }
+    }
+
+    /// A counter drawn as a slab 5 cm thick stands as high as a counter does (decision 1842).
+    @Test func aCounterSlabStandsAtCounterHeight() throws {
+        let (reading, _) = try reading([
+            base(at: Vec2(x: 2, z: 0.3), width: 2, height: 0.05),
+            base(at: Vec2(x: 4, z: 0.3), height: 0.5),
+        ])
+        let typical = FeatureDefaults.height(of: .baseCabinet, ceiling: 2.5)
+        #expect(reading.proposals.map(\.feature.height) == [typical, 0.5])
+        #expect(reading.proposals.map(\.feature.origin) == [.inferred, .detected])
     }
 
     @Test func aCabinetIsTurnedToBackOntoItsWall() throws {
@@ -165,7 +179,7 @@ struct CabinetReadingTests {
         let proposal = try #require(
             try reading([base(at: Vec2(x: 2, z: 0.45), angle: 1.5708)]).reading.proposals.first)
         #expect(isClose(proposal.feature.footprint.center, Vec2(x: 2, z: 0.45)))
-        #expect(abs(proposal.feature.footprint.yawDegrees - 270) < 0.01)
+        #expect(abs(proposal.feature.footprint.yawDegrees - 90) < 0.01)
     }
 
     @Test func anIslandKeepsTheFilesAngle() throws {
@@ -173,7 +187,7 @@ struct CabinetReadingTests {
         let island = Furniture.plain("kitchenisland", width: 1.2, depth: 0.6, at: Vec2(x: 2, z: 0.65), angle: 1.5708)
         let proposal = try #require(try reading([island]).reading.proposals.first)
         #expect(proposal.feature.kind == .island && proposal.placement == .placed)
-        #expect(abs(proposal.feature.footprint.yawDegrees - 270) < 0.01)
+        #expect(abs(proposal.feature.footprint.yawDegrees - 90) < 0.01)
         #expect(isClose(proposal.feature.footprint.center, Vec2(x: 2, z: 0.65)))
     }
 
@@ -202,7 +216,7 @@ struct CabinetReadingTests {
         let first = try #require(
             room.walls.first { abs($0.inwardNormal.x - 1) < 1e-6 || abs($0.inwardNormal.z + 1) < 1e-6 })
         #expect(isClose(forward.proposals[2].feature.footprint.forward, first.inwardNormal))
-        #expect(abs(forward.proposals[3].feature.footprint.yawDegrees - 315) < 0.01)
+        #expect(abs(forward.proposals[3].feature.footprint.yawDegrees - 135) < 0.01)
     }
 
     @Test func aCabinetTwoCentimetersThroughTheWallIsSlidIn() throws {
@@ -238,7 +252,7 @@ struct CabinetReadingTests {
             try reading([base(at: Vec2(x: 0.93, z: 2), width: 1.8)]).reading.proposals.first)
         #expect(proposal.placement == .placed && proposal.slid == nil)
         let expected = OrientedBox(center: Vec2(x: 0.93, z: 2), width: 1.8, depth: 0.6, yawDegrees: 0)
-        #expect(zip(proposal.feature.footprint.corners, expected.corners).allSatisfy { isClose($0, $1) })
+        #expect(zip(proposal.feature.footprint.corners, expected.corners).allSatisfy { isClose($0, $1, 1e-3) })
     }
 
     /// At a run's end, nearer the side wall than its own: turned to the side wall, it would leave the room.
@@ -268,7 +282,7 @@ struct CabinetReadingTests {
             try reading([base(at: Vec2(x: 0.25, z: 0.24), width: 0.5)]).reading.proposals.first)
         #expect(proposal.placement == .outsideRoom)
         #expect(isClose(proposal.feature.footprint.center, Vec2(x: 0.25, z: 0.24)))
-        #expect(proposal.feature.footprint.yawDegrees == 0)
+        #expect(abs(remainder(proposal.feature.footprint.yawDegrees, 360)) < 0.01)
     }
 
     /// Its back is on its own wall and it runs too far through the side wall, whichever of the two is nearer: it is not
@@ -283,7 +297,7 @@ struct CabinetReadingTests {
     func aCabinetThroughTheSideWallIsOutside(box: OrientedBox) throws {
         let cabinet = Furniture.plain(
             "basecabinet15.us", width: box.width, depth: box.depth, height: 0.9, at: box.center,
-            angle: -box.yawDegrees * .pi / 180)
+            angle: (180 - box.yawDegrees) * .pi / 180)
         let proposal = try #require(try reading([cabinet]).reading.proposals.first)
         #expect(proposal.placement == .outsideRoom && proposal.slid == nil && !proposal.isRecommended)
         #expect(zip(proposal.feature.footprint.corners, box.corners).allSatisfy { isClose($0, $1, 1e-3) })

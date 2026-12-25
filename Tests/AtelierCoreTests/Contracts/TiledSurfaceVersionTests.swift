@@ -11,7 +11,7 @@ struct TiledSurfaceVersionTests {
     static let wallImage = RoomSurfaces(walls: SurfaceFinish(kind: .paint, source: .image, image: Samples.wallImage))
 
     @Test func aFloorImageRaisesTheRoomToNine() throws {
-        #expect(Room.currentSchemaVersion == Room.cabinetrySchemaVersion)
+        #expect(Room.currentSchemaVersion == Room.closetFeaturesSchemaVersion)
         var room = Samples.room
         room.surfaces = Self.floorImage
         #expect(try room.validated().schemaVersion == 9)
@@ -62,7 +62,7 @@ struct TiledSurfaceVersionTests {
     }
 
     @Test func historyLinesWithAFloorImageOrTileAreThirteen() {
-        #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.fixedFeatureEditsSchemaVersion)
+        #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.closetFeaturesSchemaVersion)
         #expect(HistoryEntry.tiledSurfacesSchemaVersion <= HistoryEntry.currentSchemaVersion)
         #expect(HistoryEntry.tiledSurfacesSchemaVersion == 13)
         for surfaces in [Self.floorImage, Self.wallTile] {

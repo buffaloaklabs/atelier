@@ -59,6 +59,13 @@
           "exclusiveMinimum" : 0,
           "type" : "number"
         },
+        "fixedFeatures" : {
+          "items" : {
+            "$ref" : "#/$defs/FixedFeature"
+          },
+          "minItems" : 1,
+          "type" : "array"
+        },
         "id" : {
           "pattern" : "^\\S+$",
           "type" : "string"
@@ -1675,6 +1682,10 @@
         {
           "additionalProperties" : false,
           "properties" : {
+            "closetID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
             "features" : {
               "items" : {
                 "$ref" : "#/$defs/FixedFeature"

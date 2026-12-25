@@ -13,9 +13,9 @@ struct EvalSuiteTests {
         #expect(cases.map(\.id) == cases.map(\.id).sorted())
         let byRoom = Dictionary(grouping: cases, by: \.room)
         // `dining-french`, the pair of French doors' room (decision 860), is a rule and plan fixture with no eval case.
-        // So are `bedroom-closets`, the room with closets (decision 1319), and `dining-cabinets`, the one with cabinets
-        // (decision 1367).
-        let withoutCases = ["bedroom-closets", "dining-cabinets", "dining-french"]
+        // So are `bedroom-closets`, the room with closets (decision 1319), `bedroom-closet-shelves`, the one with
+        // built-ins in them (decision 1812), and `dining-cabinets`, the one with cabinets (decision 1367).
+        let withoutCases = ["bedroom-closet-shelves", "bedroom-closets", "dining-cabinets", "dining-french"]
         #expect(byRoom.keys.sorted() == fixtures.rooms().filter { !withoutCases.contains($0) })
         #expect(byRoom.values.allSatisfy { $0.count == 2 })
         #expect(cases.allSatisfy { $0.minimumSoftScore == 0.70 })

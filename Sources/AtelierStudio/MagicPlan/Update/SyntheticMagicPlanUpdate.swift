@@ -234,6 +234,7 @@ extension SyntheticMagicPlanUpdate {
         var depth: Double
         var uid: String
         var doorUID: String
+        var furniture: [SyntheticMagicPlanExport.FurnitureSpec] = []
 
         var middle: Double { (x.lowerBound + x.upperBound) / 2 }
     }
@@ -245,21 +246,52 @@ extension SyntheticMagicPlanUpdate {
     /// its closets behind the north one. In the after plan "Made-up Linen Closet" has moved 0.2 m east with its door,
     /// "Made-up Walk-in" is 0.4 m deeper, "Made-up Coat Closet" is gone though its door is not, and "Made-up Pantry" is
     /// new. The suite's uid, and those of each closet and door in both, are the same.
-    public static func closetPair() -> (before: SyntheticMagicPlanExport, after: SyntheticMagicPlanExport) {
-        let linen = SuiteCloset(
+    ///
+    /// With `cabinets`, the closets have built-ins, placed from their own northwest corners. In the walk-in one base
+    /// cabinet stays, one moves, one goes, a wall shelf is new and a column drawn past its east wall is in
+    /// both; the linen closet's cabinet moves with it (decision 1819).
+    public static func closetPair(
+        cabinets: Bool = false
+    ) -> (before: SyntheticMagicPlanExport, after: SyntheticMagicPlanExport) {
+        func cabinet(
+            _ symbol: String, x: Double, width: Double = 0.6, depth: Double = 0.6, height: Double, uid: String
+        ) -> SyntheticMagicPlanExport.FurnitureSpec {
+            .plain(symbol, width: width, depth: depth, height: height, at: Vec2(x: x, z: depth / 2), uid: uid)
+        }
+        var linen = SuiteCloset(
             label: "Made-up Linen Closet", x: 0.4...1.6, depth: 0.61, uid: "a17e1001.00001001",
             doorUID: "a17e1011.00001011")
-        let walkIn = SuiteCloset(
+        var walkIn = SuiteCloset(
             label: "Made-up Walk-in", x: 2.0...4.6, depth: 1.6, uid: "a17e1002.00001002", doorUID: "a17e1012.00001012")
         let coats = SuiteCloset(
             label: "Made-up Coat Closet", x: 4.9...6.1, depth: 0.61, uid: "a17e1003.00001003",
             doorUID: "a17e1013.00001013")
         let pantry = SuiteCloset(
             label: "Made-up Pantry", x: 6.5...7.7, depth: 0.61, uid: "a17e1004.00001004", doorUID: "a17e1014.00001014")
+        if cabinets {
+            linen.furniture = [
+                cabinet("basecabinet", x: 0.3, width: 0.5, depth: 0.5, height: 0.9, uid: "a17e1021.00001021")
+            ]
+            walkIn.furniture = [
+                cabinet("basecabinet", x: 1.1, height: 0.9, uid: "a17e1022.00001022"),
+                cabinet("basecabinet", x: 1.7, height: 0.9, uid: "a17e1023.00001023"),
+                cabinet("basecabinet", x: 2.3, height: 0.9, uid: "a17e1024.00001024"),
+                cabinet("column", x: 3.6, width: 0.3, depth: 0.3, height: 2.4, uid: "a17e1025.00001025"),
+            ]
+        }
         var movedLinen = linen
         movedLinen.x = 0.6...1.8
         var deeperWalkIn = walkIn
         deeperWalkIn.depth = 2.0
+        if cabinets {
+            deeperWalkIn.furniture = [
+                walkIn.furniture[0], cabinet("basecabinet", x: 2.3, height: 0.9, uid: "a17e1023.00001023"),
+                walkIn.furniture[3],
+                cabinet(
+                    "furniture-5bbc6918-1cd7-43b3-9bce-7023fa57b60d", x: 1.7, depth: 0.3, height: 0.3,
+                    uid: "a17e1026.00001026"),
+            ]
+        }
         return (
             suitePlan(doors: [linen, walkIn, coats], closets: [linen, walkIn, coats]),
             suitePlan(doors: [movedLinen, deeperWalkIn, coats, pantry], closets: [movedLinen, deeperWalkIn, pantry])
@@ -295,7 +327,7 @@ extension SyntheticMagicPlanUpdate {
                     .init(
                         element: .door, symbolID: "doorhinged", wallIndex: 2, u: 0.5, width: closetDoorWidth,
                         autoCreated: true)
-                ], uid: closet.uid)
+                ], furniture: closet.furniture, uid: closet.uid)
         }
         return SyntheticMagicPlanExport(floors: [
             .init(floorType: 0, floorName: "Made-up Floor", rooms: [room] + behind)

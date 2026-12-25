@@ -11,14 +11,14 @@ struct CabinetPlanCountsTests {
     private typealias Yaw = CabinetPlanCounts.Yaw
 
     /// How a made-up plan writes its furniture: `turn` times the room's rotation turns a position, and `yaw` reads an
-    /// angle. The inverses are worked out here, apart from `FurnitureFrame`.
+    /// angle. The inverses are worked out here, apart from `SignedFrame`.
     private struct Convention: CustomStringConvertible {
         var turn: Double
         var yaw: Yaw
 
         var description: String { "position turned \(turn), \(yaw.words)" }
 
-        /// What `FurnitureFrame` reads under each sign, written out.
+        /// What `SignedFrame` reads under each sign, written out.
         static let plus = Convention(turn: 1, yaw: Yaw(direction: -1, turn: -1))
         static let minus = Convention(turn: -1, yaw: Yaw(direction: 1, turn: 1))
         /// The rotation left out of both.
@@ -37,7 +37,7 @@ struct CabinetPlanCountsTests {
             return convention
         }
 
-        /// The verdict a plan with enough cabinets has: a sign only for the two readings `FurnitureFrame` can make.
+        /// The verdict a plan with enough cabinets has: a sign only for the two readings `SignedFrame` can make.
         var verdict: CabinetPlanCounts.Verdict {
             switch (turn, yaw.direction, yaw.turn, yaw.offset) {
             case (1, -1, -1, 0): .sign(1)
@@ -123,7 +123,7 @@ struct CabinetPlanCountsTests {
 
     private func lastLine(_ counts: CabinetPlanCounts) -> String { counts.lines.last ?? "" }
 
-    /// Every way to turn a position with every way to read an angle: the two `FurnitureFrame` can read are named, and
+    /// Every way to turn a position with every way to read an angle: the two `SignedFrame` can read are named, and
     /// each of the others, mixed ones among them, is said to fit no sign.
     @Test(arguments: [0.5, 2.8492, -1.2], [false, true])
     func theConventionAPlanWasWrittenInIsFound(rotation: Double, isOutlineTurned: Bool) throws {
@@ -197,7 +197,7 @@ struct CabinetPlanCountsTests {
     @Test func aPlanFacingTheOtherWayIsGivenItsFormula() throws {
         #expect(
             lastLine(try counts([kitchen(rotation: 0.5, .plus.facing(180))]))
-                == "verdict: no FurnitureFrame.sign fits both parts, in turned rooms: positions turned +1, 5 of 5 inside; "
+                == "verdict: no SignedFrame sign fits both parts, in turned rooms: positions turned +1, 5 of 5 inside; "
                 + "yaw = -angle - rotation + 180°, 4 of 4 backed onto a wall; +1 fits apart from the offset of 180°; "
                 + "-1 does not fit the position or the angle")
     }
@@ -223,22 +223,22 @@ struct CabinetPlanCountsTests {
         let mixed = Convention(turn: -1, yaw: Yaw(direction: -1, turn: 1))
         let line = lastLine(try counts([kitchen(rotation: 0.5, mixed)]))
         #expect(
-            line == "verdict: no FurnitureFrame.sign fits both parts, in turned rooms: positions turned -1, 5 of 5 "
+            line == "verdict: no SignedFrame sign fits both parts, in turned rooms: positions turned -1, 5 of 5 "
                 + "inside; yaw = -angle + rotation, 4 of 4 backed onto a wall; +1 does not fit the position or the "
                 + "angle; -1 does not fit the angle")
         #expect(
             lastLine(try counts([kitchen(rotation: 0.5, .plus)]))
-                == "verdict: FurnitureFrame.sign +1 fits both parts, in turned rooms: positions turned +1, 5 of 5 inside; "
+                == "verdict: SignedFrame sign +1 fits both parts, in turned rooms: positions turned +1, 5 of 5 inside; "
                 + "yaw = -angle - rotation, 4 of 4 backed onto a wall")
         #expect(
             try counts([kitchen(rotation: 0.5, .unrotated)]).verdict
                 == .noSign(turn: 0, yaw: Yaw(direction: -1, turn: 0)))
     }
 
-    /// The readings `FurnitureFrame` really makes are the ones the verdict names.
+    /// The readings `SignedFrame` really makes are the ones the verdict names.
     @Test(arguments: [1.0, -1]) func aSignIsWhatTheFrameReads(sign: Double) {
         let yaw = Yaw.frame(sign: sign).degrees(angle: 0.3, rotation: 0.5)
-        #expect(abs(yaw - FurnitureFrame.yawDegrees(angle: 0.3, rotation: 0.5, sign: sign)) < 1e-9)
+        #expect(abs(yaw - CabinetPlanCounts.SignedFrame.yawDegrees(angle: 0.3, rotation: 0.5, sign: sign)) < 1e-9)
     }
 
     @Test func anUnturnedPlanShowsOnlyTheAnglesDirection() throws {
@@ -312,9 +312,8 @@ struct CabinetPlanCountsTests {
     }
 
     @Test func whatTheReadingChangesIsCounted() throws {
-        #expect(FurnitureFrame.sign == 1)
         func cabinet(_ center: Vec2, yaw: Double) -> Furniture {
-            written("basecabinet15.us", center, yaw: yaw, rotation: 0.5, .plus)
+            written("basecabinet15.us", center, yaw: yaw, rotation: 0.5, .unrotated.facing(180))
         }
         var room = kitchen(rotation: 0.5, .plus)
         var repeated = cabinet(Vec2(x: 2.5, z: 0.3), yaw: 0)

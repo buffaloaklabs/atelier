@@ -34,6 +34,7 @@ struct RoomSurfacesTests {
         let expected =
             switch name {
             case "bedroom-closets": 10
+            case "bedroom-closet-shelves": Room.closetFeaturesSchemaVersion
             case "dining-cabinets": Room.cabinetrySchemaVersion
             default: pair ? 5 : room.ceilingPeakHeight == nil ? 1 : 2
             }

@@ -5,7 +5,7 @@ import Foundation
 ///
 /// Its outline is the closet's own inside faces, so the strip between the room's wall line and the closet's facing
 /// edge is the wall's thickness, which nothing stores. It names the room's openings that lead into it. It has no
-/// walls, openings or finishes of its own.
+/// walls, openings or finishes of its own, but it may have built-ins (decision 1810).
 public struct Closet: Codable, Sendable, Equatable {
     /// `closet-<n>`, unique among the room's closets, openings, walls and fixed features
     /// (`Room.nextClosetID(reserving:)`).
@@ -23,10 +23,13 @@ public struct Closet: Codable, Sendable, Equatable {
     /// The source's own ID for the closet: for a MagicPlan closet, its `floorRoom`'s `uid`. Nothing that measures
     /// reads it.
     public var sourceUID: String?
+    /// What is built into the closet, such as its shelves, in the room's frame (decision 1810); `nil` when nothing is,
+    /// and then not written. Inside `outline` and under `ceilingHeight`, and never a fireplace.
+    public var fixedFeatures: [FixedFeature]?
 
     public init(
         id: String, name: String? = nil, outline: [Vec2], ceilingHeight: Double, openingIDs: [String],
-        origin: ElementOrigin? = nil, sourceUID: String? = nil
+        origin: ElementOrigin? = nil, sourceUID: String? = nil, fixedFeatures: [FixedFeature]? = nil
     ) {
         self.id = id
         self.name = name
@@ -35,6 +38,7 @@ public struct Closet: Codable, Sendable, Equatable {
         self.openingIDs = openingIDs
         self.origin = origin
         self.sourceUID = sourceUID
+        self.fixedFeatures = fixedFeatures
     }
 
     /// 0.60 m: how far a closet's facing edge may sit behind its door's wall. An interpretation, not a rule threshold:
@@ -91,7 +95,7 @@ extension Room {
         var used = reserved
         used.formUnion(openings.map(\.id))
         used.formUnion(walls.map(\.id))
-        used.formUnion(fixedFeatures.map(\.id))
+        used.formUnion(allFixedFeatures.map(\.id))
         used.formUnion((closets ?? []).map(\.id))
         var number = 1
         while used.contains("closet-\(number)") { number += 1 }

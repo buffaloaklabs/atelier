@@ -26,6 +26,9 @@ public enum FeatureDefaults {
     public static let wallShelf = 0.305
     /// How high a hung cabinet or shelf's bottom is: 54″, a 36″ counter and an 18″ backsplash (decision 1372).
     public static let wallCabinetElevation = 1.372
+    /// A floor cabinet or counter the file makes at most this tall is a countertop's slab, not a cabinet: it takes its
+    /// kind's default height (decision 1842, interpretation).
+    public static let slabHeight = 0.15
     /// A cabinet's footprint this close to a wall is backed onto it, in meters (interpretation).
     public static let wallSnap = 0.10
     /// A footprint leaving the outline by at most this is slid in, in meters (interpretation).
@@ -61,6 +64,12 @@ public struct FeatureProposal: Sendable, Equatable, Identifiable {
         case outsideRoom
         /// The file gives no position for it, or one that is not a number.
         case noPosition
+        /// A closet's: its footprint leaves the closet's outline (decision 1816).
+        case outsideCloset
+        /// A closet's: it is taller than the closet's ceiling.
+        case aboveCeiling
+        /// A closet's: a fireplace, which no closet can hold.
+        case notInClosets
     }
 
     /// The furniture's stable ID, as the furniture import reads it, else its place in the room's furniture. A second
@@ -97,22 +106,17 @@ public struct FeatureProposal: Sendable, Equatable, Identifiable {
     }
 }
 
-/// How a `<furniture>`'s position and angle, in its room's own axes, are turned onto the floor's by the room's
-/// `rotation` (decision 1372). `sign` is unconfirmed on a real file, and is the one place to flip it.
+/// How a `<furniture>`'s position and angle are read (decision 1840, amending 1372). Both are already in the floor's
+/// axes, x right and y down the page, as the room's points are, so the room's `rotation` turns neither.
 enum FurnitureFrame {
-    /// 1 for the plain formula in the file's axes, x right and y down the page: (x cos − y sin, x sin + y cos). -1 for
-    /// the opposite turn. 0 leaves a position unturned.
-    static let sign = 1.0
+    /// `position` from the room's origin, in the floor's axes.
+    static func position(_ position: Vec2) -> Vec2 { position }
 
-    /// `position` from the room's origin, in the floor's axes, for a room turned by `rotation` radians.
-    static func position(_ position: Vec2, rotation: Double, sign: Double = sign) -> Vec2 {
-        position.rotated(byDegrees: -sign * rotation * 180 / .pi)
-    }
-
-    /// The yaw, in [0, 360), of an object at `angle` radians in a room turned by `rotation`. A yaw turns the other way
-    /// from an angle in the file's axes.
-    static func yawDegrees(angle: Double, rotation: Double, sign: Double = sign) -> Double {
-        Angle.normalized(-sign * (angle + rotation) * 180 / .pi)
+    /// The yaw, in [0, 360), of an object at `angle` radians: at angle 0 its front faces up the page. A yaw turns the
+    /// other way from an angle in the file's axes. The line the width runs along is settled; which of its two sides is
+    /// the front is not, on every plan, so a cabinet near a wall is backed onto the wall whatever this says.
+    static func yawDegrees(angle: Double) -> Double {
+        Angle.normalized(180 - angle * 180 / .pi)
     }
 }
 
@@ -133,6 +137,13 @@ public struct FeatureReading: Sendable, Equatable {
     public var isRead = false
     /// The uids more than one furniture element of the whole plan has, which say nothing of which object it is.
     var repeatedUIDs: Set<String> = []
+    /// The uids an object of the room and one of a closet have, or objects of two closets, and the proposals that lost
+    /// theirs for it: such a uid says nothing of which object it is (decision 1817).
+    var sharedUIDs: Set<String> = []
+    var sharedProposals: Set<String> = []
+
+    /// The proposals that can be brought in.
+    var placedIDs: Set<String> { Set(proposals.filter { $0.placement == .placed }.map(\.id)) }
 
     public static let none = FeatureReading(proposals: [], wallMounted: 0)
 
@@ -196,13 +207,14 @@ public struct FeatureReading: Sendable, Equatable {
             }
 
             let isOverhead = Self.overheadWords.contains(words)
-            let fileHeight = furniture.height.flatMap { $0.isFinite && $0 > 0 && $0 <= ceiling ? $0 : nil }
+            let least = kind == .baseCabinet || kind == .island ? FeatureDefaults.slabHeight : 0
+            let fileHeight = furniture.height.flatMap { $0.isFinite && $0 > least && $0 <= ceiling ? $0 : nil }
             let height = fileHeight ?? FeatureDefaults.height(of: kind, ceiling: ceiling, overhead: isOverhead)
             var fit = Fit(box: OrientedBox(center: .zero, width: width, depth: depth, yawDegrees: 0))
             var placement = FeatureProposal.Placement.noPosition
             if let position = furniture.position {
-                fit.box.center = room.origin + FurnitureFrame.position(position, rotation: room.rotation) - minimum
-                fit.box.yawDegrees = FurnitureFrame.yawDegrees(angle: furniture.angle ?? 0, rotation: room.rotation)
+                fit.box.center = room.origin + FurnitureFrame.position(position) - minimum
+                fit.box.yawDegrees = FurnitureFrame.yawDegrees(angle: furniture.angle ?? 0)
                 if kind == .fireplace, let wall = nearestWall(to: fit.box.center, in: found) {
                     fit.box.yawDegrees = yaw(facing: wall.inwardNormal)
                 } else if kind.isCabinetry, kind != .island {

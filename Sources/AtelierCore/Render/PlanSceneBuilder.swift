@@ -126,6 +126,8 @@ struct SceneBuilder {
     let options: PlanOptions
     /// The closets drawn: the room's in the blueprint look, none in the classic one (decision 1318).
     let closets: [Closet]
+    /// The fixed features drawn: the room's, then those built into the closets drawn (decision 1812).
+    let features: [FixedFeature]
     /// Room meters to scene units: `PlanFrame` holds the origin, the margin actually used and the scale.
     let frame: PlanFrame
     var origin: Vec2 { frame.origin }
@@ -221,6 +223,7 @@ struct SceneBuilder {
             (self.layout, self.report) = SceneBuilder.withoutClosets(layout, report, in: room)
             self.closets = []
         }
+        self.features = room.fixedFeatures + closets.flatMap { $0.fixedFeatures ?? [] }
         let box = PlanFrame.drawnBox(of: room, look: options.look)
         let frame = PlanFrame(room: room, options: options)
         self.frame = frame
@@ -786,7 +789,7 @@ struct SceneBuilder {
             (style: .softViolation, name: "soft failure", drawn: !layers.softViolations.isEmpty),
             (
                 style: .featureOverhead, name: "overhead",
-                drawn: room.fixedFeatures.contains(where: \.hangs)
+                drawn: features.contains(where: \.hangs)
             ),
         ].filter(\.drawn)
         guard !entries.isEmpty else { return }
@@ -822,8 +825,8 @@ struct SceneBuilder {
     // MARK: Features and items
 
     mutating func addFeatures() {
-        cabinetRunLabels = SceneBuilder.cabinetRunLabels(in: room)
-        for feature in room.fixedFeatures {
+        cabinetRunLabels = SceneBuilder.cabinetRunLabels(in: room, closets: closets)
+        for feature in features {
             let corners = feature.footprint.corners.map(px)
             let isOverhead = feature.hangs
             var elements = [
@@ -1124,7 +1127,7 @@ struct SceneBuilder {
 
     mutating func addFeatureLabels() {
         var labeled: Set<String> = []
-        for feature in room.fixedFeatures {
+        for feature in features {
             if let label = cabinetRunLabel(of: feature) {
                 if labeled.insert(label.run.id).inserted { addLabel(for: label) }
             } else {
@@ -1429,7 +1432,7 @@ struct SceneBuilder {
             ConvexShape(vertices: drawnBox(of: $0).corners.map(px))
         }
         // An overhead feature has no fill, so the surface is what is under it.
-        let features = room.fixedFeatures.filter { !$0.hangs }.map {
+        let standing = features.filter { !$0.hangs }.map {
             ConvexShape(vertices: $0.footprint.corners.map(px))
         }
         let rugs = (layout?.items ?? []).filter { $0.kind == .rug }.map {
@@ -1452,7 +1455,7 @@ struct SceneBuilder {
             let surface: PlanScene.HaloSurface
             if items.contains(where: { $0.contains(point) }) {
                 surface = .item
-            } else if features.contains(where: { $0.contains(point) }) {
+            } else if standing.contains(where: { $0.contains(point) }) {
                 surface = .feature
             } else if rugs.contains(where: { $0.contains(point) }) {
                 surface = .rug

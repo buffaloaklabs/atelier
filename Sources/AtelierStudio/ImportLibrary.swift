@@ -187,7 +187,9 @@ public struct ImportLibrary: Sendable {
     ///
     /// The fixed objects `features` names, by their proposals' IDs in `features(of:in:)`, are brought in before the
     /// closets (decision 1374), read again at `ceilingHeight` so that what hangs fits under it; none by default. Refuses
-    /// one the plan does not place in the room, and a room that would not validate with them.
+    /// one the plan does not place in the room, and a room that would not validate with them. Those of a closet, by
+    /// their IDs in `closetFeatures(of:in:)`, are built into it as it is attached (decision 1815), so one of a closet
+    /// `closets` does not name is refused as well.
     @discardableResult
     public func add(
         _ index: Int, of id: String, name: String, ceilingHeight: Double, roomType: RoomType, closets: [Int]? = nil,
@@ -199,12 +201,13 @@ public struct ImportLibrary: Sendable {
         ).room
     }
 
-    /// `add`, with the sentence the log keeps for each closet that could not be attached, and the one for each attached
-    /// whose plan has fixed objects, which its own found room's log keeps (decision 1380).
+    /// `add`, with the sentence the log keeps for each closet that could not be attached, and one for each whose chosen
+    /// fixed objects stayed out with it or whose plan could not be read, which its own found room's log keeps (decisions
+    /// 1380 and 1815).
     public func addReporting(
         _ index: Int, of id: String, name: String, ceilingHeight: Double, roomType: RoomType, closets: [Int]?,
         features chosen: Set<String> = []
-    ) throws(ImportLibraryError) -> (room: HouseRoom, notAttached: [String], builtInsLeft: [String]) {
+    ) throws(ImportLibraryError) -> (room: HouseRoom, notAttached: [String], builtInNotes: [String]) {
         var record = try record(id)
         guard record.rooms.indices.contains(index) else { throw .unknownRoom(index) }
         var found = record.rooms[index]
@@ -217,16 +220,28 @@ public struct ImportLibrary: Sendable {
         } catch {
             throw .answer(error)
         }
+        var ofClosets: [Int: FeatureReading] = [:]
         if !chosen.isEmpty {
-            let reading = features(of: found, in: id, room: room)
-            let placed = Set(reading.proposals.filter { $0.placement == .placed }.map(\.id))
-            if let missing = chosen.subtracting(placed).min() { throw .unknownFeature(missing) }
-            let (withFeatures, issues) = reading.adding(chosen, to: room).normalized()
-            if let first = issues.first { throw Self.refusal(first, adding: chosen, from: reading, to: room) }
+            let plan = planXML(of: id)
+            ofClosets =
+                Self.closetReadings(
+                    proposals.map(\.foundIndex), in: record, of: found.room, planXML: plan,
+                    names: SymbolNames(house: house)) ?? [:]
+            // A uid the room and a closet both have names neither (decision 1817).
+            let reading = FeatureReading.settingApart(features(of: found, in: id, room: room), &ofClosets)
+            for proposal in proposals {
+                ofClosets[proposal.foundIndex] =
+                    ofClosets[proposal.foundIndex]?.fitted(to: proposal.closet, in: room)
+            }
+            let inClosets = Set(ofClosets.values.flatMap { $0.placedIDs })
+            let own = chosen.subtracting(inClosets)
+            if let missing = own.subtracting(reading.placedIDs).min() { throw .unknownFeature(missing) }
+            let (withFeatures, issues) = reading.adding(own, to: room).normalized()
+            if let first = issues.first { throw Self.refusal(first, adding: own, from: reading, to: room) }
             room = withFeatures
         }
         let attaching = Self.attaching(proposals, to: room)
-        room = attaching.room
+        room = try Self.building(chosen, of: ofClosets, into: attaching.attached, of: attaching.room)
         func notAttached(_ reason: KeyPath<RefusedCloset, String>) -> [String] {
             attaching.refused.map { refusal in
                 ClosetText.notAttached(
@@ -254,14 +269,49 @@ public struct ImportLibrary: Sendable {
         }
         found.status = .added(slug: added.slug)
         record.rooms[index] = found
-        let left = builtInsLeft(in: record, at: attaching.attached.map(\.proposal.foundIndex))
+        let unread = unreadBuiltIns(in: record, at: attaching.attached.map(\.proposal.foundIndex))
         for (proposal, closetID) in attaching.attached where record.rooms.indices.contains(proposal.foundIndex) {
-            if let words = left[proposal.foundIndex] { record.rooms[proposal.foundIndex].note(builtInsLeft: words) }
+            record.rooms[proposal.foundIndex].note(unreadBuiltIns: unread[proposal.foundIndex])
             record.rooms[proposal.foundIndex].attach(
                 ClosetAttachment(slug: added.slug, closetID: closetID, ceilingUnconfirmed: proposal.ceilingUnconfirmed))
         }
         try write(record)
-        return (added, notAttached(\.words), attaching.attached.compactMap { left[$0.proposal.foundIndex] })
+        let refused = attaching.refused.compactMap { refusal -> String? in
+            let index = refusal.proposal.foundIndex
+            let count = ofClosets[index].map { chosen.intersection($0.placedIDs).count } ?? 0
+            guard count > 0 else { return nil }
+            return ClosetText.builtInsNotBrought(refusal.proposal.closet.name ?? record.name(ofRoom: index), count)
+        }
+        return (
+            added, notAttached(\.words), refused + attaching.attached.compactMap { unread[$0.proposal.foundIndex] }
+        )
+    }
+
+    /// `room` with the proposals of `readings` that `chosen` names built into its closets `attached`. Refuses one the
+    /// room does not validate with.
+    private static func building(
+        _ chosen: Set<String>, of readings: [Int: FeatureReading],
+        into attached: [(proposal: ClosetProposal, closetID: String)], of room: Room
+    ) throws(ImportLibraryError) -> Room {
+        var numbers = FeatureNumbers(room: room)
+        var uids = Set(room.allFixedFeatures.compactMap(\.sourceUID))
+        var built = room
+        for (proposal, closetID) in attached {
+            guard let reading = readings[proposal.foundIndex],
+                let position = built.closets?.firstIndex(where: { $0.id == closetID })
+            else { continue }
+            var held = built.closets?[position].fixedFeatures ?? []
+            for (object, feature) in reading.features(chosen, numbers: &numbers, uids: &uids) {
+                built.closets?[position].fixedFeatures = held + [feature]
+                held.append(feature)
+                built.schemaVersion = built.lowestSchemaVersion
+                if let first = built.normalized().issues.first {
+                    throw .objectDoesNotValidate(
+                        FeatureProposalGroups.line(for: object, in: proposal.closet.space(in: room)), first)
+                }
+            }
+        }
+        return built.allFixedFeatures.count == room.allFixedFeatures.count ? room : built.normalized().room
     }
 
     /// Why `room` does not validate with the `chosen` objects: the first of them, in the plan's order, that it does not
