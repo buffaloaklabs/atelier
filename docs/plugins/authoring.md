@@ -220,7 +220,7 @@ The terms are data, stated by you and accepted by the person who installs the pl
 | `mayStoreProducts` | When false, a run refuses and the source is never indexed. An update that turns it off deletes what was stored. |
 | `mayKeepPhotos` | When false, a photo is deleted once it is judged. An update that turns it off deletes the photos already kept. |
 | `mayKeepModels` | Recorded; Drawing Room keeps no model from a catalog in this version. |
-| `mayShowInApp` | When false, the studio hides the products; the command line still lists them. |
+| `mayShowInApp` | When false, the studio, `atelier suggestions plan` and `atelier edit` hide the products; `atelier suggestions for` still lists them. |
 | `refreshDays` | A product is expired this many days after it was fetched: hidden by default, shown only marked as expired with its price as last seen, never as current. When an update or the owner's tightening shortens it, the products already stored expire by the shorter limit at once. |
 | `removalDeadlineDays` | An expired product is deleted after a grace of a week, or this many days when fewer. A product the source dropped goes at the next complete run. |
 | `automatedAccess` | `none`: nothing may fetch the source, so a feed, crawl or program plugin is refused, and only a plugin that reads the pages its user sends (above, "A source that allows no automated access") may say it; its photos are not fetched either. `feed`: the source's published feed or API only; a program reaches only its `program.feeds`, `robots.txt` and the addresses their answers give. `allowed`: a crawl of product pages, within `robots.txt` and the limits, a program's fetches included. |
