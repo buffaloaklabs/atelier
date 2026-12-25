@@ -181,11 +181,7 @@
                 let files = named.map { folder.appending(path: $0.fileName) }
                 Task { try? await cloud.download(files: files, timeout: Self.imageDownloadWait) }
             }
-            let plan = VisionExport.plan(
-                house: house, roomSlug: input.roomSlug, variant: input.variant, layout: input.layout,
-                report: report, catalog: PieceCatalog(house: house), room: input.room,
-                includeCeiling: false, seeThroughWalls: false)
-            let options = Self.exportOptions(plan)
+            let house = house
             let folder =
                 room3DFolder
                 ?? FileManager.default.temporaryDirectory
@@ -196,16 +192,23 @@
             let room = input.room
             let layout = input.layout
             let writer = room3DWriter
-            let result = await Task.detached {
+            let (plan, result) = await Task.detached {
+                // Off the main actor, since it looks for each model's and image's file, and from the pieces the studio
+                // holds, so the catalog is not read again (decision 1605).
+                let plan = VisionExport.plan(
+                    house: house, roomSlug: input.roomSlug, variant: input.variant, layout: input.layout,
+                    report: report, catalog: PieceCatalog(house: house), pieces: input.pieces, room: input.room,
+                    includeCeiling: false, seeThroughWalls: false)
                 do {
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 } catch {
-                    return Result<[String], WriteFailure>.failure(WriteFailure(words: error.localizedDescription))
+                    let failure = WriteFailure(words: error.localizedDescription)
+                    return (plan, Result<[String], WriteFailure>.failure(failure))
                 }
                 // The models as SceneKit can draw their textures (decision 854).
-                var options = options
+                var options = Self.exportOptions(plan)
                 options.pieceModels = Room3DModels.previewCopies(of: options.pieceModels, in: folder)
-                return writer(room, layout, file, options)
+                return (plan, writer(room, layout, file, options))
             }.value
             guard generation == room3DGeneration, showsRoom3D, folder == room3DFolder else {
                 // A result that lands late: its file goes, and its folder too when the view has let it go, since the

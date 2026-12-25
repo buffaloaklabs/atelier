@@ -247,6 +247,20 @@
             #expect(model.room3DImageRecheck == nil)
         }
 
+        /// The export draws the pieces the studio holds and does not read the catalog again (decision 1605).
+        @Test func anExportReadsThePiecesTheStudioHolds() async throws {
+            let (model, _) = await open()
+            let piece = try #require(model.pieces.first { $0.kind == .sofa })
+            await model.apply(.setPiece(itemID: "sofa-1", piece: PieceAssignment(piece)))
+            let catalog = house.url.appending(path: "pieces/catalog.json")
+            #expect(FileManager.default.fileExists(atPath: catalog.path))
+            try Data("not a catalog".utf8).write(to: catalog)
+            model.showRoom3D()
+            await model.waitForRoom3D()
+            let scene = try #require(model.room3D.scene)
+            #expect(scene.notes == [])
+        }
+
         @Test func theLaunchFlagNeedsARoom() throws {
             #expect(throws: StudioLaunchOptions.ParseError.self) {
                 try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/house", "--show-3d"])
