@@ -45,6 +45,9 @@
                             Button("Cancel", role: .cancel) { model.cancelSend() }
                                 .keyboardShortcut(.cancelAction)
                         } else {
+                            if model.canSendAgain {
+                                Button("Try Again") { Task { await model.sendAgain() } }
+                            }
                             Button("Done") { model.dismissSend() }
                                 .keyboardShortcut(.defaultAction)
                                 .disabled(state.isBusy)

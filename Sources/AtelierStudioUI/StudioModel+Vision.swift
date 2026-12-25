@@ -146,6 +146,21 @@
             await sendToDestination()
         }
 
+        /// Whether the sheet's send ended without reaching a headset, so it can be tried again.
+        var canSendAgain: Bool {
+            switch sendState?.phase {
+            case .exportFailed, .noHeadset, .noAnchoredHeadset, .failed, .canceled: true
+            default: false
+            }
+        }
+
+        /// Try Again: the send made again to the destination chosen, once the headset is on or the file can be written
+        /// (decision 1826).
+        func sendAgain() async {
+            guard canSendAgain else { return }
+            await sendToDestination()
+        }
+
         /// Sends the file again to the device the person picked, remembering it once it connects.
         func send(to picked: PickedDevice) async {
             guard let state = sendState, !state.isBusy, let payload = lastSendPayload,

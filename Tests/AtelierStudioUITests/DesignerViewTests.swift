@@ -93,6 +93,17 @@
 
         /// A failed card says what went wrong in a few words, and its tooltip gives the whole reason.
         @Test func aFailedCardReadsAsWords() {
+            // A signed-out model says so on the card, and its tooltip what to do (decision 1827).
+            let signedOut = DesignFailure(kind: .setup, message: "Not logged in · Please run /login")
+            #expect(signedOut.summary == "signed out")
+            #expect(
+                DesignerText.help(.failed(signedOut), model: "stand-in", now: Date()).contains("Sign in to the model"))
+            let missing = DesignFailure(kind: .setup, message: "Made-up: no such program.")
+            #expect(missing.summary == "could not start" && missing.remedy == nil)
+            #expect(!DesignFailure(kind: .answer, message: "not logged in").isSignedOut)
+            #expect(PieceSheetText.judgeFailure(.setup).contains("signed out"))
+            #expect(UnreadableWaitingRow.text(count: 1).hasSuffix("Send it again."))
+            #expect(UnreadableWaitingRow.text(count: 2).hasSuffix("Send them again."))
             let failed = DesignRunState.Stage.failed(DesignFailure(kind: .answer, message: "Made-up reason."))
             #expect(DesignerText.stage(failed, model: "m", now: Date()) == "Failed: unusable answer")
             #expect(

@@ -274,6 +274,22 @@
             }
         }
 
+        /// Whether row `id` failed before its page was read, so reading the page again may do better: not a page sent from
+        /// Safari, whose captured file reads the same every time, nor a row whose generation failed (decision 1821).
+        func canReadListingAgain(_ id: UUID) -> Bool {
+            guard !isStoppingToQuit, let row = listingRow(id), case .failed = row.phase, row.review == nil,
+                row.confirmedOffer == nil, listingJobs[id] != nil, let services = listingRowServices[id]
+            else { return false }
+            return !services.pageLoader.isCapturedPage
+        }
+
+        /// Try Again, on a page that could not be read: row `id`'s page is read again, its address and the suggestion it
+        /// was imported for kept (decision 1821).
+        func readListingAgain(_ id: UUID) {
+            guard canReadListingAgain(id) else { return }
+            readListingPage(id)
+        }
+
         private func leavePageReadLine(_ id: UUID) {
             for next in pageReadLine.finish(id) { readListingPage(next) }
         }
@@ -655,6 +671,23 @@
 
         // MARK: Decisions
 
+        /// Whether the open import's search stopped at something that may be fixed by now (decision 1823).
+        var canLookAgain: Bool {
+            guard let sheet = listingSheet, case .review(_, let search?) = sheet.phase else { return false }
+            return listingJobs[sheet.id] != nil && !isStoppingToQuit && ListingJob.mayFindMore(search)
+        }
+
+        /// Look Again: the search run again for the open import, which may offer a generation and never starts one
+        /// (decision 1823).
+        func lookForModelAgain() {
+            guard canLookAgain, let id = openListingRowID else { return }
+            updateListingRow(id) {
+                $0.problem = nil
+                $0.phase = .findingModel("Looking again…")
+            }
+            runListing(id) { studio in await studio.searchListing(id) }
+        }
+
         /// Takes the catalog's entry from the same page as this product's model, as the owner judged it the same; its
         /// identifiers are not merged (decision 453).
         func useSamePageEntry() {
@@ -887,7 +920,11 @@
                         for next in studio.generationLine.finish(id) { studio.startGeneration(next) }
                         await studio.searchListing(id)
                     default:
-                        studio.fail(id, error)
+                        switch await job.afterFailedGeneration(error) {
+                        case .nothingCharged: await studio.returnToOffer(id, after: error, job: job)
+                        case .pending(let search): studio.showPaidGeneration(search, after: error, in: id)
+                        case .unknown: studio.fail(id, error)
+                        }
                     }
                 }
             }
@@ -895,7 +932,8 @@
 
         /// Brings row `id` back to the offer it was confirmed from, its photo, words and prepared image as they were, so
         /// Generate can be pressed again after a refusal that started and charged nothing: a busy service (decision
-        /// 1341), the month's cap, a missing key or the service's own refusal (decision 1820).
+        /// 1341), the month's cap, a missing key or the service's own refusal (decision 1820), or after a generation
+        /// that ended without a model, which is not charged (decision 1822).
         private func returnToOffer(_ id: UUID, after failure: ListingFailure, job: ListingJob) async {
             let month = await job.refreshedMonth()
             guard let row = listingRow(id) else { return }
@@ -906,6 +944,17 @@
                 $0.problem = failure.description
             }
             showChargeNotice(failure.description, in: id)
+            rowLeftWork(id)
+        }
+
+        /// Row `id`'s generation was paid for, or perhaps, and `failure` kept its model away: the row stops at the
+        /// record as a later import of the product would, to be downloaded again for nothing or discarded (decisions
+        /// 453 and 1822).
+        private func showPaidGeneration(_ search: ModelSearch, after failure: ListingFailure, in id: UUID) {
+            guard let row = listingRow(id) else { return }
+            showChargeNotice(failure.description, in: id)
+            if listingStopping.contains(id) { return endListingRow(id) }
+            show(search, review: row.review ?? Self.minimalReview(url: row.url, name: row.name), in: id)
             rowLeftWork(id)
         }
 

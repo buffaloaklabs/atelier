@@ -657,7 +657,9 @@
             case .rateLimited, .quotaLimitReached, .serviceUnavailable, .concurrentRequests:
                 "The judge's model is busy or at its limit; judge it again later."
             case .network: "The judge's model could not be reached; judge it again."
-            case .setup: "The judge's model could not be started, or the model could not be drawn."
+            case .setup:
+                "The judge's model could not be started, perhaps because it is signed out, or the piece's model could "
+                    + "not be drawn. Settings > Accounts shows Claude's sign-in; then judge it again."
             case .other: "The judge gave no reading; judge it again."
             }
         }
