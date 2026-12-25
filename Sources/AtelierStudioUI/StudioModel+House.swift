@@ -27,8 +27,9 @@
                 || isWritingCoverings
         }
 
-        /// What the window is still writing into the house, or of the owner's choices of products, in the words a quit says it with; `nil` for nothing. Opening
-        /// another house downloads and writes nothing, so it is not one (decision 1565).
+        /// What the window is still writing into the house, or of the owner's choices of products, in the words a quit
+        /// says it with; `nil` for nothing. Opening another house downloads and writes nothing, so it is not one
+        /// (decision 1565).
         var houseWriteUnderWay: String? {
             if queuedCommitCount > 0 || !pendingReleases.isEmpty { return "your last edit" }
             if isWritingFinishes { return "the room's finish" }

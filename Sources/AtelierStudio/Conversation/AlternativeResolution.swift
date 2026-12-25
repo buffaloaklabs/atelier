@@ -20,8 +20,8 @@ enum AlternativeResolution {
     /// scoped item moved `alternativeMinimumMove` or turned `alternativeMinimumTurn` (`isRearranged`), each judged as
     /// `EditApplier` makes it from `base`. The solver is given `base`'s ignored findings, so a kept item's ignored
     /// failure rules out no layout it finds (decision 1409), and a layout that makes an ignored finding worse is not
-    /// offered, by the measure repair and improve use (decision 1762). Each is `PoseOperations` for the scoped items, kept only
-    /// when `PoseOperations.matches` holds and every other item stands exactly as it did.
+    /// offered, by the measure repair and improve use (decision 1762). Each is `PoseOperations` for the scoped items,
+    /// kept only when `PoseOperations.matches` holds and every other item stands exactly as it did.
     ///
     /// `held` are items the request's direct edits placed: they are kept as they are, in scope or not.
     ///
