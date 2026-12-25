@@ -239,6 +239,8 @@
             let ceiling = try #require(model.session?.room.room.ceilingHeight) + 0.1
             let store = try house.store(forRoom: "living-rect")
             model.annotateRoom("living-rect")
+            // The answer waits for the move's commit, which needs the main actor held below.
+            await model.waitForQueuedCommits()
             let answer = Task.immediate { await model.answer(.ceilingHeight(ceiling)) }
             // The main actor is held here, so the window cannot take the answer before Done.
             for _ in 0..<2000 where (try? store.room().ceilingHeight) != ceiling { usleep(5000) }

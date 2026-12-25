@@ -620,6 +620,9 @@
                             }
                             .disabled(GroupMove.operations(locking: false, ids, in: layout).isEmpty)
                             .help("Unlock the selected items")
+                        }
+                        // On a line of its own: the panel cuts "Unlock" short with all three on one.
+                        HStack {
                             Spacer()
                             Button("Remove", role: .destructive) { Task { await model.removeSelected() } }
                                 .disabled(!model.canRemoveSelection)
