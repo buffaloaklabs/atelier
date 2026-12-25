@@ -465,18 +465,21 @@ extension PluginStore {
     /// The transport the index pass downloads plugin `id`'s photos through (decision 916): `base` under the verified
     /// manifest's policy (declared hosts, pacing, redirect checks and caps), the same as the run that fetched the feed.
     /// `nil` when `id` has no trust record, a catalog file placed by hand, which keeps the plain transport. A plugin
-    /// with a record whose copy changed since it was accepted throws, and its photos are not fetched.
+    /// with a record whose copy changed since it was accepted throws, and its photos are not fetched. With `pacers` the
+    /// plugin's shared pacer spaces the downloads, over its own clock (decision 1790); without, one of their own does.
     public func photoTransport(
-        for id: String, base: any HTTPTransport,
+        for id: String, base: any HTTPTransport, pacers: PluginPacers? = nil,
         now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) throws(PluginInstallError) -> PolicedTransport? {
         guard try readTrust().plugins[id] != nil else { return nil }
         let manifest = try verify(id).manifest
         let limits = PluginManifestValidator.effectiveLimits(manifest.network)
+        let pacer =
+            pacers?.pacer(for: id, requestsPerSecond: limits.requestsPerSecond)
+            ?? RequestPacer(requestsPerSecond: limits.requestsPerSecond, now: now, sleep: sleep)
         return PolicedTransport(
-            base: base, gate: URLGate(hosts: manifest.network.hosts),
-            pacer: RequestPacer(requestsPerSecond: limits.requestsPerSecond, now: now, sleep: sleep),
+            base: base, gate: URLGate(hosts: manifest.network.hosts), pacer: pacer,
             limits: (limits.maxBytes, limits.timeoutSeconds), redactor: SecretRedactor(secrets: []),
             secretHeaderNames: [])
     }

@@ -151,7 +151,7 @@ struct ProgramFetchPolicyTests {
         let manifest = Self.manifest()
         let (policed, policy) = ProgramFetchPolicy.transport(
             base: base, manifest: manifest, access: .allowed, settings: ResolvedSettings(),
-            redactor: SecretRedactor(secrets: []), sleep: { _ in })
+            redactor: SecretRedactor(secrets: []), pacer: RequestPacer(requestsPerSecond: 0, sleep: { _ in }))
         let first = try #require(URL(string: "https://shop.example.com/p/1"))
         #expect(await policy.refusal(forHop: first, hop: 0) == nil)
         do {

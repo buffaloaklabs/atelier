@@ -259,6 +259,34 @@ struct SuggestionThumbnailsTests {
         #expect(clock.sleeps == [.milliseconds(100), .milliseconds(100), .milliseconds(100)])
     }
 
+    /// Decision 1790: a run and two sheets' photos over one `PluginPacers` keep to the plugin's rate together; each
+    /// paced alone, the photo after a run waits for nothing.
+    @Test func aRunAndEverySheetsPhotosShareThePluginsRate() async throws {
+        let mock = MockCatalogPlugin()
+        let (data, scratch) = try await Self.installedMock(mock)
+        defer { for url in [data, scratch] { try? FileManager.default.removeItem(at: url) } }
+        let photo = "https://\(mock.host)/photos/1.jpg"
+        for (minutes, shared) in [(1.0, true), (2.0, false)] {
+            let ranAt = Self.now.addingTimeInterval(60 * minutes)
+            let clock = GatedClock()
+            let pacers = PluginPacers(now: { clock.now }, sleep: { try await clock.sleep($0) })
+            let runner = PluginRunner(
+                store: SuggestionStore(dataDirectory: data), plugins: PluginStore(dataDirectory: data),
+                transport: mock.transport(), secrets: InMemoryPluginSecrets(), now: { ranAt }, sleep: { _ in },
+                pacers: pacers)
+            _ = try await runner.run(mock.id)
+            let afterRun = clock.sleeps.count
+            for _ in 1...2 {
+                let loader = SuggestionThumbnailLoader(
+                    base: StandInTransport([photo: .body(Self.png)]), dataDirectory: data,
+                    pacers: shared ? pacers : nil, now: { clock.now }, sleep: { try await clock.sleep($0) })
+                #expect(await loader.load(Self.request(photo)) == .loaded(Self.png))
+            }
+            #expect(
+                Array(clock.sleeps.dropFirst(afterRun)) == (shared ? [.milliseconds(100), .milliseconds(100)] : []))
+        }
+    }
+
     @Test func canceledLoadsGiveTheirTurnsBack() async throws {
         let mock = MockCatalogPlugin()
         let (data, scratch) = try await Self.installedMock(mock)

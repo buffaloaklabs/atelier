@@ -31,7 +31,9 @@
             var transport: StandInTransport
         }
 
-        private func fixture(fetcher: (any PluginSourceFetching)? = nil) throws -> Fixture {
+        private func fixture(
+            fetcher: (any PluginSourceFetching)? = nil, pacers: PluginPacers? = nil
+        ) throws -> Fixture {
             let data = try temporaryDirectory()
             let scratch = try temporaryDirectory()
             let mock = plugin()
@@ -40,7 +42,8 @@
             let transport = mock.transport()
             let model = CatalogsModel(
                 dataDirectory: data,
-                services: PluginServices(transport: transport, secrets: secrets, fetcher: fetcher),
+                services: PluginServices(
+                    transport: transport, secrets: secrets, fetcher: fetcher, pacers: pacers),
                 now: { Self.fetched }, sleep: { _ in })
             return Fixture(model: model, data: data, folder: folder, secrets: secrets, transport: transport)
         }
@@ -50,6 +53,21 @@
             await f.model.waitForIdle()
             f.model.confirmInstall()
             await f.model.waitForIdle()
+        }
+
+        /// The pane's runs take their turns from the services' pacers (decision 1790).
+        @Test func aRunTakesItsTurnsFromTheServicesPacers() async throws {
+            let clock = GatedClock()
+            let pacers = PluginPacers(now: { clock.now }, sleep: { try await clock.sleep($0) })
+            let f = try fixture(pacers: pacers)
+            try await installed(f)
+            f.model.saveSecret("example-lamps", key: "feedToken", value: "made-up")
+            f.model.run("example-lamps")
+            await f.model.waitForIdle()
+            #expect(!f.transport.requests.isEmpty)
+            let afterRun = clock.sleeps.count
+            try await pacers.pacer(for: "example-lamps", requestsPerSecond: 10).wait()
+            #expect(clock.sleeps.count == afterRun + 1)
         }
 
         @Test func rowsListNothingBeforeAnInstall() throws {

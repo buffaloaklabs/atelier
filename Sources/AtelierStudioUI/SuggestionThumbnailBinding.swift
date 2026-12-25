@@ -17,10 +17,15 @@
             self.scripted = scripted
         }
 
-        /// The app's: `SuggestionThumbnailLoader` over `transport` for the plugins and index under `dataDirectory`.
-        static func live(transport: any HTTPTransport, dataDirectory: URL) -> SuggestionThumbnailBinding {
+        /// The app's: `SuggestionThumbnailLoader` over `transport` for the plugins and index under `dataDirectory`,
+        /// taking turns with the Catalogs pane's runs through `pacers` (decision 1790).
+        static func live(
+            transport: any HTTPTransport, dataDirectory: URL, pacers: PluginPacers?
+        ) -> SuggestionThumbnailBinding {
             SuggestionThumbnailBinding(
-                makeLoader: { SuggestionThumbnailLoader(base: transport, dataDirectory: dataDirectory) },
+                makeLoader: {
+                    SuggestionThumbnailLoader(base: transport, dataDirectory: dataDirectory, pacers: pacers)
+                },
                 scripted: false)
         }
 

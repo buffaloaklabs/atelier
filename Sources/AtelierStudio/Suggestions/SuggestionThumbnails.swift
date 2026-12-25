@@ -151,16 +151,19 @@ public actor SuggestionThumbnailLoader: SuggestionThumbnailLoading {
     private let suggestions: SuggestionStore
     private let now: @Sendable () -> ContinuousClock.Instant
     private let sleep: @Sendable (Duration) async throws -> Void
+    private let pacers: PluginPacers?
     private var routes: [String: Route] = [:]
 
     /// The loader over `base` for the plugins and the index under `dataDirectory`; `now` and `sleep` are its pacers'
-    /// clock, which tests replace.
+    /// clock, which tests replace. With `pacers` a source's photos take their turns with the plugin's runs and with
+    /// every other sheet's photos, over that one's clock (decision 1790).
     public init(
-        base: any HTTPTransport, dataDirectory: URL,
+        base: any HTTPTransport, dataDirectory: URL, pacers: PluginPacers? = nil,
         now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.now = now
+        self.pacers = pacers
         self.base = SentMarkingTransport(base: base)
         self.plugins = PluginStore(dataDirectory: dataDirectory)
         self.suggestions = SuggestionStore(dataDirectory: dataDirectory)
@@ -212,7 +215,9 @@ public actor SuggestionThumbnailLoader: SuggestionThumbnailLoading {
         if let known = routes[source] { return known }
         let route: Route
         do {
-            if let transport = try plugins.photoTransport(for: source, base: base, now: now, sleep: sleep) {
+            if let transport = try plugins.photoTransport(
+                for: source, base: base, pacers: pacers, now: now, sleep: sleep)
+            {
                 route = .plugin(transport)
             } else {
                 route = .refused

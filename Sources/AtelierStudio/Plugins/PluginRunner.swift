@@ -87,14 +87,18 @@ public struct PluginRunner: Sendable {
     private let sleep: @Sendable (Duration) async throws -> Void
     private let programs: (any PluginProgramHosting)?
     private let elapsed: @Sendable () -> Double
+    private let pacers: PluginPacers?
 
-    /// `programs` runs a tier-2 plugin (decision 965); without one such a plugin does not run.
+    /// `programs` runs a tier-2 plugin (decision 965); without one such a plugin does not run. With `pacers` a run
+    /// takes its turns from the plugin's shared pacer, over that one's clock (decision 1790); without, each run paces
+    /// itself over `sleep`.
     public init(
         store: SuggestionStore, plugins: PluginStore, transport: any HTTPTransport, secrets: any PluginSecretStore,
         now: @escaping @Sendable () -> Date, sleep: @escaping @Sendable (Duration) async throws -> Void,
-        programs: (any PluginProgramHosting)? = nil,
+        programs: (any PluginProgramHosting)? = nil, pacers: PluginPacers? = nil,
         elapsed: @escaping @Sendable () -> Double = { ProcessInfo.processInfo.systemUptime }
     ) {
+        self.pacers = pacers
         self.programs = programs
         self.elapsed = elapsed
         self.store = store
@@ -140,7 +144,7 @@ public struct PluginRunner: Sendable {
 
         let limits = PluginManifestValidator.effectiveLimits(manifest.network)
         let counting = CountingTransport(base: transport)
-        let pacer = RequestPacer(requestsPerSecond: limits.requestsPerSecond, sleep: sleep)
+        let pacer = pacer(for: manifest)
         func policedTransport(hopCheck: (any FetchHopChecking)?) -> PolicedTransport {
             PolicedTransport(
                 base: counting, gate: URLGate(hosts: manifest.network.hosts), pacer: pacer,
@@ -165,6 +169,13 @@ public struct PluginRunner: Sendable {
             previous: previous, counts: counting.counts, redacted: redacted,
             acceptedHash: installed.record.treeSHA256
         ).summary
+    }
+
+    /// The pacer of a run of `manifest`'s plugin: the shared one, or one for this run alone.
+    private func pacer(for manifest: PluginManifest) -> RequestPacer {
+        let rate = PluginManifestValidator.effectiveLimits(manifest.network).requestsPerSecond
+        return pacers?.pacer(for: manifest.id, requestsPerSecond: rate)
+            ?? RequestPacer(requestsPerSecond: rate, sleep: sleep)
     }
 
     /// A program's pass, for its snapshot (decisions 1151 and 1154): when each product of the last snapshot was fetched,
@@ -311,7 +322,7 @@ public struct PluginRunner: Sendable {
         let counting = CountingTransport(base: transport)
         let (policed, policy) = ProgramFetchPolicy.transport(
             base: counting, manifest: manifest, access: terms.automatedAccess, settings: settings,
-            redactor: redactor, sleep: sleep)
+            redactor: redactor, pacer: pacer(for: manifest))
         let fetchedAt = now()
         let folder = store.sourceFolder(id)
         let previous = Self.previousCatalog(in: folder, source: id, fallback: fetchedAt)

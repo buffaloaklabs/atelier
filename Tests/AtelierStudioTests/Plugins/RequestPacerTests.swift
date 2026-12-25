@@ -46,6 +46,22 @@ struct RequestPacerTests {
         #expect(clock.sleeps == [.seconds(1), .seconds(1)])
     }
 
+    /// Decision 1790: one pacer per plugin from one `PluginPacers`, a new one when an update changes the rate, and
+    /// nothing shared between two of them.
+    @Test func eachPluginHasOnePacerPerTable() {
+        let pacers = PluginPacers()
+        let first = pacers.pacer(for: "example-a", requestsPerSecond: 2)
+        #expect(pacers.pacer(for: "example-a", requestsPerSecond: 2) === first)
+        #expect(pacers.pacer(for: "example-b", requestsPerSecond: 2) !== first)
+        #expect(PluginPacers().pacer(for: "example-a", requestsPerSecond: 2) !== first)
+        let slower = pacers.pacer(for: "example-a", requestsPerSecond: 1)
+        #expect(slower !== first && slower.requestsPerSecond == 1)
+        #expect(pacers.pacer(for: "example-a", requestsPerSecond: 1) === slower)
+        // A rate over the host's ceiling is the ceiling each time.
+        let clamped = pacers.pacer(for: "example-b", requestsPerSecond: 50)
+        #expect(pacers.pacer(for: "example-b", requestsPerSecond: 80) === clamped)
+    }
+
     @Test func timePassedCountsTowardTheInterval() async throws {
         let clock = FakeClock()
         let pacer = RequestPacer(requestsPerSecond: 1, now: { clock.now }, sleep: { clock.sleep($0) })

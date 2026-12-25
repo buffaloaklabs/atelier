@@ -12,11 +12,14 @@ public struct PluginServices: Sendable {
     /// Starts a tier-2 plugin's program; `nil` where none is bound (the app does not yet bind one), which refuses every
     /// program plugin with a plain reason (decision 976).
     public var programs: (any PluginProgramHosting)?
+    /// One pacer per plugin, shared by the pane's runs and Suggest…'s photos (decision 1790); `nil` paces each alone.
+    public var pacers: PluginPacers?
 
     public init(
         transport: any HTTPTransport, secrets: any PluginSecretStore, fetcher: (any PluginSourceFetching)? = nil,
-        programs: (any PluginProgramHosting)? = nil
+        programs: (any PluginProgramHosting)? = nil, pacers: PluginPacers? = nil
     ) {
+        self.pacers = pacers
         self.programs = programs
         self.transport = transport
         self.secrets = secrets
