@@ -44,16 +44,19 @@ public final class PhoneModel {
     public private(set) var open: OpenRoom?
     /// Why the selected room cannot be shown; `nil` when it can.
     public private(set) var roomProblem: String?
+    /// Why the layout chosen is not the one shown (decision 1627); `nil` when it is.
+    public private(set) var layoutProblem: String?
     /// The open room's rug images that are on this device, for the plan.
     public private(set) var pictures: Set<URL> = []
     public private(set) var look = Look.plan
     public private(set) var scene3D = Scene3D.none
-    /// The scene last exported, kept while a newer one is made.
+    /// The scene last exported, kept while a newer one of the same layout is made.
     public private(set) var scene: RoomScene?
 
     @ObservationIgnored private let source: any HouseSource
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let sceneFolder: URL
+    @ObservationIgnored private let writeScene: SceneWriter
     @ObservationIgnored private var started = false
     /// The layout asked for; `nil` follows the room's active one.
     @ObservationIgnored private var chosenVariant: String?
@@ -76,9 +79,19 @@ public final class PhoneModel {
     private static let houseKey = "house"
     private static let roomKey = "room"
 
+    typealias SceneWriter = @Sendable (_ open: OpenRoom, _ missing: [URL], _ folder: URL) async throws -> RoomScene
+
     /// `sceneFolder` is the app's own: it is emptied at the start.
-    public init(source: any HouseSource, defaults: UserDefaults, sceneFolder: URL) {
+    public convenience init(source: any HouseSource, defaults: UserDefaults, sceneFolder: URL) {
+        self.init(source: source, defaults: defaults, sceneFolder: sceneFolder) {
+            try RoomScene.write($0, missing: $1, in: $2)
+        }
+    }
+
+    /// `writeScene` exports a room; a test holds or watches it.
+    init(source: any HouseSource, defaults: UserDefaults, sceneFolder: URL, writeScene: @escaping SceneWriter) {
         self.source = source
+        self.writeScene = writeScene
         self.defaults = defaults
         self.sceneFolder = sceneFolder
         try? FileManager.default.removeItem(at: sceneFolder)
@@ -127,7 +140,12 @@ public final class PhoneModel {
         }
         houses = found
         let remembered = defaults.string(forKey: Self.houseKey)
-        guard let url = found.first(where: { Self.name(of: $0) == remembered }) ?? found.first else {
+        // The house shown stays even when one that sorts before it turns up (decision 1630).
+        let current = chosenHouse.map(Self.name)
+        guard
+            let url = found.first(where: { Self.name(of: $0) == remembered })
+                ?? found.first(where: { Self.name(of: $0) == current }) ?? found.first
+        else {
             chosenHouse = nil
             house = nil
             closeRoom()
@@ -168,6 +186,9 @@ public final class PhoneModel {
             if house?.url != url { closeRoom() }
             house = index
             phase = .ready
+            if defaults.string(forKey: Self.houseKey) == nil {
+                defaults.set(Self.name(of: url), forKey: Self.houseKey)
+            }
         case .failure(let error):
             // A house already shown stays: a read can land between two of iCloud's writes.
             if house?.url != url { fail(error) }
@@ -210,9 +231,12 @@ public final class PhoneModel {
         readRoom()
     }
 
+    /// Shows another of the room's layouts. One that cannot be read yet is said in `layoutProblem` and opens when it
+    /// can; choosing the layout shown takes that choice back (decision 1627).
     public func select(variant: String) {
-        guard let open, variant != open.variant else { return }
+        guard let open, variant != chosenVariant ?? open.variant else { return }
         chosenVariant = variant
+        layoutProblem = nil
         readRoom()
     }
 
@@ -231,6 +255,7 @@ public final class PhoneModel {
         chosenVariant = nil
         open = nil
         roomProblem = nil
+        layoutProblem = nil
         scene = nil
         scene3D = .none
         drawn = nil
@@ -249,11 +274,21 @@ public final class PhoneModel {
             switch result {
             case .success(let read):
                 roomProblem = nil
+                layoutProblem = nil
                 open = read
                 fetchPictures(of: read)
                 if look == .room3D { drawScene() }
             case .failure(let error):
-                if open?.slug != slug { roomProblem = String(describing: error) }
+                guard let open, open.slug == slug else {
+                    roomProblem = String(describing: error)
+                    return
+                }
+                // A change to the layout shown that cannot be read for a moment is no news; a layout just asked for is.
+                if let variant, variant != open.variant {
+                    layoutProblem =
+                        error is NotArrived
+                        ? NotArrived(what: variant).description : "\(variant) can’t be shown. \(error)"
+                }
             }
         }
     }
@@ -279,6 +314,11 @@ public final class PhoneModel {
     /// Fetches what the open layout draws and exports it, unless the scene shows it already.
     private func drawScene() {
         guard let open else { return }
+        if let scene, scene.key != open.sceneKey {
+            // Another layout's, which would stand under this one's name while this one's files arrive (decision 1629).
+            self.scene = nil
+            drawn = nil
+        }
         let files = open.drawnFiles
         let versions = files.map(source.version)
         if let exporting, exporting.room == open, exporting.files == nil || exporting.files == versions { return }
@@ -295,6 +335,7 @@ public final class PhoneModel {
                 if !Task.isCancelled { self.scene3D = .fetching(done: done, total: files.count) }
             }
             let versions = files.map(source.version)
+            let awaited = (fetched.absent + fetched.outdated).filter { !source.isCurrent($0) }
             if !Task.isCancelled {
                 exporting?.files = versions
                 scene3D = .drawing
@@ -302,8 +343,12 @@ public final class PhoneModel {
             // Canceled or not, this ends after the export before it, so the next one waits for both.
             await previous?.value
             guard !Task.isCancelled else { return }
-            let result = await Task.detached {
-                Result { try RoomScene.write(open, missing: fetched.absent, in: folder) }
+            let result: Result<RoomScene, any Error> = await Task.detached { [writeScene] in
+                do {
+                    return .success(try await writeScene(open, fetched.absent, folder))
+                } catch {
+                    return .failure(error)
+                }
             }.value
             guard !Task.isCancelled else {
                 if case .success(let late) = result { try? FileManager.default.removeItem(at: late.file) }
@@ -318,8 +363,11 @@ public final class PhoneModel {
                 // With files still to come, showing 3D again or the next change tries for them again.
                 drawn = fetched.absent.isEmpty && fetched.outdated.isEmpty ? (open, versions) : nil
                 scene3D = .ready
-                // A newer version showed up while this one was being drawn.
-                if drawn != nil, !files.allSatisfy(source.isCurrent) { drawScene() }
+                // A newer version showed up while this one was being drawn, or a file given up on came after all, which
+                // nothing else would tell (decision 1628).
+                if drawn != nil ? !files.allSatisfy(source.isCurrent) : awaited.contains(where: source.isCurrent) {
+                    drawScene()
+                }
             case .failure(let error):
                 scene3D = .failed(String(describing: error))
             }

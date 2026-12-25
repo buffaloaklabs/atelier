@@ -286,6 +286,166 @@ struct PhoneModelTests {
         }
     }
 
+    /// A layout chosen while it is still in iCloud says so, and choosing the one shown again takes the choice back
+    /// (decision 1627).
+    @Test func aChosenLayoutThatHasNotArrivedSaysSo() async throws {
+        source.unreachable = ["no-lamps.json"]
+        let model = model()
+        await model.start()
+        model.select(room: "living-rect")
+        await model.settle()
+        #expect(model.layoutProblem == nil)
+        model.select(variant: "no-lamps")
+        await model.settle()
+        #expect(model.open?.variant == "good")
+        #expect(model.layoutProblem?.hasPrefix("no-lamps is still arriving from iCloud") == true)
+        model.select(variant: "good")
+        await model.settle()
+        #expect(model.layoutProblem == nil)
+        source.unreachable = []
+        source.onChange?()
+        await model.settle()
+        #expect(model.open?.variant == "good")
+    }
+
+    /// Left alone, the choice is kept: the layout opens when it arrives and the line goes.
+    @Test func aChosenLayoutOpensWhenItArrives() async throws {
+        source.unreachable = ["no-lamps.json"]
+        let model = model()
+        await model.start()
+        model.select(room: "living-rect")
+        await model.settle()
+        model.select(variant: "no-lamps")
+        await model.settle()
+        source.unreachable = []
+        source.onChange?()
+        await model.settle()
+        #expect(model.open?.variant == "no-lamps")
+        #expect(model.layoutProblem == nil)
+    }
+
+    /// A chosen layout that cannot be read says so too, and names the layout.
+    @Test func aChosenLayoutThatCannotBeReadSaysSo() async throws {
+        let model = model()
+        await model.start()
+        model.select(room: "living-rect")
+        await model.settle()
+        let file = try house.store(forRoom: "living-rect").url.appending(path: "designs/no-lamps.json")
+        try Data("{".utf8).write(to: file)
+        model.select(variant: "no-lamps")
+        await model.settle()
+        #expect(model.open?.variant == "good")
+        #expect(model.layoutProblem?.hasPrefix("no-lamps can’t be shown") == true)
+        model.select(room: "bedroom-rect")
+        #expect(model.layoutProblem == nil)
+    }
+
+    /// A model that arrives after its fetch gave up, while the scene is being written, is drawn without waiting for
+    /// another change (decision 1628).
+    @Test func aModelThatArrivesWhileDrawingIsDrawn() async throws {
+        let file = try await placeModel()
+        source.unreachable = [file.lastPathComponent]
+        let source = source
+        let model = PhoneModel(
+            source: source, defaults: defaults, sceneFolder: folder.appending(path: "scenes"),
+            writeScene: { open, missing, folder in
+                await MainActor.run { source.unreachable = [] }
+                return try RoomScene.write(open, missing: missing, in: folder)
+            })
+        await model.start()
+        model.select(room: "living-rect")
+        model.show(.room3D)
+        await model.settle()
+        #expect(model.scene3D == .ready)
+        #expect(model.scene?.awaitsModels == false)
+    }
+
+    /// One layout's scene never stands under another's name while the other's is made (decision 1629).
+    @Test func anotherLayoutsSceneIsNotShown() async throws {
+        let model = model()
+        await model.start()
+        model.select(room: "living-rect")
+        await model.settle()
+        model.show(.room3D)
+        await model.settle()
+        #expect(model.scene?.key == model.open?.sceneKey)
+        model.show(.plan)
+        model.select(variant: "no-lamps")
+        await model.settle()
+        model.show(.room3D)
+        #expect(model.scene == nil)
+        // Back to the first before the second is drawn: it is drawn again, not taken for the scene shown.
+        model.show(.plan)
+        model.select(variant: "good")
+        await model.settle()
+        model.show(.room3D)
+        await model.settle()
+        #expect(model.scene3D == .ready)
+        #expect(model.scene?.key == model.open?.sceneKey)
+    }
+
+    /// A house that turns up later never replaces the one shown, now or at the next launch (decision 1630).
+    @Test func aSecondHouseDoesNotReplaceTheOneShown() async throws {
+        let model = model()
+        await model.start()
+        model.select(room: "living-rect")
+        await model.settle()
+        let first = model.house?.url
+        _ = try FixtureHouse.build(at: folder.appending(path: "Aardvark"), catalog: FixtureCatalog())
+        source.onChange?()
+        await model.settle()
+        #expect(model.houses.map(\.lastPathComponent) == ["Aardvark", "Made-up"])
+        #expect(model.house?.url == first)
+        #expect(model.open?.slug == "living-rect")
+        let again = self.model()
+        await again.start()
+        #expect(again.house?.url.lastPathComponent == "Made-up")
+    }
+
+    /// A file the house names and iCloud has not listed yet is still arriving, not missing (decision 1631).
+    @Test func aFileNotListedYetIsStillArriving() async throws {
+        let file = try await placeModel()
+        let store = try house.store(forRoom: "bedroom-rect")
+        try FileManager.default.removeItem(at: store.url.appending(path: "project.json"))
+        let index = try HouseIndex.read(at: house.url)
+        let problem = try #require(index.rooms.first { $0.id == "bedroom-rect" }?.problem)
+        #expect(problem.contains("still arriving"))
+        #expect(!problem.contains("/"))
+        #expect(throws: NotArrived.self) {
+            try OpenRoom.read(house: house.url, slug: "bedroom-rect", variant: nil)
+        }
+
+        let model = model()
+        await model.start()
+        model.select(room: "living-rect")
+        model.show(.room3D)
+        await model.settle()
+        #expect(model.scene?.awaitsModels == false)
+        try FileManager.default.removeItem(at: file)
+        source.onChange?()
+        await model.settle()
+        #expect(model.scene?.awaitsModels == true)
+        #expect(model.scene?.notes.filter { $0.contains("is drawn as a box") }.count == 1)
+        try FileManager.default.removeItem(at: house.url.appending(path: "pieces/catalog.json"))
+        source.onChange?()
+        await model.settle()
+        #expect(model.open?.hasCatalog == false)
+        #expect(model.scene?.awaitsModels == true)
+    }
+
+    /// A house without a catalog whose layout names no piece waits for nothing.
+    @Test func aLayoutWithoutPiecesNeedsNoCatalog() async throws {
+        try? FileManager.default.removeItem(at: house.url.appending(path: "pieces/catalog.json"))
+        let model = model()
+        await model.start()
+        model.select(room: "bedroom-rect")
+        model.show(.room3D)
+        await model.settle()
+        #expect(model.open?.layout.items.contains { $0.pieceID != nil } == false)
+        #expect(model.scene?.awaitsModels == false)
+        #expect(model.scene?.notes.contains { $0.contains("have not arrived") } == false)
+    }
+
     /// Going back and forth never writes two scenes at once, and ends on the last one asked for.
     @Test func exportsWaitForEachOther() async throws {
         let model = model()
