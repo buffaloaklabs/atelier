@@ -31,7 +31,8 @@
                 sheets.append(sheet)
                 holder = sheet
             }
-            let popovers = ([window] + sheets).flatMap { $0.childWindows ?? [] }.filter(\.isVisible)
+            let popovers = ([window] + sheets.filter { alertContent(of: $0) == nil })
+                .flatMap { $0.childWindows ?? [] }.filter(\.isVisible)
             for sheet in sheets + popovers {
                 let over = try picture(of: sheet, scale: scale, isPopover: popovers.contains(sheet))
                 guard let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -57,7 +58,9 @@
         }
 
         /// The window's frame view, drawn by its layers at `scale`. A popover's own backing is the window server's, so
-        /// a rounded box in the window's background color stands for it.
+        /// a rounded box in the window's background color stands for it. So is an alert's, the panel a confirmation is
+        /// asked in: its glass is a child window, which would render as plain white over its words, so its content alone
+        /// is drawn (decision 1556).
         @MainActor
         static func picture(of window: NSWindow, scale: CGFloat, isPopover: Bool = false) throws -> CGImage {
             // The frame view holds the content, the toolbar and the sidebar's list; `cacheDisplay` leaves out what
@@ -77,9 +80,11 @@
                 context.setFillColor(NSColor.windowBackgroundColor.cgColor)
                 context.setStrokeColor(NSColor.separatorColor.cgColor)
             }
-            if isPopover, let content = window.contentView {
+            let alert = isPopover ? nil : alertContent(of: window)
+            if let content = isPopover ? window.contentView : alert {
+                let radius: CGFloat = isPopover ? 10 : 20
                 let box = CGPath(
-                    roundedRect: content.convert(content.bounds, to: nil), cornerWidth: 10, cornerHeight: 10,
+                    roundedRect: content.convert(content.bounds, to: nil), cornerWidth: radius, cornerHeight: radius,
                     transform: nil)
                 context.addPath(box)
                 context.drawPath(using: .fillStroke)
@@ -90,18 +95,38 @@
                 context.translateBy(x: 0, y: view.bounds.height)
                 context.scaleBy(x: 1, y: -1)
             }
-            if isPopover, let hosted = hostedContent(of: window), let hostedLayer = hosted.layer {
-                let frame = hosted.convert(hosted.bounds, to: view)
-                // Rendered alone, a flipped view's layer needs the turn its parent's render would have given it.
-                let turns = hosted.isFlipped && !view.isFlipped
-                context.translateBy(x: frame.minX, y: turns ? frame.maxY : frame.minY)
-                if turns { context.scaleBy(x: 1, y: -1) }
-                hostedLayer.render(in: context)
+            if let alert {
+                draw(alert, in: view, context)
+            } else if isPopover, let hosted = hostedContent(of: window), hosted.layer != nil {
+                draw(hosted, in: view, context)
             } else {
                 withSceneViewPictures(under: view) { layer.render(in: context) }
             }
             guard let image = context.makeImage() else { throw SnapshotError.encoding }
             return image
+        }
+
+        /// Renders `view`'s layer alone where it stands in `root`, whose coordinates the context draws in.
+        @MainActor
+        private static func draw(_ view: NSView, in root: NSView, _ context: CGContext) {
+            guard let layer = view.layer else { return }
+            let frame = view.convert(view.bounds, to: root)
+            // Rendered alone, a flipped view's layer needs the turn its parent's render would have given it.
+            let turns = view.isFlipped && !root.isFlipped
+            context.saveGState()
+            context.translateBy(x: frame.minX, y: turns ? frame.maxY : frame.minY)
+            if turns { context.scaleBy(x: 1, y: -1) }
+            layer.render(in: context)
+            context.restoreGState()
+        }
+
+        /// The content of an alert's panel, which holds its words and buttons; `nil` for any other window.
+        @MainActor
+        static func alertContent(of window: NSWindow) -> NSView? {
+            guard window is NSPanel, let content = window.contentView,
+                String(describing: type(of: content)).contains("Alert")
+            else { return nil }
+            return content
         }
 
         /// The view a popover's controller holds, without the glass the popover draws behind it.
