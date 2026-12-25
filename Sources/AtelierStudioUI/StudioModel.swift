@@ -799,6 +799,9 @@
         /// Why a piece's model was not attached, or attached without its full-detail model, by piece ID: shown in the
         /// piece's sheet until a model is attached again (decision 835).
         var attachProblems: [String: String] = [:]
+        /// A captured model that did not attach, or not whole, by piece, kept in its work folder for Try Again (decision
+        /// 1852).
+        var attachRetries: [String: PendingModel] = [:]
 
         // MARK: Add from Product Page (`StudioModel+Listing`)
 

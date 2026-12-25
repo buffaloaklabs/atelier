@@ -390,10 +390,18 @@
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let problem = model.attachProblems[id] {
-                        let words = piece?.modelFile == nil ? PieceSheetText.attachProblem(problem) : problem
+                        let isKept = model.attachRetries[id] != nil
+                        let words =
+                            piece?.modelFile == nil && !isKept ? PieceSheetText.attachProblem(problem) : problem
                         Label(words, systemImage: "exclamationmark.triangle.fill").font(.caption)
                             .foregroundStyle(colors.hard)
                             .fixedSize(horizontal: false, vertical: true)
+                        if isKept {
+                            Button("Try Again") { model.retryAttach(of: id) }
+                                .controlSize(.small)
+                                .disabled(model.attachesUnderWay > 0 || state.isAttaching)
+                                .help("Attach the captured model again; it is kept until Drawing Room quits")
+                        }
                     }
                     if state.savedModel != nil, piece?.modelFile == nil, !state.isAttaching {
                         Text(PieceSheetText.savedModelLine).font(.caption).foregroundStyle(.secondary)
@@ -705,6 +713,9 @@
         static func attachProblem(_ reason: String) -> String {
             "\(reason) Use the Saved Model… to place it again."
         }
+
+        /// What a capture's model that did not attach adds to its notice (decision 1852).
+        static let attachKept = "The model is kept until Drawing Room quits: open the piece and choose Try Again."
 
         /// What a piece linked to a saved model it lacks is offered (decision 835).
         static let savedModelLine =
