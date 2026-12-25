@@ -31,23 +31,52 @@ extension ProductSourceRef {
 
 /// Where the index's products are filtered for the studio and the CLI (decisions 874 and 913).
 public enum SuggestionSources {
-    /// The products with at least one source entry that has not expired at `now`; with `includeExpired`, all of them.
+    /// The products with at least one source entry that has not expired at `now`, without the entries that have
+    /// (decision 1586); with `includeExpired`, those whose every entry has expired too, as they are.
     /// The CLI's filter: it applies no terms, since the CLI lists what the studio may not show (decision 874).
     public static func unexpired(
         _ products: [SuggestionProduct], now: Date, includeExpired: Bool = false
     ) -> [SuggestionProduct] {
-        guard !includeExpired else { return products }
-        return products.filter { product in product.sources.contains { !$0.isExpired(at: now) } }
+        reduced(products) { entry in entry.isExpired(at: now) ? (includeExpired ? .expired : .hidden) : .current }
+    }
+
+    /// How a list takes a source entry.
+    private enum Standing {
+        case current
+        /// Shown only for a product with no current entry.
+        case expired
+        case hidden
+    }
+
+    /// Each product with only the entries a list may show, and the products left with none dropped (decision 1586): a
+    /// hidden entry's size, price, page and name go with it (`SuggestionProduct.removeSources`), so matching never
+    /// chooses them. An expired entry stands only when no entry is current, since a product with a current one never
+    /// reads as expired (decision 952).
+    private static func reduced(
+        _ products: [SuggestionProduct], standing: (ProductSourceRef) -> Standing
+    ) -> [SuggestionProduct] {
+        products.compactMap { product in
+            let standings = product.sources.map(standing)
+            let wanted: Standing = standings.contains(.current) ? .current : .expired
+            guard standings.contains(wanted) else { return nil }
+            guard standings.contains(where: { $0 != wanted }) else { return product }
+            var product = product
+            product.removeSources { standing($0) != wanted }
+            return product
+        }
     }
 
     /// The products the studio may show: with an entry that is current, or with `includeExpired` expired but within its
     /// grace (decision 957), whose source is in `registry` and whose terms the studio may show, which is to say shown in
-    /// the app (decisions 913 and 951); an attribution the terms require is displayed with the product.
+    /// the app (decisions 913 and 951); an attribution the terms require is displayed with the product. Each comes
+    /// without the entries the studio may not show, and without its expired ones when another is current (decision
+    /// 1586).
     public static func showable(
         _ products: [SuggestionProduct], registry: SourceRegistry, now: Date, includeExpired: Bool = false
     ) -> [SuggestionProduct] {
-        products.filter { product in
-            product.sources.contains { isShown($0, registry: registry, now: now, includeExpired: includeExpired) }
+        reduced(products) { entry in
+            guard isShown(entry, registry: registry, now: now, includeExpired: includeExpired) else { return .hidden }
+            return entry.isExpired(at: now) ? .expired : .current
         }
     }
 

@@ -131,10 +131,10 @@ extension SuggestionsCommand {
                 console.output(
                     "   \(SuggestionText.size(candidate)) (\(SuggestionText.difference(candidate, item: item.size)))"
                         + " · \(SuggestionText.price(product))\(Self.expiredMark(product, now: now))"
-                        + " · \(product.sources.first?.source ?? "")")
+                        + " · \(product.shownEntry?.source ?? "")")
                 if let chosen = SuggestionText.sizeChoice(candidate) { console.output("   \(chosen)") }
                 if let read = SuggestionText.pageSize(candidate) { console.output("   \(read)") }
-                if let credit = product.sources.first.flatMap({ registry.source(id: $0.source)?.terms.attribution }) {
+                if let credit = product.shownEntry.flatMap({ registry.source(id: $0.source)?.terms.attribution }) {
                     console.output("   \(credit)")
                 }
                 console.output("   \(SuggestionText.why(candidate, profile: chosen))")
@@ -160,9 +160,9 @@ extension SuggestionsCommand {
                 console.output("\(index + 1). \(product.name)\(product.maker.map { " · \($0)" } ?? "")")
                 console.output(
                     "   \(SuggestionText.size(candidate)) · \(SuggestionText.price(product))"
-                        + "\(Self.expiredMark(product, now: now)) · \(product.sources.first?.source ?? "")")
+                        + "\(Self.expiredMark(product, now: now)) · \(product.shownEntry?.source ?? "")")
                 if let read = SuggestionText.pageSize(candidate) { console.output("   \(read)") }
-                if let credit = product.sources.first.flatMap({ registry.source(id: $0.source)?.terms.attribution }) {
+                if let credit = product.shownEntry.flatMap({ registry.source(id: $0.source)?.terms.attribution }) {
                     console.output("   \(credit)")
                 }
                 console.output("   \(SuggestionText.why(candidate, profile: profile))")

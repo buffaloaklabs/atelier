@@ -212,6 +212,15 @@ public struct SuggestionProduct: Codable, Sendable, Equatable, Identifiable {
         variants = left.count < 2 ? nil : left
     }
 
+    /// The entry whose size, price and page the product shows: the variant it presents, else its first entry.
+    public var shownEntry: ProductSourceRef? {
+        let shown = variants?.first {
+            $0.pageURL == pageURL && $0.size == size && $0.affiliateURL == affiliateURL
+                && $0.price?.price == latestPrice?.price
+        }
+        return shown.flatMap { shown in sources.first { $0 == shown.entry } } ?? sources.first
+    }
+
     /// The sizes matching chooses among (decision 1141): the variants whose size is matchable, when the product has at
     /// least two variants; else none, and the product's own size stands.
     public var sizeVariants: [ProductVariant] {

@@ -109,6 +109,8 @@ struct SuggestionSizeVariantTests {
         #expect(rug.pageURL.hasSuffix("size=R-5-8") && rug.usdPrice?.amount == 300)
     }
 
+    // MARK: Entries a list may not show (decision 1586)
+
     /// One rug listed by two sources: 5' x 8' by `example-furniture`, 6' x 9' by `other`, whose entry expires at `otherExpiresAt`.
     static func sharedRug(_ other: String, otherExpiresAt: Date?) -> [SuggestionProduct] {
         var small = lines[0]
@@ -121,6 +123,58 @@ struct SuggestionSizeVariantTests {
             both[0].sources[index].expiresAt = otherExpiresAt
         }
         return both
+    }
+
+    static func hiddenRegistry() throws -> SourceRegistry {
+        SourceRegistry.load(
+            store: try SourceRegistryTests.store([
+                "example-furniture/2026-12-01.catalog.jsonl": SourceRegistryTests.header(source: "example-furniture"),
+                "example-hidden/2026-12-01.catalog.jsonl": SourceRegistryTests.header(source: "example-hidden")
+                    .replacingOccurrences(of: "\"mayShowInApp\":true", with: "\"mayShowInApp\":false"),
+                "example-credit/2026-12-01.catalog.jsonl":
+                    SourceRegistryTests.header(source: "example-credit", attribution: "Example Co."),
+            ]))
+    }
+
+    static func bigRugCandidate(_ products: [SuggestionProduct]) -> SuggestionCandidate? {
+        SuggestionMatcher.candidates(
+            SuggestionQuery(item: rugItem(width: 2.65, depth: 1.8), profile: nil), products: products, judgments: [:]
+        ).candidates.first
+    }
+
+    @Test func aSizeOfASourceTheStudioMayNotShowIsNeverSuggested() throws {
+        let registry = try Self.hiddenRegistry()
+        let products = Self.sharedRug("example-hidden", otherExpiresAt: nil)
+        #expect(products.count == 1 && products[0].variants?.count == 2)
+        let shown = SuggestionSources.showable(products, registry: registry, now: Self.seen, includeExpired: true)
+        #expect(shown.count == 1 && shown[0].id == products[0].id)
+        #expect(shown[0].sources.map(\.source) == ["example-furniture"])
+        #expect(shown[0].sizeVariants.allSatisfy { $0.entry.source == "example-furniture" })
+        #expect(shown[0].usdPrice?.amount == 300)
+        #expect(Self.bigRugCandidate(shown)?.product.pageURL.hasSuffix("size=R-6-9") != true)
+    }
+
+    @Test func anExpiredSizeIsNotSuggestedWhileAnotherIsCurrent() throws {
+        let registry = try Self.hiddenRegistry()
+        let now = Self.seen.addingTimeInterval(86_400)
+        let products = Self.sharedRug("example-credit", otherExpiresAt: Self.seen)
+        for shown in [
+            SuggestionSources.showable(products, registry: registry, now: now),
+            SuggestionSources.showable(products, registry: registry, now: now, includeExpired: true),
+            SuggestionSources.unexpired(products, now: now),
+        ] {
+            #expect(shown.first?.sources.map(\.source) == ["example-furniture"])
+            #expect(shown.first?.usdPrice?.amount == 300)
+        }
+    }
+
+    @Test func theChosenSizesSourceIsCredited() throws {
+        let registry = try Self.hiddenRegistry()
+        let candidate = try #require(Self.bigRugCandidate(Self.sharedRug("example-credit", otherExpiresAt: nil)))
+        #expect(candidate.sizeChoice?.variant.entry.source == "example-credit")
+        #expect(
+            SuggestionAttribution.credits(
+                for: candidate.product, registry: registry, now: Self.seen, includeExpired: false) == ["Example Co."])
     }
 
     // MARK: A source removed (decision 1590)
