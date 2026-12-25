@@ -13,9 +13,10 @@ public struct DoorApproachClearRule: DesignRule {
     public init() {}
 
     /// The floor that must stay clear in front of `opening`: the area `depth` deep inside the room across its width,
-    /// clipped to the room outline. `nil` when the opening names no wall of `room`.
+    /// clipped to the room outline and to the opening's side of any partition across it. `nil` when the opening names no
+    /// wall of `room`.
     public static func approachArea(of opening: Opening, in room: Room, depth: Double) -> Polygon? {
-        opening.approachZone(in: room, depth: depth).map { room.outlinePolygon.clipped(to: $0) }
+        opening.approachFloor(in: room, depth: depth)
     }
 
     public func evaluate(_ context: RuleContext) -> [RuleFinding] {

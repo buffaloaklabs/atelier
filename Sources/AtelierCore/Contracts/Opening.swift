@@ -152,6 +152,13 @@ public struct Opening: Codable, Sendable, Equatable {
         return ConvexShape(vertices: [span.a, span.b, span.b + inward, span.a + inward])
     }
 
+    /// `approachZone(in:depth:)` as far as it is floor of `room` in front of the opening: clipped to the room outline,
+    /// without what lies beyond a partition that crosses it (decision 1660). `nil` when `wallID` names no wall.
+    func approachFloor(in room: Room, depth: Double) -> Polygon? {
+        guard let span = segment(in: room), let zone = approachZone(in: room, depth: depth) else { return nil }
+        return room.outlinePolygon.clipped(to: zone, reachedFrom: span)
+    }
+
     /// The point 0.3 m inside the room from the opening's center, or `nil` when `wallID` names no wall.
     public func interiorPoint(in room: Room) -> Vec2? {
         guard let span = segment(in: room), let normal = inwardNormal(in: room) else { return nil }
