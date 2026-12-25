@@ -633,11 +633,13 @@ struct EvalRunnerTests {
         let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
         let broken = ModelDescriptor(name: "broken", billing: .subscription, concurrency: 1) { throw ModelFailure() }
         let models = [scriptedModel(), scriptedModel()]
-        let status = try await runner(
+        let evalRunner = runner(
             cases: [livingRectCase("living-rect--a"), livingRectCase("living-rect--b")],
             models: [broken, descriptor("m", model: models[0]), descriptor("n", model: models[1])], store: store,
-            ledger: ledger
-        ).run { _ in withUnsafeCurrentTask { $0?.cancel() } }
+            ledger: ledger)
+        // In a task of its own: canceling the test's task would report the test as canceled, not passed.
+        let run = Task { try await evalRunner.run { _ in withUnsafeCurrentTask { $0?.cancel() } } }
+        let status = try await run.value
         #expect(status == .canceled)
         #expect(models.allSatisfy { $0.requests.isEmpty })
         #expect(try await ledger.entries.isEmpty)
