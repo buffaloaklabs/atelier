@@ -26,8 +26,16 @@ enum PieceEntities {
         item.orientation = simd_quatf(angle: Float(piece.pose.yawDegrees * .pi / 180), axis: [0, 1, 0])
         if let file = piece.model, let copy = models.copy(of: file), let model = fitted(copy, size: piece.size) {
             item.addChild(model)
+            // A rug raised over another stands on a second copy of itself, so it does not float past it.
+            if let size = piece.underlay, let copy = models.copy(of: file), let under = fitted(copy, size: size) {
+                under.position.y -= Float(piece.lift)
+                item.addChild(under)
+            }
         } else {
-            item.addChild(box(width: piece.size.width, height: piece.pose.boxHeight, depth: piece.size.depth))
+            let (bottom, height) = piece.fallbackBox
+            let box = box(width: piece.size.width, height: height, depth: piece.size.depth)
+            box.position.y += Float(bottom)
+            item.addChild(box)
         }
         castShadows(item)
         return item

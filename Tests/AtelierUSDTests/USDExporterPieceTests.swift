@@ -84,6 +84,23 @@ final class USDExporterPieceTests {
         let model = try TestModels.box(width: 1.5, depth: 1, height: 0.02)
         let mixed = try tops(["made-up-rug": model])
         #expect(zip(mixed, [0.01, 0.02, 0.022, 0.01]).allSatisfy { abs($0 - $1) < 1e-6 }, "\(mixed)")
+        // Over a rug 4 cm high, the model is moved up, and a second copy of it reaches from the floor into it, inside
+        // its sides (decision 1783).
+        layout.items[0].pieceID = "made-up-thick-rug"
+        layout.items[0].size.height = 0.04
+        let thick = try TestModels.box(width: 3, depth: 2, height: 0.04)
+        let models = ["made-up-rug": model, "made-up-thick-rug": thick]
+        let raised = try tops(models)
+        #expect(zip(raised, [0.04, 0.042, 0.044, 0.01]).allSatisfy { abs($0 - $1) < 1e-6 }, "\(raised)")
+        let geometry = try StageGeometry(url: export(room, layout, models: models).0)
+        let upper = geometry.bounds(under: USDLayer.Path("/Room/Items/rug_2/Model"))
+        let under = geometry.bounds(under: USDLayer.Path("/Room/Items/rug_2/Underlay"))
+        #expect(abs(upper.min.y - 0.022) < 1e-6 && abs(under.min.y) < 1e-6 && abs(under.max.y - 0.032) < 1e-6)
+        #expect(under.min.x > upper.min.x && under.max.x < upper.max.x)
+        #expect(under.min.z > upper.min.z && under.max.z < upper.max.z)
+        // A rug on the floor needs none.
+        let stage = try USDStage.open(try export(room, layout, models: models).0)
+        #expect(!stage.prim(at: USDLayer.Path("/Room/Items/rug_1/Underlay")).isValid)
     }
 
     /// A referenced model travels inside the exported package: deleting the model's file leaves its faces in place,

@@ -11,14 +11,28 @@ public struct PlacedPiece: Sendable, Equatable {
     public var pose: ItemPose
     /// The model's file in the cache; nil when the item is drawn as a box.
     public var model: URL?
+    /// How far `pose` is raised over a rug under this one, as a model or an image is; 0 for a box, which is made taller
+    /// instead (decision 1607).
+    public var lift: Double
 
-    public init(itemID: String, kind: FurnitureKind, size: ItemSize, pose: ItemPose, model: URL?) {
+    public init(
+        itemID: String, kind: FurnitureKind, size: ItemSize, pose: ItemPose, model: URL?, lift: Double = 0
+    ) {
         self.itemID = itemID
         self.kind = kind
         self.size = size
         self.pose = pose
         self.model = model
+        self.lift = lift
     }
+
+    /// The size of the copy of its model that stands on the floor under a raised rug, `lift` below its pose; nil for a
+    /// piece that is not raised (decision 1783).
+    public var underlay: ItemSize? { lift > 0 ? RugStack.underlay(of: size, lift: lift) : nil }
+
+    /// Where the box drawn in place of a model that did not load starts below the pose, and how high it is: a raised
+    /// rug's reaches down to the floor (decision 1783).
+    public var fallbackBox: (bottom: Double, height: Double) { (-lift, pose.boxHeight + lift) }
 }
 
 /// A scene's items placed through Core's `ItemPose`, the same pose the USDZ exporter uses (decision 522).
@@ -36,14 +50,16 @@ public enum ScenePlacement {
         }
         return scene.layout.items.map { item in
             var pose = ItemPose(item: item)
-            let lift = lifts[item.id] ?? 0
+            var lift = lifts[item.id] ?? 0
             if modelFiles[item.id] == nil, !paintedRugs.contains(item.id) {
                 pose.boxHeight += lift
+                lift = 0
             } else {
                 pose.translation.y += lift
             }
             return PlacedPiece(
-                itemID: item.id, kind: item.kind, size: item.size, pose: pose, model: modelFiles[item.id])
+                itemID: item.id, kind: item.kind, size: item.size, pose: pose, model: modelFiles[item.id],
+                lift: lift)
         }
     }
 }

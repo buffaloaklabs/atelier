@@ -49,6 +49,54 @@ struct ScenePlacementTests {
         // An image lies 3 cm above its pose, and the box over it reaches from the floor to 2 mm above that.
         #expect(heights(["rug-1"]) == [0, 0])
         #expect(abs(tops(["rug-1"])[1] - 0.032) < 1e-12)
+        #expect(pieces(["rug-1"]).allSatisfy { $0.lift == 0 && $0.underlay == nil })
+    }
+
+    /// A rug raised as its model stands on a second copy of it, and the box drawn when the model does not load, like a
+    /// raised image's sides, reaches the floor (decision 1783).
+    @Test func aRaisedRugReachesTheFloor() throws {
+        var scene = try goodScene()
+        let rug = try #require(scene.layout.item("rug-1"))
+        var small = rug
+        small.id = "rug-2"
+        small.size = ItemSize(width: 1, depth: 0.8, height: 0.02)
+        scene.layout.items = [rug, small]
+        let file = URL(fileURLWithPath: "/tmp/made-up-rug.usdz")
+        let pieces = ScenePlacement.pieces(of: scene, modelFiles: ["rug-2": file], paintedRugs: ["rug-1"])
+        #expect(pieces[0].lift == 0 && pieces[0].underlay == nil)
+        // 2 mm over the image 3 cm up, less the model's own 2 cm.
+        let raised = pieces[1]
+        #expect(abs(raised.lift - 0.012) < 1e-12 && abs(raised.pose.translation.y - 0.012) < 1e-12)
+        let underlay = try #require(raised.underlay)
+        #expect(abs(underlay.height - 0.022) < 1e-12 && underlay.width < 1 && underlay.depth < 0.8)
+        #expect(abs(raised.pose.translation.y + raised.fallbackBox.bottom) < 1e-12)
+        #expect(abs(raised.fallbackBox.height - (raised.lift + ItemPose.rugHeight)) < 1e-12)
+    }
+
+    /// A rug's image alone is one quad; raised over another rug it has four sides down to the floor, each facing out and
+    /// colored as the image's edge above it (decision 1783).
+    @Test func aRaisedImageHasSides() {
+        let size = ItemSize(width: 2, depth: 1, height: 0.01)
+        let flat = PaintedRugSurface(size: size, lift: 0, quarterTurns: 1)
+        #expect(flat.positions.count == 4 && flat.indices == [0, 1, 2, 0, 2, 3])
+        #expect(flat.positions.allSatisfy { $0.y == ScenePaint.rugLift })
+        let raised = PaintedRugSurface(size: size, lift: 0.012, quarterTurns: 1)
+        #expect(Array(raised.positions.prefix(4)) == flat.positions && raised.positions.count == 20)
+        #expect(raised.positions.map(\.y).min() == -0.012)
+        for triangle in stride(from: 0, to: raised.indices.count, by: 3) {
+            let corners = raised.indices[triangle..<(triangle + 3)].map(Int.init)
+            let (a, b, c) = (
+                raised.positions[corners[0]], raised.positions[corners[1]], raised.positions[corners[2]]
+            )
+            let (u, v) = (b - a, c - a)
+            let across = SIMD3(u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x)
+            #expect((across * raised.normals[corners[0]]).sum() > 0, "triangle \(triangle / 3)")
+        }
+        for index in 4..<20 {
+            let position = raised.positions[index]
+            let above = flat.positions.firstIndex { $0.x == position.x && $0.z == position.z }
+            #expect(above.map { flat.coordinates[$0] } == raised.coordinates[index])
+        }
     }
 
     @Test func anchorPoseMapsRoomPointsAsTheTransformDoes() {

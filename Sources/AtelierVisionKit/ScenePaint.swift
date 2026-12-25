@@ -114,3 +114,42 @@ public struct ScenePaint: Sendable, Equatable {
         return bytes <= Double(textureBudget) ? nil : reducedSide
     }
 }
+
+/// The surface a rug's image is drawn on, in its item's frame: a quad `ScenePaint.rugLift` up, front toward +z, and,
+/// for a rug raised over another, its four sides down to the floor, so that it does not float past the rug under it
+/// (decision 1783).
+public struct PaintedRugSurface: Sendable, Equatable {
+    public var positions: [SIMD3<Double>] = []
+    public var normals: [SIMD3<Double>] = []
+    public var coordinates: [SIMD2<Double>] = []
+    /// Three a triangle, counterclockwise as seen from outside.
+    public var indices: [UInt32] = []
+
+    /// The image's top lies at the rug's back (local −z) and its left at local −x, turned by `quarterTurns`. A side shows
+    /// the color of the image's edge above it, drawn straight down. `lift` is how far the item's pose is raised.
+    public init(size: ItemSize, lift: Double, quarterTurns: Int) {
+        let (x, z) = (size.width / 2, size.depth / 2)
+        // Front left, front right, back right, back left, with (u, v) as the image reads from above.
+        let corners: [(x: Double, z: Double, u: Double, v: Double)] = [
+            (-x, z, 0, 0), (x, z, 1, 0), (x, -z, 1, 1), (-x, -z, 0, 1),
+        ]
+        let top = ScenePaint.rugLift
+        func add(_ quad: [(corner: Int, y: Double)], normal: SIMD3<Double>) {
+            let first = UInt32(positions.count)
+            for (index, y) in quad {
+                let corner = corners[index]
+                let st = WallFaces.coordinate(u: corner.u, v: corner.v, quarterTurns: quarterTurns)
+                positions.append(SIMD3(corner.x, y, corner.z))
+                normals.append(normal)
+                coordinates.append(SIMD2(st.s, st.t))
+            }
+            indices += [0, 1, 2, 0, 2, 3].map { first + $0 }
+        }
+        add((0..<4).map { ($0, top) }, normal: SIMD3(0, 1, 0))
+        guard lift > 0 else { return }
+        for (side, normal) in [SIMD3<Double>(0, 0, 1), SIMD3(1, 0, 0), SIMD3(0, 0, -1), SIMD3(-1, 0, 0)].enumerated() {
+            let next = (side + 1) % 4
+            add([(side, -lift), (next, -lift), (next, top), (side, top)], normal: normal)
+        }
+    }
+}

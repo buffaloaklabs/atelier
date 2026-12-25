@@ -366,8 +366,9 @@ public enum USDExporter {
     }
 
     /// An item's transform and its boxes, in its own frame: centered on the origin, front toward +z, from y = 0 up.
-    /// `lift` raises a rug that lies over another: a model is moved up, and a box is made taller, so that its bottom
-    /// stays on the floor where it reaches past the rug under it (decision 1607).
+    /// `lift` raises a rug that lies over another. Neither floats where it reaches past the rug under it: a box is made
+    /// taller, its bottom on the floor (decision 1607), and a model is moved up over a second copy of itself, `Underlay`,
+    /// that fills the gap (decision 1783).
     private static func addItem(
         _ item: PlacedItem, at path: String, lift: Double, writer: StageWriter, models: [String: URL],
         image: SurfaceImageUse?, notes: inout [String]
@@ -386,6 +387,13 @@ public enum USDExporter {
             switch addModel(model, of: item, at: path, writer: writer) {
             case .success(let note):
                 if let note { notes.append(note) }
+                if lift > 0 {
+                    // The same file as the model just read, so it cannot fail alone and says nothing twice.
+                    _ = addModel(
+                        model, of: item, at: path, named: "Underlay",
+                        size: RugStack.underlay(of: item.size, lift: lift),
+                        loweredBy: lift, writer: writer)
+                }
                 return
             case .failure(let error):
                 notes.append("\(item.id): its model is drawn as a box: \(error.description)")
@@ -443,10 +451,11 @@ public enum USDExporter {
         try writer.mesh("\(path)/Front", marker, material: group.materialName + "Front")
     }
 
-    /// `Model` under the item: the model's bounds scaled to the item's size, standing on y = 0 and centered, over
-    /// `Asset`, which references the model. A note when the model has no `defaultPrim`.
+    /// `name` under the item: the model's bounds scaled to `size`, the item's by default, standing `drop` below y = 0
+    /// and centered, over `Asset`, which references the model. A note when the model has no `defaultPrim`.
     private static func addModel(
-        _ url: URL, of item: PlacedItem, at path: String, writer: StageWriter
+        _ url: URL, of item: PlacedItem, at path: String, named name: String = "Model", size: ItemSize? = nil,
+        loweredBy drop: Double = 0, writer: StageWriter
     ) -> Result<String?, PieceModelError> {
         let measured:
             (
@@ -460,29 +469,29 @@ public enum USDExporter {
         }
         let target = measured.root
         let usedRoot = measured.usedFirstRoot
-        guard let fit = ModelFit.fill(size: item.size, min: measured.min, max: measured.max) else {
+        guard let fit = ModelFit.fill(size: size ?? item.size, min: measured.min, max: measured.max) else {
             return .failure(.noMeshes)
         }
         let metersPerUnit = (try? USDStage.open(url).metersPerUnit).flatMap { $0 > 0 && $0.isFinite ? $0 : nil } ?? 1
         let scale = fit.scale
         let translate = fit.translation
-        let model = writer.define("\(path)/Model", type: "Xform")
+        let model = writer.define("\(path)/\(name)", type: "Xform")
         model.addTransformOperation(type: .translate)
         model.addTransformOperation(type: .scale)
         model.attribute(named: USDToken("xformOp:translate")).setValue(
-            USDValue.Vec3d(translate.x, translate.y, translate.z))
+            USDValue.Vec3d(translate.x, translate.y - drop, translate.z))
         model.attribute(named: USDToken("xformOp:scale")).setValue(
             USDValue.Vec3d(scale.x * metersPerUnit, scale.y * metersPerUnit, scale.z * metersPerUnit))
         if measured.zUp {
             model.addTransformOperation(type: .rotateX)
             model.attribute(named: USDToken("xformOp:rotateX")).setValue(-90.0)
         }
-        let asset = writer.define("\(path)/Model/Asset", type: "Xform")
+        let asset = writer.define("\(path)/\(name)/Asset", type: "Xform")
         do {
             try asset.references.add(USDPrim.Reference(assetPath: url.path, primPath: target))
         } catch {
-            // Take the half-made `Model` out again, so the item is drawn as its box alone.
-            _ = writer.stage.removePrim(at: USDLayer.Path("\(path)/Model"))
+            // Take the half-made model out again, so the item is drawn as its box alone.
+            _ = writer.stage.removePrim(at: USDLayer.Path("\(path)/\(name)"))
             return .failure(.unreadable(String(describing: error)))
         }
         return .success(

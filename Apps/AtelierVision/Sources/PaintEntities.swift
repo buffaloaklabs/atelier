@@ -78,26 +78,14 @@ enum PaintEntities {
         return entity
     }
 
-    /// A rug's image on a quad `ScenePaint.rugLift` above its item's pose, which is raised over another rug: the image's
-    /// top at the rug's back (local −z), its left at local −x, turned by its quarter turns.
+    /// A rug's image on its `PaintedRugSurface`, at its item's pose, which is raised over another rug.
     static func rug(_ rug: PaintedRug, piece: PlacedPiece, textures: TextureStore) async -> Entity? {
-        let width = piece.size.width
-        let depth = piece.size.depth
-        let lift = Float(ScenePaint.rugLift)
-        // Front left, front right, back right, back left, with (u, v) as the image reads from above.
-        let corners: [(x: Double, z: Double, u: Double, v: Double)] = [
-            (-width / 2, depth / 2, 0, 0), (width / 2, depth / 2, 1, 0), (width / 2, -depth / 2, 1, 1),
-            (-width / 2, -depth / 2, 0, 1),
-        ]
+        let surface = PaintedRugSurface(size: piece.size, lift: piece.lift, quarterTurns: rug.image.quarterTurns)
         var descriptor = MeshDescriptor(name: "rug-\(rug.itemID)")
-        descriptor.positions = MeshBuffers.Positions(corners.map { SIMD3<Float>(Float($0.x), lift, Float($0.z)) })
-        descriptor.normals = MeshBuffers.Normals(Array(repeating: SIMD3<Float>(0, 1, 0), count: 4))
-        descriptor.textureCoordinates = MeshBuffers.TextureCoordinates(
-            corners.map {
-                let st = WallFaces.coordinate(u: $0.u, v: $0.v, quarterTurns: rug.image.quarterTurns)
-                return SIMD2<Float>(Float(st.s), Float(st.t))
-            })
-        descriptor.primitives = .triangles([0, 1, 2, 0, 2, 3])
+        descriptor.positions = MeshBuffers.Positions(surface.positions.map { SIMD3<Float>($0) })
+        descriptor.normals = MeshBuffers.Normals(surface.normals.map { SIMD3<Float>($0) })
+        descriptor.textureCoordinates = MeshBuffers.TextureCoordinates(surface.coordinates.map { SIMD2<Float>($0) })
+        descriptor.primitives = .triangles(surface.indices)
         guard let mesh = try? await MeshResource(from: [descriptor]) else { return nil }
         let material = await material(
             color: nil, roughness: SurfaceKind.carpet.roughness, imageFile: rug.imageFile, textures: textures)
