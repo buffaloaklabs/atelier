@@ -318,6 +318,58 @@
             #expect(distance(try color(image, at: outside), PlanTheme.Color(hex: 0x00FF00)) > 100)
         }
 
+        /// Text over the rug's image stands on a plate in its halo's color; the same text with no image, and text on an
+        /// item, has none; text that runs off an item onto the image has one (decision 1760).
+        @Test func textOverTheImageStandsOnAPlate() throws {
+            let scene = try blueprintScene()
+            let images = try rugImages()
+            func painter(_ images: [String: PlanCanvas.RugImage], drag: PlanCanvas.Drag? = nil) -> PlanPainter {
+                PlanPainter(scene: scene, detail: .full, theme: .blueprintLight, drag: drag, rugImages: images)
+            }
+            let texts = scene.elements.filter { $0.shape.textLines != nil }
+            let onRug = texts.filter { $0.halo == .rug }
+            #expect(!onRug.isEmpty)
+            for element in onRug {
+                #expect(painter(images).plate(under: element) != nil, "\(element)")
+                #expect(painter([:]).plate(under: element) == nil, "\(element)")
+            }
+            // The sofa's label stands on the sofa's own fill.
+            let sofa = try #require(texts.first { $0.subject == "sofa-1" && $0.halo == .item })
+            #expect(painter(images).plate(under: sofa) == nil)
+            #expect(texts.filter { $0.halo == .ground }.allSatisfy { painter(images).plate(under: $0) == nil })
+
+            // Any text moved to straddle the sofa's edge over the rug.
+            let sofaBox = try #require(
+                scene.elements.first { $0.style == .item && $0.subject == "sofa-1" }
+                    .flatMap { PlanPainter.bounds($0.shape) })
+            for (x, stands) in [(sofaBox.maxX, true), (sofaBox.maxX - 80, false)] {
+                var straddling = sofa
+                straddling.shape = .text(
+                    lines: ["lamp"], position: PlanScene.Point(x: x, y: sofaBox.minY + 12), anchor: .middle,
+                    fontSize: 10, bold: false)
+                #expect((painter(images).plate(under: straddling) != nil) == stands)
+            }
+
+            // The rug dragged out from under another item's label, or its own label with it.
+            let away = PlanCanvas.Drag(itemIDs: ["rug-1"], translation: Vec2(x: 40, z: 0))
+            for element in onRug {
+                let plate = painter(images, drag: away).plate(under: element)
+                #expect((plate != nil) == (element.subject == "rug-1"), "\(element)")
+            }
+
+            // On the screen: a corner of the plate, clear of the letters, is the rug's fill and not the image.
+            let label = try #require(onRug.first)
+            let plate = try #require(painter(images).plate(under: label))
+            let size = CGSize(width: 1600, height: 1200)
+            let image = try renderRetina(
+                PlanCanvas(scene: scene, rugImages: images), width: size.width, height: size.height)
+            let viewport = painter(images).viewport(size: size, zoom: 1, pan: .zero)
+            let corner = viewport.viewPoint(
+                PlanScene.Point(x: (plate.minX + plate.maxX) / 2, y: plate.minY + 0.8))
+            let fill = try #require(PlanTheme.blueprintLight.style(.rug).fill)
+            #expect(distance(try color(image, at: CGPoint(x: corner.x, y: corner.y)), fill) <= 6)
+        }
+
         @Test func theClassicLookDrawsNoImage() throws {
             let scene = try goodScene()
             let size = CGSize(width: 800, height: 600)
