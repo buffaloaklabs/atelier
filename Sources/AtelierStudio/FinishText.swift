@@ -57,10 +57,16 @@ public enum FinishText {
 
     /// A finish beside its chip: "Wood · White oak", "Paint", "Paint · Chantilly Lace · image" when it shows an image
     /// (decision 826), "Wood · White oak · tiled" when the image is tiled (decision 1190), "Wood · MagicPlan's 'Hardwood'"
-    /// for an imported floor type without a name (decision 1387), or "Not set". The floor and the walls read alike.
-    public static func chip(_ finish: SurfaceFinish?) -> String {
+    /// for an imported floor type without a name (decision 1387), or "Not set". A pattern repeated over a finish whose
+    /// kind is paint is not paint: it reads "Wallpaper · Made-up Fern · tiled" with `onWalls`, and without a kind
+    /// elsewhere (decision 1752).
+    public static func chip(_ finish: SurfaceFinish?, onWalls: Bool = false) -> String {
         guard let finish else { return "Not set" }
         let label = finish.name ?? magicPlanWord(finish).map { "MagicPlan's '\($0)'" }
+        if finish.kind == .paint, finish.image?.tile != nil {
+            return [onWalls ? "Wallpaper" : label == nil ? "Pattern" : nil, label, "tiled"].compactMap { $0 }
+                .joined(separator: " · ")
+        }
         let named = label.map { "\(kind(finish.kind)) · \($0)" } ?? kind(finish.kind)
         guard let image = finish.image else { return named }
         return image.tile == nil ? "\(named) · image" : "\(named) · tiled"
@@ -133,8 +139,8 @@ public enum FinishText {
         switch (base, differing) {
         case (nil, 0): return chip(nil)
         case (nil, _): return differs
-        case (let base?, 0): return chip(base)
-        case (let base?, _): return "\(chip(base)) · \(differs)"
+        case (let base?, 0): return chip(base, onWalls: true)
+        case (let base?, _): return "\(chip(base, onWalls: true)) · \(differs)"
         }
     }
 

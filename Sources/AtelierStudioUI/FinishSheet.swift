@@ -256,14 +256,15 @@
         private var wallList: some View {
             List(selection: selection) {
                 row(
-                    title: "All walls", detail: walls.flatMap(made).map(FinishText.chip) ?? unsetText, form: walls,
+                    title: "All walls",
+                    detail: walls.flatMap(made).map { FinishText.chip($0, onWalls: true) } ?? unsetText, form: walls,
                     isSuggested: walls?.isDesigners == true
                 )
                 .tag("")
                 ForEach(room.walls, id: \.id) { wall in
                     row(
                         title: "\(wall.id) · \(Length.feetAndInches(wall.segment.length))",
-                        detail: own[wall.id].flatMap(made).map(FinishText.chip) ?? inheritedText,
+                        detail: own[wall.id].flatMap(made).map { FinishText.chip($0, onWalls: true) } ?? inheritedText,
                         form: own[wall.id] ?? walls, isSuggested: own[wall.id]?.isDesigners == true
                     )
                     .tag(wall.id)
