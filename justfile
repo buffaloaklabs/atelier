@@ -23,8 +23,8 @@ test:
 
 # Solve every fixture intent with the default options in a release build and check the solver's targets: at least one
 # valid layout, the best scoring at least 0.80 and the case's minimum, and under 5 seconds, measured one intent at a
-# time in a process of its own while the load average is under 10 (it waits up to two minutes per intent for that, and
-# fails when it cannot measure). Then the solver's property tests over all sixteen, and its tests under design profiles
+# time in a process of its own (a time under 5 seconds counts at any load; one over it is solved again for up to two
+# minutes while the load average is 10 or more, then fails). Then the solver's property tests over all sixteen, and its tests under design profiles
 # (`SolverProfileTests`, whose byte-identity test checks all sixteen with no profile) and Improve's search at its standard
 # budget (`LayoutImproverReleaseTests`) and the canvas grid's cost a frame (`GridCostTests`), in a second process.
 solver-targets:
