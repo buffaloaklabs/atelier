@@ -188,9 +188,11 @@ struct MeshSimplifierTests {
         try add("whole", 1, "constant")
         try stage.save()
         _ = try MeshSimplifier.simplify(extractedRoot: root, toTriangles: 50_000)
-        let simplified = try USDStage.open(root).prim(at: mesh.path)
+        // The stage is held: reading a prim after its stage is gone ends the process.
+        let reread = try USDStage.open(root)
         func values(_ name: String) -> Int {
-            let value: USDArray<USDValue.Vec3f>? = simplified.attribute(named: USDToken("primvars:\(name)")).value()
+            let value: USDArray<USDValue.Vec3f>? = reread.prim(at: mesh.path)
+                .attribute(named: USDToken("primvars:\(name)")).value()
             return value?.count ?? 0
         }
         #expect(values("tangents") == 0)
@@ -211,9 +213,11 @@ struct MeshSimplifierTests {
         let result = try MeshSimplifier.simplify(extractedRoot: root, toTriangles: 50_000)
         #expect(result.keptWhole == 1)
         #expect(result.after <= 50_000)
-        let kept: USDArray<USDValue.Vec2f>? = try USDStage.open(root).prim(at: mesh.path)
+        let reread = try USDStage.open(root)
+        let kept: USDArray<USDValue.Vec2f>? = reread.prim(at: mesh.path)
             .attribute(named: USDToken("primvars:st")).value()
         #expect(kept?.count == values.count)
+        withExtendedLifetime(reread) {}
     }
 
     @Test func aSmallModelIsLeftAlone() throws {
