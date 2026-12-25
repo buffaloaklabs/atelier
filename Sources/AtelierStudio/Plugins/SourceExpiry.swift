@@ -344,9 +344,12 @@ extension SuggestionStore {
         return summary
     }
 
-    /// Deletes every `.catalog.jsonl` in `sources/<id>/`; the folder and any feed file the owner put there stay.
+    /// Deletes every `.catalog.jsonl` in `sources/<id>/`; the folder and any feed file the owner put there stay. A
+    /// program's pass under way goes first: its products so far are in those files, so a run that went on from its
+    /// cursor would end the pass with the rest alone and call that the whole catalog (decision 1589).
     private func deleteCatalogFiles(of source: String) throws(SuggestionStoreError) -> Int {
         let folder = sourceFolder(source)
+        ProgramPassState.clear(in: folder)
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         var deleted = 0
         for name in names where name.hasSuffix(PluginSource.fileSuffix) {
