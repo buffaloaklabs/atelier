@@ -340,8 +340,8 @@ public struct SyntheticMagicPlanExport: Sendable {
         // The inverse of `FurnitureFrame`'s reading.
         var furniture: [FurnitureSpec] = []
         func add(_ symbol: String, _ box: OrientedBox, height: Double?) {
-            let position = FurnitureFrame.position(box.center, rotation: room.rotation, sign: -FurnitureFrame.sign)
-            let angle = -FurnitureFrame.sign * box.yawDegrees * .pi / 180 - room.rotation
+            let position = box.center
+            let angle = (180 - box.yawDegrees) * .pi / 180
             furniture.append(
                 .plain(
                     symbol, width: box.width, depth: box.depth, height: height, at: position, angle: angle,

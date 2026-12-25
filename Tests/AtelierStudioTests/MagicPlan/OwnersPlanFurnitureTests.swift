@@ -84,7 +84,7 @@ struct OwnersPlanFurnitureTests {
     }
 
     /// Which way a room's `rotation` turns its furniture's positions and how their angles are read
-    /// (`FurnitureFrame.sign`), and what else decision 1372 left to a real plan: `CabinetPlanCounts`, printed. Counts,
+    /// (`CabinetPlanCounts.SignedFrame`), and what else decision 1372 left to a real plan: `CabinetPlanCounts`, printed. Counts,
     /// MagicPlan's symbol names, and attribute names and value keys.
     @Test(.enabled(if: OwnersPlanTests.isAvailable)) func theNamedPlansCabinetsAreCounted() throws {
         let url = try #require(OwnersPlanTests.plan)
