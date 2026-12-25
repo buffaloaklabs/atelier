@@ -903,7 +903,11 @@
                         for next in studio.generationLine.finish(id) { studio.startGeneration(next) }
                         await studio.searchListing(id)
                     default:
-                        studio.fail(id, error)
+                        switch await job.afterFailedGeneration(error) {
+                        case .nothingCharged: await studio.returnToOffer(id, after: error, job: job)
+                        case .pending(let search): studio.showPaidGeneration(search, after: error, in: id)
+                        case .unknown: studio.fail(id, error)
+                        }
                     }
                 }
             }
@@ -911,7 +915,8 @@
 
         /// Brings row `id` back to the offer it was confirmed from, its photo, words and prepared image as they were, so
         /// Generate can be pressed again after a refusal that started and charged nothing: a busy service (decision
-        /// 1341), the month's cap, a missing key or the service's own refusal (decision 1820).
+        /// 1341), the month's cap, a missing key or the service's own refusal (decision 1820), or after a generation
+        /// that ended without a model, which is not charged (decision 1822).
         private func returnToOffer(_ id: UUID, after failure: ListingFailure, job: ListingJob) async {
             let month = await job.refreshedMonth()
             guard let row = listingRow(id) else { return }
@@ -922,6 +927,17 @@
                 $0.problem = failure.description
             }
             showChargeNotice(failure.description, in: id)
+            rowLeftWork(id)
+        }
+
+        /// Row `id`'s generation was paid for, or perhaps, and `failure` kept its model away: the row stops at the
+        /// record as a later import of the product would, to be downloaded again for nothing or discarded (decisions
+        /// 453 and 1822).
+        private func showPaidGeneration(_ search: ModelSearch, after failure: ListingFailure, in id: UUID) {
+            guard let row = listingRow(id) else { return }
+            showChargeNotice(failure.description, in: id)
+            if listingStopping.contains(id) { return endListingRow(id) }
+            show(search, review: row.review ?? Self.minimalReview(url: row.url, name: row.name), in: id)
             rowLeftWork(id)
         }
 

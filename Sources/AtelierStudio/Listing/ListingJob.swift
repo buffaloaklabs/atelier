@@ -233,6 +233,8 @@ public actor ListingJob {
     private var ownPhotoCopies = 0
     /// The tasks this job submitted, which are this product's whatever identifiers its page gives (decision 1614).
     private var submittedTasks: Set<String> = []
+    /// Whether the last `generate` had its task accepted, so a later failure of it may have been charged.
+    private var lastWasSubmitted = false
     /// The last addition of the owner's photos, which the next awaits (decision 1280).
     private var ownPhotoAddition: Task<GenerationOffer?, Never>?
     /// Each photo's objects, marked photo and readings, by the photo's file, and the preparations made
@@ -685,6 +687,7 @@ public actor ListingJob {
         guard let generator = services.generator, let spending = services.spending else {
             throw .generation(.noKey(.missing(.tripo)))
         }
+        lastWasSubmitted = false
         // Another import of the product may have paid since this one's offer: never a second generation while one may
         // still be charged (decisions 453 and 612).
         if !identifiers.isEmpty, (try? services.catalog.pending(matching: identifiers, now: now())) != nil {
@@ -711,7 +714,36 @@ public actor ListingJob {
             }
         }
         submittedTasks.insert(pending.taskID)
+        lastWasSubmitted = true
         return try await finish(pending: pending, generator: generator, progress: progress)
+    }
+
+    /// What `generate`'s failure leaves the owner (decision 1822).
+    public enum FailedGeneration: Sendable, Equatable {
+        /// Paid for, or perhaps: its record is in the catalog, and the search stops at it, to be downloaded again or
+        /// discarded, never paid for again unasked (decision 453).
+        case pending(ModelSearch)
+        /// Nothing was charged, so the offer can be confirmed again.
+        case nothingCharged
+        /// Neither can be said.
+        case unknown
+    }
+
+    /// What is left after `generate` threw `failure`, which a cancel, a refusal or the month's cap is not.
+    public func afterFailedGeneration(_ failure: ListingFailure) -> FailedGeneration {
+        switch failure {
+        case .generation(.ended), .generation(.unsuitablePhoto): return .nothingCharged
+        default: break
+        }
+        if !identifiers.isEmpty, let pending = try? services.catalog.pending(matching: identifiers, now: now()) {
+            let detail = "It could not be finished: \(failure.description)"
+            return .pending(
+                ModelSearch(
+                    result: .pendingGeneration(pending, reason: pendingReason(pending, detail)), notes: []))
+        }
+        // The spend could not be read, or the record written, before anything was asked of the service.
+        if case .catalog = failure, !lastWasSubmitted { return .nothingCharged }
+        return .unknown
     }
 
     /// Downloads a pending generation the search stopped at (`ModelSearch.Result.pendingGeneration`) again.
