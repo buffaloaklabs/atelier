@@ -536,8 +536,8 @@
         }
     }
 
-    /// Several items selected: how many, which, how many stay put, and Remove; one item's fields are not shown, and
-    /// the single-item commands are off (decision 620). `ids` are the selected items the layout drawn holds.
+    /// Several items selected: how many, which, how many stay put, Lock, Unlock and Remove; one item's fields are not
+    /// shown, and the other single-item commands are off (decisions 620 and 1535). `ids` are the selected items the layout drawn holds.
     struct SelectionSummaryView: View {
         @Bindable var model: StudioModel
         let layout: AtelierCore.Layout
@@ -572,6 +572,16 @@
                         Text(InspectorText.selectionHint).font(.callout).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                         HStack {
+                            // Both, each on while it would change an item, so a selection of locked and unlocked items
+                            // goes either way in one click.
+                            Button("Lock", systemImage: "lock") { Task { await model.setSelectedLocked(true) } }
+                                .disabled(GroupMove.operations(locking: true, ids, in: layout).isEmpty)
+                                .help("Lock the selected items: drags, turns and repair leave them alone")
+                            Button("Unlock", systemImage: "lock.open") {
+                                Task { await model.setSelectedLocked(false) }
+                            }
+                            .disabled(GroupMove.operations(locking: false, ids, in: layout).isEmpty)
+                            .help("Unlock the selected items")
                             Spacer()
                             Button("Remove", role: .destructive) { Task { await model.removeSelected() } }
                                 .disabled(!model.canRemoveSelection)
