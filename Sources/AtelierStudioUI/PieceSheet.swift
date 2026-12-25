@@ -60,6 +60,9 @@
                                 }
                             }
                             .frame(width: 300)
+                            // The points around it keep a field's border and focus ring from being cut off.
+                            .padding(.vertical, 2)
+                            .padding(.leading, 2)
                         }
                         .scrollBounceBehavior(.basedOnSize)
                         .onAppear { if state.art != nil { reader.scrollTo(Self.imageAreaID, anchor: .bottom) } }
@@ -67,7 +70,7 @@
                             if chosen != nil { reader.scrollTo(Self.imageAreaID, anchor: .bottom) }
                         }
                     }
-                    .frame(width: 314)
+                    .frame(width: 316)
                 }
                 if let id = state.pieceID, let piece = model.pieces.first(where: { $0.id == id }),
                     let words = model.suggestionOriginWords(of: piece)
