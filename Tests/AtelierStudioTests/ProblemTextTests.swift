@@ -33,6 +33,17 @@ struct ProblemTextTests {
         #expect(ProblemText.inFeet(text) == text)
     }
 
+    /// A rule's ID reads as its name; one that is a plain word, part of a longer word or no rule's stays.
+    @Test(arguments: [
+        ("doorSwingClear fails, and", "“Door swing clear” fails, and"),
+        ("breaks doorSwingClear, noOverlap; made", "breaks “Door swing clear”, “No overlapping items”; made"),
+        ("clears containment for sofa-1", "clears containment for sofa-1"),
+        ("made-up doorSwingClearly madeUpRule", "made-up doorSwingClearly madeUpRule"),
+    ])
+    func aRuleIsCalledByItsName(text: String, expected: String) {
+        #expect(ProblemText.namingRules(text) == expected)
+    }
+
     /// A length that rounds to 0 is not said to be 0 (decision 1547).
     @Test(arguments: [
         ("moved the bottom 0.004 m to the floor", "moved the bottom under ½″ to the floor"),

@@ -517,7 +517,8 @@ public enum RoomUpdateText {
             }
             return "\(outcome.variant): \(list(outcome.changes)) → saved as \(name)\(scores)"
         case .rejected(let reason):
-            return "\(outcome.variant): stays as it is, invalid; repair could not clear it: \(reason)"
+            return "\(outcome.variant): stays as it is, invalid; repair could not clear it: "
+                + ProblemText.namingRules(reason)
         case .alreadyUnreadable:
             return "\(outcome.variant): already unreadable; left alone"
         case .alreadyInvalid:

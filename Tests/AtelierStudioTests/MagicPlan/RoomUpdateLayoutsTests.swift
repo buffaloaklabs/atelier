@@ -44,7 +44,10 @@ struct RoomUpdateLayoutsTests {
             Issue.record("blocked-corner was not rejected: \(blocked.fate)")
             return
         }
-        #expect(!reason.isEmpty)
+        #expect(reason.contains("doorSwingClear"))
+        // The review calls the rule by its name, not its ID.
+        let words = RoomUpdateText.layout(blocked, in: plan)
+        #expect(words.contains("“Door swing clear” fails") && !words.contains("doorSwingClear"), "\(words)")
     }
 
     @Test func aFocalPointOnARemovedWindowIsClearedAndTheCopySaved() throws {

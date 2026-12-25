@@ -13,6 +13,15 @@ public enum ProblemText {
         return words + (words.hasSuffix(".") ? " " : ". ") + DoorText.wallSide
     }
 
+    /// `text` with each rule's ID in it as the rule's name for people, in quotes: "“Door swing clear” fails, …". An ID
+    /// that is one plain word ("containment", "alignment") reads as it is, and is left so that the word itself is never
+    /// taken for the rule.
+    public static func namingRules(_ text: String) -> String {
+        text.replacing(#/[a-z]+(?:[A-Z][A-Za-z]*)+/#.wordBoundaryKind(.simple)) { match in
+            RuleCatalog.displayNames[RuleID(rawValue: String(match.output))].map { "“\($0)”" } ?? String(match.output)
+        }
+    }
+
     /// The capture's words for a wall's ends, which name its corners in the order one walks the room. A found room's
     /// walls run counterclockwise, so a wall's start is on the right of someone inside facing it (decision 1436).
     private static let wallEnds: [(written: String, shown: String)] = [
