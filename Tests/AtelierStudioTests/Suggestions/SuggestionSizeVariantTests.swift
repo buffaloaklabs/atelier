@@ -99,6 +99,45 @@ struct SuggestionSizeVariantTests {
         let one = SuggestionNormalizer.normalize(
             [Self.lines[0]], source: "example-rugs", into: products, seenAt: Self.seen)
         #expect(one.first?.variants == nil)
+        // The price is the size left's, not the dropped size's (decision 1585).
+        #expect(one.first?.usdPrice?.amount == 300)
+        #expect(one.first?.prices.map(\.price.amount) == [300])
+    }
+
+    @Test func thePriceIsTheOneSeenOnTheProductsOwnPage() throws {
+        let rug = try #require(Self.rugs().first)
+        #expect(rug.pageURL.hasSuffix("size=R-5-8") && rug.usdPrice?.amount == 300)
+    }
+
+    /// One rug listed by two sources: 5' x 8' by `example-furniture`, 6' x 9' by `other`, whose entry expires at `otherExpiresAt`.
+    static func sharedRug(_ other: String, otherExpiresAt: Date?) -> [SuggestionProduct] {
+        var small = lines[0]
+        small.source = "example-furniture"
+        var big = lines[1]
+        big.source = other
+        let first = SuggestionNormalizer.normalize([small], source: small.source, into: [], seenAt: seen)
+        var both = SuggestionNormalizer.normalize([big], source: other, into: first, seenAt: seen)
+        for index in both[0].sources.indices where both[0].sources[index].source == other {
+            both[0].sources[index].expiresAt = otherExpiresAt
+        }
+        return both
+    }
+
+    // MARK: A source removed (decision 1590)
+
+    @Test func aRemovedSourceLeavesNothingAnotherSourceHas() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        var products = Self.sharedRug("example-credit", otherExpiresAt: nil)
+        products[0].evidence = ["example-furniture.style": "Calm", "example-credit.style": "Bold"]
+        try store.write(products: products)
+        _ = try store.removeSource("example-furniture")
+        let left = try #require(try store.products().first)
+        #expect(left.id == products[0].id)
+        #expect(left.name == Self.lines[1].name && left.pageURL == Self.lines[1].pageURL)
+        #expect(left.usdPrice?.amount == 420 && left.prices.count == 1)
+        #expect(abs((left.size?.width ?? 0) - feet(9)) < 1e-6)
+        #expect(left.evidence == ["example-credit.style": "Bold"])
+        #expect(left.variants == nil)
     }
 
     @Test func aFileOfVersionOneIsStillRead() throws {

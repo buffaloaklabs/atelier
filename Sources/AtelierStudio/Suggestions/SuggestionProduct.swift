@@ -181,14 +181,35 @@ public struct SuggestionProduct: Codable, Sendable, Equatable, Identifiable {
 
     public var kind: FurnitureKind? { kindReading.kind }
 
-    /// Removes the source entries `drop` names. When the first goes, so does its photo's address: `photoURL` is the
-    /// first record's own, and the record that becomes first sets its own when it is next indexed (decision 1018).
+    /// Removes the source entries `drop` names, with what the index keeps of each (decisions 1585 and 1590): its
+    /// variant, the prices seen on pages no entry left has, and its source's evidence when the source has no other
+    /// entry. When the first goes, the product shows the next entry's name, size, page and affiliate address, from its
+    /// variant, and no photo: `photoURL` is the first record's own, and the record that becomes first sets its own when it is next
+    /// indexed (decision 1018). The maker, category, kind and identifiers are kept once for the product and not per
+    /// entry, so they stay until then, as every field does for a product indexed before variants were kept.
     public mutating func removeSources(where drop: (ProductSourceRef) -> Bool) {
+        let gone = sources.filter(drop)
+        guard !gone.isEmpty else { return }
         let first = sources.first
         sources.removeAll(where: drop)
-        if sources.first != first { photoURL = nil }
-        variants?.removeAll { drop($0.entry) }
-        if (variants?.count ?? 0) < 2 { variants = nil }
+        let lostFirst = sources.first != first
+        if lostFirst { photoURL = nil }
+        for source in Set(gone.map(\.source)) where !sources.contains(where: { $0.source == source }) {
+            evidence = evidence.filter { !$0.key.hasPrefix("\(source).") }
+        }
+        guard let known = variants else { return }
+        let left = known.filter { !drop($0.entry) }
+        if lostFirst, let next = left.first(where: { $0.entry == sources.first }) {
+            name = next.name
+            size = next.size
+            pageURL = next.pageURL
+            affiliateURL = next.affiliateURL
+        }
+        var stalePages = Set(known.filter { drop($0.entry) }.map(\.pageURL))
+        stalePages.subtract(left.map(\.pageURL))
+        stalePages.remove(pageURL)
+        prices.removeAll { stalePages.contains($0.pageURL) }
+        variants = left.count < 2 ? nil : left
     }
 
     /// The sizes matching chooses among (decision 1141): the variants whose size is matchable, when the product has at
@@ -217,8 +238,9 @@ public struct SuggestionProduct: Codable, Sendable, Equatable, Identifiable {
         return shown
     }
 
-    /// The latest price seen.
-    public var latestPrice: PriceSighting? { prices.last }
+    /// The latest price seen on the product's own page; the latest seen on any when none was seen there (decision 1585).
+    /// A product sold in several sizes keeps a sighting for each size's page, so the last one may be another size's.
+    public var latestPrice: PriceSighting? { prices.last { $0.pageURL == pageURL } ?? prices.last }
 
     /// The latest price in US dollars, the currency budgets are in; nil when unpriced or priced in another.
     public var usdPrice: Money? {
