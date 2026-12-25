@@ -130,8 +130,10 @@ public enum PlacementTargets {
     /// One target per placeable item, in the layout's order.
     ///
     /// A floor or wall piece backed onto a wall (`WallBackedGhost.wall(behind:in:)`) has its ghost moved by that
-    /// wall's snap; a surface piece's support is `MountedPlacement.support(at:among:)` among the layout's other items,
-    /// and its ghost moves with its support's ghost, so a lamp stays on a table that rides its wall (decision 1294).
+    /// wall's snap; a surface piece's support is what the rules read it as resting on (`Resting.supports`), or for one
+    /// that rests on nothing, `MountedPlacement.support(at:among:)` among the layout's other items. Its ghost moves with
+    /// the ghost of the piece at the bottom of its stack, so a lamp stays on a table that rides its wall, and so does a
+    /// box on a box on a dresser (decisions 1294 and 1837).
     public static func make(layout: Layout, room: Room, snaps: [SnappedWall]) -> [PlacementTarget] {
         let placeable = layout.items.filter(isPlaceable)
         var groupOf: [String: String] = [:]
@@ -139,6 +141,8 @@ public enum PlacementTargets {
             guard let first = group.first else { continue }
             for id in group { groupOf[id] = first }
         }
+        let supports = Resting.supports(of: layout.items, tolerance: RuleConstants.standard.restingTolerance)
+        let byID = Dictionary(layout.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return placeable.map { item in
             let placementClass = PlacementClass(item: item)
             let designed = PlacementPose(item: item)
@@ -147,10 +151,15 @@ public enum PlacementTargets {
             if let wall { pose.center = designed.center + WallBackedGhost.offset(of: wall, snaps: snaps) }
             let support =
                 placementClass == .surface
-                ? MountedPlacement.support(at: item.position, among: layout.items.filter { $0.id != item.id })
+                ? supports[item.id].flatMap { byID[$0] }
+                    ?? MountedPlacement.support(at: item.position, among: layout.items.filter { $0.id != item.id })
                 : nil
-            if let support {
-                pose.center = designed.center + WallBackedGhost.offset(for: support, in: room, snaps: snaps)
+            if var bottom = support {
+                var seen: Set<String> = [item.id, bottom.id]
+                while let next = supports[bottom.id].flatMap({ byID[$0] }), seen.insert(next.id).inserted {
+                    bottom = next
+                }
+                pose.center = designed.center + WallBackedGhost.offset(for: bottom, in: room, snaps: snaps)
             }
             return PlacementTarget(
                 itemID: item.id, name: item.name, kind: item.kind, size: item.size, placementClass: placementClass,

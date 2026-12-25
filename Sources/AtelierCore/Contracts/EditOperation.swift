@@ -44,6 +44,10 @@ public enum EditOperation: Sendable, Equatable {
     /// Give the zone `zoneID` a new purpose. Moves nothing, as `setProfile` moves nothing; a `changeZoneIntent` the
     /// owner asks for is proposed as this followed by the alternative's moves (decision 1201).
     case setZonePurpose(zoneID: String, purpose: ZonePurpose)
+    /// Stand an item on top of the item `on`, or back on the floor with `nil`: its `mount` and `elevation` change, and
+    /// what rests on it goes with it (decision 1830). `position` also moves its center there, as a drag does; without it
+    /// the item stays where it is. A center that is not over the support goes to the support's center.
+    case stand(itemID: String, on: String?, position: Vec2? = nil)
 }
 
 /// What `setPiece` puts on an item: the piece's ID, and its kind and size as the catalog held them when it was chosen,
@@ -90,6 +94,7 @@ extension EditOperation: Codable {
         case coverings
         case ignore
         case finding
+        case supportID
     }
 
     enum Tag: String, Codable, CaseIterable {
@@ -112,6 +117,7 @@ extension EditOperation: Codable {
         case ignoreFinding
         case restoreFinding
         case setZonePurpose
+        case stand
     }
 
     public init(from decoder: any Decoder) throws {
@@ -154,6 +160,10 @@ extension EditOperation: Codable {
             self = .setZonePurpose(
                 zoneID: try container.decode(String.self, forKey: .zoneID),
                 purpose: try container.decode(ZonePurpose.self, forKey: .purpose))
+        case .stand:
+            self = .stand(
+                itemID: try itemID(), on: try container.decodeIfPresent(String.self, forKey: .supportID),
+                position: try container.decodeIfPresent(Vec2.self, forKey: .position))
         }
     }
 
@@ -224,6 +234,11 @@ extension EditOperation: Codable {
             try container.encode(Tag.setZonePurpose, forKey: .type)
             try container.encode(zoneID, forKey: .zoneID)
             try container.encode(purpose, forKey: .purpose)
+        case .stand(let itemID, let supportID, let position):
+            try container.encode(Tag.stand, forKey: .type)
+            try container.encode(itemID, forKey: .itemID)
+            try container.encodeIfPresent(supportID, forKey: .supportID)
+            try container.encodeIfPresent(position, forKey: .position)
         }
     }
 }

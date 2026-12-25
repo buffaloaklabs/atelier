@@ -204,6 +204,7 @@ public enum HistoryText {
             .alone(surfaces == nil ? "Cleared the proposed finishes" : "Changed the proposed finishes")
         case .setCoverings(let coverings):
             .alone(coverings == nil ? "Cleared the proposed coverings" : "Changed the proposed coverings")
+        case .stand(let id, let supportID, _): .folding("Stood", id, " on \(supportID ?? "the floor")")
         case .ignoreFinding(let ignore): .alone("Ignored \(finding(ignore.identity))")
         case .restoreFinding(let identity): .alone("Stopped ignoring \(finding(identity))")
         }

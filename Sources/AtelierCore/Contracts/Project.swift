@@ -74,7 +74,7 @@ public struct VariantInfo: Codable, Sendable, Equatable {
 /// the edits it made and not as a line it cannot read (decision 1773).
 public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The newest line this build reads.
-    public static let currentSchemaVersion = closetFeaturesSchemaVersion
+    public static let currentSchemaVersion = stackingSchemaVersion
     /// The version a layout edit's line is written at, other than a `setPiece`'s or a `setSurfaces`'s.
     public static let editSchemaVersion = 1
     /// The version a `setPiece` line is written at.
@@ -118,6 +118,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The version of an answer that builds something into a closet: a `setFixedFeatures` that names one, or an
     /// `addCloset` whose closet has built-ins (decision 1811).
     public static let closetFeaturesSchemaVersion = 21
+    /// The version a `stand` line is written at (decision 1830).
+    public static let stackingSchemaVersion = 22
 
     public enum Actor: String, Codable, Sendable, CaseIterable {
         case user
@@ -284,9 +286,11 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     /// `setSurfaces`, `pieceSchemaVersion` for a `setPiece` and for a `place` whose item names a piece (decision 316),
     /// `ignoredFindingsSchemaVersion` for an `ignoreFinding` or `restoreFinding`, else `editSchemaVersion`;
     /// `laterKindSchemaVersion` before all of these for a `place`, `add` or `setPiece` of a later kind;
-    /// `conversationSchemaVersion` for a `setZonePurpose` (decision 1201).
+    /// `conversationSchemaVersion` for a `setZonePurpose` (decision 1201) and `stackingSchemaVersion` for a `stand`
+    /// (decision 1830).
     public static func schemaVersion(for operation: EditOperation) -> Int {
         switch operation {
+        case .stand: stackingSchemaVersion
         case .setZonePurpose: conversationSchemaVersion
         case .place(let item) where item.kind.isLaterKind: laterKindSchemaVersion
         case .add(let item) where item.kind.isLaterKind: laterKindSchemaVersion

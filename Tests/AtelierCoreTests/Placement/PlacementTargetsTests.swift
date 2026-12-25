@@ -131,6 +131,21 @@ struct PlacementTargetsTests {
         #expect(targets.map(\.itemID) == ["chair"])
     }
 
+    /// A box on a box on the dresser rides the dresser's wall too (decision 1837).
+    @Test func aStackMovesWithThePieceAtItsBottom() throws {
+        let dresser = placementItem("dresser", .dresser, width: 0.9, depth: 0.45, x: 0.225, z: 2, yaw: 90)
+        let boxes = [("top", 1.1), ("middle", 0.8)].map { id, elevation in
+            placementItem(
+                id, .other, width: 0.3, depth: 0.3, height: 0.3, x: 0.225, z: 2, yaw: 90, elevation: elevation,
+                mount: .surface)
+        }
+        let targets = PlacementTargets.make(
+            layout: try placementLayout([dresser] + boxes), room: try placementRoom(),
+            snaps: [SnappedWall(wallID: "wall-1", slide: 0.04, snapped: true)])
+        #expect(targets.map(\.supportID) == [nil, "middle", "dresser"])
+        #expect(targets.allSatisfy { isClose($0.pose.center, Vec2(x: 0.265, z: 2)) })
+    }
+
     @Test func aSurfacePieceMovesWithItsSupport() throws {
         let room = try placementRoom()
         let dresser = placementItem("dresser", .dresser, width: 0.9, depth: 0.45, x: 0.225, z: 2, yaw: 90)

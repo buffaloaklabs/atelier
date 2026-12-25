@@ -857,7 +857,11 @@ struct SceneBuilder {
 
     mutating func addItems() {
         guard let layout else { return }
-        for item in layout.items {
+        let supports = Resting.supports(of: layout.items, tolerance: RuleConstants.standard.restingTolerance)
+        // A piece under one that hides its front marker is marked before it, not over it.
+        let covered = Set(
+            layout.items.filter { !Stacking.needsSupport.contains($0.kind) }.compactMap { supports[$0.id] })
+        for item in Self.supportsFirst(layout.items, supports: supports) {
             let box = drawnBox(of: item)
             let corners = box.corners.map(px)
             let style: PlanScene.StyleClass
@@ -882,7 +886,7 @@ struct SceneBuilder {
             case .rug: layers.rugs += elements + front
             case .item:
                 layers.items += elements
-                layers.fronts += front
+                if covered.contains(item.id) { layers.items += front } else { layers.fronts += front }
             default:
                 if item.mount == .wall {
                     layers.wallItems += elements + front
@@ -895,6 +899,26 @@ struct SceneBuilder {
                     LabelPlacer.Obstacle(shape: ConvexShape(vertices: corners), owner: item.id, weight: 100))
             }
         }
+    }
+
+    /// `items` in their own order, but each after the piece it stands on, so a stack is drawn from the bottom up
+    /// (decision 1830). `supports` is `Resting.supports`'; a cycle in it is followed once.
+    static func supportsFirst(_ items: [PlacedItem], supports: [String: String]) -> [PlacedItem] {
+        guard !supports.isEmpty else { return items }
+        let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var ordered: [PlacedItem] = []
+        var drawn: Set<String> = []
+        for item in items {
+            var stack: [PlacedItem] = []
+            var next: PlacedItem? = item
+            while let current = next, drawn.insert(current.id).inserted {
+                stack.append(current)
+                // Only a raised support shares its rider's layer; one on the floor is drawn below it whatever the order.
+                next = supports[current.id].flatMap { byID[$0] }.flatMap { $0.mount == .surface ? $0 : nil }
+            }
+            ordered += stack.reversed()
+        }
+        return ordered
     }
 
     /// In the blueprint look, the plan outline of the item's piece placed on the item, in room meters; `nil` for a

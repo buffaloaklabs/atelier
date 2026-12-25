@@ -27,6 +27,8 @@ struct HistoryTextTests {
             words(.resize(itemID: "sofa-1", size: ItemSize(width: 1.8288, depth: 0.9144, height: 0.762)))
                 == ["Resized sofa-1 to 6′ 0″ × 3′ 0″ × 2′ 6″"])
         #expect(words(.setZonePurpose(zoneID: "zone-1", purpose: .reading)) == ["Set zone-1 to Reading"])
+        #expect(words(.stand(itemID: "basket-1", on: "dresser-1")) == ["Stood basket-1 on dresser-1"])
+        #expect(words(.stand(itemID: "basket-1", on: nil)) == ["Stood basket-1 on the floor"])
         #expect(words(.setSurfaces(nil)) == ["Cleared the proposed finishes"])
         #expect(words(.setCoverings([])) == ["Changed the proposed coverings"])
         #expect(words(.setProfile(profileID: nil)) == ["Cleared the style"])

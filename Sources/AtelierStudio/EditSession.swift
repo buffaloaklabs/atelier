@@ -614,6 +614,7 @@ public struct EditSession: Sendable {
         case .ignoreFinding(let ignore): "Ignore \(RuleCatalog.displayName(of: ignore.identity.ruleID))"
         case .restoreFinding(let identity): "Restore \(RuleCatalog.displayName(of: identity.ruleID))"
         case .setZonePurpose(let zoneID, let purpose): "Set \(zoneID) to \(purposeName(purpose))"
+        case .stand(let itemID, let supportID, _): "Stand \(itemID) on \(supportID ?? "the Floor")"
         }
     }
 

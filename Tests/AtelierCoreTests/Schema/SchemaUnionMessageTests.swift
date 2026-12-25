@@ -62,7 +62,8 @@ struct SchemaUnionMessageTests {
     /// only the missing `type`. `setPiece` (decision 306) is reported as every other case, and `setSurfaces`
     /// (decision 763), whose `surfaces` is optional, as `setProfile` is, and so is `setCoverings` (decision 883).
     /// `ignoreFinding` and `restoreFinding` (decision 1404) each require their one field.
-    /// `setZonePurpose` (decision 1201) is reported as every other case.
+    /// `setZonePurpose` (decision 1201) is reported as every other case, and `stand` (decision 1830) requires only its
+    /// item.
     @Test func taggedUnionsReportAsBefore() {
         #expect(unionMessageLines() == Self.recordedOnMain)
     }
@@ -108,10 +109,10 @@ struct SchemaUnionMessageTests {
         #"AlternativeScope {"type": "room"} -> "#,
         #"AlternativeScope {"type": "item", "extra": 1} -> /id: is required but missing | /extra: is not an allowed field"#,
         #"EditOperation {} -> /type: is required but missing"#,
-        #"EditOperation {"type": "bogus"} -> /type: must be one of: move, rotate, swap, add, remove, restyle, changeZoneIntent, lock, unlock, tryAlternative, resize, place, setProfile, setPiece, setSurfaces, setCoverings, ignoreFinding, restoreFinding, setZonePurpose"#,
+        #"EditOperation {"type": "bogus"} -> /type: must be one of: move, rotate, swap, add, remove, restyle, changeZoneIntent, lock, unlock, tryAlternative, resize, place, setProfile, setPiece, setSurfaces, setCoverings, ignoreFinding, restoreFinding, setZonePurpose, stand"#,
         #"EditOperation "text" -> : must be an object, not a string"#,
         #"EditOperation {"id": "x"} -> /type: is required but missing | /id: is not an allowed field"#,
-        #"EditOperation {"type": 3} -> /type: must be one of: move, rotate, swap, add, remove, restyle, changeZoneIntent, lock, unlock, tryAlternative, resize, place, setProfile, setPiece, setSurfaces, setCoverings, ignoreFinding, restoreFinding, setZonePurpose"#,
+        #"EditOperation {"type": 3} -> /type: must be one of: move, rotate, swap, add, remove, restyle, changeZoneIntent, lock, unlock, tryAlternative, resize, place, setProfile, setPiece, setSurfaces, setCoverings, ignoreFinding, restoreFinding, setZonePurpose, stand"#,
         #"EditOperation {"type": "move"} -> /itemID: is required but missing | /position: is required but missing"#,
         #"EditOperation {"type": "rotate"} -> /itemID: is required but missing | /yawDegrees: is required but missing"#,
         #"EditOperation {"type": "swap"} -> /constraint: is required but missing | /itemID: is required but missing"#,
@@ -131,6 +132,7 @@ struct SchemaUnionMessageTests {
         #"EditOperation {"type": "ignoreFinding"} -> /ignore: is required but missing"#,
         #"EditOperation {"type": "restoreFinding"} -> /finding: is required but missing"#,
         #"EditOperation {"type": "setZonePurpose"} -> /purpose: is required but missing | /zoneID: is required but missing"#,
+        #"EditOperation {"type": "stand"} -> /itemID: is required but missing"#,
         #"EditOperation {"type": "move", "extra": 1} -> /itemID: is required but missing | /position: is required but missing | /extra: is not an allowed field"#,
     ]
 }

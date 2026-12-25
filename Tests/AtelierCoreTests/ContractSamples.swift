@@ -238,6 +238,9 @@ enum Samples {
         .ignoreFinding(ignoredSwing),
         .restoreFinding(ignoredSwing.identity),
         .setZonePurpose(zoneID: "reading", purpose: .work),
+        .stand(itemID: "basket-1", on: "dresser-1"),
+        .stand(itemID: "basket-1", on: "dresser-1", position: Vec2(x: 1.5, z: 0.3)),
+        .stand(itemID: "basket-1", on: nil),
     ]
 
     /// A chair's reach into a door's swing, ignored with a note.
