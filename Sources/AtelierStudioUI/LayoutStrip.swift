@@ -19,6 +19,32 @@
         /// The card's padding on each side, around its thumbnail.
         static let cardPadding: CGFloat = 6
 
+        /// The item last scrolled to, until the person scrolls.
+        @State private var target: StudioModel.StripItem?
+
+        /// How far the strip is scrolled, and its width.
+        private struct Scrolled: Equatable {
+            var offset: CGFloat
+            var width: CGFloat
+        }
+
+        /// The item to put back at the leading edge once cards `cardWidth` wide change width (decision 1750): `target`,
+        /// the one last scrolled to, else the one of `items` nearest that edge at `offset`; `nil` with none.
+        static func leadingItem(
+            of items: [StudioModel.StripItem], target: StudioModel.StripItem?, offset: CGFloat, cardWidth: CGFloat
+        ) -> StudioModel.StripItem? {
+            if let target, items.contains(target) { return target }
+            guard !items.isEmpty else { return nil }
+            let step = cardWidth + 2 * cardPadding + spacing
+            return items[min(max(0, Int((offset / step).rounded())), items.count - 1)]
+        }
+
+        /// Every item of the strip, in order.
+        private var items: [StudioModel.StripItem] {
+            model.variants.map { .variant($0.id) }
+                + (model.designRun == nil ? [] : model.runCards.map { .runCard($0.id) })
+        }
+
         /// The thumbnail width at which a whole number of cards fill `width`, so paging by card never leaves one cut
         /// at either end.
         static func cardWidth(toFill width: CGFloat) -> CGFloat {
@@ -49,8 +75,9 @@
         private func strip(cardWidth: CGFloat) -> some View {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
-                    // With one card taller than the rest, their thumbnails stay in line.
-                    LazyHStack(alignment: model.stripHoldsProducts ? .top : .center, spacing: LayoutStrip.spacing) {
+                    // With one card taller than the rest, their thumbnails stay in line. Not a lazy stack, which guesses
+                    // the width of cards it has not drawn at their new width and stops the strip partway into one.
+                    HStack(alignment: model.stripHoldsProducts ? .top : .center, spacing: LayoutStrip.spacing) {
                         ForEach(model.variants) { variant in
                             // No line where the strip has not made room for it yet, during a drag.
                             let productsCard =
@@ -112,17 +139,32 @@
                 .onChange(of: model.variants.count, initial: true) { old, new in
                     scroll(to: model.stripAnchor(countFrom: old, to: new), proxy)
                 }
-                // A run that ends stays in view while its cards carry their products (decision 1235).
-                .onChange(of: model.runStripAnchor) { scroll(to: model.stripRunAnchor, proxy) }
+                // A run that ends leaves the strip where it is, its results in view (decisions 1235 and 1750).
+                .onChange(of: model.runStripAnchor) {
+                    if let anchor = model.stripRunAnchor { scroll(to: anchor, proxy) }
+                }
                 .onChange(of: model.activeVariant) { scrollToActive(proxy) }
-                // The strip widens or narrows with the sidebar; its cards settle again (decision 416).
-                .onChange(of: model.showsSidebar) { scroll(to: model.stripRunAnchor, proxy) }
+                .onScrollPhaseChange { _, phase in
+                    if phase == .interacting { target = nil }
+                }
+                // The strip widens or narrows with the sidebar and the window; the card at its leading edge stays there,
+                // whole (decisions 416 and 1750). The geometry changes once the cards have their new width.
+                .onScrollGeometryChange(for: Scrolled.self) {
+                    Scrolled(offset: $0.contentOffset.x, width: $0.containerSize.width)
+                } action: { old, new in
+                    guard old.width > 0, old.width != new.width else { return }
+                    let item = LayoutStrip.leadingItem(
+                        of: items, target: target, offset: old.offset,
+                        cardWidth: LayoutStrip.cardWidth(toFill: old.width))
+                    Task { @MainActor in if let item { scroll(to: item, proxy) } }
+                }
             }
         }
 
         /// Scrolls to `anchor`, or to the active layout with none.
         private func scroll(to anchor: StudioModel.StripItem?, _ proxy: ScrollViewProxy) {
             if let anchor {
+                target = anchor
                 proxy.scrollTo(anchor, anchor: .leading)
             } else {
                 scrollToActive(proxy)
@@ -131,7 +173,7 @@
 
         private func scrollToActive(_ proxy: ScrollViewProxy) {
             guard let active = model.activeVariant, model.variants.contains(where: { $0.id == active }) else { return }
-            proxy.scrollTo(StudioModel.StripItem.variant(active), anchor: .leading)
+            scroll(to: .variant(active), proxy)
         }
 
         private var deletionPresented: Binding<Bool> {

@@ -719,15 +719,26 @@
             return variants.first { carrying.contains($0.id) }.map { .variant($0.id) }
         }
 
-        /// Where the strip scrolls while a run holds it or its cards carry products: when the run ends or the sidebar
-        /// shows or hides (decision 1235); `nil` for the active layout.
+        /// Where the strip scrolls while a run holds it or its cards carry products: when the run ends (decision
+        /// 1235); `nil` with nothing to scroll to, and the strip stays where it is (decision 1750).
         var stripRunAnchor: StripItem? { runStripAnchor ?? cardProductsAnchor }
 
         /// Where the strip scrolls when its number of layouts goes from `old` to `new`: the run, as decision 389 has
         /// it, else, when a layout was added to a strip already filled, the cards that carry their products (decision
         /// 1235); `nil` for the active layout, as when a room is opened and the strip fills from empty.
         func stripAnchor(countFrom old: Int, to new: Int) -> StripItem? {
-            runStripAnchor ?? (old > 0 && new > old ? cardProductsAnchor : nil)
+            runStripAnchor ?? (old > 0 && new > old ? newResultsAnchor ?? cardProductsAnchor : nil)
+        }
+
+        /// The first layout of a finished run whose results are the strip's last layouts: where the strip goes when the
+        /// run's last layout is listed as the run ends, once `runStripAnchor` has let go (decision 1750).
+        private var newResultsAnchor: StripItem? {
+            guard let run = designRun, run.isFinished, run.roomSlug == selectedRoom, let last = variants.last else {
+                return nil
+            }
+            let made = Set(run.cards.compactMap(\.variant))
+            guard made.contains(last.id) else { return nil }
+            return variants.first { made.contains($0.id) }.map { .variant($0.id) }
         }
 
         /// Whether the strip is taller for the cards' products. During a drag it stays as it was when the drag began,

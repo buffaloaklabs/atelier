@@ -100,6 +100,21 @@
             #expect(DesignerText.help(.repairing, model: "m", now: Date()) == "Repairing")
         }
 
+        /// The card put back at the strip's leading edge when the cards change width (decision 1750).
+        @Test func theLeadingCardIsKeptWhenCardsChangeWidth() {
+            let items = (0..<5).map { StudioModel.StripItem.variant("layout-\($0)") }
+            let step = 140 + 2 * LayoutStrip.cardPadding + LayoutStrip.spacing
+            func leading(_ target: StudioModel.StripItem?, offset: CGFloat) -> StudioModel.StripItem? {
+                LayoutStrip.leadingItem(of: items, target: target, offset: offset, cardWidth: 140)
+            }
+            #expect(leading(nil, offset: 2 * step + 10) == items[2])
+            #expect(leading(items[3], offset: 2 * step + 10) == items[3])
+            // A target no longer in the strip is passed over, and the offset never leaves it.
+            #expect(leading(.variant("deleted"), offset: 40 * step) == items[4])
+            #expect(leading(nil, offset: -5) == items[0])
+            #expect(LayoutStrip.leadingItem(of: [], target: nil, offset: 0, cardWidth: 140) == nil)
+        }
+
         /// The strip is a line taller while a layout's card carries its products (decision 1234).
         @Test func theStripMakesRoomForTheProductsLine() async throws {
             let model = await model()
