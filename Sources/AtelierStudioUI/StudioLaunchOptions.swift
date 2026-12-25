@@ -606,7 +606,7 @@
 
         /// The designer's options (decision 376): `--design`, `--designer-sheet` and `--critique` need
         /// `--design-script`, so a screenshot never calls a model, exclude each other and every other mode or sheet,
-        /// and need a house; `--design-brief`, `--design-styles` and `--design-method` need `--design` or
+        /// but that a critique may end in Compare All, whose line then speaks of it (decision 1648), and need a house; `--design-brief`, `--design-styles` and `--design-method` need `--design` or
         /// `--designer-sheet`, as does `--suggest-finishes`, since the Critique sheet has no such box, while
         /// `--consider-appearance` takes `--critique` too, and its `off` refuses `--suggest-finishes`, which sends the
         /// room's appearance anyway; `--show-designed` needs `--design`; `--critique` takes two or
@@ -621,7 +621,8 @@
             if let mode = modes.first {
                 if designScript == nil { throw .conflicting(mode, "without --design-script") }
                 let others: [(Bool, String)] = [
-                    (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
+                    (compareAll && (critique == nil || critiqueSheet || critiqueResult), "--compare-all"),
+                    (improve, "--improve"), (styleGallery, "--style-gallery"),
                     (move != nil, "--move"), (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"),
                     (deletePiece != nil, "--delete-piece"), (deleteRoom != nil, "--delete-room"),
                     (attachRoom != nil, "--attach-room"),

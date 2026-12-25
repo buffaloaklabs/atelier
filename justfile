@@ -448,6 +448,9 @@ mac-app-shots:
         # The same over the made-up suggestion index: each saved card's products and their total (decision 1234).
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designed-products --fixture-house "$house" --room living-rect --layout good --design-script "$script" --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --design --design-brief "$brief" --design-styles japandi,none --now 2026-12-05T22:32:00Z
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-critique --fixture-house "$house" --room living-rect --layout good --design-script "$script" --critique good,no-lamps,style-japandi --critique-result --now 2026-12-05T22:32:00Z
+        # The critique's card with Show Review, and Compare All's line about it (decisions 1645 and 1648).
+        ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-critique-card --fixture-house "$house" --room living-rect --layout good --design-script "$script" --critique good,no-lamps,style-japandi --now 2026-12-05T22:32:00Z
+        ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-compare-critique --fixture-house "$house" --room living-rect --layout good --design-script "$script" --critique good,no-lamps,style-japandi --compare-all --now 2026-12-05T22:32:00Z
         # The appearance boxes over made-up finishes (decision 1273): the Designer sheet with both boxes, a run whose
         # Japandi layout proposes a floor and walls, selected so the inspector's Proposed rows show, and the Critique
         # sheet with Consider, over three valid layouts from the top of its list, so their checked boxes show.
