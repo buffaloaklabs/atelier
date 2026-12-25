@@ -54,6 +54,27 @@ struct HeadsetClosetsTests {
         #expect(throws: Never.self) { try scene.layout.validated(in: scene.room.validated()) }
     }
 
+    /// A headset's build may be older than version 12, and what is built into a closet goes with the closet (decision 1812).
+    @Test func whatIsBuiltIntoAClosetIsNotSent() throws {
+        var room = try linkFixtures.room("bedroom-closets").validated()
+        let plain = room
+        let closet = try #require(room.closets?.first)
+        let middle = closet.outline.reduce(Vec2.zero, +) * (1 / Double(closet.outline.count))
+        room = try room.answering(
+            .setFixedFeatures(
+                [
+                    FixedFeature(
+                        id: "shelving-1", kind: .shelving,
+                        footprint: OrientedBox(center: middle, width: 0.3, depth: 0.3, yawDegrees: 0), height: 1,
+                        blocksFloor: true)
+                ], closetID: closet.id))
+        #expect(room.schemaVersion == Room.closetFeaturesSchemaVersion)
+        let layout = try linkFixtures.layout(room: "bedroom-closets", variant: "good").validated(in: room)
+        #expect(
+            try HeadsetSurfaces.stripped(room: room, layout: layout).room
+                == HeadsetSurfaces.stripped(room: plain, layout: layout).room)
+    }
+
     @Test func strippingClosetsAloneIsNotAChange() throws {
         let room = try linkFixtures.room("bedroom-closets").validated()
         let layout = try linkFixtures.layout(room: "bedroom-closets", variant: "good").validated(in: room)

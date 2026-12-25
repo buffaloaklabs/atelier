@@ -257,7 +257,7 @@
                 return
             }
             closet.ceilingHeight = height
-            await answer(.setCloset(closet))
+            await answer(.setCloset(closet.withoutFixedFeatures))
         }
 
         /// Marks the ceiling of the closet `closetID` of the room `slug` measured as it is.

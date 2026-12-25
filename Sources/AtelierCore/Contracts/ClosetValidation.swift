@@ -12,7 +12,8 @@ extension Room {
     /// or a passage, be named by no other closet, and face the closet: an edge of the closet parallel to the opening's
     /// wall within `Closet.parallelTolerance`, which both ends of the opening, moved straight out through the wall,
     /// meet, or miss by at most `containmentTolerance` past its corner, from `containmentTolerance` in front of the wall
-    /// line to `Closet.maximumWallGap` behind it.
+    /// line to `Closet.maximumWallGap` behind it. What is built into each is checked last (`checkClosetFeatures`), and an
+    /// empty list of it becomes `nil`.
     func validatedClosets(
         outline: Polygon?, openings movedOpenings: [Opening], walls rebuiltWalls: [Wall],
         into issues: inout IssueList
@@ -28,6 +29,7 @@ extension Room {
         var namedOpenings: [String: Int] = [:]
         var earlier: [(id: String, polygon: Polygon)] = []
         var result: [Closet] = []
+        var polygons: [Polygon?] = []
         for (index, closet) in closets.enumerated() {
             let path = "/closets/\(index)"
             if issues.checkID(closet.id, at: "\(path)/id") {
@@ -49,7 +51,9 @@ extension Room {
             }
 
             var normalized = closet
+            if normalized.fixedFeatures?.isEmpty == true { normalized.fixedFeatures = nil }
             let polygon = validatedClosetOutline(closet, at: path, into: &issues)
+            polygons.append(polygon)
             if let polygon {
                 normalized.outline = polygon.vertices
                 if let outline, Self.reachesInto(polygon, outline, tolerance: tolerance) {
@@ -101,6 +105,8 @@ extension Room {
             }
             result.append(normalized)
         }
+        checkClosetFeatures(
+            outlines: polygons, usedIDs: otherIDs.union(closets.map(\.id)), into: &issues)
         return result
     }
 

@@ -6,26 +6,31 @@ public struct Room: Codable, Sendable, Equatable {
     /// in them (decision 820), version 5 a door's `leaves` (decision 860) and version 6 window coverings, a door's
     /// `glazed` and an opening's `sourceUID` (decision 881), version 7 a drapery over a covering (decision 902),
     /// version 8 the room's `sourceUID` (decision 1040), version 9 a floor image or a tiled image (decisions 1183
-    /// and 1184), version 10 its `closets` (decision 1310) and `cabinetrySchemaVersion` cabinetry and a fixed
-    /// feature's elevation, finishes and `sourceUID` (decision 1361); a build refuses a room newer than it reads. A
-    /// room is written at the lowest version that holds it (`schemaVersion(forPeak:surfaces:openings:coverings:
-    /// sourceUID:closets:fixedFeatures:)`), so a flat room without finishes, coverings, closets, cabinetry or pairs of
-    /// doors stays version 1.
-    public static let currentSchemaVersion = cabinetrySchemaVersion
+    /// and 1184), version 10 its `closets` (decision 1310), `cabinetrySchemaVersion` cabinetry and a fixed
+    /// feature's elevation, finishes and `sourceUID` (decision 1361) and `closetFeaturesSchemaVersion` what is built
+    /// into a closet (decision 1810); a build refuses a room newer than it reads. A room is written at the lowest
+    /// version that holds it (`schemaVersion(forPeak:surfaces:openings:coverings:sourceUID:closets:fixedFeatures:)`), so
+    /// a flat room without finishes, coverings, closets, cabinetry or pairs of doors stays version 1.
+    public static let currentSchemaVersion = closetFeaturesSchemaVersion
 
     /// The version of a room with a fixed feature that `needsCabinetryVersion` (decision 1361).
     public static let cabinetrySchemaVersion = 11
+    /// The version of a room with something built into one of its closets (decision 1810).
+    public static let closetFeaturesSchemaVersion = 12
 
     /// The lowest version that holds a room with this peak, these finishes, these openings, these coverings, this
-    /// source ID, these closets and these fixed features: `cabinetrySchemaVersion` with a feature that
-    /// `needsCabinetryVersion`, 10 with at least one closet, 9 with a floor image or a tiled image among the finishes,
-    /// 8 with a `sourceUID`, 7 with a drapery over a covering, 6 with coverings or an opening that says `glazed` or a
-    /// `sourceUID`, 5 with a door that says its `leaves` (a pair of doors), 4 with an image among the finishes, 3 with
-    /// finishes, else 2 with a peak, else 1.
+    /// source ID, these closets and these fixed features: `closetFeaturesSchemaVersion` with a closet that has built-ins,
+    /// `cabinetrySchemaVersion` with a feature that `needsCabinetryVersion`, 10 with at least one closet, 9 with a floor
+    /// image or a tiled image among the finishes, 8 with a `sourceUID`, 7 with a drapery over a covering, 6 with
+    /// coverings or an opening that says `glazed` or a `sourceUID`, 5 with a door that says its `leaves` (a pair of
+    /// doors), 4 with an image among the finishes, 3 with finishes, else 2 with a peak, else 1.
     public static func schemaVersion(
         forPeak peak: Double?, surfaces: RoomSurfaces?, openings: [Opening], coverings: [OpeningCovering]? = nil,
         sourceUID: String? = nil, closets: [Closet]? = nil, fixedFeatures: [FixedFeature] = []
     ) -> Int {
+        if closets?.contains(where: { $0.fixedFeatures?.isEmpty == false }) == true {
+            return closetFeaturesSchemaVersion
+        }
         if fixedFeatures.contains(where: \.needsCabinetryVersion) { return cabinetrySchemaVersion }
         if closets?.isEmpty == false { return 10 }
         if surfaces?.hasFloorImageOrTile == true { return 9 }

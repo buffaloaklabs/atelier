@@ -45,6 +45,13 @@
           "exclusiveMinimum" : 0,
           "type" : "number"
         },
+        "fixedFeatures" : {
+          "items" : {
+            "$ref" : "#/$defs/FixedFeature"
+          },
+          "minItems" : 1,
+          "type" : "array"
+        },
         "id" : {
           "pattern" : "^\\S+$",
           "type" : "string"

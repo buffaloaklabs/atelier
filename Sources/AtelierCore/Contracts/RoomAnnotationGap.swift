@@ -60,7 +60,8 @@ extension Room {
     /// list is empty.
     ///
     /// The order is stable: the room's type, a missing way in, an unchosen main entry, then each inferred wall, then
-    /// each opening in file order (inferred, then without a swing), then each inferred fixed feature. Entries are
+    /// each opening in file order (inferred, then without a swing), then each inferred fixed feature, the
+    /// room's before its closets'. Entries are
     /// the doors and passages a person walks through (`Opening.isWayIn`); closet doors, windows and pass-throughs are
     /// not (decision 631), and neither is a passage into a closet (`waysIn`, decision 1313).
     public var annotationGaps: [RoomAnnotationGap] {
@@ -85,7 +86,7 @@ extension Room {
                 gaps.append(.doorWithoutSwing(openingID: opening.id))
             }
         }
-        for feature in fixedFeatures where feature.origin == .inferred {
+        for feature in allFixedFeatures where feature.origin == .inferred {
             gaps.append(.inferredFixedFeature(featureID: feature.id))
         }
         return gaps

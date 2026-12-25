@@ -66,14 +66,15 @@ public struct VariantInfo: Codable, Sendable, Equatable {
 /// answer (`addCloset`, `setCloset` or `removeCloset`) version 16 (decision 1312; 15 is held by another branch), an
 /// `ignoreFinding` or `restoreFinding` line version 17 (decision 1404), a `featureFinishes` answer version 18 (decision
 /// 1364), a `setSurfaces` line holding a designer's finish version 19 (decision 1263) and a `setFixedFeatures` or
-/// `removeFixedFeatures` answer version 20 (decision 1725), so an older build refuses any of them as written by a newer
+/// `removeFixedFeatures` answer version 20 (decision 1725) and an answer that builds something into a closet version 21
+/// (decision 1811), so an older build refuses any of them as written by a newer
 /// version rather than as malformed. A line that is two of these takes the higher version.
 ///
 /// `reversal` is the exception: it raises no version, so an older build, which does not know the field, shows an undo as
 /// the edits it made and not as a line it cannot read (decision 1773).
 public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The newest line this build reads.
-    public static let currentSchemaVersion = fixedFeatureEditsSchemaVersion
+    public static let currentSchemaVersion = closetFeaturesSchemaVersion
     /// The version a layout edit's line is written at, other than a `setPiece`'s or a `setSurfaces`'s.
     public static let editSchemaVersion = 1
     /// The version a `setPiece` line is written at.
@@ -114,6 +115,9 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     public static let designerFinishSchemaVersion = 19
     /// The version a `setFixedFeatures` or `removeFixedFeatures` answer is written at (decision 1725).
     public static let fixedFeatureEditsSchemaVersion = 20
+    /// The version of an answer that builds something into a closet: a `setFixedFeatures` that names one, or an
+    /// `addCloset` whose closet has built-ins (decision 1811).
+    public static let closetFeaturesSchemaVersion = 21
 
     public enum Actor: String, Codable, Sendable, CaseIterable {
         case user
@@ -238,7 +242,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         self.actor = actor
     }
 
-    /// The lowest version that holds `answer`: `tiledSurfacesSchemaVersion` for `surfaces` holding a floor image or a
+    /// The lowest version that holds `answer`: `closetFeaturesSchemaVersion` for a `setFixedFeatures` that names a closet
+    /// and an `addCloset` whose closet has built-ins, `tiledSurfacesSchemaVersion` for `surfaces` holding a floor image or a
     /// tiled image, `surfaceImageSchemaVersion` for other `surfaces` holding an image,
     /// `roomSurfacesSchemaVersion` for other `surfaces`, `doorLeavesSchemaVersion` for a `door` whose swing says its
     /// `leaves`, `passageAnswerSchemaVersion` for a `door` with no swing (a passage), `closetSchemaVersion` for a closet's
@@ -246,6 +251,10 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     /// `setFixedFeatures` and `removeFixedFeatures`, else `roomAnswerSchemaVersion`.
     public static func schemaVersion(for answer: RoomAnswer) -> Int {
         switch answer {
+        case .addCloset(let closet, _) where closet.fixedFeatures?.isEmpty == false:
+            closetFeaturesSchemaVersion
+        case .setFixedFeatures(_, closetID: _?):
+            closetFeaturesSchemaVersion
         case .addCloset, .setCloset, .removeCloset:
             closetSchemaVersion
         case .featureFinishes:

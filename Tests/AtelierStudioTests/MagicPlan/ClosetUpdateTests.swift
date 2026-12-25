@@ -1110,6 +1110,93 @@ struct ClosetUpdateTests {
         #expect(!plan.leavesNoWayIn && lines(plan) == ["unchanged: closet-1"], "\(lines(plan))")
     }
 
+    // MARK: What is built into a closet (decision 1813)
+
+    /// Shelves 1 m long along the back wall of `closet()`, 2 m from the front.
+    private static let shelves = FixedFeature(
+        id: "shelving-1", kind: .shelving,
+        footprint: OrientedBox(center: Vec2(x: 7.9, z: 2.3), width: 1, depth: 0.4, yawDegrees: 270), height: 2,
+        blocksFloor: true, origin: .annotated)
+
+    private func shelved(_ room: Room) throws -> Room {
+        try room.answering(.setFixedFeatures([Self.shelves], closetID: "closet-1"))
+    }
+
+    @Test func builtInsStayInAClosetThePlanChanges() throws {
+        let old = try shelved(try house())
+        let plan = plan(old, from: try found(), reading: reading(closet: closet(depth: 2.3), previous: closet()))
+        #expect(same(plan.room.closets?.first?.outline, closet(depth: 2.3).outline))
+        #expect(plan.room.closets?.first?.fixedFeatures == [Self.shelves])
+        // An update that changes nothing of the closet leaves the room's file as it was.
+        let same = self.plan(old, from: try found(), reading: reading(closet: closet(), previous: closet()))
+        #expect(same.closets == [.unchanged(closetID: "closet-1")] && same.room.closets == old.closets)
+    }
+
+    @Test func aPlanShapeThatDoesNotHoldThemIsNotTaken() throws {
+        let old = try shelved(try house())
+        let plan = plan(old, from: try found(), reading: reading(closet: closet(depth: 1.5), previous: closet()))
+        let why = "MagicPlan's shape puts 'shelving-1' outside the closet's outline"
+        #expect(plan.closets == [.kept(closetID: "closet-1", why: why)])
+        #expect(plan.room.closets == old.closets && canApply(plan))
+    }
+
+    @Test func aPlanCeilingBelowThemIsNotTaken() throws {
+        var tall = Self.shelves
+        tall.height = 2.4
+        let old = try house().answering(.setFixedFeatures([tall], closetID: "closet-1"))
+        var lower = closet()
+        lower.ceilingHeight = 2.2
+        let plan = plan(old, from: try found(), reading: reading(closet: lower, previous: closet()))
+        #expect(plan.room.closets == old.closets && canApply(plan))
+        #expect(lines(plan).contains { $0.contains("'shelving-1'") }, "\(lines(plan))")
+    }
+
+    /// An empty closet gone from the plan goes with it, but not one somebody built shelves into.
+    @Test func aGoneClosetWithBuiltInsStays() throws {
+        let old = try shelved(try house())
+        let plan = plan(old, from: try found(), reading: goneReading())
+        #expect(plan.room.closets == old.closets && plan.goneClosets == ["closet-1": false])
+        #expect(lines(plan).contains { $0.contains("shelving-1 is built into it") }, "\(lines(plan))")
+        let removed = self.plan(
+            old, from: try found(), reading: goneReading(),
+            choices: RoomUpdateChoices(closetRemovals: ["closet-1": true]))
+        #expect(removed.closets == [.removed(closetID: "closet-1")] && removed.room.closets == nil)
+        #expect(lines(removed).contains { $0.contains("shelving-1 is built into it") }, "\(lines(removed))")
+    }
+
+    @Test func aClosetWithBuiltInsAndNoPlaceBlocks() throws {
+        let old = try shelved(try house())
+        let plan = plan(old, from: try found(without: ["door-6", "door-7"]), reading: goneReading())
+        guard case .blocked("closet-1", _) = plan.closets.first else {
+            Issue.record("not blocked: \(plan.closets)")
+            return
+        }
+        #expect(!canApply(plan))
+    }
+
+    @Test func builtInsMoveAndTurnWithTheirClosetsDoor() throws {
+        let old = try shelved(try drawn())
+        let lean = 1.5 * tan(3 * Double.pi / 180)
+        let new = try found(without: ["door-7"]) { room in
+            outline(&room, [Vec2(x: 0, z: 3), Vec2(x: 6 - lean, z: 3), Vec2(x: 6 + lean, z: 0), Vec2(x: 0, z: 0)])
+        }
+        let plan = plan(old, from: new)
+        guard case .movedWithDoor = plan.closets.first else {
+            Issue.record("not moved: \(plan.closets)")
+            return
+        }
+        func corners(_ room: Room) throws -> [[Double]] {
+            let closet = try #require(room.closets?.first)
+            let shelves = try #require(closet.fixedFeatures?.first).footprint
+            return shelves.corners.map { corner in closet.outline.map { $0.distance(to: corner) }.sorted() }
+        }
+        for (before, after) in zip(try corners(old), try corners(plan.room)) {
+            #expect(zip(before, after).allSatisfy { abs($0 - $1) < 0.001 }, "\(before) \(after)")
+        }
+        let turned = try #require(plan.room.closets?.first?.fixedFeatures?.first).footprint.yawDegrees
+        #expect(abs(abs(turned - 270) - 3) < 0.01, "\(turned)")
+    }
+
     // MARK: Closets gone from the plan
 
     /// A plan that no longer has the closet, whose shape at the previous import was `previous`.

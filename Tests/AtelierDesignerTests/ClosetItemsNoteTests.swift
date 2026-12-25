@@ -172,6 +172,44 @@ struct ClosetItemsNoteTests {
         #expect(intentAlone.first { $0.id == "kept" }?.body == Self.note)
     }
 
+    /// What is built into a closet is in no prompt, with its finish or without (decision 1812).
+    @Test func noPromptNamesAClosetsBuiltIns() throws {
+        let plain = try Self.hall()
+        var built = plain
+        built.closets?[0].fixedFeatures = [
+            FixedFeature(
+                id: "shelving-9", kind: .shelving,
+                footprint: OrientedBox(center: Vec2(x: 7.945, z: 1.5), width: 2, depth: 0.35, yawDegrees: 270),
+                height: 2, blocksFloor: true, origin: .annotated,
+                bodyFinish: SurfaceFinish(
+                    kind: .paint, color: LabColor(l: 95, a: 0, b: 2), name: "Made-up White", source: .lab))
+        ]
+        built = try built.validated()
+        #expect(built.schemaVersion == Room.closetFeaturesSchemaVersion)
+        let brief = Self.brief(keeping: [Self.closetDresser, Self.roomDresser])
+        let layout = try Self.layout([Self.roomDresser, Self.closetDresser], in: plain)
+        func prompts(_ room: Room) -> [String] {
+            let shown = ClosetItemsNote.shown(layout, in: room).layout
+            let report = RuleCatalog.standard.evaluate(room: room, layout: shown)
+            let candidate = CritiquePrompt.Candidate(id: "a", layout: layout, report: report)
+            return [
+                DirectLayoutPrompt.build(room: room, brief: brief).prompt,
+                IntentPrompt.build(room: room, brief: brief).prompt,
+                CritiquePrompt.review(room: room, brief: brief, candidate: candidate, comparison: "", selection: nil)
+                    .prompt,
+                CritiquePrompt.choice(room: room, brief: brief, comparison: "", rationales: [], selection: nil).prompt,
+                JudgePrompt.prompt(
+                    room: room, brief: brief, layouts: [("A", JudgePrompt.canonical(layout, letter: "A"))], labels: []
+                ).prompt,
+            ]
+        }
+        #expect(prompts(plain) == prompts(built))
+        // The model's picture is the classic look, which draws no closet.
+        #expect(
+            PlanSceneBuilder.build(room: plain, layout: layout, report: nil, options: PlanOptions())
+                == PlanSceneBuilder.build(room: built, layout: layout, report: nil, options: PlanOptions()))
+    }
+
     // MARK: What an answer keeps
 
     @Test func aDirectAnswerKeepsTheClosetItems() async throws {

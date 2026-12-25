@@ -50,17 +50,18 @@ public enum BuiltInChanges {
     /// `answer` with a new feature given its ID: the next of its kind above every one the room, its layouts, its earlier
     /// rooms and its history name (decision 1725).
     public static func named(_ answer: RoomAnswer, in room: Room, store: ProjectStore) -> RoomAnswer {
-        guard case .setFixedFeatures(let features) = answer,
+        guard case .setFixedFeatures(let features, let closetID) = answer,
             features.contains(where: { $0.id == BuiltInForm.newID })
         else { return answer }
         var numbers = FeatureNumbers(room: room, usedIDs: RoomUpdater.usedIDs(store))
-        return .setFixedFeatures(features.map { $0.id == BuiltInForm.newID ? numbers.named($0) : $0 })
+        return .setFixedFeatures(
+            features.map { $0.id == BuiltInForm.newID ? numbers.named($0) : $0 }, closetID: closetID)
     }
 
     /// The answer that takes `featureIDs` out of `room`, with the MagicPlan uid of each that has one, so an update knows
     /// what was taken out (decision 1725).
     public static func removal(of featureIDs: [String], in room: Room) -> RoomAnswer {
-        let uids = featureIDs.compactMap { id in room.fixedFeature(id)?.sourceUID.map { (id, $0) } }
+        let uids = featureIDs.compactMap { id in room.placedFeature(id)?.sourceUID.map { (id, $0) } }
         return .removeFixedFeatures(
             featureIDs: featureIDs, sourceUIDs: Dictionary(uids, uniquingKeysWith: { first, _ in first }))
     }

@@ -51,23 +51,27 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
     /// undone by answering again.
     case addCloset(Closet, door: NewClosetDoor?)
     /// Replaces the closet of this ID (decision 1312): its outline, ceiling, name or openings. The closet becomes
-    /// `annotated` and keeps its stored `sourceUID`; a named `door` becomes a closet door. Not a gap.
+    /// `annotated` and keeps its stored `sourceUID` and built-ins, whatever this one holds; a named `door` becomes a
+    /// closet door. An outline or ceiling its built-ins do not fit is refused (decision 1811). Not a gap.
     case setCloset(Closet)
-    /// Removes a closet (decision 1312). Its doors stay closet doors. Not a gap.
+    /// Removes a closet and what is built into it (decision 1312). Its doors stay closet doors. Not a gap.
     case removeCloset(closetID: String)
     /// Finishes every named fixed feature at once (decision 1364): `body` changes each `bodyFinish`, `counter` each
     /// `counterFinish`. Every ID must name a feature, `counter` may set a finish only when each named kind takes one, and
     /// the two may not both be `keep`; otherwise no feature changes. A feature's `origin` stays as it was. Not a gap.
     /// No ⌘Z: a finish is undone by answering again.
     case featureFinishes(featureIDs: [String], body: FinishChange, counter: FinishChange)
-    /// Adds each feature whose ID the room does not have, and gives each other one its new kind, place and size (decision
+    /// Adds each feature whose ID neither the room nor a closet of it has, and gives each other one its new kind, place and size (decision
     /// 1725). A feature the room has takes `kind`, `footprint`, `height`, `elevation` and `blocksFloor`, and keeps its
     /// own `sourceUID` and finishes whatever this one holds, but for a counter's finish when the new kind takes none. A
     /// new one keeps the ID it carries, which the caller chooses (`FeatureNumbers`), and its finishes, and has no
     /// `sourceUID`. Each becomes `annotated`. An empty set, an ID named twice and a set that changes nothing are refused.
     /// Not a gap. No ⌘Z: a change is undone by answering again.
-    case setFixedFeatures([FixedFeature])
-    /// Takes the features out of the room (decision 1725); an ID the room does not have refuses the whole answer.
+    ///
+    /// The new ones go into the closet `closetID`, or into the room itself for `nil`; one that is there already stays
+    /// where it is, and needs no `closetID` (decision 1811).
+    case setFixedFeatures([FixedFeature], closetID: String? = nil)
+    /// Takes the features out of the room or its closets (decisions 1725 and 1811); an ID neither has refuses the whole answer.
     /// `sourceUIDs` holds the source's own ID of each that has one, by the feature's ID, so an update from a newer plan
     /// knows what the person took out. Nothing in the room reads it. Not a gap.
     case removeFixedFeatures(featureIDs: [String], sourceUIDs: [String: String])
@@ -138,7 +142,9 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
                 body: try container.decode(FinishChange.self, forKey: .body),
                 counter: try container.decode(FinishChange.self, forKey: .counter))
         case .setFixedFeatures:
-            self = .setFixedFeatures(try container.decode([FixedFeature].self, forKey: .features))
+            self = .setFixedFeatures(
+                try container.decode([FixedFeature].self, forKey: .features),
+                closetID: try container.decodeIfPresent(String.self, forKey: .closetID))
         case .removeFixedFeatures:
             self = .removeFixedFeatures(
                 featureIDs: try container.decode([String].self, forKey: .featureIDs),
@@ -214,9 +220,10 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
             try container.encode(featureIDs, forKey: .featureIDs)
             try container.encode(body, forKey: .body)
             try container.encode(counter, forKey: .counter)
-        case .setFixedFeatures(let features):
+        case .setFixedFeatures(let features, let closetID):
             try container.encode(Tag.setFixedFeatures, forKey: .type)
             try container.encode(features, forKey: .features)
+            try container.encodeIfPresent(closetID, forKey: .closetID)
         case .removeFixedFeatures(let featureIDs, let sourceUIDs):
             try container.encode(Tag.removeFixedFeatures, forKey: .type)
             try container.encode(featureIDs, forKey: .featureIDs)
@@ -418,10 +425,8 @@ extension Room {
             }
             room.openings[index].origin = .annotated
         case .confirmFixedFeature(let featureID):
-            guard let index = fixedFeatures.firstIndex(where: { $0.id == featureID }) else {
-                throw .unknownElement(featureID)
-            }
-            room.fixedFeatures[index].origin = .annotated
+            guard placedFeature(featureID) != nil else { throw .unknownElement(featureID) }
+            room.changeFeature(featureID) { $0.origin = .annotated }
         case .measurement(let openingID, let sillHeight, let height):
             let index = try openingIndex(openingID)
             if let sillHeight {
@@ -506,6 +511,7 @@ extension Room {
             }
             closet.origin = .annotated
             closet.sourceUID = closets?[index].sourceUID
+            closet.fixedFeatures = closets?[index].fixedFeatures
             try room.convertToClosetDoors(closet.openingIDs)
             room.closets?[index] = closet
             room.schemaVersion = room.lowestSchemaVersion
@@ -519,36 +525,37 @@ extension Room {
         case .featureFinishes(let featureIDs, let body, let counter):
             guard !featureIDs.isEmpty else { throw .emptyFeatureSet }
             guard body != .keep || counter != .keep else { throw .noChange }
-            var indices: [Int] = []
+            var features: [FixedFeature] = []
             for id in featureIDs {
-                guard let index = fixedFeatures.firstIndex(where: { $0.id == id }) else { throw .unknownElement(id) }
-                indices.append(index)
+                guard let feature = placedFeature(id) else { throw .unknownElement(id) }
+                features.append(feature)
             }
-            for index in indices {
-                let feature = fixedFeatures[index]
+            for feature in features {
                 if case .set = counter, !feature.kind.takesCounter {
                     throw .wrongKind(id: feature.id, kind: feature.kind.rawValue)
                 }
-                room.fixedFeatures[index].bodyFinish = body.applied(to: feature.bodyFinish)
-                room.fixedFeatures[index].counterFinish = counter.applied(to: feature.counterFinish)
+                room.changeFeature(feature.id) {
+                    $0.bodyFinish = body.applied(to: feature.bodyFinish)
+                    $0.counterFinish = counter.applied(to: feature.counterFinish)
+                }
             }
             room.schemaVersion = room.lowestSchemaVersion
-        case .setFixedFeatures(let features):
+        case .setFixedFeatures(let features, let closetID):
             try Self.checkNamed(features.map(\.id))
+            if let closetID, closet(closetID) == nil { throw .unknownElement(closetID) }
             var changes = false
             for var feature in features {
                 feature.origin = .annotated
-                guard let index = fixedFeatures.firstIndex(where: { $0.id == feature.id }) else {
+                guard let stored = placedFeature(feature.id) else {
                     feature.sourceUID = nil
-                    room.fixedFeatures.append(feature)
+                    room.addFeature(feature, toCloset: closetID)
                     changes = true
                     continue
                 }
-                let stored = fixedFeatures[index]
                 feature.sourceUID = stored.sourceUID
                 feature.bodyFinish = stored.bodyFinish
                 feature.counterFinish = feature.kind.takesCounter ? stored.counterFinish : nil
-                room.fixedFeatures[index] = feature
+                room.changeFeature(feature.id) { $0 = feature }
                 feature.origin = stored.origin
                 if feature != stored { changes = true }
             }
@@ -556,8 +563,8 @@ extension Room {
             room.schemaVersion = room.lowestSchemaVersion
         case .removeFixedFeatures(let featureIDs, _):
             try Self.checkNamed(featureIDs)
-            for id in featureIDs where fixedFeature(id) == nil { throw .unknownElement(id) }
-            room.fixedFeatures.removeAll { featureIDs.contains($0.id) }
+            for id in featureIDs where placedFeature(id) == nil { throw .unknownElement(id) }
+            room.removeFeatures(featureIDs)
             room.schemaVersion = room.lowestSchemaVersion
         }
         return room

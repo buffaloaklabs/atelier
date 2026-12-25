@@ -6,12 +6,12 @@ import Foundation
 extension ClosetUpdate {
     /// Lists each of `sources.newClosets`, in the plan's order, after the room's own closets are settled: added, offered
     /// when it is not chosen, or refused when `Room.applying(.addCloset)` or a check of it says no. Each takes an ID that
-    /// `usedIDs` and the old room's closets, openings and fixed features do not have.
+    /// `usedIDs` and the old room's closets, openings and fixed features, its closets' included, do not have.
     mutating func addNewClosets(from sources: Sources, usedIDs: Set<String>) {
         var reserved = usedIDs.union((sources.old.closets ?? []).map(\.id))
         // A closet door may be called `closet-1` (decision 1311), and a layout may name one the plan no longer has.
         reserved.formUnion(sources.old.openings.map(\.id))
-        reserved.formUnion(sources.old.fixedFeatures.map(\.id))
+        reserved.formUnion(sources.old.allFixedFeatures.map(\.id))
         for proposal in sources.newClosets {
             let index = proposal.foundIndex
             proposals[index] = proposal.closet
@@ -121,9 +121,10 @@ extension ClosetUpdate.Sources {
     }
 
     /// Whether the defaults take out a closet gone from the plan, when they take out any: every layout was read,
-    /// nothing stands in it and its shape is MagicPlan's.
+    /// nothing stands in it or is built into it, and its shape is MagicPlan's.
     func isTakenOutByDefault(_ closet: Closet) -> Bool {
-        unread.isEmpty && (contents[closet.id] ?? [:]).values.allSatisfy(\.isEmpty) && !isOwnersShape(closet)
+        unread.isEmpty && closet.fixedFeatures == nil && (contents[closet.id] ?? [:]).values.allSatisfy(\.isEmpty)
+            && !isOwnersShape(closet)
     }
 
     /// Whether the owner chose to keep a closet gone from the plan, which makes it theirs.

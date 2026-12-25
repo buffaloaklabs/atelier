@@ -309,7 +309,7 @@ public struct ClosetForm: Sendable, Equatable {
     }
 
     private func answer(with closet: Closet, in room: Room) -> RoomAnswer {
-        closetID == nil ? .addCloset(closet, door: newDoor(in: room)) : .setCloset(closet)
+        closetID == nil ? .addCloset(closet, door: newDoor(in: room)) : .setCloset(closet.withoutFixedFeatures)
     }
 
     /// Why `door` cannot stand on its wall, as validation judges it.

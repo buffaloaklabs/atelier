@@ -762,6 +762,8 @@ public struct RoomUpdatePlan: Sendable {
             case "id": "its ID"
             case "ceilingHeight": "\(whose) ceiling"
             case "openingIDs": whole
+            // "puts 'shelving-1' outside the closet's outline".
+            case "fixedFeatures": whole
             default: "\(whose) outline"
             }
         return "\(part) \(ProblemText.inFeet(issue.problem))"

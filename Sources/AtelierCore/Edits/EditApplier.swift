@@ -474,7 +474,10 @@ private struct Editing {
         if let id = identity.openingIDs.first(where: { id in !room.room.openings.contains { $0.id == id } }) {
             return "the opening '\(id)', which is not in the room"
         }
-        if let id = identity.featureIDs.first(where: { id in !room.room.fixedFeatures.contains { $0.id == id } }) {
+        // A closet's finding is about what is built into that closet, the room's about the room's own.
+        let features =
+            identity.closetID.map { room.room.closet($0)?.fixedFeatures ?? [] } ?? room.room.fixedFeatures
+        if let id = identity.featureIDs.first(where: { id in !features.contains { $0.id == id } }) {
             return "the feature '\(id)', which is not in the room"
         }
         return nil

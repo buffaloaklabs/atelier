@@ -100,7 +100,7 @@ struct CoveringContractTests {
     }
 
     @Test func coveringsGlassAndASourceUIDEachMakeVersionSix() throws {
-        #expect(Room.currentSchemaVersion == Room.cabinetrySchemaVersion)
+        #expect(Room.currentSchemaVersion == Room.closetFeaturesSchemaVersion)
         #expect(Samples.room.schemaVersion == 1)
         let covered = Self.covered([OpeningCovering(openingID: "window-1", covering: Self.honeycomb)])
         #expect(try covered.validated().schemaVersion == 6)

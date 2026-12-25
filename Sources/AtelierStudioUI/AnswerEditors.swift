@@ -70,7 +70,7 @@
                     await save(.confirmWall(wallID: id))
                 }
             case .confirmFixedFeature(let id):
-                ConfirmEditor(note: ConfirmEditor.note(for: room.fixedFeature(id))) {
+                ConfirmEditor(note: ConfirmEditor.note(for: room.placedFeature(id))) {
                     await save(.confirmFixedFeature(featureID: id))
                 }
             case .confirmOpening(let id):
@@ -101,7 +101,7 @@
                     ) { values in
                         var measured = closet
                         measured.ceilingHeight = values[0]
-                        await save(.setCloset(measured))
+                        await save(.setCloset(measured.withoutFixedFeatures))
                     }
                 }
             case .reimport:

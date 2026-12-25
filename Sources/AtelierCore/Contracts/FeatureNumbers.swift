@@ -3,10 +3,10 @@
 public struct FeatureNumbers: Sendable, Equatable {
     private var highest: [FixedFeature.Kind: Int] = [:]
 
-    /// `usedIDs` are the IDs used besides those of the room's features, closets and openings: a door may be called
+    /// `usedIDs` are the IDs used besides those of the room's features, its closets, what is built into them and its openings: a door may be called
     /// `closet-1`, and a feature's kind can be `closet`.
     public init(room: Room, usedIDs: Set<String> = []) {
-        let ids = usedIDs.union(room.fixedFeatures.map(\.id)).union((room.closets ?? []).map(\.id))
+        let ids = usedIDs.union(room.allFixedFeatures.map(\.id)).union((room.closets ?? []).map(\.id))
             .union(room.openings.map(\.id))
         for kind in FixedFeature.Kind.allCases {
             let prefix = "\(kind.rawValue)-"

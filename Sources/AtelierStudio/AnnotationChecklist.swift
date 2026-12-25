@@ -280,7 +280,7 @@ public struct AnnotationChecklist: Sendable, Equatable {
                     id: wall.id, title: wall.id, detail: "Confirmed", editor: .confirmWall(wall.id), subject: wall.id,
                     isOpen: false, group: .answered, proposal: nil))
         }
-        for feature in room.fixedFeatures where feature.origin == .annotated {
+        for feature in room.allFixedFeatures where feature.origin == .annotated {
             rows.append(
                 Row(
                     id: feature.id, title: feature.id, detail: "Confirmed", editor: .confirmFixedFeature(feature.id),

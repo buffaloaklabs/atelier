@@ -237,7 +237,8 @@ public enum HistoryText {
         case .removeCloset(let id): .folding("Removed", id)
         case .featureFinishes(let ids, _, _): .alone("Changed the finishes of \(list(ids))")
         // Whether each was there before is not in the line.
-        case .setFixedFeatures(let features): .alone("Set the place and size of \(list(features.map(\.id)))")
+        case .setFixedFeatures(let features, let closetID):
+            .alone("Set the place and size of \(list(features.map(\.id)))\(closetID.map { " in \($0)" } ?? "")")
         case .removeFixedFeatures(let ids, _): .alone("Removed \(list(ids))")
         }
     }

@@ -254,7 +254,7 @@ public enum RoomUpdater {
         for room in store.beforeRooms() {
             ids.formUnion(room.walls.map(\.id))
             ids.formUnion(room.openings.map(\.id))
-            ids.formUnion(room.fixedFeatures.map(\.id))
+            ids.formUnion(room.allFixedFeatures.map(\.id))
             ids.formUnion((room.closets ?? []).map(\.id))
         }
         return ids

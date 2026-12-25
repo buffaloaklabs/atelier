@@ -71,7 +71,7 @@ struct CeilingPeakTests {
 
     @Test func aPeakRoundTripsAndIsVersionTwo() throws {
         let room = try vaulted(peak: 3.35).validated()
-        #expect(room.schemaVersion == 2 && Room.currentSchemaVersion == Room.cabinetrySchemaVersion)
+        #expect(room.schemaVersion == 2 && Room.currentSchemaVersion == Room.closetFeaturesSchemaVersion)
         let data = try ContractCoding.encoder.encode(room)
         #expect(try ContractCoding.decoder.decode(Room.self, from: data) == room)
         #expect(

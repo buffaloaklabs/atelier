@@ -144,7 +144,8 @@ struct ClosetUpdate {
         var whyUnmoved: String?
         if sources.isDrawn(closet), let move = sources.followed(closet) {
             var moved = house
-            moved.outline = move.outline
+            moved.outline = move.closet.outline
+            moved.fixedFeatures = move.closet.fixedFeatures
             let problems = problems(with: moved, asksCeiling: false, clearOf: owners)
             if problems.isEmpty {
                 place(moved)
@@ -248,7 +249,11 @@ struct ClosetUpdate {
             raised.ceilingHeight = plan.ceilingHeight
             let earlier = proposal.ceilingUnconfirmed ? plan.ceilingHeight : was?.ceilingHeight
             let withPlans = fitted(raised, asksCeiling: { _ in true })
-            let ceilingProblems = withPlans.problems.filter { $0.path.hasSuffix("/ceilingHeight") }
+            let ceilingProblems = withPlans.problems.filter { issue in
+                // A built-in too tall for it is the ceiling's fault too.
+                issue.path.hasSuffix("/ceilingHeight")
+                    || issue.path.contains("/fixedFeatures/") && issue.path.hasSuffix("/height")
+            }
             var raisedHouse = house
             raisedHouse.ceilingHeight = plan.ceilingHeight
             let isUsable =
@@ -320,8 +325,8 @@ struct ClosetUpdate {
         attach(house, from: closet, as: proposal)
     }
 
-    /// Leaves a closet with no place off the room: MagicPlan's own is dropped, and one whose shape is the owner's, whose
-    /// ceiling is theirs to choose, or that they chose to keep though it is gone from the plan, stops the update until its
+    /// Leaves a closet with no place off the room: MagicPlan's own is dropped, and one with built-ins, whose shape is the
+    /// owner's, whose ceiling is theirs to choose, or that they chose to keep though it is gone from the plan, stops the update until its
     /// removal is chosen.
     private mutating func lose(
         _ closet: Closet, problems: [ValidationIssue], sources: Sources, whyWithoutDoors: String? = nil
@@ -329,7 +334,10 @@ struct ClosetUpdate {
         let why =
             sources.remainingDoors(of: closet).isEmpty
             ? whyWithoutDoors ?? sources.lostDoors(of: closet) : RoomUpdatePlan.closetReason(problems)
-        if !sources.isOwnersShape(closet), !ceilingConflicts.contains(closet.id), !sources.isMadeTheOwners(closet) {
+        // What is built into it was entered by hand, and goes only when the owner says so (decision 1813).
+        if closet.fixedFeatures == nil, !sources.isOwnersShape(closet), !ceilingConflicts.contains(closet.id),
+            !sources.isMadeTheOwners(closet)
+        {
             outcomes.append(.dropped(closetID: closet.id, why: why))
         } else if sources.choices.closetRemovals[closet.id] == true {
             outcomes.append(.removed(closetID: closet.id))
@@ -380,9 +388,7 @@ struct ClosetUpdate {
         }
         var places = standing.map { closet in
             guard sources.isDrawn(closet), let move = sources.followed(closet) else { return closet }
-            var moved = closet
-            moved.outline = move.outline
-            return moved
+            return move.closet
         }
         // One that stays may be in the way of another that moves, so the rest are looked at again.
         var isSettled = false
@@ -601,9 +607,9 @@ extension ClosetUpdate {
             return placed
         }
 
-        /// The outline of a drawn closet moved and turned as its first remaining door was, and how far its middle went;
-        /// `nil` when the door moved no more than `RoomUpdatePlan.unchanged` and turned no more than `unturned`.
-        func followed(_ closet: Closet) -> (outline: [Vec2], distance: Double, doorID: String)? {
+        /// A drawn closet moved and turned as its first remaining door was, its built-ins with it, and how far its middle
+        /// went; `nil` when the door moved no more than `RoomUpdatePlan.unchanged` and turned no more than `unturned`.
+        func followed(_ closet: Closet) -> (closet: Closet, distance: Double, doorID: String)? {
             guard let doorID = remainingDoors(of: closet).first, let before = old.opening(doorID),
                 let after = room.opening(doorID), let from = before.segment(in: old), let to = after.segment(in: room),
                 let fromInward = before.inwardNormal(in: old), let toInward = after.inwardNormal(in: room)
@@ -612,13 +618,20 @@ extension ClosetUpdate {
                 abs(atan2(from.direction.cross(to.direction), from.direction.dot(to.direction))) * 180 / .pi
             guard from.midpoint.distance(to: to.midpoint) > RoomUpdatePlan.unchanged || turned > ClosetUpdate.unturned
             else { return nil }
-            let outline = closet.outline.map { corner in
-                let offset = corner - from.midpoint
-                return MagicPlanImporter.round(
-                    to.midpoint + to.direction * offset.dot(from.direction) + toInward * offset.dot(fromInward))
+            let turn = { (vector: Vec2) in
+                to.direction * vector.dot(from.direction) + toInward * vector.dot(fromInward)
+            }
+            var moved = closet
+            moved.outline = closet.outline.map { MagicPlanImporter.round(to.midpoint + turn($0 - from.midpoint)) }
+            moved.fixedFeatures = closet.fixedFeatures?.map { feature in
+                var feature = feature
+                feature.footprint.center = to.midpoint + turn(feature.footprint.center - from.midpoint)
+                let forward = turn(feature.footprint.forward)
+                feature.footprint.yawDegrees = Angle.normalized(atan2(forward.x, forward.z) * 180 / .pi)
+                return feature
             }
             let middle = { (corners: [Vec2]) in corners.reduce(Vec2.zero, +) * (1 / Double(max(corners.count, 1))) }
-            return (outline, middle(closet.outline).distance(to: middle(outline)), doorID)
+            return (moved, middle(closet.outline).distance(to: middle(moved.outline)), doorID)
         }
     }
 }
