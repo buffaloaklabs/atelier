@@ -386,9 +386,9 @@
 
     /// A piece's numbers in words.
     enum PieceText {
-        /// `W × D × H` in feet and inches.
+        /// `W × D × H` in feet and inches, or `W × D` for a rug too thin to have a height in them.
         static func size(_ size: ItemSize) -> String {
-            [size.width, size.depth, size.height].map(Length.feetAndInches).joined(separator: " × ")
+            SuggestionText.size(size)
         }
 
         /// A row for VoiceOver: "Harbor sofa, sofa, chosen, 7 feet by 3 feet by 2 feet 9 inches, In living-rect".

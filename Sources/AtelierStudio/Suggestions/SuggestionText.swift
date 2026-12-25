@@ -119,9 +119,13 @@ public enum SuggestionText {
         return formatter.string(from: date)
     }
 
-    /// An item's size, width × depth × height in feet and inches.
+    /// An item's size, width × depth × height in feet and inches; a height that rounds to nothing, a thin rug's, is
+    /// left out rather than read as "0′ 0″".
     public static func size(_ size: ItemSize) -> String {
-        [size.width, size.depth, size.height].map(Length.feetAndInches).joined(separator: " × ")
+        let height = Length.feetAndInches(size.height)
+        let isFlat = height == Length.feetAndInches(0)
+        return ([size.width, size.depth].map(Length.feetAndInches) + (isFlat ? [] : [height]))
+            .joined(separator: " × ")
     }
 
     /// What the filters hid, "2 in another size, 1 off the style"; empty when nothing was. Without
