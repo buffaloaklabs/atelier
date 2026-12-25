@@ -234,6 +234,27 @@ struct LookaheadTests {
         #expect(bounded.lookaheadEvaluations <= 3, "\(bounded.lookaheadEvaluations)")
     }
 
+    /// A longer list for an item of one size holds more poses, the shorter list's first: the lookahead's `more`
+    /// (`lookaheadPoseFactor`) finds poses the first list did not hold.
+    @Test func aLongerListOfOneSizeHoldsMorePoses() throws {
+        let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
+        let shelf = S.item("shelf-1", .bookshelf, width: 0.8...0.8, depth: 0.3...0.3, height: 1.8...1.8)
+        let intent = S.intent([shelf], [.againstWall(item: "shelf-1", wallID: nil)])
+        var options = S.small
+        options.posesPerItem = 2
+        let search = SolverSearch(
+            intent: try intent.validated(in: room.room, keptItems: []), kept: [], room: room, options: options,
+            workers: 1, provenance: LayoutProvenance(path: .intent, createdAt: S.date))
+        let beam = BeamSearch(search: search)
+        let state = BeamState(items: [], dropped: [], hardFailures: 0, score: 1, preferences: 0)
+        #expect(beam.sizes(of: shelf, placed: []).count == 1)
+        let short = beam.expand(state, item: shelf, limit: 2, generator: SeededGenerator(seed: 1)).candidates
+        let long = beam.expand(state, item: shelf, limit: 6, generator: SeededGenerator(seed: 1)).candidates
+        #expect(short.count == 2)
+        #expect(long.count == 6)
+        #expect(Array(long.prefix(2)) == short)
+    }
+
     /// `dining-rect--everyday-dining`'s hand intent at budgets 4000, 8000 and 12000: all six chairs are seated, and
     /// the larger budgets score at least what 4000 does. Release builds only (`just solver-targets`).
     @Test(.enabled(if: SolverFixtures.isOptimized))
