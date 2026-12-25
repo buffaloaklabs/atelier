@@ -312,7 +312,8 @@
             #expect(model.showsCritiqueResult)
         }
 
-        /// Another Mac deletes the room while the sheet is up: its brief is not the next room's, and Start is off.
+        /// Another Mac deletes the room while the sheet is up: Start makes no call and closes the sheet, the window then
+        /// goes to the next room, and the brief is not that room's.
         @Test func aSheetOverARoomDeletedElsewhereKeepsNothing() async throws {
             let model = await open(designer: StandIn(["none": .layout("good")]))
             let watcher = StandInHouseWatcher()
@@ -324,12 +325,13 @@
                 "living-rect", trash: StandInTrash(folder: try temporaryDirectory().appending(path: "Trash")))
             watcher.post(.roomList)
             await Task.yield()
+            #expect(model.selectedRoom == "living-rect")
+            await model.startDesign()
+            #expect(model.designRun == nil)
+            #expect(model.designerSheet == nil)
             await model.waitForHouseChanges()
             let next = try #require(model.selectedRoom)
             #expect(next != "living-rect")
-            await model.startDesign()
-            #expect(model.designRun == nil)
-            model.dismissDesigner()
             #expect(model.designBriefs.isEmpty)
         }
 

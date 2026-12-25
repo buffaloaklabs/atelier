@@ -351,6 +351,12 @@
                 designBlock(besides: .designer) == nil,
                 let designer, let openRoom, openRoom.slug == sheet.roomSlug
             else { return }
+            // Another Mac's deletion of the room waits for the sheet to close (decision 756), so it is looked for here:
+            // no call is made for a room that is gone.
+            guard (try? house.store(forRoom: openRoom.slug)) != nil else {
+                dismissDesigner()
+                return
+            }
             keepBrief()
             designerSheet = nil
             rememberConsidersAppearance(sheet.considerAppearance)
