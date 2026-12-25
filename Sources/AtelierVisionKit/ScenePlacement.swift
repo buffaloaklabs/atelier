@@ -24,11 +24,26 @@ public struct PlacedPiece: Sendable, Equatable {
 /// A scene's items placed through Core's `ItemPose`, the same pose the USDZ exporter uses (decision 522).
 public enum ScenePlacement {
     /// Every item of `scene`, in the layout's order, each with its file from `modelFiles` (by item ID) when it has one.
-    public static func pieces(of scene: SceneMessage, modelFiles: [String: URL]) -> [PlacedPiece] {
-        scene.layout.items.map { item in
-            PlacedPiece(
-                itemID: item.id, kind: item.kind, size: item.size, pose: ItemPose(item: item),
-                model: modelFiles[item.id])
+    /// A rug over another is raised to lie on it (`RugStack`, decision 1601), those in `paintedRugs` counted as high as
+    /// their image is drawn. A rug drawn as its box is made taller instead, so that its bottom stays on the floor where
+    /// it reaches past the rug under it (decision 1607).
+    public static func pieces(
+        of scene: SceneMessage, modelFiles: [String: URL], paintedRugs: Set<String> = []
+    ) -> [PlacedPiece] {
+        let lifts = RugStack.lifts(of: scene.layout.items) { rug in
+            if paintedRugs.contains(rug.id) { return ScenePaint.rugLift }
+            return modelFiles[rug.id] == nil ? ItemPose.rugHeight : rug.size.height
+        }
+        return scene.layout.items.map { item in
+            var pose = ItemPose(item: item)
+            let lift = lifts[item.id] ?? 0
+            if modelFiles[item.id] == nil, !paintedRugs.contains(item.id) {
+                pose.boxHeight += lift
+            } else {
+                pose.translation.y += lift
+            }
+            return PlacedPiece(
+                itemID: item.id, kind: item.kind, size: item.size, pose: pose, model: modelFiles[item.id])
         }
     }
 }

@@ -24,6 +24,7 @@ struct RoomImmersiveView: View {
     @State private var ghosts = Entity()
     @State private var guidance = Entity()
     @State private var textures = TextureStore()
+    @State private var pieceModels = PieceModelStore()
     @State private var ghostModels = GhostModelStore()
 
     /// What the paint is built from: rebuilt when any of it changes.
@@ -118,6 +119,7 @@ struct RoomImmersiveView: View {
         .onAppear { tracking.isOpen = true }
         .onDisappear {
             tracking.stop()
+            model.roomClosed()
             pieceTracking.stop()
             tracking.isOpen = false
         }
@@ -220,9 +222,10 @@ struct RoomImmersiveView: View {
         if let room = model.scene?.message.room { outline.addChild(FloorOutline.make(room)) }
         let newPieces = Entity()
         if model.scene != nil {
-            newPieces.addChild(await PieceEntities.make(state.pieces, painted: state.paintedRugs))
+            await pieceModels.load(for: state.pieces)
+            guard !Task.isCancelled, piecesState == state else { return }
+            newPieces.addChild(PieceEntities.make(state.pieces, painted: state.paintedRugs, models: pieceModels))
         }
-        guard !Task.isCancelled, piecesState == state else { return }
         pieces.children.removeAll()
         pieces.addChild(newPieces)
     }

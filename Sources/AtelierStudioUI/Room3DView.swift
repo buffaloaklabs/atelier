@@ -19,7 +19,8 @@
                         drawn: { file in
                             model.room3DDrawnFile = file
                             if model.room3DLoadingFile == file { model.room3DLoadingFile = nil }
-                        }
+                        },
+                        failed: { file in model.room3DLoadFailed(file) }
                     )
                     .accessibilityLabel("The room in 3D")
                 } else {
@@ -89,7 +90,7 @@
     }
 
     /// The scene in an `SCNView` with SceneKit's camera control. A new file is loaded off the main actor; the camera
-    /// stays where the person put it when the scene says so, else starts from a three-quarter view from above.
+    /// stays where the person put it while the room drawn is the same, else starts from a three-quarter view from above.
     struct RoomSceneCanvas: NSViewRepresentable {
         let scene: StudioModel.Room3DScene
         let background: NSColor
@@ -97,6 +98,8 @@
         let loading: @MainActor (URL) -> Void
         /// Told each file once SceneKit has loaded and shows it.
         let drawn: @MainActor (URL) -> Void
+        /// Told a file SceneKit could not read.
+        let failed: @MainActor (URL) -> Void
 
         func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -113,31 +116,51 @@
 
         func updateNSView(_ view: SCNView, context: Context) {
             view.backgroundColor = background
-            context.coordinator.show(scene, in: view, loading: loading, drawn: drawn)
+            context.coordinator.show(scene, in: view, loading: loading, drawn: drawn, failed: failed)
         }
 
         static func dismantleNSView(_ view: SCNView, coordinator: Coordinator) {
             coordinator.loading?.cancel()
         }
 
+        /// The exported room at `url`, `nil` when it cannot be read. SceneKit gives an empty scene and no error for a USD
+        /// file it cannot read, and an exported room always has a floor, so a scene with no shape in it is unread.
+        nonisolated static func room(at url: URL) -> SCNScene? {
+            guard let scene = try? SCNScene(url: url, options: nil) else { return nil }
+            let shapes = scene.rootNode.childNodes { node, stop in
+                guard node.geometry != nil else { return false }
+                stop.pointee = true
+                return true
+            }
+            return shapes.isEmpty ? nil : scene
+        }
+
         @MainActor
         final class Coordinator {
             private var file: URL?
+            /// The room last put on screen, not the last exported: a load canceled by a newer scene drew nothing
+            /// (decision 1604).
+            private var stagedRoom: StudioModel.Room3DRoomKey?
             var loading: Task<Void, Never>?
 
             func show(
                 _ scene: StudioModel.Room3DScene, in view: SCNView, loading started: @MainActor (URL) -> Void,
-                drawn: @escaping @MainActor (URL) -> Void
+                drawn: @escaping @MainActor (URL) -> Void, failed: @escaping @MainActor (URL) -> Void
             ) {
                 guard scene.file != file else { return }
                 file = scene.file
                 started(scene.file)
                 loading?.cancel()
                 let url = scene.file
-                loading = Task { [weak view] in
-                    let loaded = await Task.detached { LoadedScene(scene: try? SCNScene(url: url, options: nil)) }.value
-                    guard !Task.isCancelled, let view, let room = loaded.scene else { return }
-                    RoomSceneCanvas.stage(room, in: view, keepingCamera: scene.keepsCamera)
+                loading = Task { [weak self, weak view] in
+                    let loaded = await Task.detached { LoadedScene(scene: RoomSceneCanvas.room(at: url)) }.value
+                    guard !Task.isCancelled, let self, let view else { return }
+                    guard let room = loaded.scene else {
+                        failed(url)
+                        return
+                    }
+                    RoomSceneCanvas.stage(room, in: view, keepingCamera: self.stagedRoom == scene.room)
+                    self.stagedRoom = scene.room
                     drawn(url)
                 }
             }

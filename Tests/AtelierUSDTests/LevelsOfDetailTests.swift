@@ -1,6 +1,7 @@
 import AtelierCore
 import Foundation
 import Testing
+import USDKit
 
 @testable import AtelierUSD
 
@@ -49,6 +50,34 @@ struct LevelsOfDetailTests {
     }
 
     /// A model whose points are all in one place has no size and is refused (decision 516).
+    /// A model kept whole because its material reads two sets of coordinates stays over the usual count, and a note
+    /// says so (decision 1608); one that is simplified has none.
+    @Test func aModelKeptWholeOverTheUsualCountSaysSo() throws {
+        let folder = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let glb = folder.appending(path: "dense.glb")
+        // 12 × 75² = 67,500.
+        try SyntheticGLB.write(
+            [SyntheticPieceModel.chair[0]], subdivisions: 75,
+            texture: SyntheticGLB.png(red: 120, green: 80, blue: 60), to: glb)
+        let plain = try LevelsOfDetail.prepare(candidates: [glb], workFolder: folder.appending(path: "plain"))
+        #expect(plain.workingTriangles <= LevelsOfDetail.workingTriangles)
+        #expect(!plain.notes.contains { $0.contains("could not be simplified") })
+
+        let root = try ModelConverter.extract(glb, into: folder.appending(path: "extracted"))
+        let stage = try USDStage.open(root)
+        let mesh = try #require(stage.allDescendants.first { $0.isSchema(USDToken("Mesh")) })
+        try readSecondCoordinates(of: mesh, in: stage)
+        try stage.save()
+        let model = folder.appending(path: "two-sets.usdz")
+        try ModelConverter.package(root: root, to: model)
+        let kept = try LevelsOfDetail.prepare(candidates: [model], workFolder: folder.appending(path: "kept"))
+        #expect(kept.workingTriangles == 67_500)
+        #expect(kept.full == nil)
+        let note = try #require(kept.notes.first { $0.contains("could not be simplified") })
+        #expect(note.contains("67,500 triangles, over the usual 60,000"))
+    }
+
     @Test func modelWithAllPointsInOnePlaceIsRefused() throws {
         let flat = try TestModels.box(width: 0, depth: 0, height: 0)
         defer { try? FileManager.default.removeItem(at: flat.deletingLastPathComponent()) }

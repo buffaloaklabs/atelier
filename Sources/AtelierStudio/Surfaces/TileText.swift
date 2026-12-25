@@ -56,6 +56,23 @@ public enum TileText {
             + "check the box on the swatch."
     }
 
+    /// The page names a match its swatch does not show: the swatch's is proposed (decision 1683).
+    public static func matchDisagrees(page: SurfaceTile.Match, swatch: SurfaceTile.Match) -> String {
+        "The page says \(match(page)), but its swatch shows \(match(swatch)). Drawing Room followed the swatch; "
+            + "choose the page's match in Adjust… if the swatch is wrong."
+    }
+
+    /// Rows that step left, which no offset draws, are stored as one straight repeat (decision 1680).
+    public static func stepsLeft(rows: Int) -> String {
+        "The swatch's rows step to the left, so \(rows) of them are kept together as one straight repeat."
+    }
+
+    /// A wallpaper's strips dropped by a third or a quarter are stored as one straight repeat (decision 1680).
+    public static func stripsDrop(strips: Int) -> String {
+        "Each strip in the swatch hangs part of a repeat from the last, so \(strips) strips are kept together as one "
+            + "straight repeat."
+    }
+
     /// "Herringbone is drawn as its swatch repeated straight, not as laid."
     public static func notDrawnAsLaid(_ layout: String) -> String {
         "\(layout.prefix(1).uppercased())\(layout.dropFirst()) is drawn as its swatch repeated straight, not as laid."

@@ -147,9 +147,10 @@
         }
 
         /// The answer and usage from `agy --output-format stream-json` output: the `result` event's structured output
-        /// when there is one, else its response. When `schemaRequested`, a response that is not a JSON object is the
-        /// model's unparseable answer. A result whose status is not `SUCCESS`, or that names a `finished_reason` (a
-        /// turn cut short), fails the call, classified by its error and by the `AGY_ERROR` line on `stderr`.
+        /// when it is an object or an array, else its response. When `schemaRequested`, a response that is not a JSON
+        /// object is the model's unparseable answer. A result whose status is not `SUCCESS`, or that names a
+        /// `finished_reason` (a turn cut short), fails the call, classified by its error and by the `AGY_ERROR` line on
+        /// `stderr`.
         public static func parse(output: Data, stderr: String = "", schemaRequested: Bool = false) throws -> CLIResult {
             guard
                 let result = jsonEvents(in: output).last(where: { $0["event"] as? String == "result" })?["result"]
@@ -164,7 +165,9 @@
             }
             let response = result["response"] as? String ?? ""
             let text: String
-            if let structured = result["structured_output"], !(structured is NSNull) {
+            // `JSONSerialization` raises an exception Swift cannot catch for a `null`, a string or a number (decision
+            // 1673).
+            if let structured = result["structured_output"], JSONSerialization.isValidJSONObject(structured) {
                 text = String(decoding: try JSONSerialization.data(withJSONObject: structured), as: UTF8.self)
             } else if schemaRequested {
                 let trimmed = withoutCodeFence(response)

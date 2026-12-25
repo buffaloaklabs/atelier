@@ -51,9 +51,18 @@ public actor ModelCache {
         entries = Self.load(folder)
     }
 
+    /// `digest`'s entry while its file is there. The system may empty the folder, which is in Caches, while the app
+    /// runs, so an entry whose file is gone is dropped (decision 1636).
+    private func held(_ digest: String) -> Entry? {
+        guard let entry = entries[digest] else { return nil }
+        if FileManager.default.fileExists(atPath: folder.appending(path: entry.fileName).path) { return entry }
+        entries[digest] = nil
+        return nil
+    }
+
     /// The model's file, or nil; a hit marks it used.
     public func url(for digest: String) -> URL? {
-        guard let entry = entries[digest] else { return nil }
+        guard let entry = held(digest) else { return nil }
         entries[digest]?.lastUsed = clock()
         try? save()
         return folder.appending(path: entry.fileName)
@@ -62,7 +71,7 @@ public actor ModelCache {
     /// The digests not in the cache, in order, each once.
     public func missing(_ digests: [String]) -> [String] {
         var seen: Set<String> = []
-        return digests.filter { entries[$0] == nil && seen.insert($0).inserted }
+        return digests.filter { held($0) == nil && seen.insert($0).inserted }
     }
 
     /// Moves `file` in as `<digest>.<fileExtension>`, after checking its bytes hash to it, making room by dropping the
@@ -89,6 +98,8 @@ public actor ModelCache {
         let stored = Entry(
             digest: digest, bytes: bytes, lastUsed: clock(),
             fileExtension: fileExtension == "usdz" ? nil : fileExtension)
+        // Files gone meanwhile take no room.
+        for key in Array(entries.keys) { _ = held(key) }
         if let existing = entries[digest], existing.fileName == stored.fileName {
             try? FileManager.default.removeItem(at: file)
             entries[digest]?.lastUsed = clock()

@@ -4,8 +4,8 @@
     import SwiftUI
 
     /// Add a Closet… and Change… (decision 1440): a name, the door a new closet stands behind, the closet's four lengths
-    /// and its ceiling, drawn dashed over the plan as they are typed. The logic and every word are `ClosetForm`'s and
-    /// `ClosetText`'s.
+    /// and its ceiling, drawn dashed over the plan, and on a small plan of the sheet's own, as they are typed. The logic
+    /// and every word are `ClosetForm`'s and `ClosetText`'s.
     struct ClosetSheet: View {
         let model: StudioModel
         let state: StudioModel.ClosetSheetState
@@ -50,6 +50,22 @@
 
         var body: some View {
             let problem = form.problem(in: room)
+            HStack(alignment: .top, spacing: 20) {
+                // The sheet stands over the middle of the plan, where most rooms' closets are (decision 1548).
+                ClosetSheetPlan(room: room, closet: state.preview, door: state.previewDoor)
+                    .frame(width: 280)
+                fields(problem: problem)
+                    .frame(width: 360)
+            }
+            .padding(20)
+            .onChange(of: form, initial: true) {
+                model.closetSheet?.refusal = nil
+                model.previewCloset(form)
+            }
+            .onChange(of: state.room) { model.previewCloset(form) }
+        }
+
+        private func fields(problem: String?) -> some View {
             VStack(alignment: .leading, spacing: 12) {
                 Text(ClosetText.sheetTitle(changing: state.closetID.flatMap { room.closet($0) }))
                     .font(.headline)
@@ -87,13 +103,6 @@
                 }
                 .disabled(model.isAnswering)
             }
-            .padding(20)
-            .frame(width: 400)
-            .onChange(of: form, initial: true) {
-                model.closetSheet?.refusal = nil
-                model.previewCloset(form)
-            }
-            .onChange(of: state.room) { model.previewCloset(form) }
         }
 
         private func save() {
@@ -184,8 +193,55 @@
         }
     }
 
-    /// What the closet sheet's fields describe, over the plan and never by the renderer (decision 1440): the closet's
-    /// outline dashed in the accent, and a new door as a solid bar on its wall.
+    /// The closet sheet's own small plan: the room as it is, fitted with the closet the fields describe, which is drawn
+    /// as it is over the plan (decision 1548).
+    struct ClosetSheetPlan: View {
+        let room: Room
+        let closet: Closet?
+        let door: NewClosetDoor?
+        @State private var scene: PlanScene?
+
+        /// The room alone, without text or annotations.
+        static func scene(of room: Room) -> PlanScene {
+            PlanSceneBuilder.build(room: room, layout: nil, report: nil, options: StudioModel.annotationPlanOptions)
+        }
+
+        /// The part of `scene` shown: the room and its closets with `closet`, and a margin for the walls.
+        static func region(of scene: PlanScene, room: Room, closet: Closet?) -> PlanScene.Rect? {
+            guard let frame = scene.frame else { return nil }
+            let corners = room.outline + (room.closets ?? []).flatMap(\.outline) + (closet?.outline ?? [])
+            let points = corners.filter(\.isFinite).map(frame.scenePoint)
+            guard let first = points.first else { return nil }
+            let bounds = points.dropFirst().reduce(
+                PlanScene.Rect(minX: first.x, minY: first.y, maxX: first.x, maxY: first.y)
+            ) {
+                $0.union(PlanScene.Rect(minX: $1.x, minY: $1.y, maxX: $1.x, maxY: $1.y))
+            }
+            return bounds.expanded(by: PlanScene.wallThickness * 2)
+        }
+
+        var body: some View {
+            GeometryReader { geometry in
+                if let scene {
+                    let region = ClosetSheetPlan.region(of: scene, room: room, closet: closet)
+                    ZStack {
+                        PlanCanvas(scene: scene, detail: .thumbnail, region: region)
+                        ClosetPreview(
+                            closet: closet, door: door, room: room,
+                            mapping: PlanMapping(scene: scene, size: geometry.size, region: region))
+                    }
+                }
+            }
+            .frame(minHeight: 280)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Plan of the room with the closet")
+            .onChange(of: room, initial: true) { scene = ClosetSheetPlan.scene(of: room) }
+        }
+    }
+
+    /// What the closet sheet's fields describe, over the plan and in the sheet, and never by the renderer (decision
+    /// 1440): the closet's outline dashed in the accent, and a new door as a solid bar on its wall.
     struct ClosetPreview: View {
         let closet: Closet?
         let door: NewClosetDoor?

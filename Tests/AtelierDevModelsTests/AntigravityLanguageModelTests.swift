@@ -219,6 +219,23 @@
                 try AntigravityLanguageModel.parse(output: fenced, schemaRequested: true).text == #"{"color":"red"}"#)
         }
 
+        /// A `structured_output` that is no object or array leaves the response to answer, and must not end the process
+        /// (decision 1673).
+        @Test(arguments: ["null", #""text""#, "3", "true"])
+        func aStructuredOutputThatIsNoObjectIsPassedOver(value: String) throws {
+            let answered = output(
+                #""status":"SUCCESS","response":"{\"color\":\"red\"}","structured_output":"# + value)
+            #expect(
+                try AntigravityLanguageModel.parse(output: answered, schemaRequested: true).text == #"{"color":"red"}"#)
+            let prose = output(#""status":"SUCCESS","response":"Red.","structured_output":"# + value)
+            #expect {
+                try AntigravityLanguageModel.parse(output: prose, schemaRequested: true)
+            } throws: { error in
+                guard case CLIModelError.unparseable("Red.") = error else { return false }
+                return true
+            }
+        }
+
         @Test func proseWhenASchemaWasRequestedIsTheModelsAnswer() throws {
             let prose = output(#""status":"SUCCESS","response":"Blue is a primary color.""#)
             #expect(try AntigravityLanguageModel.parse(output: prose).text == "Blue is a primary color.")

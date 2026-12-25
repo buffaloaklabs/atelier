@@ -359,7 +359,10 @@
             defer { isWorking = false }
             switch await model.originalPixels(of: tile) {
             case .success(let original):
-                form = TileForm(tile, surface: surface)
+                let surface = self.surface
+                form = await Task.detached(priority: .userInitiated) {
+                    TileForm.reopened(tile, pixels: original, surface: surface)
+                }.value
                 pixels = original
                 shown = await Self.drawn(original)
             case .failure(let missing):

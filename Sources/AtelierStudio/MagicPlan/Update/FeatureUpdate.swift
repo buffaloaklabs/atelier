@@ -17,6 +17,8 @@ struct FeatureUpdate {
     var proposals: [FeatureProposal]
     var accepted = Set<String>()
     var outcomes: [RoomUpdatePlan.FeatureOutcome] = []
+    /// What each removal's box shows with no choice made of it, by the feature's ID.
+    var removalDefaults: [String: Bool] = [:]
     /// A proposal's ID to the ID of the old feature it is.
     var matches: [String: String] = [:]
     var finishesTaken: [String: String] = [:]
@@ -195,21 +197,21 @@ struct FeatureUpdate {
                 outcomes.append(.keptThoughGone(featureID: feature.id, namedBy: variants))
             } else if !unread.isEmpty {
                 outcomes.append(.keptUnread(featureID: feature.id, unread: unread))
-            } else if let isRemoved = choices.removals[feature.id] {
-                if isRemoved {
-                    outcomes.append(.removed(featureID: feature.id))
-                    removed.insert(feature.id)
-                } else {
+            } else {
+                let isRedrawn = choices.gone == .removeUnlessRedrawn && mayBeRedrawn(feature, knownUIDs: uids)
+                // With `.leave` there is no box to have a default.
+                if choices.gone != .leave { removalDefaults[feature.id] = !isRedrawn }
+                if choices.removals[feature.id] == false {
                     outcomes.append(.keptThoughGone(featureID: feature.id, namedBy: []))
                     features[index].sourceUID = nil
+                } else if choices.removals[feature.id] == nil, choices.gone == .leave {
+                    outcomes.append(.leftThoughGone(featureID: feature.id))
+                } else if choices.removals[feature.id] == nil, isRedrawn {
+                    outcomes.append(.perhapsRedrawn(featureID: feature.id))
+                } else {
+                    outcomes.append(.removed(featureID: feature.id))
+                    removed.insert(feature.id)
                 }
-            } else if choices.gone == .leave {
-                outcomes.append(.leftThoughGone(featureID: feature.id))
-            } else if choices.gone == .removeUnlessRedrawn, mayBeRedrawn(feature, knownUIDs: uids) {
-                outcomes.append(.perhapsRedrawn(featureID: feature.id))
-            } else {
-                outcomes.append(.removed(featureID: feature.id))
-                removed.insert(feature.id)
             }
         }
         features.removeAll { removed.contains($0.id) }

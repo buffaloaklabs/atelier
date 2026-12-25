@@ -162,12 +162,38 @@ struct PhoneViewTests {
             house: URL(filePath: "/made-up"), slug: "living-rect", name: "Living", variant: "good", variants: ["good"],
             activeVariant: "good", room: try catalog.room("living-rect"),
             layout: try catalog.layout(room: "living-rect", variant: "good"), pieces: [])
-        let plan = DrawnPlan(open, in: CGSize(width: 390, height: 640))
+        let plan = try #require(DrawnPlan(open, in: CGSize(width: 390, height: 640)))
         let region = try #require(plan.region)
         #expect(plan.scene.textScale > 1)
         #expect(region.maxX - region.minX > 100)
         // A view not laid out yet builds a plan at the plain size rather than failing.
-        #expect(DrawnPlan(open, in: .zero).scene.textScale == 1)
+        #expect(DrawnPlan(open, in: .zero)?.scene.textScale == 1)
+    }
+
+    /// A plan for a size the view has left stops before its next build (decision 1633).
+    @Test func aPlanNoLongerWantedStops() throws {
+        let catalog = try FixtureCatalog()
+        let open = OpenRoom(
+            house: URL(filePath: "/made-up"), slug: "living-rect", name: "Living", variant: "good", variants: ["good"],
+            activeVariant: "good", room: try catalog.room("living-rect"),
+            layout: try catalog.layout(room: "living-rect", variant: "good"), pieces: [])
+        let size = CGSize(width: 390, height: 640)
+        for allowed in 0...1 {
+            var asked = 0
+            let plan = DrawnPlan(open, in: size) {
+                asked += 1
+                return asked > allowed
+            }
+            #expect(plan == nil)
+            #expect(asked == allowed + 1)
+        }
+    }
+
+    /// A trackpad's pinch reports no touches, and one finger left of a pinch is not a pinch (decision 1632).
+    @Test func aTrackpadsPinchCounts() {
+        #expect(TouchRules.countsAsPinch(touches: 0))
+        #expect(TouchRules.countsAsPinch(touches: 2))
+        #expect(!TouchRules.countsAsPinch(touches: 1))
     }
 }
 

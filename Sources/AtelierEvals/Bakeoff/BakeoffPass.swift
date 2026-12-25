@@ -296,7 +296,9 @@ public struct BakeoffPass: Sendable {
         let remaining = try products().filter { !judged.contains($0.itemID) && !answerRefused.contains($0.itemID) }
             .count
         if status == .finished && remaining > 0 { status = .incomplete }
-        if status == .finished { info.finishedAt = now() }
+        // A run already finished keeps its date when this invocation made no call: `repeat` waits from the judgments,
+        // not from the last time the command was run (decision 1674).
+        if status == .finished, info.finishedAt == nil || !startedCalls.isEmpty { info.finishedAt = now() }
         try await log.write(info)
         let final = state.withLock { $0 }
         return BakeoffPassSummary(

@@ -188,4 +188,47 @@ struct RoomCorrespondenceTests {
         #expect(old.walls.allSatisfy { match.isOneToOne($0.id) })
         #expect(match.matchedOpenings == [window.id])
     }
+
+    /// The two faces of a thin partition are as near each other as a wall and itself moved (decision 1575).
+    @Test func eachFaceOfAThinPartitionPairsWithItselfAlone() throws {
+        let room = try PartitionSample.room()
+        let faces = try PartitionSample.faces(of: room)
+        #expect(faces.west != faces.east)
+        let match = RoomCorrespondence.make(old: room, new: room)
+        #expect(room.walls.allSatisfy { match.isOneToOne($0.id) }, "\(match.wallSources)")
+        // A plan that starts its outline at any other corner gives each face its own ID all the same.
+        for start in 1..<room.outline.count {
+            let turned = try PartitionSample.room(startingAt: start)
+            let aligned = RoomCorrespondence.make(old: room, new: turned).aligned
+            #expect(try PartitionSample.faces(of: aligned) == faces, "starting at corner \(start)")
+        }
+    }
+}
+
+/// A made-up room, 5 m by 4 m, with a partition 0.11 m thick and 1.2 m long standing out from its north wall.
+enum PartitionSample {
+    static func room(startingAt start: Int = 0) throws -> Room {
+        let corners = [
+            Vec2(x: 0, z: 0), Vec2(x: 0, z: 4), Vec2(x: 5, z: 4), Vec2(x: 5, z: 0), Vec2(x: 2.11, z: 0),
+            Vec2(x: 2.11, z: 1.2), Vec2(x: 2, z: 1.2), Vec2(x: 2, z: 0),
+        ]
+        let outline = Array(corners[start...] + corners[..<start])
+        let walls = outline.indices.map { index in
+            Wall(
+                id: "wall-\(index + 1)", start: outline[index], end: outline[(index + 1) % outline.count], height: 2.5)
+        }
+        return try Room(
+            id: "made-up-den", name: "Made-up Den", roomType: .other, outline: outline, ceilingHeight: 2.5,
+            walls: walls, openings: [], fixedFeatures: [],
+            provenance: CaptureProvenance(source: .handAuthored, capturedAt: Date(timeIntervalSince1970: 1_790_000_000))
+        ).validated()
+    }
+
+    /// The IDs of the partition's two long faces in `room`.
+    static func faces(of room: Room) throws -> (west: String, east: String) {
+        func face(_ x: Double) throws -> String {
+            try #require(room.walls.first { abs($0.start.x - x) < 1e-6 && abs($0.end.x - x) < 1e-6 }).id
+        }
+        return (try face(2), try face(2.11))
+    }
 }

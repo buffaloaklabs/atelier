@@ -58,7 +58,7 @@ No manifest can raise these ceilings. A fetch follows at most 5 redirects, each 
 "settings": [{ "key": "feedToken", "label": "Feed token", "secret": true, "required": true }]
 ```
 
-`key` is a letter then up to 31 letters or digits, unique in the plugin. A value fills a `{key}` slot in the feed's URL or headers, nowhere else. A secret is kept in the macOS Keychain as `plugin.<id>.<key>` and is never shown, logged, written to a file or stored in a URL; a secret is at least 6 characters. Set one with `atelier plugins set <id> <key>` (it reads one line from standard input). A non-secret value is `atelier plugins set <id> <key> --value <text>`. A required setting with no value stops a run and names the key.
+`key` is a letter then up to 31 letters or digits, unique in the plugin. A value fills a `{key}` slot in the feed's URL, its headers or a POST's body, and nowhere else; a program's settings are described under Tier 2. A secret is kept in the macOS Keychain as `plugin.<id>.<key>` and is never shown, logged, written to a file or stored in a URL; a secret is at least 6 characters. Set one with `atelier plugins set <id> <key>` (it reads one line from standard input). A non-secret value is `atelier plugins set <id> <key> --value <text>`. A required setting with no value stops a run and names the key.
 
 ### `feed`
 
