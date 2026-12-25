@@ -67,7 +67,8 @@ lost, being confirmed or waiting for its two corners, and after 10 seconds of lo
      Code to try again."; New Code shows a fresh code that works. The right code makes the headset say "Paired with
      <Mac>".
    - On a failure: send both devices' words. If the code was refused when the Local Network question had just come
-     up, say whether the headset said to choose Pair with a Mac again, and whether that worked.
+     up, say whether the headset said to choose Pair with a Mac again, and whether that worked. The line about being
+     unable to listen goes as soon as a code is shown (decision 1625).
 
 5. **Send a room.** On the Mac, open the room and send it Anchored in the room.
    - Pass: the Mac's toolbar says "In the room on <headset>" with Stop. The headset's window says "Received <layout>.",
@@ -123,6 +124,11 @@ lost, being confirmed or waiting for its two corners, and after 10 seconds of lo
     - Pass: the pieces hide, the panel says "The Vision Pro has lost track of the room. The pieces come back when it
       finds it again.", and they come back in place when you uncover the cameras.
     - On a failure: send the words shown and whether the pieces came back where they were.
+
+    Then choose Hide Room, walk a few meters or into the next room, and choose Show in Room (decision 1626).
+    - Pass: nothing is drawn until the headset finds the room, with the same words, and the pieces then stand where they
+      were.
+    - Send back in any case: how long it took. On a failure, say where the pieces stood first.
 
 13. **Stop.** On the Mac, choose Stop in the toolbar.
     - Pass: the Mac's toolbar item goes away, and the headset keeps showing the room. Its status says "Waiting for your

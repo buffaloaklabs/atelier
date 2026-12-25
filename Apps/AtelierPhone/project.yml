@@ -37,6 +37,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSHumanReadableCopyright: "Copyright © 2026 Buffaloak LLC. Licensed under the GNU AGPL v3."
         UILaunchScreen: {}
+        # A trackpad's pinch and scroll come as their own events, not as made-up touches (decision 1632).
+        UIApplicationSupportsIndirectInputEvents: true
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
           UISceneConfigurations: {}

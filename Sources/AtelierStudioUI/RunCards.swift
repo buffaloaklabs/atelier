@@ -77,6 +77,7 @@
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .help("Take the card off the strip")
+                .accessibilityLabel("Dismiss \(card.title)")
             }
         }
 

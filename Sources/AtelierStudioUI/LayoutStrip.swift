@@ -171,7 +171,7 @@
                 ZStack(alignment: .topTrailing) {
                     Group {
                         if let thumbnail {
-                            PlanCanvas(scene: thumbnail, detail: .thumbnail)
+                            PlanCanvas(scene: thumbnail, detail: .thumbnail).accessibilityHidden(true)
                         } else {
                             colors.card
                         }

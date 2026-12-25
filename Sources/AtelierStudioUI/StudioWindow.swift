@@ -103,6 +103,7 @@
             .background { KeyWindowObserver(model: model) }
             // A sheet over an import shrinks into its row as it goes down (decision 701).
             .background { ImportShrinkInstaller(model: model) }
+            .announcesNews(of: model)
             .navigationTitle(model.windowTitle)
             .navigationSubtitle(model.windowSubtitle ?? "")
             .sheet(isPresented: repairPresented) {

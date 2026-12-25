@@ -214,6 +214,9 @@ public enum RoomUpdateText {
             case .resized(let id, let from, let to):
                 "\(id) \(Length.feetAndInches(from)) → \(Length.feetAndInches(to)) wide"
             case .added(let id, _, let needsSwing): "\(id) added" + (needsSwing ? " (needs its swing)" : "")
+            case .cut(let id, let from, let to):
+                "\(id) is \(Length.feetAndInches(to)) tall: MagicPlan's \(Length.feetAndInches(from)) is cut to fit under "
+                    + "the ceiling"
             case .removed(let id, _, let why): "\(id) removed" + (why.map { " (\($0))" } ?? "")
             case .kindChanged(let id, let from, let to):
                 "\(id) is now a \(RoomUpdatePlan.noun(to)), not a \(RoomUpdatePlan.noun(from))"
@@ -246,7 +249,7 @@ public enum RoomUpdateText {
     }
 
     /// Whether the sheet's section on fixed objects has a box: a proposal's, or a removal's, which a plan that proposes
-    /// nothing any more may still have.
+    /// nothing any more may still have (decision 1576).
     public static func hasFeatureChoices(_ plan: RoomUpdatePlan) -> Bool {
         !plan.proposals.isEmpty || !removals(plan).isEmpty
     }

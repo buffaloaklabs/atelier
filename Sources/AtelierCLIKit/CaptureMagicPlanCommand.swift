@@ -296,7 +296,7 @@ extension CaptureCommand {
                     gone: acceptFeatures ? .remove : .leave, bringsClosets: acceptClosets,
                     bringsClosetsLeftOut: acceptClosets)
                 let review: RoomUpdateReview
-                do {
+                do throws(RoomUpdateError) {
                     // Fixed objects only with --accept-features, then the recommended ones (decision 1056); every
                     // conflicting value and closet shape is the owner's unless --take-magicplan (decisions 1052 and
                     // 1464). One the owner removed, or may have, or that would stand in one they added is left out, and
@@ -325,7 +325,7 @@ extension CaptureCommand {
                     }
                     review = try RoomUpdater.review(
                         record: record, match: match, house: target, choices: choices, planXML: planXML)
-                } catch let error as RoomUpdateError {
+                } catch {
                     print("", to: &standardError)
                     print("\(match.slug): \(error.description)", to: &standardError)
                     failed = true
@@ -345,7 +345,7 @@ extension CaptureCommand {
                     continue
                 }
                 guard !dryRun else { continue }
-                do {
+                do throws(RoomUpdateError) {
                     let outcome = try RoomUpdater.apply(review, house: target)
                     var line = "  Updated \(outcome.slug); the earlier room is kept as \(outcome.beforeFile)"
                     if !outcome.addedVariants.isEmpty {
@@ -354,7 +354,7 @@ extension CaptureCommand {
                     if outcome.piecesAdded > 0 { line += "; \(outcome.piecesAdded) piece(s) added to the catalog" }
                     print(line + ".")
                     for warning in outcome.warnings { print("  Warning: \(warning)", to: &standardError) }
-                } catch let error as RoomUpdateError {
+                } catch {
                     Self.errorOutput("  Not updated: \(error.description)")
                     failed = true
                 }

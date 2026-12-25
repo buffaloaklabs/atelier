@@ -1,3 +1,4 @@
+import AtelierPhoneKit
 import SwiftUI
 import UIKit
 
@@ -66,8 +67,10 @@ struct TouchSurface: UIViewRepresentable {
         }
 
         @objc func pinched(_ recognizer: UIPinchGestureRecognizer) {
-            // Lifting one finger moves the center to the other, which is not a movement.
-            guard recognizer.numberOfTouches >= 2 else { return }
+            // As it ends, a pinch has no fingers left either, and nothing more to say.
+            guard recognizer.state == .began || recognizer.state == .changed,
+                TouchRules.countsAsPinch(touches: recognizer.numberOfTouches)
+            else { return }
             onTouch(.pinch(scale: recognizer.scale, center: recognizer.location(in: recognizer.view)))
             recognizer.scale = 1
         }

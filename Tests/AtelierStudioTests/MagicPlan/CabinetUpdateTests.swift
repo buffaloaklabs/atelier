@@ -418,6 +418,9 @@ struct CabinetUpdateTests {
         let removed = plan(setup)
         #expect(removed.features == [.removed(featureID: "baseCabinet-1")])
         #expect(removed.room.fixedFeatures.isEmpty)
+        // With nothing proposed, the sheet still has the box to keep it (decision 1576).
+        #expect(removed.proposals.isEmpty && RoomUpdateText.hasFeatureChoices(removed))
+        #expect(!RoomUpdateText.hasFeatureChoices(plan(setup, gone: .leave)))
         let kept = plan(setup, removals: ["baseCabinet-1": false])
         #expect(kept.features == [.keptThoughGone(featureID: "baseCabinet-1", namedBy: [])])
         #expect(plan(setup, gone: .leave).features == [.leftThoughGone(featureID: "baseCabinet-1")])

@@ -46,7 +46,8 @@ public struct ScenePaint: Sendable, Equatable {
     /// The paint depth the headset's − and + reach.
     public static let paintDepthRange = 0.02...0.15
     public static let paintDepthStep = 0.01
-    /// How far above the floor a drawn rug's top lies, so a real rug or a threshold under it is covered.
+    /// How far above the floor a drawn rug's top lies, so a real rug or a threshold under it is covered; one over
+    /// another lies a little higher (`ScenePlacement`, decision 1601).
     public static let rugLift = 0.03
     /// How much wider and taller than an opening its gap in the paint is, so a casing stays visible.
     public static let openingMargin = 0.08

@@ -41,6 +41,24 @@ struct EvalCommandTests {
         return EvalRunStore(root: evals.appendingPathComponent(directory))
     }
 
+    /// Each repeated name would call every case again for an outcome that replaces the first (decision 1670).
+    @Test(arguments: ["scripted:one,scripted:one", "scripted:one, scripted:two , scripted:one"])
+    func aModelNamedTwiceIsRefusedBeforeAnyCall(models: String) async throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let model = ScriptedLanguageModel { _ in .failure(CocoaError(.fileReadUnknown)) }
+        await #expect {
+            _ = try await run(["--models", models], data: data, model: model, console: CapturedConsole().console)
+        } throws: { error in
+            EvalCommand.Run.exitCode(for: error) == .validationFailure
+                && EvalCommand.Run.message(for: error).contains("--models names a model more than once.")
+        }
+        #expect(model.requests.isEmpty)
+        // Neither a run directory nor a ledger was made.
+        #expect(!FileManager.default.fileExists(atPath: data.appendingPathComponent("evals").path))
+        #expect(throws: Never.self) { try EvalCommand.Run.parse(["--models", "scripted:one,scripted:two"]) }
+    }
+
     @Test func resumeKeepsTheRunsSettings() async throws {
         let plain = RunInfo(name: "plain", startedAt: Date(), models: ["m"], cases: [], attachPlanImage: false)
         let neither = try EvalCommand.Run.parse(["--models", "m"])

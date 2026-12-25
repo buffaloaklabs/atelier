@@ -93,7 +93,14 @@
             VStack(alignment: .leading, spacing: 6) {
                 if model.canReadSurfacePage || !model.sentSurfacePages.isEmpty { pageField }
                 if !reads.isReading, let read = reads.read {
-                    if read.candidates.isEmpty { dropWell } else { candidates(read) }
+                    if read.candidates.isEmpty {
+                        dropWell
+                        Button(TileText.chooseSwatch, action: chooseSwatchFile)
+                            .controlSize(.small)
+                            .disabled(isWorking)
+                    } else {
+                        candidates(read)
+                    }
                 }
                 if let problem {
                     Text(problem)
@@ -315,6 +322,15 @@
                 .accessibilityLabel(TileText.noSwatch)
         }
 
+        /// The swatch from a panel, as a drop gives it (decision 1707).
+        private func chooseSwatchFile() {
+            let panel = NSOpenPanel()
+            panel.allowedContentTypes = [.image]
+            panel.allowsMultipleSelection = false
+            guard !isWorking, panel.runModal() == .OK, let url = panel.url else { return }
+            Task { await propose(.file(url)) }
+        }
+
         // MARK: Proposing and storing
 
         /// Proposes a tile from one of the newest read's candidates; one from an earlier read is never proposed.
@@ -359,7 +375,10 @@
             defer { isWorking = false }
             switch await model.originalPixels(of: tile) {
             case .success(let original):
-                form = TileForm(tile, surface: surface)
+                let surface = self.surface
+                form = await Task.detached(priority: .userInitiated) {
+                    TileForm.reopened(tile, pixels: original, surface: surface)
+                }.value
                 pixels = original
                 shown = await Self.drawn(original)
             case .failure(let missing):

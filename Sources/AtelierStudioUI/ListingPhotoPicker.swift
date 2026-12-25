@@ -77,10 +77,8 @@
                     }
                     .buttonStyle(.plain)
                     .help(help(index))
-                    .accessibilityLabel(
-                        "\(offer.isOwnPhoto(index) ? "Your photo" : "Photo") \(index + 1)"
-                            + (index == selected ? ", chosen" : "")
-                    )
+                    .accessibilityLabel(offer.spokenLabel(at: index))
+                    .accessibilityAddTraits(index == selected ? .isSelected : [])
                     .id(index)
                 }
             }

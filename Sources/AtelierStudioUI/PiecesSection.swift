@@ -38,6 +38,7 @@
                     .fixedSize()
                     .foregroundStyle(colors.accent)
                     .help("New Piece (⇧⌘N), Import Capture… or Add from Product Page (⌥⌘N)")
+                    .accessibilityLabel("Add a Piece")
                 }
                 .padding(.horizontal, 8)
                 .padding(.top, 14)
@@ -128,7 +129,8 @@
         }
     }
 
-    /// A piece's 7 pt status dot: owned filled in the text color, chosen in the accent, considering a hollow ring.
+    /// A piece's 7 pt status mark, its shape and its color both telling it: owned a filled square in the text color,
+    /// chosen a filled circle in the accent, considering a hollow ring (decision 1711).
     private struct GroupDot: View {
         let status: Piece.Status
         @Environment(\.studioColors) private var colors
@@ -136,12 +138,13 @@
         var body: some View {
             Group {
                 switch status {
-                case .owned: Circle().fill(colors.text)
+                case .owned: Rectangle().fill(colors.text)
                 case .chosen: Circle().fill(colors.accent)
                 case .considering: Circle().strokeBorder(colors.secondaryText, lineWidth: 1.5)
                 }
             }
             .frame(width: 7, height: 7)
+            .help(PieceText.status(status))
             .accessibilityLabel(PieceText.status(status))
         }
     }
@@ -190,6 +193,24 @@
             .background(RoundedRectangle(cornerRadius: 5).fill(isTargeted ? colors.accent.opacity(0.2) : .clear))
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { model.openPiece(piece.id) }
+            // Without a mouse (decision 1703).
+            .focusable()
+            .onKeyPress(.return) {
+                model.openPiece(piece.id)
+                return .handled
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spokenLabel)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { model.openPiece(piece.id) }
+            .accessibilityActions {
+                if model.canPlacePiece {
+                    Button("Add to Room") { Task { await model.addPieceToRoom(piece.id) } }
+                }
+                if model.canDeletePiece(piece.id) {
+                    Button("Delete Piece…") { model.requestPieceDeletion(piece.id) }
+                }
+            }
             .help("Double-click to edit; drag onto the plan to place it; drop a .usdz model here to attach it")
             // Dragged onto the plan, the piece goes on the item of its kind under the drop, or stands there as a new
             // item (decision 490). The model learns the piece as the drag begins, since the canvas cannot read the
@@ -222,6 +243,21 @@
             {
                 guard isOnScreen else { return }
                 await model.loadPieceThumbnail(piece)
+            }
+        }
+
+        private var spokenLabel: String {
+            let placements = PiecePlacements.summary(model.piecePlacements[piece.id] ?? [])
+            return PieceText.spoken(piece, placements: placements, modelNote: modelNote)
+        }
+
+        /// What the badge says when the piece's model is wrong; `nil` when it is not.
+        private var modelNote: String? {
+            guard piece.modelFile != nil else { return nil }
+            return switch model.modelChecks[piece.id] {
+            case .success(let check) where check.isFlagged: "Its model's size differs from the piece's"
+            case .failure(let error): error.description
+            default: nil
             }
         }
 
@@ -353,6 +389,15 @@
         /// `W × D × H` in feet and inches.
         static func size(_ size: ItemSize) -> String {
             [size.width, size.depth, size.height].map(Length.feetAndInches).joined(separator: " × ")
+        }
+
+        /// A row for VoiceOver: "Harbor sofa, sofa, chosen, 7 feet by 3 feet by 2 feet 9 inches, In living-rect".
+        static func spoken(_ piece: Piece, placements: String, modelNote: String?) -> String {
+            let parts = [
+                piece.name, InspectorText.kind(piece.kind).lowercased(), status(piece.status).lowercased(),
+                SpokenText.lengths(in: size(piece.size)), placements, modelNote,
+            ]
+            return parts.compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ")
         }
 
         static func status(_ status: Piece.Status) -> String {

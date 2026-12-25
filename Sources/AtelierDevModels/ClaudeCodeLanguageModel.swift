@@ -78,8 +78,8 @@
         }
 
         /// The answer and usage from `claude --output-format stream-json` output: the `result` event's structured
-        /// output when there is one, else its text. When `schemaRequested`, a result without structured output is an
-        /// error rather than prose passed off as the answer.
+        /// output when it is an object or an array, else its text. When `schemaRequested`, a result without structured
+        /// output is an error rather than prose passed off as the answer.
         public static func parse(output: Data, schemaRequested: Bool = false) throws -> CLIResult {
             guard let event = jsonEvents(in: output).first(where: { $0["type"] as? String == "result" }) else {
                 throw CLIModelError.truncated(String(decoding: output, as: UTF8.self))
@@ -98,7 +98,9 @@
                     kind: kind, subtype: subtype, message: status.map { "API status \($0): \(message)" } ?? message)
             }
             let text: String
-            if let structured = event["structured_output"] {
+            // `JSONSerialization` raises an exception Swift cannot catch for a `null`, a string or a number (decision
+            // 1673).
+            if let structured = event["structured_output"], JSONSerialization.isValidJSONObject(structured) {
                 text = String(decoding: try JSONSerialization.data(withJSONObject: structured), as: UTF8.self)
             } else if schemaRequested {
                 throw CLIModelError.unparseable(event["result"] as? String ?? "\(event)")

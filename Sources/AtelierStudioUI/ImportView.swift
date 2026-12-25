@@ -299,7 +299,7 @@
                         "\(warnings.count) warning\(warnings.count == 1 ? "" : "s")", isExpanded: $showsWarnings
                     ) {
                         ForEach(Array(warnings.enumerated()), id: \.offset) { _, warning in
-                            Text("\(warning.subject): \(ProblemText.inFeet(warning.message))")
+                            Text("\(warning.subject): \(ProblemText.warning(warning.message))")
                                 .font(.caption)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }

@@ -3,6 +3,7 @@
     import AtelierStudio
     import AtelierUSD
     import Foundation
+    import SceneKit
     import Synchronization
     import Testing
 
@@ -72,7 +73,6 @@
             let scene = try #require(model.room3D.scene)
             #expect(model.room3D.failure == nil)
             #expect(!model.room3D.isGenerating)
-            #expect(!scene.keepsCamera)
             #expect(FileManager.default.fileExists(atPath: scene.file.path))
             // A temporary file, never the house's exports.
             #expect(!scene.file.path.hasPrefix(house.url.path))
@@ -98,7 +98,7 @@
             let afterEdit = try #require(model.room3D.scene)
             #expect(afterEdit.file != first.file)
             // The same room, so the camera stays where the person put it.
-            #expect(afterEdit.keepsCamera)
+            #expect(afterEdit.room == first.room)
 
             await model.undo()
             await model.waitForRoom3D()
@@ -108,7 +108,7 @@
             await model.waitForVariants()
             await model.waitForRoom3D()
             #expect(model.room3DExportCount == 4)
-            #expect(model.room3D.scene?.keepsCamera == true)
+            #expect(model.room3D.scene?.room == first.room)
         }
 
         @Test func nothingIsExportedWhileThePlanShows() async throws {
@@ -261,6 +261,95 @@
             await model.waitForRoom3D()
             #expect(model.room3DExportCount == 2)
             #expect(model.room3DImageRecheck == nil)
+        }
+
+        /// The export draws the pieces the studio holds and does not read the catalog again (decision 1605).
+        @Test func anExportReadsThePiecesTheStudioHolds() async throws {
+            let (model, _) = await open()
+            let piece = try #require(model.pieces.first { $0.kind == .sofa })
+            await model.apply(.setPiece(itemID: "sofa-1", piece: PieceAssignment(piece)))
+            let catalog = house.url.appending(path: "pieces/catalog.json")
+            #expect(FileManager.default.fileExists(atPath: catalog.path))
+            try Data("not a catalog".utf8).write(to: catalog)
+            model.showRoom3D()
+            await model.waitForRoom3D()
+            let scene = try #require(model.room3D.scene)
+            #expect(scene.notes == [])
+        }
+
+        /// A made-up room `width` meters wide written as the 3D view's file, and its key.
+        private func drawnRoom(_ slug: String, width: Double) throws -> (file: URL, key: StudioModel.Room3DRoomKey) {
+            let outline = [Vec2(x: 0, z: 3), Vec2(x: width, z: 3), Vec2(x: width, z: 0), Vec2(x: 0, z: 0)]
+            var room = try fixtureCatalog.room("living-rect")
+            room.outline = outline
+            room.walls = outline.indices.map {
+                Wall(id: "wall-\($0 + 1)", start: outline[$0], end: outline[($0 + 1) % 4], height: 2.44)
+            }
+            (room.openings, room.fixedFeatures, room.mainEntryID) = ([], [], nil)
+            room = try room.validated()
+            let file = directory.appending(path: "\(slug)-\(UUID().uuidString).usdz")
+            try USDExporter.export(room: room, layout: nil, to: file)
+            return (file, StudioModel.Room3DRoomKey(slug: slug, room: room))
+        }
+
+        /// The files a view said it drew.
+        @MainActor
+        private final class DrawnFiles {
+            var files: [URL] = []
+        }
+
+        /// The camera stays only while the room drawn is the same: a second export of a newly chosen room, landing before
+        /// its first was drawn, still opens on that room (decision 1604).
+        @Test func aNewRoomNeverOpensFromTheLastRoomsCamera() async throws {
+            let view = SCNView(frame: NSRect(x: 0, y: 0, width: 200, height: 150))
+            let coordinator = RoomSceneCanvas.Coordinator()
+            let drawn = DrawnFiles()
+            func show(_ room: (file: URL, key: StudioModel.Room3DRoomKey)) {
+                coordinator.show(
+                    StudioModel.Room3DScene(file: room.file, notes: [], room: room.key), in: view,
+                    loading: { _ in }, drawn: { drawn.files.append($0) }, failed: { _ in Issue.record("not read") })
+            }
+            func place() throws -> SIMD3<Float> { try #require(view.pointOfView).simdWorldPosition }
+            show(try drawnRoom("small", width: 3))
+            await coordinator.loading?.value
+            let small = try place()
+            // Two exports of the wide room in a row: the first is canceled before it is drawn.
+            show(try drawnRoom("wide", width: 12))
+            let second = try drawnRoom("wide", width: 12)
+            show(second)
+            await coordinator.loading?.value
+            #expect(drawn.files.count == 2 && drawn.files.last == second.file)
+            let wide = try place()
+            #expect(simd_distance(small, wide) > 1)
+            // The same room again keeps the camera where the person put it.
+            view.pointOfView?.simdPosition += SIMD3(0.5, 0, 0)
+            let moved = try place()
+            show(try drawnRoom("wide", width: 12))
+            await coordinator.loading?.value
+            #expect(simd_distance(try place(), moved) < 1e-4)
+        }
+
+        /// A file SceneKit cannot read is told, and is no longer held as loading (decision 1606).
+        @Test func aSceneThatDoesNotLoadSaysSo() async throws {
+            let (model, _) = await open()
+            model.room3DWriter = { _, _, url, _ in
+                do { try Data("not a scene".utf8).write(to: url) } catch {
+                    return .failure(StudioModel.WriteFailure(words: "\(error)"))
+                }
+                return .success([])
+            }
+            model.showRoom3D()
+            await model.waitForRoom3D()
+            let scene = try #require(model.room3D.scene)
+            let view = SCNView(frame: NSRect(x: 0, y: 0, width: 200, height: 150))
+            let coordinator = RoomSceneCanvas.Coordinator()
+            coordinator.show(
+                scene, in: view, loading: { model.room3DLoadingFile = $0 }, drawn: { model.room3DDrawnFile = $0 },
+                failed: { model.room3DLoadFailed($0) })
+            await coordinator.loading?.value
+            #expect(model.room3D.failure != nil)
+            #expect(model.room3DLoadingFile == nil)
+            #expect(model.room3DDrawnFile == nil)
         }
 
         @Test func theLaunchFlagNeedsARoom() throws {

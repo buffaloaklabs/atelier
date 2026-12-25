@@ -144,7 +144,8 @@
         }
 
         /// Takes the feature `id`, gone from the plan, out of the room or keeps it, and reads the review again. What the
-        /// box shows with no choice made is no choice, so a box checked and unchecked again leaves the feature as it was.
+        /// box shows with no choice made is no choice, so a box checked and unchecked again leaves the feature as it was
+        /// (decision 1579).
         func setRoomUpdateRemoval(_ id: String, removed: Bool) {
             let shown = roomUpdate?.review?.plan.featureRemovalDefaults[id]
             choose { $0.removals[id] = removed == shown ? nil : removed }
@@ -186,8 +187,8 @@
             choose { $0.keepOldFloor = keepsOld == FloorConflict.keepsOldByDefault ? nil : keepsOld }
         }
 
-        /// Makes a choice about the floor or the closets of the review shown. Nothing while it is being read again or
-        /// the update is being written, when its controls are off.
+        /// Makes a choice about the floor, the closets or a removal of the review shown. Nothing while it is being read
+        /// again or the update is being written, when its controls are off.
         private func choose(_ change: (inout RoomUpdateChoices) -> Void) {
             guard let state = roomUpdate, state.review != nil, !state.isChecking, !isAnswering else { return }
             change(&roomUpdate!.choices)

@@ -27,7 +27,8 @@ extension LayoutProposal {
     ///
     /// Nothing the model returned is trusted. An item is dropped when it has an unknown kind or mount, a non-finite
     /// number, a width, depth or height outside its size limits (`sizeLimits`, with the lower bound lowered to the
-    /// kind's typical minimum for thin kinds), or an elevation below 0 or above the ceiling. A duplicate or empty item
+    /// kind's typical minimum for thin kinds), an elevation below 0 or above the ceiling, or a
+    /// center more than the largest item's side outside the room (decision 1682). A duplicate or empty item
     /// ID is replaced; a zone ID or focal point that names nothing is cleared; a zone with an unknown purpose or a
     /// duplicate ID is dropped; a palette that is not one valid color per role leaves the style out. Each of these
     /// records an issue and the rest of the layout is kept. Yaw is normalized into [0, 360).
@@ -260,6 +261,14 @@ private struct Conversion {
                     + "the item was dropped")
             return nil
         }
+        let position = Vec2(x: proposed.x, z: proposed.z)
+        guard isNearTheRoom(position) else {
+            issue(
+                path,
+                "is centered at \(PromptFormat.point(position)), more than "
+                    + "\(format(LayoutProposal.sizeLimits.upperBound)) m outside the room; the item was dropped")
+            return nil
+        }
         var zoneID: String?
         if !["", "none"].contains(proposed.zoneID) {
             if zoneIDs.contains(proposed.zoneID) {
@@ -273,7 +282,7 @@ private struct Conversion {
             kind: kind,
             name: proposed.name.isEmpty ? kind.rawValue : proposed.name,
             size: ItemSize(width: proposed.width, depth: proposed.depth, height: proposed.height),
-            position: Vec2(x: proposed.x, z: proposed.z),
+            position: position,
             yawDegrees: Angle.normalized(proposed.yawDegrees),
             elevation: proposed.elevation,
             mount: mount,
@@ -281,6 +290,14 @@ private struct Conversion {
             placedBy: .designer,
             zoneID: zoneID,
             rationale: proposed.rationale.isEmpty ? nil : proposed.rationale)
+    }
+
+    /// Whether a point lies within the largest item's side of the room's bounding box. The clearance field's index spans
+    /// every item, so one placed far away would exhaust memory before repair could move it (decision 1682).
+    private func isNearTheRoom(_ point: Vec2) -> Bool {
+        let reach = Vec2(x: LayoutProposal.sizeLimits.upperBound, z: LayoutProposal.sizeLimits.upperBound)
+        let bounds = BoundingBox(enclosing: room.outline)
+        return BoundingBox(min: bounds.min - reach, max: bounds.max + reach).contains(point)
     }
 
     // MARK: Style

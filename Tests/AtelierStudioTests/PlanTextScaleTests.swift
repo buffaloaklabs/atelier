@@ -33,6 +33,13 @@ struct PlanTextScaleTests {
         #expect(zip(candidates, candidates.dropFirst()).allSatisfy { $0 > $1 * (1 + PlanTextScale.nearFloor) })
     }
 
+    @Test func aLargerTextSizeStartsHigherAndEndsAtTheSameFloor() throws {
+        let plain = PlanTextScale.candidates(viewportScale: 1)
+        let large = PlanTextScale.candidates(viewportScale: 1, target: 2 * PlanTextScale.targetPoints)
+        #expect(abs(try #require(large.first) - 2 * (try #require(plain.first))) < 1e-9)
+        #expect(large.last == plain.last)
+    }
+
     @Test func aStoppedChoiceChoosesNothing() {
         var tried = 0
         let chosen = PlanTextScale.choose(

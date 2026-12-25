@@ -22,6 +22,7 @@
                     .foregroundStyle(colors.accent)
                     .disabled(!model.canImport)
                     .help("Import a MagicPlan plan.xml, its folder, or a capture file.")
+                    .accessibilityLabel("Import…")
                 }
                 .padding(.horizontal, 8)
                 .padding(.top, 14)
