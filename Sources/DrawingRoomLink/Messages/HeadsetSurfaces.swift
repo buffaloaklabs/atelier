@@ -7,14 +7,17 @@ import Foundation
 /// every tiled image removed from its finish, the color kept. The layout's ignored findings, which the headset never
 /// reads, are removed too, since they raise a layout to `Layout.ignoredFindingsSchemaVersion` (decision 1403), and a
 /// proposed finish of the designer's is sent as a typed hex color, since `designer` raises a layout to
-/// `Layout.designerFinishSchemaVersion` and the headset draws both alike (decision 1264).
+/// `Layout.designerFinishSchemaVersion` and the headset draws both alike (decision 1264). An item's seat height, which
+/// raises a layout to `Layout.seatHeightSchemaVersion`, is removed too: each item is sent at its own elevation, so what
+/// stands on a seat is drawn where it was (decision 1876).
 public enum HeadsetSurfaces {
     /// `room` and `layout` with every floor image removed and every tiled image removed from its finish, its color kept;
     /// a finish whose source was `.image` becomes `.lab` with no color (its kind's default, which the headset does not
     /// paint, `isPainted` false); a proposed finish whose source is `.designer` becomes `.hex`; and the layout's ignored
-    /// findings are removed. A room's finish keeps the source `.designer`, which validation then refuses, since no room
-    /// may hold it. Both are validated again, so their versions fall to the lowest that holds them. When none of these
-    /// is there, `changed` is false, and `layout` and the room's surfaces are returned as given.
+    /// findings and its items' seat heights are removed. A room's finish keeps the source `.designer`, which validation
+    /// then refuses, since no room may hold it. Both are validated again, so their versions fall to the lowest that
+    /// holds them. When none of these is there, `changed` is false, and `layout` and the room's surfaces are returned
+    /// as given.
     ///
     /// The room never has closets (`HeadsetClosets.stripped`, decision 1320) or cabinetry (`HeadsetCabinetry.stripped`,
     /// decision 1370), neither of which `changed` counts, since the headset shows the same without them; the layout
@@ -40,6 +43,10 @@ public enum HeadsetSurfaces {
         }
         if layout.ignoredFindings != nil {
             copyLayout.ignoredFindings = nil
+            changed = true
+        }
+        if copyLayout.items.contains(where: { $0.seatHeight != nil }) {
+            copyLayout = copyLayout.withoutSeatHeights()
             changed = true
         }
         guard changed else { return (room, layout, false) }

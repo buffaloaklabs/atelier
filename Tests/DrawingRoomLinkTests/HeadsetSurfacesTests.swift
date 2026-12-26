@@ -171,6 +171,26 @@ struct HeadsetSurfacesTests {
         #expect(stripped.layout.proposedSurfaces == expected)
     }
 
+    @Test func theHeadsetCopyHasNoSeatHeightAndKeepsWhatStandsThere() throws {
+        let room = try linkFixtures.room("living-rect").validated()
+        var layout = try linkFixtures.layout(room: "living-rect", variant: "good").validated(in: room)
+        let plain = layout
+        let sofa = try #require(layout.items.firstIndex { $0.id == "sofa-1" })
+        let plant = try #require(layout.items.firstIndex { $0.id == "plant-1" })
+        layout.items[sofa].seatHeight = 0.45
+        layout.items[plant].mount = .surface
+        layout.items[plant].elevation = 0.45
+        layout.items[plant].placedBy = .user
+        layout.items[plant].position = layout.items[sofa].position
+        layout = try layout.validated(in: room)
+        #expect(layout.schemaVersion == Layout.seatHeightSchemaVersion)
+        let stripped = try HeadsetSurfaces.stripped(room: room, layout: layout)
+        #expect(stripped.changed && stripped.layout.schemaVersion == plain.schemaVersion)
+        #expect(stripped.layout.items.allSatisfy { $0.seatHeight == nil })
+        #expect(stripped.layout.item("plant-1") == layout.item("plant-1"))
+        #expect(try !HeadsetSurfaces.stripped(room: room, layout: plain).changed)
+    }
+
     @Test func aDesignerFinishAloneAddsNoTiledNote() async throws {
         let (room, layout) = try Self.designedLayout()
         let made = try await SceneMessage.make(
