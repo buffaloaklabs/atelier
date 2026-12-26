@@ -109,6 +109,24 @@
             }
         }
 
+        /// A download that failed for now is told apart from a model that is gone (decision 1867).
+        @Test(arguments: [(TransportError.timedOut, true), (.status(503), true), (.status(404), false)])
+        func aDownloadThatMayPassIsSaid(failure: TransportError, mayPass: Bool) async throws {
+            let transport = StandInTransport(["https://models.example.com/sofa.usdz": .failure(failure)])
+            do throws(ModelPreparationError) {
+                _ = try await prepare(
+                    [PageModelLink(url: "https://models.example.com/sofa.usdz", format: .usdz, source: .arLink)],
+                    transport)
+                Issue.record("a model that never arrived was accepted")
+            } catch {
+                switch error {
+                case .notDownloaded(let sentences): #expect(mayPass && sentences.count == 1)
+                case .noUsableModel(let sentences): #expect(!mayPass && sentences.count == 1)
+                case .canceled: throw error
+                }
+            }
+        }
+
         /// The made-up Draco stool, a copy of `AtelierUSDTests`' fixture: 24 triangles, 0.8 m wide (decision 516).
         private func stool() throws -> URL {
             try #require(
@@ -166,7 +184,7 @@
                     ], transport)
                 Issue.record("nothing usable was accepted")
             } catch {
-                guard case .noUsableModel(let sentences) = error else { throw error }
+                guard case .notDownloaded(let sentences) = error else { throw error }
                 #expect(sentences.count == 2)
                 #expect(sentences[0].contains("missing.usdz") && sentences[0].contains("404"))
                 #expect(sentences[1].contains("unstubbed.glb"))

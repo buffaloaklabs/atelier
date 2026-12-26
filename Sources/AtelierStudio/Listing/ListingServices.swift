@@ -66,6 +66,8 @@ public struct StandInPreparer: ModelPreparing {
     public var full: URL?
     public var workingTriangles: Int
     public var fullTriangles: Int?
+    /// Whether every page's model fails to download, as with no network (decision 1867).
+    public var failsDownload = false
 
     public init(working: URL, full: URL? = nil, workingTriangles: Int = 12_000, fullTriangles: Int? = nil) {
         self.working = working
@@ -94,6 +96,9 @@ public struct StandInPreparer: ModelPreparing {
         _ links: [PageModelLink], workFolder: URL, progress: @escaping @Sendable (String) -> Void
     ) async throws(ModelPreparationError) -> PreparedPageModel {
         guard let first = PageModelLink.preferred(links).first else { throw .noUsableModel([]) }
+        guard !failsDownload else {
+            throw .notDownloaded(["The page's model could not be downloaded: \(TransportError.timedOut.description)"])
+        }
         let (workingCopy, fullCopy) = try copies(into: workFolder)
         return PreparedPageModel(
             working: workingCopy, full: fullCopy, source: first, workingTriangles: workingTriangles,

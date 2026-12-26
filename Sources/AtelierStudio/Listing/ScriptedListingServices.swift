@@ -55,6 +55,8 @@ public struct ListingScript: Codable, Sendable, Equatable {
     public var editor: Bool?
     /// Whether every edit is paid for and its image cannot be downloaded (decision 1791).
     public var losesEdit: Bool?
+    /// Whether the page's own model fails to download every time, so the offer has Try Again (decision 1867).
+    public var failsPageModel: Bool?
 
     /// A made-up reading of a photo's instruction (decision 1336).
     public struct ScriptedReading: Codable, Sendable, Equatable {
@@ -76,8 +78,10 @@ public struct ListingScript: Codable, Sendable, Equatable {
         page: String?, pageFailure: PageFailure? = nil, withoutPageModels: Bool = false, generator: Generator = .done,
         photoStats: [PhotoStats] = [], spentUSD: Decimal = 0, capUSD: Decimal = 10, cataloged: Bool = false,
         texturedModels: Bool = false, robots: [String: String] = [:], kind: FurnitureKind? = nil, artPhoto: Int? = nil,
-        subjects: [[PhotoSubject]]? = nil, reading: ScriptedReading? = nil, editor: Bool? = nil, losesEdit: Bool? = nil
+        subjects: [[PhotoSubject]]? = nil, reading: ScriptedReading? = nil, editor: Bool? = nil, losesEdit: Bool? = nil,
+        failsPageModel: Bool? = nil
     ) {
+        self.failsPageModel = failsPageModel
         self.editor = editor
         self.losesEdit = losesEdit
         self.subjects = subjects
@@ -98,7 +102,7 @@ public struct ListingScript: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case page, pageFailure, withoutPageModels, generator, photoStats, spentUSD, capUSD, cataloged, texturedModels
-        case robots, kind, artPhoto, subjects, reading, editor, losesEdit
+        case robots, kind, artPhoto, subjects, reading, editor, losesEdit, failsPageModel
     }
 
     /// Every key but `page` or `pageFailure` may be left out, for its default.
@@ -120,6 +124,7 @@ public struct ListingScript: Codable, Sendable, Equatable {
         reading = try container.decodeIfPresent(ScriptedReading.self, forKey: .reading)
         editor = try container.decodeIfPresent(Bool.self, forKey: .editor)
         losesEdit = try container.decodeIfPresent(Bool.self, forKey: .losesEdit)
+        failsPageModel = try container.decodeIfPresent(Bool.self, forKey: .failsPageModel)
     }
 }
 
@@ -280,11 +285,13 @@ public struct ScriptedListingServices: Sendable {
         self.generator = generator
         let retexturer = assets.retexturedModel.map { StandInRetexturer(.done(model: $0)) }
         spending = StandInSpending(capUSD: script.capUSD, spentUSD: script.spentUSD)
+        var preparer = StandInPreparer(working: assets.model, workingTriangles: 12_000)
+        preparer.failsDownload = script.failsPageModel ?? false
         services = ListingServices(
             pageLoader: script.pageFailure == .hangs ? HangingPageLoader() : StandInPageLoader(result: page),
             transport: transport,
             catalog: LocalProductCatalog(url: catalogURL),
-            preparer: StandInPreparer(working: assets.model, workingTriangles: 12_000), generator: generator,
+            preparer: preparer, generator: generator,
             spending: generator == nil && retexturer == nil ? nil : spending, photos: StandInPhotoSampler(stats),
             extractor: script.kind.map { ScriptedKindExtractor(kind: $0) },
             finisher: StandInFinisher(paint: assets.paint), retexturer: retexturer,

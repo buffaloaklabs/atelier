@@ -99,6 +99,16 @@
                 }
             case .offer(let offer, let selected):
                 if let review = state.review { reviewLines(review) }
+                if state.pageModelMayPass {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(ListingSheetText.pageModelMayPass).font(.callout)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Button("Try Again") { model.retryPageModel() }
+                            .disabled(!model.canRetryPageModel)
+                            .help("Download the page's own model again; nothing is paid for, and this offer is kept")
+                    }
+                }
                 ListingPhotoPicker(
                     offer: offer, selected: selected, choose: { model.selectListingPhoto($0) },
                     addFiles: { model.addOwnListingPhotos($0) }, addData: { model.pasteOwnListingPhoto($0) })
@@ -340,6 +350,10 @@
             case .none(let reason): "No model: \(reason)"
             }
         }
+
+        /// Beside an offer to generate a model for a page whose own could not be downloaded (decision 1867).
+        static let pageModelMayPass =
+            "The page has a free 3D model of its own, which could not be downloaded just now."
 
         /// Whether the house has the product as a piece, and whether that piece has the model (decision 835); `nil`
         /// when no piece is linked to the model found.

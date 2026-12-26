@@ -67,6 +67,16 @@ public enum TransportError: Error, Sendable, Equatable, CustomStringConvertible 
         case .canceled: "The download was canceled."
         }
     }
+
+    /// Whether the same request may succeed later: the network or the server failed it, where a file that is missing,
+    /// refused or too large stays so (decision 1867).
+    public var mayPass: Bool {
+        switch self {
+        case .unreachable, .timedOut: true
+        case .status(let code): code == 408 || code == 429 || (500...599).contains(code)
+        case .tooLarge, .canceled: false
+        }
+    }
 }
 
 /// The network, behind a seam: `URLSessionTransport` in the app and the CLI, `StandInTransport` in every test and

@@ -394,6 +394,7 @@ mac-app-shots:
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-page-model --fixture-house "$house" --room living-rect --layout good --listing-script "$listing.json" --listing-url "$product"
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-catalog-hit --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-cataloged.json" --listing-url "$product"
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer.json" --listing-url "$product" --listing-stop offer
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-page-model --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer-page-model.json" --listing-url "$product" --listing-stop offer
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer-own-photo --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer.json" --listing-url "$product" --listing-stop offer --listing-own-photo
         # A made-up photo of a chair, a side table and a plant, its parts and its reading the script's own (no Vision and
         # no model call): the box holding the made-up suggestion, then the photo prepared from it (decision 1336).

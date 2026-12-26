@@ -63,6 +63,10 @@
             var confirmedOffer: Phase?
             /// The offer This Is Wall Art was pressed on, which Look for a Model Instead brings back (decision 1493).
             var offerBeforeArt: OfferBeforeArt?
+            /// Whether the page's own model could not be downloaded and may be tried again (decision 1867).
+            var pageModelMayPass = false
+            /// The offer shown while the page's model is tried again, which comes back when it fails.
+            var offerBeforeRetry: Phase?
             /// The placing step and the retexture, set aside while Tripo retextures (decision 615).
             var stashedCapture: CaptureSheetState?
             var stashedRetexture: RetextureState?
@@ -438,6 +442,50 @@
             }
         }
 
+        /// Whether the open import's offer can be set aside to try the page's own model again (decision 1867): not while
+        /// the owner's photos are being added or a paid edit is waiting or under way.
+        var canRetryPageModel: Bool {
+            guard let sheet = listingSheet, case .offer = sheet.phase, sheet.pageModelMayPass else { return false }
+            return sheet.addingOwnPhotos == 0 && listingPrompts[sheet.id]?.edit == nil && listingJobs[sheet.id] != nil
+                && !isStoppingToQuit
+        }
+
+        /// Try Again, beside an offer to generate a model for a page whose own could not be downloaded (decision 1867):
+        /// only that download is run again, for nothing. The model takes the offer's place; a failure brings the offer
+        /// back as it was, with its photos, its instructions and any edit paid for.
+        func retryPageModel() {
+            guard canRetryPageModel, let sheet = listingSheet, let job = listingJobs[sheet.id] else { return }
+            let id = sheet.id
+            updateListingRow(id) {
+                $0.offerBeforeRetry = sheet.phase
+                $0.problem = nil
+                $0.phase = .findingModel("Fetching the page's model…")
+            }
+            runListing(id) { studio in
+                let fetch = await job.fetchPageModel { [weak studio] step in
+                    Task { @MainActor in
+                        guard let studio, case .findingModel? = studio.listingRow(id)?.phase else { return }
+                        studio.updateListingRow(id) { $0.phase = .findingModel(step) }
+                    }
+                }
+                guard let row = studio.listingRow(id), let offer = row.offerBeforeRetry else { return }
+                studio.updateListingRow(id) { $0.offerBeforeRetry = nil }
+                switch fetch {
+                case .found(let entry, let notes):
+                    let review = row.review ?? Self.minimalReview(url: row.url, name: row.name)
+                    studio.show(ModelSearch(result: .fromPage(entry), notes: notes), review: review, in: id)
+                case .failed(let sentences, let mayPass):
+                    studio.updateListingRow(id) {
+                        $0.phase = offer
+                        $0.pageModelMayPass = mayPass
+                        $0.problem = sentences.joined(separator: " ")
+                    }
+                    studio.listingPhotoChosen(in: id)
+                }
+                studio.rowLeftWork(id)
+            }
+        }
+
         /// Whether the open import's offer can be taken as wall art: not while the owner's photos are being added.
         var canTakeListingAsWallArt: Bool {
             guard let sheet = listingSheet, case .offer = sheet.phase else { return false }
@@ -513,6 +561,7 @@
                     !review.isWallArt || $0 != ArtText.reviewLine
                 }
                 row.entry = search.entry
+                row.pageModelMayPass = search.pageModelMayPass
                 if case .offerGeneration(let offer) = search.result {
                     row.phase = .offer(offer, selected: offer.preselected)
                 } else {
