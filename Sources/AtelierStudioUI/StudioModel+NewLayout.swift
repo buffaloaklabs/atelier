@@ -58,7 +58,7 @@
                 if case .variantExists = failure {
                     newLayout?.error = LayoutNaming.problem(with: name, taken: [name])
                 } else {
-                    newLayout?.error = "The layout could not be saved: \(failure.description)"
+                    newLayout?.error = Notice.words(saving: failure)
                 }
                 return false
             }

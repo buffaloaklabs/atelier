@@ -426,7 +426,7 @@
                 do {
                     stored = try pieceCatalog.piece(id)
                 } catch {
-                    state.saveProblem = error.description
+                    state.saveProblem = Notice.words(saving: error)
                     pieceSheet = state
                     throw error
                 }
@@ -484,7 +484,7 @@
                     saved = try pieceCatalog.add(draft)
                 }
             } catch {
-                state.saveProblem = error.description
+                state.saveProblem = Notice.words(saving: error)
                 pieceSheet = state
                 throw error
             }

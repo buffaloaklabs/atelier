@@ -81,6 +81,13 @@
                 if let detail { Self.log.error("\(detail, privacy: .public)") }
             }
 
+            /// Why a save failed, for the sheet that asked for it; the error's own words go to the log (decision 1864).
+            static func words(saving error: any Error) -> String {
+                let problem = HouseFileProblem(saving: error)
+                if let detail = problem.detail { log.error("\(detail, privacy: .public)") }
+                return problem.words
+            }
+
             private static var log: Logger { Logger(subsystem: "com.buffaloak.Atelier", category: "files") }
 
             init(
