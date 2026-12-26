@@ -79,19 +79,6 @@ struct SuggestionPageSizeTests {
         #expect(try store.updateProducts { _ in [] }.isEmpty)
     }
 
-    /// A purge does its deletions whatever the page-size file holds, and leaves an unreadable one, saying so
-    /// (decision 989).
-    @Test func anUnreadableFileNeverBlocksThePurge() throws {
-        let fixture = try SourceExpiryTests.fixture(furnitureExpiresAt: SourceExpiryTests.day8)
-        try Data("not json".utf8).write(to: fixture.store.pageSizesFile)
-        let summary = try fixture.store.purgeExpired(now: SourceExpiryTests.day8, graceDays: { _ in 0 })
-        #expect(summary.productsDropped == 1 && summary.judgmentsDeleted == 1)
-        #expect(try fixture.store.products().map(\.id) == ["shared", "other"])
-        #expect(FileManager.default.fileExists(atPath: fixture.store.pageSizesFile.path))
-        #expect(summary.pageSizesProblem?.contains("left as it is") == true)
-        #expect(summary.purgeWords.contains("left as it is"))
-    }
-
     /// A removal deletes an unreadable or newer page-size file, since it deletes everything the source owns
     /// (decision 989).
     @Test func anUnreadableOrNewerFileIsDeletedByARemoval() throws {
@@ -115,8 +102,6 @@ struct SuggestionPageSizeTests {
         let summary = try store.removeSource("example-furniture")
         #expect(summary.pageSizesDeleted == 1)
         #expect(try store.pageSizes().map(\.source) == ["made-up"])
-        // An expiry purge with no index leaves the file alone.
-        #expect(try store.purgeExpired(now: SourceExpiryTests.day8).isEmpty)
     }
 
     @Test func aNewerFileIsRefused() throws {
@@ -126,16 +111,6 @@ struct SuggestionPageSizeTests {
         #expect(throws: SuggestionStoreError.newerVersion(path: store.pageSizesFile.path, version: 3)) {
             try store.pageSizes()
         }
-    }
-
-    /// A size read from a page goes with its entry when the entry expires past its grace (decision 985).
-    @Test func thePurgeDropsTheSizesOfTheEntriesItDrops() throws {
-        let fixture = try SourceExpiryTests.fixture(furnitureExpiresAt: SourceExpiryTests.day8)
-        try fixture.store.recordPageSize(Self.record("example-furniture", "gone2"))
-        try fixture.store.recordPageSize(Self.record("made-up", "other"))
-        let summary = try fixture.store.purgeExpired(now: SourceExpiryTests.day8, graceDays: { _ in 0 })
-        #expect(summary.pageSizesDeleted == 1)
-        #expect(try fixture.store.pageSizes().map(\.itemID) == ["other"])
     }
 
     @Test func removingASourceDropsItsSizes() throws {
@@ -150,7 +125,6 @@ struct SuggestionPageSizeTests {
         let summary = try fixture.store.removeSource("example-furniture")
         #expect(summary.pageSizesDeleted == 2)
         #expect(summary.removalWords.contains(", 2 sizes read from pages and "))
-        #expect(summary.purgeWords.contains("2 sizes read from pages, "))
         #expect(!SourcePurgeSummary(productsDropped: 1).removalWords.contains("sizes read from pages"))
         #expect(
             SourcePurgeSummary(productsDropped: 1, filesDeleted: 1).removalWords

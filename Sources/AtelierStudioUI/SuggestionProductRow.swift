@@ -4,13 +4,26 @@
     import AtelierStudio
     import SwiftUI
 
-    /// What a product's row reads besides the candidate itself: the style it is ranked under, whether it has expired
+    /// What a product's row reads besides the candidate itself: the style it is ranked under, whether it is out of date
     /// and the credits its source's terms ask for (decisions 951 and 952).
     struct SuggestionRowContext {
         var profile: DesignProfile?
-        var isExpired = false
+        var isOutOfDate = false
         var now = Date()
         var credits: [String] = []
+    }
+
+    /// The warning that some catalogs behind a list were not fetched lately (decision 1868).
+    struct OutOfDateLine: View {
+        @Environment(\.studioColors) private var colors
+        let words: String
+
+        var body: some View {
+            Label(words, systemImage: "clock.badge.exclamationmark")
+                .font(.caption)
+                .foregroundStyle(colors.soft)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     /// One suggested product, in Suggest… and in Products alike (decisions 872 and 1233): its thumbnail beside its
@@ -38,9 +51,6 @@
                 SuggestionThumbnail(cache: cache, request: request, name: product.name, credits: context.credits)
                 VStack(alignment: .leading, spacing: 3) {
                     title
-                    if context.isExpired, let note = SuggestionAttribution.expiredNote(product, now: context.now) {
-                        Text(note).font(.caption).foregroundStyle(colors.soft)
-                    }
                     size
                     Text(SuggestionText.why(candidate, profile: context.profile, isNearest: isNearest))
                         .foregroundStyle(.secondary)
@@ -75,8 +85,8 @@
         }
 
         private var price: some View {
-            Text(SuggestionText.price(product, expired: context.isExpired)).monospacedDigit()
-                .foregroundStyle(context.isExpired ? .secondary : .primary)
+            Text(SuggestionText.price(product, outOfDate: context.isOutOfDate)).monospacedDigit()
+                .foregroundStyle(context.isOutOfDate ? AnyShapeStyle(colors.soft) : AnyShapeStyle(.primary))
         }
 
         @ViewBuilder private var size: some View {

@@ -19,7 +19,7 @@ public enum ProductPlanText {
     public static func total(_ total: ProductPlanTotal) -> String { money(total.amount) }
 
     /// What the total leaves out: items the owner has already, items priced in another currency, unpriced items, items
-    /// without a proposal, expired proposals; empty when nothing.
+    /// without a proposal; then how many of its prices may be out of date. Empty when nothing.
     public static func totalNotes(_ total: ProductPlanTotal) -> [String] {
         var notes: [String] = []
         if total.ownedItems > 0 {
@@ -45,11 +45,11 @@ public enum ProductPlanText {
                 total.itemsWithoutProposal == 1
                     ? "1 item has no proposal." : "\(total.itemsWithoutProposal) items have no proposal.")
         }
-        if total.expiredProposals > 0 {
+        if total.outOfDateItems > 0 {
             notes.append(
-                total.expiredProposals == 1
-                    ? "1 proposal has expired and is left out of the total."
-                    : "\(total.expiredProposals) proposals have expired and are left out of the total.")
+                total.outOfDateItems == 1
+                    ? "The total includes 1 price that may be out of date."
+                    : "The total includes \(total.outOfDateItems) prices that may be out of date.")
         }
         return notes
     }
@@ -96,10 +96,8 @@ public enum ProductPlanText {
             return count == 1
                 ? "1 product of this kind has no size yet. Its size is read while this view is open."
                 : "\(count) products of this kind have no size yet. Their sizes are read while this view is open."
-        case .filteredOut(let hidden, let expired):
-            var reasons = [SuggestionText.hidden(hidden)].filter { !$0.isEmpty }
-            if expired > 0 { reasons.append("\(expired) expired") }
-            return "Every product of this kind is hidden: \(reasons.joined(separator: ", "))."
+        case .filteredOut(let hidden):
+            return "Every product of this kind is hidden: \(SuggestionText.hidden(hidden))."
         }
     }
 

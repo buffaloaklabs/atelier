@@ -64,7 +64,7 @@ public final class SuggestionThumbnailHostLookup: Sendable {
 /// carries the effective terms, the owner's tightenings applied, and `hosts` says what a plugin declares.
 public enum SuggestionThumbnailPolicy {
     /// The request for `product`'s thumbnail, or `nil` when none may be made. The photo is its first source's own
-    /// record's. It is loaded only when that entry has not expired at `now`, its source is in `registry`, its
+    /// record's. It is loaded only when its source is in `registry`, its
     /// effective terms show its products in the app (`mayShowInApp`), and its effective `automatedAccess` is not
     /// `none` (decision 1001). The source must be a plugin whose verified copy declares the photo's host: the photo
     /// must pass its `URLGate` (https, a declared host, no IP literal, credentials, fragment or other port), so outside
@@ -75,7 +75,7 @@ public enum SuggestionThumbnailPolicy {
         for product: SuggestionProduct, registry: SourceRegistry, now: Date,
         hosts: (String) -> SuggestionThumbnailHosts, scripted: Bool = false
     ) -> SuggestionThumbnailRequest? {
-        guard let first = product.sources.first, !first.isExpired(at: now), let address = product.photoURL,
+        guard let first = product.sources.first, let address = product.photoURL,
             Piece.isWebAddress(address), let url = URL(string: address),
             let terms = registry.source(id: first.source)?.terms, terms.allowsThumbnails
         else { return nil }

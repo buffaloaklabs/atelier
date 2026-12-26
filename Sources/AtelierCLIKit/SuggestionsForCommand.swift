@@ -13,7 +13,7 @@ extension SuggestionsCommand {
                 Reads the suggestion index in the data directory and matches the item: exactly its kind, within the \
                 size tolerances, off-style hidden unless asked, its budget when --max-price is given, ranked by size, \
                 taste and a weak style term (decision 870); the best 12 are checked by the rules as the piece on the \
-                item. A size read from a product's page in the studio stands in for a size the source does not give (decision 984). Products whose size is unknown are counted, and listed apart with --include-size-unknown (decision 980), which exits 0 when it lists any (decision 989). Products whose terms have expired are hidden unless --include-expired, which shows those still within their grace of a week (decision 957); a source's required credit is printed under its products. Makes no model call. Exit 0 with suggestions, 1 with none, 2 on a usage or load error.
+                item. A size read from a product's page in the studio stands in for a size the source does not give (decision 984). Products whose size is unknown are counted, and listed apart with --include-size-unknown (decision 980), which exits 0 when it lists any (decision 989). A product of a catalog not fetched lately is listed and marked out of date (decision 1868); a source's required credit is printed under its products. Makes no model call. Exit 0 with suggestions, 1 with none, 2 on a usage or load error.
                 """
         )
 
@@ -42,9 +42,6 @@ extension SuggestionsCommand {
 
         @Flag(help: "With --max-price, include products with no price in US dollars.")
         var includeUnpriced = false
-
-        @Flag(help: "Include products whose every source entry has expired, their price marked (expired).")
-        var includeExpired = false
 
         public init() {}
 
@@ -78,16 +75,12 @@ extension SuggestionsCommand {
             }
             let clock = SuggestionsCommand.clock
             let now = clock()
-            // Products past their grace are purged at the start of every command, with --include-expired too; the
-            // expired products still within their grace are what it adds (decision 957).
-            try SuggestionsCommand.purgeExpired(store: store, console: console)
             let registry = SourceRegistry.loadInstalled(store: store)
             let products: [SuggestionProduct]
             let judgments: [String: SuggestionJudgmentLine]
             let dismissed: Set<String>
             do {
-                products = SuggestionSources.unexpired(
-                    try store.products(), now: now, includeExpired: includeExpired)
+                products = SuggestionSources.listed(try store.products(), now: now)
                 judgments = try store.judgments()
                 dismissed = try store.dismissed(profileID: chosen?.id)
             } catch {
@@ -130,7 +123,7 @@ extension SuggestionsCommand {
                 console.output("\(index + 1). \(product.name)\(product.maker.map { " · \($0)" } ?? "")")
                 console.output(
                     "   \(SuggestionText.size(candidate)) (\(SuggestionText.difference(candidate, item: item.size)))"
-                        + " · \(SuggestionText.price(product))\(Self.expiredMark(product, now: now))"
+                        + " · \(SuggestionText.price(product))\(Self.ageMark(product, now: now))"
                         + " · \(product.shownEntry?.source ?? "")")
                 if let chosen = SuggestionText.sizeChoice(candidate) { console.output("   \(chosen)") }
                 if let read = SuggestionText.pageSize(candidate) { console.output("   \(read)") }
@@ -158,7 +151,7 @@ extension SuggestionsCommand {
                 console.output("\(index + 1). \(product.name)\(product.maker.map { " · \($0)" } ?? "")")
                 console.output(
                     "   \(SuggestionText.size(candidate)) · \(SuggestionText.price(product))"
-                        + "\(Self.expiredMark(product, now: now)) · \(product.shownEntry?.source ?? "")")
+                        + "\(Self.ageMark(product, now: now)) · \(product.shownEntry?.source ?? "")")
                 if let read = SuggestionText.pageSize(candidate) { console.output("   \(read)") }
                 for credit in Self.credits(product, registry: registry) { console.output("   \(credit)") }
                 console.output("   \(SuggestionText.why(candidate, profile: profile))")
@@ -175,9 +168,9 @@ extension SuggestionsCommand {
                 .filter { seen.insert($0).inserted }
         }
 
-        /// " (expired)" when every source entry of `product` has expired, so its price is not current.
-        static func expiredMark(_ product: SuggestionProduct, now: Date) -> String {
-            product.sources.allSatisfy { $0.isExpired(at: now) } ? " (expired)" : ""
+        /// " (out of date)" when every source entry of `product` is, so its price may have changed.
+        static func ageMark(_ product: SuggestionProduct, now: Date) -> String {
+            product.sources.allSatisfy { $0.isExpired(at: now) } ? " (out of date)" : ""
         }
 
         /// `--profile`, which must name a loaded profile (else exit 2), or the layout's own when it names one.

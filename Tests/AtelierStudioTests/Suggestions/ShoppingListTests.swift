@@ -36,11 +36,11 @@ struct ShoppingListTests {
     }
 
     static func proposalRow(
-        _ ids: [String], _ product: SuggestionProduct, expired: Bool = false, credits: [String] = []
+        _ ids: [String], _ product: SuggestionProduct, outOfDate: Bool = false, credits: [String] = []
     ) -> ProductPlanRow {
         let candidate = SuggestionTextTests.candidate(product)
         let proposal = ProductProposal(
-            chosen: candidate, alternates: [], isPinned: expired, isExpired: expired,
+            chosen: candidate, alternates: [], isPinned: false, isOutOfDate: outOfDate,
             credits: [product.id: credits])
         let kind = product.kind ?? .other
         return ProductPlanRow(
@@ -64,7 +64,7 @@ struct ShoppingListTests {
         price: "899.99", seen: "2026-12-15", source: "example-furniture",
         affiliateURL: "https://affiliate.example.com/rug-a?ref=made-up")
 
-    /// The fixed plan: a decided sofa, two armchairs sharing a product, a credited rug, an expired side table and a
+    /// The fixed plan: a decided sofa, two armchairs sharing a product, a credited rug, an out-of-date side table and a
     /// floor lamp with no proposal.
     static func plan(extraRows: [ProductPlanRow] = []) -> ProductPlan {
         let sofa = Piece(
@@ -85,7 +85,7 @@ struct ShoppingListTests {
                     content: .piece(pieceID: sofa.id, piece: sofa)),
                 proposalRow(["armchair-1", "reading-chair-1"], chair),
                 proposalRow(["rug-1"], rug, credits: ["Data from Example Furniture"]),
-                proposalRow(["side-table-1"], table, expired: true),
+                proposalRow(["side-table-1"], table, outOfDate: true),
                 ProductPlanRow(
                     itemIDs: ["floor-lamp-1"], kind: .floorLamp,
                     itemSize: ItemSize(width: 0.4, depth: 0.4, height: 1.6),
@@ -124,11 +124,10 @@ struct ShoppingListTests {
 
             - floor-lamp-1 (floor lamp): None of the 12 closest products fits this layout.
 
-            **Total: $3,698.99** (proposed $1,799.99, decided $1,899).
+            **Total: $3,818.99** (proposed $1,919.99, decided $1,899).
 
-            - 1 item has no current price.
             - 1 item has no proposal.
-            - 1 proposal has expired and is left out of the total.
+            - The total includes 1 price that may be out of date.
 
             """
         #expect(try Self.list().markdown(timeZone: Self.utc) == expected)
@@ -154,14 +153,14 @@ struct ShoppingListTests {
         #expect(lines.last == "")
     }
 
-    @Test func anExpiredProductIsAsLastSeenAndNotInTheTotal() throws {
+    @Test func anOutOfDateProductIsAsLastSeenAndInTheTotal() throws {
         let list = try Self.list()
         let table = try #require(list.lines.first { $0.itemIDs == ["side-table-1"] })
         #expect(table.priceStatus == .asLastSeen)
         #expect(table.unitPrice == Self.usd("120"))
         #expect(table.priceSeen == Self.day("2026-12-01"))
-        #expect(list.total.proposed == Self.usd("1799.99"))
-        #expect(list.total.expiredProposals == 1)
+        #expect(list.total.proposed == Self.usd("1919.99"))
+        #expect(list.total.outOfDateItems == 1)
         #expect(try Self.list().csv(timeZone: Self.utc).contains(",120.00,USD,as last seen,2026-12-01,"))
     }
 

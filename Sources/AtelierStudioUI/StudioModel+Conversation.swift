@@ -147,8 +147,7 @@
                     for (id, key) in items { budgets[id] = try store.budget(for: key) }
                     var snapshot = SuggestionSnapshot(
                         products: SuggestionSources.showable(
-                            try store.products(), registry: SourceRegistry.loadInstalled(store: store), now: Date(),
-                            includeExpired: false),
+                            try store.products(), registry: SourceRegistry.loadInstalled(store: store), now: Date()),
                         judgments: try store.judgments(), pageSizes: store.pageSizesForMatching().sizes,
                         dismissed: try store.dismissed(profileID: profileID), budget: nil)
                     snapshot.itemBudgets = budgets
@@ -286,8 +285,7 @@
             return await Task.detached(priority: .userInitiated) {
                 guard let products = try? store.products() else { return false }
                 return SuggestionSources.showable(
-                    products.filter { $0.id == id }, registry: SourceRegistry.loadInstalled(store: store), now: Date(),
-                    includeExpired: false
+                    products.filter { $0.id == id }, registry: SourceRegistry.loadInstalled(store: store), now: Date()
                 ).isEmpty == false
             }.value
         }
@@ -411,7 +409,7 @@
                 price: SuggestionText.price(candidate.product, now: now, registry: registry),
                 size: SuggestionText.size(candidate),
                 credits: SuggestionAttribution.credits(
-                    for: candidate.product, registry: registry, now: now, includeExpired: false))
+                    for: candidate.product, registry: registry))
         }
 
         /// The thumbnail Suggest… would show for `product`, for its row once saved (decision 1032).

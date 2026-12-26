@@ -15,7 +15,7 @@ extension SuggestionsCommand {
                 item that names a piece keeps it, matching items share one product, and each group is proposed the \
                 best-ranked product that fits every item of it, or told why none is (decision 1225). Only the \
                 products the studio may show are proposed, under each installed source's terms, since the output is \
-                a shopping list; expired products within their grace may be listed as last seen. Dismissals are read; \
+                a shopping list; a product of a catalog not fetched lately is marked out of date. Dismissals are read; \
                 pins and budgets are not, since they are kept per house in the studio (decision 1230). --pieces names \
                 a house's pieces/ folder; without it the layout's items name no piece in the catalog. --output writes \
                 the shopping list as Markdown there and as CSV beside it, with .csv, so it may not end in .csv \
@@ -81,7 +81,6 @@ extension SuggestionsCommand {
             let (chosen, piecesProfile) = try resolveProfiles(
                 for: loadedLayout, pieces: catalogPieces, console: console)
             let now = SuggestionsCommand.clock()
-            try SuggestionsCommand.purgeExpired(store: store, console: console)
             let registry = SourceRegistry.loadInstalled(store: store)
             let products: [SuggestionProduct]
             let judgments: [String: SuggestionJudgmentLine]
@@ -89,7 +88,7 @@ extension SuggestionsCommand {
             do {
                 // The studio's filter, not `for`'s unfiltered list (decision 874): the output is a shopping list.
                 products = SuggestionSources.showable(
-                    try store.products(), registry: registry, now: now, includeExpired: true)
+                    try store.products(), registry: registry, now: now)
                 judgments = try store.judgments()
                 dismissed = try store.dismissed(profileID: chosen?.id)
             } catch {
@@ -119,13 +118,13 @@ extension SuggestionsCommand {
                     proposals += 1
                     let candidate = proposal.chosen
                     let product = candidate.product
-                    let expired = proposal.isExpired ? " (expired, as last seen)" : ""
+                    let age = proposal.isOutOfDate ? " (out of date)" : ""
                     console.output(
                         "\(items): \(product.name)\(product.maker.map { " · \($0)" } ?? "")"
                             + "\(proposal.isPinned ? " (pinned)" : "")")
                     console.output(
                         "   \(SuggestionText.size(candidate)) (\(SuggestionText.difference(candidate, item: row.itemSize)))"
-                            + " · \(SuggestionText.price(product))\(expired)"
+                            + " · \(SuggestionText.price(product))\(age)"
                             + " · \(candidate.fit.map(PieceFitText.verdict) ?? "Not checked")")
                     for credit in proposal.credits[product.id] ?? [] { console.output("   \(credit)") }
                     console.output("   \(product.pageURL)")
@@ -133,7 +132,7 @@ extension SuggestionsCommand {
                     console.output("\(items): \(ProductPlanText.gap(gap, row: row))")
                     if case .noneWithinTolerance(let nearest) = gap {
                         let credits = SuggestionAttribution.credits(
-                            for: nearest.product, registry: registry, now: now, includeExpired: true)
+                            for: nearest.product, registry: registry)
                         for credit in credits { console.output("   \(credit)") }
                     }
                 }

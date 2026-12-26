@@ -32,7 +32,7 @@ struct SuggestionOriginProductTests {
         let origin = SuggestionOrigin.make(
             from: product, registry: try SourceExpiryTests.registry(), now: Self.day8.addingTimeInterval(-10))
         #expect(origin?.source == "example-credit")
-        // With every entry expired the first is kept.
+        // With every entry out of date the first is kept.
         let late = SuggestionOrigin.make(
             from: product, registry: try SourceExpiryTests.registry(), now: Self.day8.addingTimeInterval(10))
         #expect(late?.source == "example-furniture")

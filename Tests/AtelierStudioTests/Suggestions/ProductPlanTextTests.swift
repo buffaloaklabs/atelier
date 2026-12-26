@@ -9,13 +9,13 @@ struct ProductPlanTextTests {
     static func usd(_ amount: Decimal) -> Money { Money(amount: amount, currency: "USD") }
 
     static func total(
-        amount: Decimal = 0, unpriced: Int = 0, withoutProposal: Int = 0, expired: Int = 0, owned: Int = 0,
+        amount: Decimal = 0, unpriced: Int = 0, withoutProposal: Int = 0, outOfDate: Int = 0, owned: Int = 0,
         budget: Money? = nil
     ) -> ProductPlanTotal {
         let excess = budget.flatMap { amount > $0.amount ? usd(amount - $0.amount) : nil }
         return ProductPlanTotal(
             amount: usd(amount), proposed: usd(amount), pieces: usd(0), unpricedItems: unpriced,
-            itemsWithoutProposal: withoutProposal, expiredProposals: expired, ownedItems: owned, budget: budget,
+            itemsWithoutProposal: withoutProposal, outOfDateItems: outOfDate, ownedItems: owned, budget: budget,
             excess: excess)
     }
 
@@ -35,7 +35,7 @@ struct ProductPlanTextTests {
         let product = SuggestionMatcherTests.product("a")
         let candidate = SuggestionTextTests.candidate(product)
         let proposal = ProductProposal(
-            chosen: candidate, alternates: [], isPinned: false, isExpired: false, credits: [:])
+            chosen: candidate, alternates: [], isPinned: false, isOutOfDate: false, credits: [:])
         let plan = ProductPlan(
             variant: "good",
             rows: [
@@ -57,14 +57,14 @@ struct ProductPlanTextTests {
             ])
         #expect(ProductPlanText.totalNotes(Self.total(owned: 2)) == ["2 items you own are left out of the total."])
         #expect(
-            ProductPlanText.totalNotes(Self.total(unpriced: 1, withoutProposal: 1, expired: 1)) == [
+            ProductPlanText.totalNotes(Self.total(unpriced: 1, withoutProposal: 1, outOfDate: 1)) == [
                 "1 item has no current price.", "1 item has no proposal.",
-                "1 proposal has expired and is left out of the total.",
+                "The total includes 1 price that may be out of date.",
             ])
         #expect(
-            ProductPlanText.totalNotes(Self.total(unpriced: 3, withoutProposal: 2, expired: 2)) == [
+            ProductPlanText.totalNotes(Self.total(unpriced: 3, withoutProposal: 2, outOfDate: 2)) == [
                 "3 items have no current price.", "2 items have no proposal.",
-                "2 proposals have expired and are left out of the total.",
+                "The total includes 2 prices that may be out of date.",
             ])
         #expect(ProductPlanText.budget(Self.total(amount: 6240)) == nil)
         #expect(
@@ -108,11 +108,8 @@ struct ProductPlanTextTests {
         hidden.sizeMismatch = 2
         hidden.offStyle = 1
         #expect(
-            words(.filteredOut(hidden, expired: 1))
-                == "Every product of this kind is hidden: 2 in another size, 1 off the style, 1 expired.")
-        #expect(
-            words(.filteredOut(SuggestionHiddenCounts(), expired: 2))
-                == "Every product of this kind is hidden: 2 expired.")
+            words(.filteredOut(hidden))
+                == "Every product of this kind is hidden: 2 in another size, 1 off the style.")
     }
 
     /// A refusal may read "Fits after moving …", which alone would seem an offer.

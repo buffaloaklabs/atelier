@@ -31,9 +31,7 @@
             var sizeReadMessage: String?
             /// Why the sizes read from pages are ignored, when `page-sizes.json` cannot be read (decision 989).
             var pageSizesProblem: String?
-            /// Show products whose every listing has expired, marked (decision 952).
-            var showExpired = false
-            /// The time the list was read at, which decides what is expired.
+            /// The time the list was read at, which decides what is out of date.
             var now = Date()
             /// The credit each product's sources require, by product ID (decision 951).
             var credits: [String: [String]] = [:]
@@ -42,8 +40,10 @@
             var uncredited: [String] = []
             /// The names of every source that lists one of the products.
             var sourceNames: [String] = []
-            /// The products shown as expired, by ID: every entry the studio shows has expired.
-            var expired: Set<String> = []
+            /// The products shown as out of date, by ID (decision 1868).
+            var outOfDate: Set<String> = []
+            /// Which catalogs of the list were not fetched lately, in words; `nil` with none.
+            var outOfDateLine: String?
             /// The thumbnail each product may load, by product ID; a product without one shows the placeholder
             /// (decisions 1010 and 1011).
             var thumbnails: [String: SuggestionThumbnailRequest] = [:]
@@ -79,8 +79,9 @@
             var sourceNames: [String] = []
             /// The sources of rows that carry no credit, for a footer that does not let a credit cover them.
             var uncredited: [String] = []
-            /// The products shown as expired.
-            var expired: Set<String> = []
+            /// The products shown as out of date, and the line that names their catalogs (decision 1868).
+            var outOfDate: Set<String> = []
+            var outOfDateLine: String?
             var now = Date()
             var pageSizesProblem: String?
             /// The thumbnails the rows may load, under each source's effective terms and its plugin's policy.
@@ -177,7 +178,7 @@
                     let now = Date()
                     annotations.now = now
                     let products = SuggestionSources.showable(
-                        try store.products(), registry: registry, now: now, includeExpired: query.showExpired)
+                        try store.products(), registry: registry, now: now)
                     let judgments = try store.judgments()
                     let dismissed = try store.dismissed(profileID: query.profile?.id).union(pendingDismissals)
                     let (pageSizes, pageSizesProblem) = store.pageSizesForMatching()
@@ -193,17 +194,19 @@
                         let shown = (list.candidates + list.sizeUnknown).map(\.product)
                         for product in shown {
                             annotations.credits[product.id] = SuggestionAttribution.credits(
-                                for: product, registry: registry, now: now, includeExpired: query.showExpired)
+                                for: product, registry: registry)
                         }
                         annotations.footerCredits = SuggestionAttribution.footerCredits(
-                            for: shown, registry: registry, now: now, includeExpired: query.showExpired)
+                            for: shown, registry: registry)
                         annotations.sourceNames = SuggestionAttribution.sourceNames(of: shown, registry: registry)
                         annotations.uncredited = SuggestionAttribution.uncreditedSources(in: shown, registry: registry)
-                        annotations.expired = Set(
-                            shown.filter { SuggestionAttribution.isExpired($0, now: now, registry: registry) }
+                        annotations.outOfDateLine = SuggestionSheetText.outOfDate(
+                            SuggestionAttribution.outOfDateSources(of: shown, registry: registry, now: now))
+                        annotations.outOfDate = Set(
+                            shown.filter { SuggestionAttribution.isOutOfDate($0, now: now, registry: registry) }
                                 .map(\.id))
                         annotations.autoReadable = SuggestionAutoSizeRead.readable(
-                            list.sizeUnknown.map(\.product), registry: registry, now: now)
+                            list.sizeUnknown.map(\.product), registry: registry)
                         if let hosts = query.thumbnailHosts {
                             annotations.thumbnails = SuggestionThumbnailPolicy.requests(
                                 for: shown, registry: registry, now: now, hosts: hosts, scripted: scripted)
@@ -248,7 +251,8 @@
                 state.footerCredits = annotations.footerCredits
                 state.uncredited = annotations.uncredited
                 state.sourceNames = annotations.sourceNames
-                state.expired = annotations.expired
+                state.outOfDate = annotations.outOfDate
+                state.outOfDateLine = annotations.outOfDateLine
                 state.now = annotations.now
                 state.pageSizesProblem = annotations.pageSizesProblem
                 state.thumbnails = annotations.thumbnails
@@ -257,6 +261,7 @@
                 state.problem = nil
             case .failure(let error):
                 state.candidates = []
+                state.outOfDateLine = nil
                 state.sizeUnknown = []
                 state.thumbnails = [:]
                 state.autoReadable = []
@@ -299,11 +304,10 @@
             await suggestionThumbnails.enlarged?.waitForLoads()
         }
 
-        /// The filters the sheet offers: off-style products and expired ones.
-        func setSuggestionFilters(showOffStyle: Bool? = nil, showExpired: Bool? = nil) {
+        /// The filter the sheet offers: off-style products.
+        func setSuggestionFilters(showOffStyle: Bool) {
             guard var state = suggestionSheet else { return }
-            if let showOffStyle { state.showOffStyle = showOffStyle }
-            if let showExpired { state.showExpired = showExpired }
+            state.showOffStyle = showOffStyle
             suggestionSheet = state
             refreshSuggestions()
         }

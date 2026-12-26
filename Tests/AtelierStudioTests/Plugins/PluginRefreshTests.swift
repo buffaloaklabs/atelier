@@ -43,9 +43,9 @@ struct PluginRefreshTests {
         #expect(verdict(Self.summary(fetched: nil)) == .due("its last fetch time is unknown"))
         #expect(
             verdict(Self.summary(fetched: Self.now.addingTimeInterval(-6.5 * day)))
-                == .due("its listings expire within a day"))
+                == .due("its catalog goes out of date within a day"))
         #expect(
-            verdict(Self.summary(fetched: Self.now.addingTimeInterval(-8 * day))) == .due("its listings have expired"))
+            verdict(Self.summary(fetched: Self.now.addingTimeInterval(-8 * day))) == .due("its catalog is out of date"))
         if case .notDue = verdict(Self.summary(fetched: Self.now.addingTimeInterval(-2 * day))) {
         } else {
             Issue.record("a fresh catalog is not due")

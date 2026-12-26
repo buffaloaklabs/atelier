@@ -318,17 +318,13 @@ struct SentPageRouterTests {
         #expect(product.pageURL == "https://pages.example.com/p/up-7" && product.itemID == product.pageURL)
     }
 
-    @Test func aPurgedProductIsNotCarriedForwardAndNothingIsRestampedFresh() async throws {
+    @Test func aProductTakenOutOfTheIndexIsNotCarriedForwardAndNothingIsRestampedFresh() async throws {
         let rig = try Rig()
         defer { rig.clean() }
         try await rig.install()
         let first = Self.sent()
         _ = rig.route([first], at: first.sentAt)
-        // Refreshed within 30 days, removed within 7: past its grace on day 37, purged on day 40.
-        let day40 = first.sentAt.addingTimeInterval(40 * Self.day)
-        _ = try rig.suggestions.purgeExpired(
-            now: day40, registry: SourceRegistry.loadInstalled(store: rig.suggestions))
-        #expect(try rig.suggestions.products().isEmpty)
+        try rig.suggestions.write(products: [])
         let second = Self.sent(Self.page("/p/up-8", jsonLD: Self.ottoman), after: 42 * Self.day)
         _ = rig.route([second], at: second.sentAt)
         let catalog = try rig.newestCatalog()

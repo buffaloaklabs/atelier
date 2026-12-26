@@ -372,9 +372,6 @@
         /// `--suggest-saved <item-id>=<piece-id>`: with `--suggestion-script`, offer a catalog piece as saved from a
         /// suggestion's import for the item, as Use for… shows it.
         var suggestSaved: SuggestSaved?
-        /// `--suggest-show-expired`: with `--suggest`, turn Show expired on, so the sheet lists marked products
-        /// (decision 952).
-        var suggestShowsExpired = false
         /// `--suggest-read-size <feed-item-id>`: with `--suggest` and `--listing-script`, open the size-unknown section
         /// and start Read Size from Page on the product of that source item ID, over the script's made-up page, so no
         /// launch reaches a real one (decision 986).
@@ -817,9 +814,6 @@
                 throw .conflicting("--suggest-saved", "without --suggestion-script")
             }
             if suggest != nil && suggestSaved != nil { throw .conflicting("--suggest", "--suggest-saved") }
-            if suggestShowsExpired && suggest == nil {
-                throw .conflicting("--suggest-show-expired", "without --suggest")
-            }
             if suggestReadSize != nil {
                 if suggest == nil { throw .conflicting("--suggest-read-size", "without --suggest") }
                 if listingScript == nil { throw .conflicting("--suggest-read-size", "without --listing-script") }
@@ -1211,7 +1205,6 @@
                     guard let section = TastePaneSection(rawValue: text) else { throw .invalidValue(argument, text) }
                     options.tastePaneSection = section
                 case "--suggest": options.suggest = try value(for: argument)
-                case "--suggest-show-expired": options.suggestShowsExpired = true
                 case "--suggest-read-size": options.suggestReadSize = try value(for: argument)
                 case "--suggest-photo": options.suggestPhoto = true
                 case "--suggest-auto-read": options.suggestAutoRead = true

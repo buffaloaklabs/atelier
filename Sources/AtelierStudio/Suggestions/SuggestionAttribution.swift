@@ -1,14 +1,14 @@
 import AtelierCore
 import Foundation
 
-/// What Suggest… owes a source (decisions 951 and 952): the credit its terms require near its products, and the mark on
-/// a product whose every listing has expired. Read from the registry's effective terms, never from a file's words.
+/// What Suggest… owes a source (decisions 951 and 952): the credit its terms require near its products, and which
+/// products and catalogs are out of date. Read from the registry's effective terms, never from a file's words.
 public enum SuggestionAttribution {
     /// The credits to show with `product`: those of the sources whose data the row shows, each once: the source of the
     /// size, price and page (`shownEntry`, the chosen size's own), then that of the name and photo, the product's first
     /// source entry; each only when the source may be shown and has a credit (decision 1586).
     public static func credits(
-        for product: SuggestionProduct, registry: SourceRegistry, now: Date, includeExpired: Bool
+        for product: SuggestionProduct, registry: SourceRegistry
     ) -> [String] {
         var credits: [String] = []
         for entry in shownEntries(of: product) {
@@ -29,18 +29,18 @@ public enum SuggestionAttribution {
 
     /// `credits` as one line of text, `nil` when there are none.
     static func creditLine(
-        for product: SuggestionProduct, registry: SourceRegistry, now: Date, includeExpired: Bool
+        for product: SuggestionProduct, registry: SourceRegistry
     ) -> String? {
-        let credits = credits(for: product, registry: registry, now: now, includeExpired: includeExpired)
+        let credits = credits(for: product, registry: registry)
         return credits.isEmpty ? nil : credits.joined(separator: " · ")
     }
 
     /// The footer's credits for a list of products: each distinct credit once, in order of first appearance.
     public static func footerCredits(
-        for products: [SuggestionProduct], registry: SourceRegistry, now: Date, includeExpired: Bool
+        for products: [SuggestionProduct], registry: SourceRegistry
     ) -> [String] {
         var seen = Set<String>()
-        return products.flatMap { credits(for: $0, registry: registry, now: now, includeExpired: includeExpired) }
+        return products.flatMap { credits(for: $0, registry: registry) }
             .filter { seen.insert($0).inserted }
     }
 
@@ -64,24 +64,40 @@ public enum SuggestionAttribution {
         Set(products.flatMap { $0.sources.map(\.source) }).sorted().map(registry.name(of:))
     }
 
-    /// Whether `product` shows as expired: every source entry the studio would show (a source it may show, within its
-    /// grace) has expired. With no `registry`, every entry counts. A product with no such entry is not expired.
-    public static func isExpired(_ product: SuggestionProduct, now: Date, registry: SourceRegistry? = nil) -> Bool {
+    /// Whether `product` shows as out of date: every source entry the studio would show (a source it may show) is past the
+    /// time its terms ask for it to be fetched again by. With no `registry`, every entry counts. A product with no such
+    /// entry is not out of date.
+    public static func isOutOfDate(_ product: SuggestionProduct, now: Date, registry: SourceRegistry? = nil) -> Bool {
         let entries = product.sources.filter { entry in
-            guard let registry else { return true }
-            return registry.source(id: entry.source)?.terms.showableInStudio == true
-                && !entry.isPastGrace(at: now, graceDays: registry.graceDays(of: entry.source))
+            registry.map { SuggestionSources.isShown(entry, registry: $0) } ?? true
         }
         return !entries.isEmpty && entries.allSatisfy { $0.isExpired(at: now) }
     }
 
-    /// "Expired Dec 8: the source's terms ended this listing; check the page." for an expired product, else `nil`.
-    public static func expiredNote(
-        _ product: SuggestionProduct, now: Date, registry: SourceRegistry? = nil, timeZone: TimeZone = .current
-    ) -> String? {
-        guard isExpired(product, now: now, registry: registry) else { return nil }
-        let ended = product.sources.compactMap(\.expiresAt).max()
-        let when = ended.map { " \(SuggestionText.dayWords($0, timeZone: timeZone))" } ?? ""
-        return "Expired\(when): the source's terms ended this listing; check the page."
+    /// A catalog some of whose products are out of date.
+    public struct OutOfDateSource: Sendable, Equatable {
+        public var name: String
+        /// When the oldest of them was fetched; `nil` when no entry says.
+        public var fetchedAt: Date?
+
+        public init(name: String, fetchedAt: Date?) {
+            self.name = name
+            self.fetchedAt = fetchedAt
+        }
+    }
+
+    /// The catalogs of those of `products` that are out of date, by the entry each row shows, in order of their names
+    /// (decision 1868).
+    public static func outOfDateSources(
+        of products: [SuggestionProduct], registry: SourceRegistry, now: Date
+    ) -> [OutOfDateSource] {
+        var oldest: [String: Date?] = [:]
+        for product in products where isOutOfDate(product, now: now, registry: registry) {
+            guard let entry = product.shownEntry else { continue }
+            let known = oldest[entry.source] ?? nil
+            oldest[entry.source] = .some([known, entry.fetchedAt].compactMap(\.self).min())
+        }
+        return oldest.map { OutOfDateSource(name: registry.name(of: $0.key), fetchedAt: $0.value) }
+            .sorted { $0.name < $1.name }
     }
 }

@@ -13,8 +13,8 @@ extension PluginsCommand {
                 Your tightenings are kept beside the plugin's acceptance and combined with its terms field by field, \
                 taking the stricter: you can stop keeping products, photos or models, hide them in the app, shorten \
                 the refresh or removal days, and forbid automated access, never the reverse. Data already stored follows at \
-                once: no storing deletes the plugin's products, no photos deletes its photos, and shorter removal days \
-                delete expired products past the new grace. Given none of the \
+                once: no storing deletes the plugin's products, no photos deletes its photos, and shorter refresh days \
+                mark its products out of date sooner. Given none of the \
                 options it prints the effective terms. Exit 0, 1 for a loosening or an unknown plugin, 2 on a usage \
                 error.
                 """
@@ -40,7 +40,7 @@ extension PluginsCommand {
         @Flag(help: "Do not show its products in the app.")
         var noShow = false
 
-        @Option(help: "Treat its products as expired after this many days.")
+        @Option(help: "Mark its products out of date after this many days.")
         var refreshDays: Int?
 
         @Option(help: "Delete products it dropped within this many days.")
@@ -76,8 +76,7 @@ extension PluginsCommand {
             let effect: StoredTermsEffect
             do {
                 effect = try TermsTightening.record(
-                    tightenings, for: id, plugins: store, suggestions: PluginsCommand.suggestionStore,
-                    now: PluginsCommand.clock())
+                    tightenings, for: id, plugins: store, suggestions: PluginsCommand.suggestionStore)
             } catch {
                 console.error(error.description)
                 throw ExitCode(1)
