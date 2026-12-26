@@ -352,7 +352,7 @@
             } catch let error as StudioLaunchOptions.ParseError {
                 failure = error.description
             } catch {
-                failure = "The house could not be opened: \(error)"
+                failure = StudioModel.Notice("The house could not be opened: ", unread: error).message
             }
         }
 
@@ -447,7 +447,8 @@
                     coordinator: services.fileCoordinator ?? UncoordinatedFiles())
                 start(try StudioLaunch.open(options, house: house, settings: settings), location: houseLocation)
             } catch {
-                unavailableHouse = "The house in \(url.path) couldn't be opened: \(error)"
+                unavailableHouse =
+                    StudioModel.Notice("The house in \(url.path) couldn't be opened: ", unread: error).message
             }
         }
 
@@ -495,7 +496,7 @@
                 plain.reference = nil
                 start(try StudioLaunch.open(plain, house: house, settings: settings), location: location)
             } catch {
-                model?.notice = .init(message: "The house could not be opened: \(error)")
+                model?.notice = .init("The house could not be opened: ", unread: error)
             }
         }
 
@@ -835,6 +836,13 @@
                     if let sheet = options.coveringSheet {
                         model.openCoveringSheet(sheet.target, openingID: sheet.openingID)
                     }
+                }
+            }
+            if let save = options.saveSheet {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.launchSheetSave(save)
                 }
             }
             if let sheet = options.closetSheet {

@@ -67,10 +67,14 @@ public struct ImportLibrary: Sendable {
         url = house.url.appending(path: "imports")
     }
 
-    /// Every record, newest first, and a line for each that could not be read.
-    public func records() -> (records: [ImportRecord], problems: [String]) {
+    /// Every record, newest first, and a line in plain words for each that could not be read (decision 1853).
+    public func records() -> (records: [ImportRecord], problems: [HouseFileProblem]) {
         let read = readRecords()
-        return (read.records, read.unreadable.map { "\($0.id): \($0.error.description)" })
+        let problems = read.unreadable.map { unread in
+            let problem = HouseFileProblem(unread.error)
+            return HouseFileProblem(words: "\(unread.id): \(problem.words)", detail: problem.detail)
+        }
+        return (read.records, problems)
     }
 
     /// The same, with the ID of each import whose record cannot be read.
@@ -111,10 +115,10 @@ public struct ImportLibrary: Sendable {
         }
         if let version = try? JSONDecoder().decode(VersionProbe.self, from: data).schemaVersion {
             if version > ImportRecord.currentSchemaVersion {
-                throw .unreadable(
-                    ProjectStoreError.newerSchemaVersion(
-                        file: Self.recordFile, found: version, supported: ImportRecord.currentSchemaVersion
-                    ).description)
+                throw .house(
+                    .store(
+                        .newerSchemaVersion(
+                            file: Self.recordFile, found: version, supported: ImportRecord.currentSchemaVersion)))
             }
             if version < 1 { throw .unreadable("schemaVersion is \(version); it must be at least 1") }
         }

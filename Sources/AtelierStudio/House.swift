@@ -135,7 +135,9 @@ public struct House: Sendable {
                 let name = try ProjectStore(url: packageURL, coordinator: coordinator).manifest().name
                 return HouseRoom(slug: slug, name: name, url: packageURL, problem: nil)
             } catch {
-                return HouseRoom(slug: slug, name: slug, url: packageURL, problem: error.description)
+                let problem = HouseFileProblem(error)
+                return HouseRoom(
+                    slug: slug, name: slug, url: packageURL, problem: problem.words, problemDetail: problem.detail)
             }
         }
     }
@@ -261,14 +263,17 @@ public struct HouseRoom: Sendable, Equatable {
     /// The project's name, or the slug when the package cannot be read.
     public var name: String
     public var url: URL
-    /// Why the package could not be read; `nil` when it was.
+    /// Why the package could not be read, in plain words; `nil` when it was.
     public var problem: String?
+    /// The error's own words, when `problem` leaves something of them out (decision 1853).
+    public var problemDetail: String?
 
-    public init(slug: String, name: String, url: URL, problem: String?) {
+    public init(slug: String, name: String, url: URL, problem: String?, problemDetail: String? = nil) {
         self.slug = slug
         self.name = name
         self.url = url
         self.problem = problem
+        self.problemDetail = problemDetail
     }
 }
 

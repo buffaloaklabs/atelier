@@ -171,7 +171,7 @@
                 if let problem = room.problem {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(StudioColors.color(marks.problem))
-                        .help(problem)
+                        .help([problem, room.problemDetail].compactMap(\.self).joined(separator: "\n\n"))
                 } else if room.gapCount > 0 {
                     Text("\(room.gapCount)")
                         .font(.caption.monospacedDigit())

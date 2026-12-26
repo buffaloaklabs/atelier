@@ -200,6 +200,69 @@
             #expect(model.pieceOutlines["harbor-sofa"] == nil)
         }
 
+        /// A captured model that does not attach stays in its work folder for Try Again, and the folder goes once it has
+        /// attached (decision 1852).
+        @Test func aModelThatDidNotAttachIsKeptForTryAgain() async throws {
+            let (model, _) = model(.done)
+            model.openPiece("harbor-sofa")
+            model.importCapture(from: try objectCapture())
+            await model.waitForCapture()
+            await model.finishCapture()
+            let pending = try #require(model.pieceSheet?.pendingModel)
+            let models = try blockModels()
+            try model.savePiece()
+            await model.waitForPendingAttach()
+            #expect(model.attachProblems["harbor-sofa"]?.contains("was not attached") == true)
+            #expect(model.notice?.message.hasSuffix(PieceSheetText.attachKept) == true)
+            #expect(FileManager.default.fileExists(atPath: pending.workFolder.path))
+            // It fails again and is still there, then attaches once it can.
+            model.retryAttach(of: "harbor-sofa")
+            await model.waitForPendingAttach()
+            #expect(FileManager.default.fileExists(atPath: pending.workFolder.path))
+            try FileManager.default.removeItem(at: models)
+            model.retryAttach(of: "harbor-sofa")
+            await model.waitForPendingAttach()
+            #expect(model.attachProblems.isEmpty && model.attachRetries.isEmpty)
+            #expect(model.pieces.first { $0.id == "harbor-sofa" }?.modelFile == "harbor-sofa.usdz")
+            #expect(!FileManager.default.fileExists(atPath: pending.workFolder.path))
+        }
+
+        /// The kept model goes when another is attached to the piece, when the piece is deleted, and on quitting.
+        @Test(arguments: ["attach", "delete", "quit"])
+        func aKeptModelLeavesNoFolderBehind(how: String) async throws {
+            let (model, _) = model(.done)
+            model.openPiece("harbor-sofa")
+            model.importCapture(from: try objectCapture())
+            await model.waitForCapture()
+            await model.finishCapture()
+            let folder = try #require(model.pieceSheet?.pendingModel?.workFolder)
+            let models = try blockModels()
+            try model.savePiece()
+            await model.waitForPendingAttach()
+            #expect(FileManager.default.fileExists(atPath: folder.path))
+            try FileManager.default.removeItem(at: models)
+            switch how {
+            case "attach":
+                let file = directory.appending(path: "other.usdz")
+                try SyntheticPieceModel.write(SyntheticPieceModel.chair, to: file)
+                await model.attachModel(from: file, to: "harbor-sofa")
+            case "delete":
+                await model.deletePiece("harbor-sofa")
+                #expect(!model.pieces.contains { $0.id == "harbor-sofa" })
+            default: model.removeCaptureFolders()
+            }
+            #expect(model.attachRetries.isEmpty)
+            #expect(!FileManager.default.fileExists(atPath: folder.path))
+        }
+
+        /// `pieces/models` as a file, so no model can be copied in until it is removed.
+        private func blockModels() throws -> URL {
+            let models = PieceCatalog(house: house).url.appending(path: "models")
+            try? FileManager.default.removeItem(at: models)
+            try Data().write(to: models)
+            return models
+        }
+
         @Test func closingThePieceSheetRemovesThePendingModel() async throws {
             let (model, _) = model(.done)
             model.importCapture(from: try objectCapture())

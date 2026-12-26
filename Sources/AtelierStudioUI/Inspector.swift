@@ -548,6 +548,7 @@
                     Text(notice.message)
                         .font(.caption)
                         .fixedSize(horizontal: false, vertical: true)
+                        .help(notice.detail ?? "")
                     if notice.offersReload {
                         Button("Open Again") { model.openAgain(notice) }
                             .controlSize(.small)

@@ -88,7 +88,7 @@
                 pieces = try pieceCatalog.pieces()
             } catch {
                 pieces = []
-                notice = Notice(message: error.description)
+                notice = Notice(unread: error)
             }
             let outlines = StudioModel.outlines(of: pieces)
             if outlines != pieceOutlines {
@@ -506,12 +506,7 @@
                     StudioModel.saveFront(
                         listing, yaw: listing.yawDegrees, outline: pending.outline, bounds: bounds, catalog: catalog)
                 }
-                attachProblems[saved.id] = nil
-                attachesUnderWay += 1
-                pendingAttach = Task {
-                    await attachPending(pending, to: saved)
-                    attachesUnderWay -= 1
-                }
+                startAttach(pending, to: saved)
             }
             // A new piece is judged once, after its model lands, when the owner has chosen the judge's model
             // (decisions 1062 and 1069).
@@ -561,6 +556,7 @@
             switch outcome {
             case .success(let (_, check)):
                 attachProblems[id] = nil
+                discardAttachRetry(of: id)
                 if pieceSheet?.pieceID == id {
                     pieceSheet?.modelCheck = try? check.get()
                     if case .failure(let error) = check {
@@ -661,6 +657,9 @@
                         + ". The other layouts no longer name it.")
             } else if let problem = outcome.catalogProblem {
                 notice = Notice(message: "“\(piece.name)” was not deleted: \(problem)")
+            } else {
+                discardAttachRetry(of: id)
+                attachProblems[id] = nil
             }
             closePiecePicker()
             reloadPieces()

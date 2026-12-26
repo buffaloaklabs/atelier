@@ -262,6 +262,7 @@
             recordActiveLayout()
             stopWatchingHouse()
             discardSurfaceRead()
+            for id in attachRetries.keys { discardAttachRetry(of: id) }
             inboxWatcher?.stop()
             inboxWatcher = nil
             for observer in launchObservers { NotificationCenter.default.removeObserver(observer) }

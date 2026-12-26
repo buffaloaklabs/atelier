@@ -245,7 +245,9 @@ struct ImportLibraryTests {
         let listing = library.records()
         #expect(listing.records.count == 1)
         #expect(listing.problems.count == 1)
-        #expect(listing.problems[0].contains("newer than version 3"))
+        #expect(
+            listing.problems[0].words.contains("newer version of Drawing Room")
+                && listing.problems[0].detail?.contains("newer than version 3") == true)
     }
 
     @Test func aFixKeepsTheProblemsFoundWhileReading() throws {

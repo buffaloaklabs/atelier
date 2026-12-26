@@ -40,11 +40,12 @@
                             model.openImport(record.id)
                         }
                 }
-                ForEach(model.importProblems, id: \.self) { problem in
-                    Label(problem, systemImage: "exclamationmark.triangle.fill")
+                ForEach(model.importProblems, id: \.words) { problem in
+                    Label(problem.words, systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
+                        .help([problem.words, problem.detail].compactMap(\.self).joined(separator: "\n\n"))
                         .padding(.horizontal, 8)
                 }
                 if model.imports.isEmpty && model.importProblems.isEmpty && !model.isReadingImport {

@@ -457,6 +457,33 @@
                 try? FileManager.default.removeItem(at: row.workFolder)
             }
             if let folder = pieceSheet?.pendingModel?.workFolder { try? FileManager.default.removeItem(at: folder) }
+            for id in attachRetries.keys { discardAttachRetry(of: id) }
+        }
+
+        /// Lets go of the model kept for `id`'s Try Again, with its work folder.
+        func discardAttachRetry(of id: String) {
+            guard let kept = attachRetries.removeValue(forKey: id) else { return }
+            try? FileManager.default.removeItem(at: kept.workFolder)
+        }
+
+        /// Try Again: attaches the model a capture left for `id` once more, fitted to the piece as it is now (decision
+        /// 1852). Nothing while another model is being attached.
+        func retryAttach(of id: String) {
+            guard attachesUnderWay == 0, let piece = pieces.first(where: { $0.id == id }),
+                let kept = attachRetries.removeValue(forKey: id)
+            else { return }
+            startAttach(kept, to: piece)
+        }
+
+        /// Starts attaching `pending` to `piece`, in place of a model kept for it.
+        func startAttach(_ pending: PendingModel, to piece: Piece) {
+            discardAttachRetry(of: piece.id)
+            attachProblems[piece.id] = nil
+            attachesUnderWay += 1
+            pendingAttach = Task {
+                await attachPending(pending, to: piece)
+                attachesUnderWay -= 1
+            }
         }
 
         /// The prefix of every capture's work folder in the temporary directory.
@@ -486,9 +513,6 @@
             let services = listingServices
             let outcome = await Task.detached(executorPreference: USDWork.executor, priority: .userInitiated) {
                 () -> String? in
-                // The work folder goes whatever happens: what failed to attach is said, and the capture can be
-                // imported again.
-                defer { try? FileManager.default.removeItem(at: pending.workFolder) }
                 guard var listing = pending.listing else {
                     return StudioModel.attach(pending, to: piece.id, in: catalog)
                 }
@@ -524,9 +548,20 @@
                 }
                 return attached
             }.value
+            // A capture's model is minutes of work, so its folder stays for Try Again (decision 1852); a product page's
+            // is in the product catalog.
+            if outcome != nil, pending.listing == nil, FileManager.default.fileExists(atPath: pending.working.path) {
+                attachRetries[piece.id] = pending
+            } else {
+                let folder = pending.workFolder
+                await Task.detached { try? FileManager.default.removeItem(at: folder) }.value
+            }
             // A model that did not attach, or attached without its full-detail model, is said in the piece's sheet
             // until a model attaches again, as well as in the notice (decision 835).
-            if let outcome { notice = Notice(message: outcome) }
+            if let outcome {
+                let isKept = attachRetries[piece.id] != nil
+                notice = Notice(message: isKept ? "\(outcome) \(PieceSheetText.attachKept)" : outcome)
+            }
             attachProblems[piece.id] = outcome
             // The house has the retexture kept, so it need not be downloaded again (decision 1610).
             if outcome == nil, let paid = pending.listing?.retexturePending { services?.catalog.forgetPending(paid) }
@@ -563,7 +598,8 @@
             }
             guard !missing.isEmpty else { return nil }
             return "The model was attached to \(id), but not "
-                + missing.joined(separator: " or ") + ". Import the capture again to add them."
+                + missing.joined(separator: " or ") + "."
+                + (pending.listing == nil ? "" : " Import it again to add them.")
         }
     }
 #endif

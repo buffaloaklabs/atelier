@@ -77,6 +77,11 @@
         /// `--covering-sheet <opening-id>` or `proposed@<opening-id>`: open the covering sheet at launch (decision
         /// 888). Needs `--room`.
         var coveringSheet: CoveringSheetLaunch?
+        /// `--save-sheet <refused|changed>`: types a made-up value into the finish or covering sheet opened at launch and
+        /// presses its Save, with the room's folder locked for the moment or changed as another Mac would, so the sheet
+        /// shows a save that was not written (decision 1848). Needs `--fixture-house` and `--finish-sheet` or
+        /// `--covering-sheet`.
+        var saveSheet: SheetSaveLaunch?
         /// `--closet-sheet <closet-id>` or `add[@<opening-id|wall-id>]`: open the closet sheet at launch, to change that
         /// closet or to add one there (decision 1441). Needs `--fixture-house` and `--room`.
         var closetSheet: ClosetSheetLaunch?
@@ -1019,6 +1024,10 @@
                     let text = try value(for: argument)
                     guard let sheet = CoveringSheetLaunch(text) else { throw .invalidValue(argument, text) }
                     options.coveringSheet = sheet
+                case "--save-sheet":
+                    let text = try value(for: argument)
+                    guard let save = SheetSaveLaunch(rawValue: text) else { throw .invalidValue(argument, text) }
+                    options.saveSheet = save
                 case "--closet-sheet":
                     let text = try value(for: argument)
                     guard let sheet = ClosetSheetLaunch(text) else { throw .invalidValue(argument, text) }
@@ -1451,6 +1460,14 @@
         /// Compare All, whose inspector has no Room section. `--coverings` saves made-up coverings in the room and the
         /// layout, so it needs `--fixture-house`, never `--house`, as `--finishes` does (decision 1274).
         func checkCoveringOptions() throws(ParseError) {
+            if saveSheet != nil {
+                if house != nil || fixtureHouse == nil {
+                    throw .conflicting("--save-sheet", house != nil ? "--house" : "without --fixture-house")
+                }
+                if finishSheet == nil, coveringSheet == nil {
+                    throw .conflicting("--save-sheet", "without --finish-sheet or --covering-sheet")
+                }
+            }
             if coverings != nil && (house != nil || fixtureHouse == nil) {
                 throw .conflicting("--coverings", house != nil ? "--house" : "without --fixture-house")
             }

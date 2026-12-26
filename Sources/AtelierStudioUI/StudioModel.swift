@@ -3,6 +3,7 @@
     import AtelierStudio
     import AtelierUSD
     import Foundation
+    import OSLog
     import Observation
 
     /// The studio window's state over the house: the rooms, the selected room's variants with their scores, and one
@@ -24,8 +25,10 @@
             var gapCount: Int
             /// The room's type; `nil` when the room cannot be read.
             var roomType: RoomType?
-            /// Why the room cannot be opened, when it cannot.
+            /// Why the room cannot be opened, in plain words, when it cannot.
             var problem: String?
+            /// The error's own words, when `problem` leaves something of them out (decision 1853).
+            var problemDetail: String? = nil
             /// Whether the room came from a MagicPlan plan, which says what rooms adjoin it (decision 1323).
             var isMagicPlan = false
         }
@@ -66,6 +69,19 @@
             var reloads: CommitTarget?
             /// A file the notice offers to show in Finder: an export's (decision 402).
             var revealedFile: URL?
+            /// An error's own words, which `message` leaves out: the notice's tooltip (decision 1853).
+            var detail: String?
+
+            /// A file that could not be read, in plain words after `opening`; the error's own are the detail and are
+            /// logged.
+            init(_ opening: String = "", unread error: any Error) {
+                let problem = HouseFileProblem(error)
+                self.init(message: opening + problem.words)
+                detail = problem.detail
+                if let detail { Self.log.error("\(detail, privacy: .public)") }
+            }
+
+            private static var log: Logger { Logger(subsystem: "com.buffaloak.Atelier", category: "files") }
 
             init(
                 message: String, offersReload: Bool = false, reloads: CommitTarget? = nil, revealedFile: URL? = nil
@@ -588,7 +604,7 @@
         /// The house's import records, newest first.
         var imports: [ImportRecord] = []
         /// A line for each import record that could not be read.
-        var importProblems: [String] = []
+        var importProblems: [HouseFileProblem] = []
         /// The record shown in the import mode, with its selected room; `nil` when a house room is annotated.
         var importReview: ImportReview?
         /// The furniture of the MagicPlan import shown, as owned pieces (decision 577).
@@ -799,6 +815,9 @@
         /// Why a piece's model was not attached, or attached without its full-detail model, by piece ID: shown in the
         /// piece's sheet until a model is attached again (decision 835).
         var attachProblems: [String: String] = [:]
+        /// A captured model that did not attach, or not whole, by piece, kept in its work folder for Try Again (decision
+        /// 1852).
+        var attachRetries: [String: PendingModel] = [:]
 
         // MARK: Add from Product Page (`StudioModel+Listing`)
 
@@ -1219,7 +1238,7 @@
                 rooms = try house.rooms().map(StudioModel.entry)
             } catch {
                 rooms = []
-                notice = Notice(message: error.description)
+                notice = Notice(unread: error)
             }
             unlistedRooms = house.unlistedRooms()
             refreshConflictCopies()
@@ -1229,7 +1248,9 @@
 
         private static func entry(_ room: HouseRoom) -> RoomEntry {
             guard room.problem == nil else {
-                return RoomEntry(id: room.slug, name: room.name, gapCount: 0, roomType: nil, problem: room.problem)
+                return RoomEntry(
+                    id: room.slug, name: room.name, gapCount: 0, roomType: nil, problem: room.problem,
+                    problemDetail: room.problemDetail)
             }
             do {
                 let read = try ProjectStore(url: room.url).room()
@@ -1237,7 +1258,10 @@
                     id: room.slug, name: room.name, gapCount: read.annotationGaps.count, roomType: read.roomType,
                     problem: nil, isMagicPlan: read.provenance.source == .magicPlan)
             } catch {
-                return RoomEntry(id: room.slug, name: room.name, gapCount: 0, roomType: nil, problem: error.description)
+                let problem = HouseFileProblem(error)
+                return RoomEntry(
+                    id: room.slug, name: room.name, gapCount: 0, roomType: nil, problem: problem.words,
+                    problemDetail: problem.detail)
             }
         }
 
@@ -1250,7 +1274,7 @@
                 prepared = try PreparedRoom(try store.room())
                 manifest = try store.manifest()
             } catch {
-                notice = Notice(message: "Room '\(slug)' cannot be opened: \(String(describing: error))")
+                notice = Notice("Room '\(slug)' cannot be opened: ", unread: error)
                 return
             }
             recordActiveLayout()
@@ -1373,7 +1397,7 @@
                 do {
                     sessions[key] = try openSession(name, in: openRoom)
                 } catch {
-                    notice = Notice(message: "Variant '\(name)' cannot be opened: \(error.description)")
+                    notice = Notice("Variant '\(name)' cannot be opened: ", unread: error)
                     return
                 }
             }
@@ -1425,15 +1449,17 @@
         }
 
         /// Rereads the active variant from disk, dropping its own undo steps (after a `changedOnDisk` notice); the
-        /// room's room-type steps come back from another open session of the room (decision 291).
-        func reloadActiveVariant() {
-            guard let openRoom, let activeVariant else { return }
+        /// room's room-type steps come back from another open session of the room (decision 291). `false` when it could
+        /// not be read.
+        @discardableResult
+        func reloadActiveVariant() -> Bool {
+            guard let openRoom, let activeVariant else { return false }
             let key = StudioModel.key(openRoom.slug, activeVariant)
             do {
                 sessions[key] = try openSession(activeVariant, in: openRoom)
             } catch {
-                notice = Notice(message: "Variant '\(activeVariant)' cannot be opened: \(error.description)")
-                return
+                notice = Notice("Variant '\(activeVariant)' cannot be opened: ", unread: error)
+                return false
             }
             sessionGenerations[key, default: 0] += 1
             anchoredLayoutChanged(room: openRoom.slug, variant: activeVariant)
@@ -1450,6 +1476,7 @@
             cardLayoutChanged(room: openRoom.slug, variant: activeVariant)
             // Products' plan is of the layout read, not of the one it replaced (decision 1231).
             productsLayoutChanged()
+            return true
         }
 
         /// Opens the reference's session, so its plan can be drawn; clears the reference when it cannot be opened.
@@ -1460,7 +1487,7 @@
             do {
                 sessions[key] = try openSession(name, in: openRoom)
             } catch {
-                notice = Notice(message: "Variant '\(name)' cannot be opened: \(error.description)")
+                notice = Notice("Variant '\(name)' cannot be opened: ", unread: error)
                 referenceVariant = nil
             }
         }

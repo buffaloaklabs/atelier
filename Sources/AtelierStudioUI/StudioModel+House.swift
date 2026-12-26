@@ -35,6 +35,8 @@
             if queuedCommitCount > 0 || !pendingReleases.isEmpty { return "your last edit" }
             if isWritingFinishes { return "the room's finish" }
             if isWritingCoverings { return "the room's window covering" }
+            if finishSheet?.isSaving == true { return "your finish" }
+            if coveringSheet?.isSaving == true { return "your window covering" }
             if isAnswering { return "your change to the room" }
             if isReadingImport { return "the import" }
             if isRenamingHouse { return "the house's new name" }
@@ -53,10 +55,12 @@
         /// Returns `true` once nothing is being written into the house, or at once when an earlier quit gave up
         /// waiting; `false` after `bound`, with a notice naming what is still being written, so a file that never
         /// answers cannot hold the app open for good: the next quit does not wait (decision 1565). A wait of more than
-        /// a second says what it is for.
+        /// a second says what it is for. `false` too when the finish or covering sheet was saving and its save was not
+        /// written: the sheet is up with what was typed and why, which quitting would lose (decision 1851).
         func finishHouseWrites<C: Clock>(bound: Duration, clock: C) async -> Bool where C.Duration == Duration {
             let start = clock.now
             var saysWhy = false
+            let saving = savingSheet
             while quitWaitsForHouse, let writing = houseWriteUnderWay {
                 let waited = start.duration(to: clock.now)
                 guard waited < bound else {
@@ -76,7 +80,18 @@
                 }
                 try? await clock.sleep(for: .milliseconds(20))
             }
-            return true
+            guard let saving, !quitsWithoutWaiting, finishSheet?.id == saving || coveringSheet?.id == saving else {
+                return true
+            }
+            if saysWhy { notice = nil }
+            return false
+        }
+
+        /// The finish or covering sheet whose save is under way.
+        private var savingSheet: UUID? {
+            if let sheet = finishSheet, sheet.isSaving { return sheet.id }
+            if let sheet = coveringSheet, sheet.isSaving { return sheet.id }
+            return nil
         }
 
         static func quitGaveUp(_ writing: String) -> String {

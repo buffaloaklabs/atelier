@@ -59,7 +59,7 @@
             var pieces: [Piece] = []
             switch read.pieces {
             case .success(let read): pieces = read
-            case .failure(let error): catalogProblem = "The pieces catalog could not be read: \(error.description)"
+            case .failure(let error): catalogProblem = Notice(unread: error).message
             }
             let plan = FurnitureImportPlan(furniture: furniture, catalog: pieces, names: read.names)
             guard !plan.isEmpty else {

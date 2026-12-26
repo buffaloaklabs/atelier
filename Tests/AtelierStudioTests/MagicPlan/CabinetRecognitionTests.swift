@@ -149,7 +149,7 @@ struct CabinetRecognitionTests {
                 try Data("{}".utf8).write(to: house.url.appending(path: "imports/\(name)"))
             }
             let problems = ImportLibrary(house: house).records().problems
-            #expect(problems.count == 1 && problems[0].hasPrefix("other 2.json"))
+            #expect(problems.count == 1 && problems[0].words.hasPrefix("other 2.json"))
         }
     }
 }
