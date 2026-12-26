@@ -130,6 +130,12 @@
                 }
             }
             .quickLookPreview($model.quickLookURL)
+            // New Layout (decision 1863).
+            .background {
+                Color.clear.sheet(isPresented: newLayoutPresented) {
+                    if let sheet = model.newLayout { NewLayoutSheet(model: model, source: sheet.source) }
+                }
+            }
             // Rename House (decision 417).
             .background {
                 Color.clear.sheet(isPresented: renameHousePresented) {
@@ -273,6 +279,10 @@
 
         private var coveringSheetPresented: Binding<Bool> {
             Binding(get: { model.coveringSheet != nil }, set: { if !$0 { model.dismissCoveringSheet() } })
+        }
+
+        private var newLayoutPresented: Binding<Bool> {
+            Binding(get: { model.newLayout != nil }, set: { if !$0 { model.dismissNewLayout() } })
         }
 
         private var renameHousePresented: Binding<Bool> {

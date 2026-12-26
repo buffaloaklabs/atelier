@@ -59,6 +59,61 @@
             #expect(model.selection.isEmpty)
         }
 
+        /// A drag from empty floor selects what its rectangle overlaps, as it is drawn (decision 1862).
+        @Test func aDragFromEmptyFloorSelectsWhatItOverlaps() async throws {
+            let model = try await openLivingRect()
+            let layout = try #require(model.session?.layout)
+            let outside = Vec2(x: -1, z: -1)
+            let far = Vec2(x: 30, z: 30)
+            model.gestureMoved(outside, from: outside, to: Vec2(x: -0.5, z: -0.5))
+            #expect(model.selectionRectangle != nil)
+            #expect(model.selection.isEmpty)
+            model.gestureMoved(outside, from: outside, to: far)
+            #expect(model.selection.itemIDs == layout.items.map(\.id))
+            #expect(!model.isDragging)
+            // Drawn back, it lets go of what it no longer overlaps; the smallest corner is enough.
+            let sofa = try #require(layout.item("sofa-1")).footprint.shape.boundingBox
+            model.gestureMoved(outside, from: outside, to: Vec2(x: sofa.min.x + 0.01, z: sofa.min.z + 0.01))
+            #expect(model.selection.contains("sofa-1"))
+            #expect(model.selection.count < layout.items.count)
+            let chosen = model.selection
+            #expect(model.gestureEnded() == nil)
+            #expect(model.selectionRectangle == nil)
+            #expect(model.selection == chosen)
+            #expect(model.session?.layout == layout)
+        }
+
+        /// Shift or ⌘ adds to the selection, and Escape puts back what was selected.
+        @Test func aRectangleAddsWithShiftAndEscapePutsTheSelectionBack() async throws {
+            let model = try await openLivingRect()
+            let outside = Vec2(x: -1, z: -1)
+            model.selection = ItemSelection(["plant-1"])
+            model.gestureMoved(outside, from: outside, to: Vec2(x: -0.5, z: -0.5), extending: true)
+            #expect(model.selection.itemIDs == ["plant-1"])
+            model.gestureMoved(outside, from: outside, to: Vec2(x: 30, z: 30), extending: true)
+            #expect(model.selection.itemIDs.first == "plant-1")
+            #expect(model.selection.count > 1)
+            #expect(model.escapePressed())
+            #expect(model.selection.itemIDs == ["plant-1"])
+            #expect(model.selectionRectangle == nil)
+            // The rest of the canceled gesture selects nothing.
+            model.gestureMoved(outside, from: outside, to: Vec2(x: 30, z: 30))
+            #expect(model.selection.itemIDs == ["plant-1"])
+            #expect(model.gestureEnded() == nil)
+            // Without Shift, a new rectangle replaces the selection.
+            model.gestureMoved(outside, from: outside, to: Vec2(x: -0.5, z: -0.5))
+            #expect(model.selection.isEmpty)
+        }
+
+        @Test func aDragFromAnItemStillMovesIt() async throws {
+            let model = try await openLivingRect()
+            let grab = try position("armchair-1", in: model.session?.layout)
+            model.gestureMoved(grab, from: grab, to: grab + Vec2(x: -0.1, z: 0))
+            #expect(model.isDragging)
+            #expect(model.selectionRectangle == nil)
+            _ = model.escapePressed()
+        }
+
         @Test func aDragMovesTheSelectionTogetherAndUndoesInOneStep() async throws {
             let model = try await openLivingRect()
             let before = try #require(model.session?.layout)

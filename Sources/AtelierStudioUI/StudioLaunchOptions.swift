@@ -104,6 +104,8 @@
         var hidesSidebar = false
         /// `--rename-house`: open the Rename House sheet at launch, so a screenshot shows it (decision 417).
         var renameHouse = false
+        /// `--new-layout`: open the New Layout sheet over `--layout` (decision 1863).
+        var newLayout = false
         /// `--generation-settings`: show Settings' Generation pane as a sheet over the window, so a screenshot, which
         /// writes the studio's window alone, shows it (decision 451).
         var generationSettings = false
@@ -124,6 +126,9 @@
         /// `--drag <item>@<x>,<z>`: grab an item and hold it at a room point without letting go, so a screenshot shows
         /// the window mid-drag, with the live check's plan and banner.
         var drag: Move?
+        /// `--select-rectangle <x>,<z>:<x>,<z>`: drag a selection rectangle from the first room point and hold it at the
+        /// second, so a screenshot shows it (decision 1862).
+        var selectRectangle: Segment?
         /// `--stand <item>=<support>` or `<item>=floor`: stand an item on another, or on the floor, at launch, as the
         /// inspector's Stands on menu would; repeatable, in order (decision 1838).
         var stands: [Stand] = []
@@ -985,6 +990,7 @@
                 case "--hide-sidebar": options.hidesSidebar = true
                 case "--show-3d": options.showsRoom3D = true
                 case "--rename-house": options.renameHouse = true
+                case "--new-layout": options.newLayout = true
                 case "--generation-settings": options.generationSettings = true
                 case "--account-settings": options.accountSettings = true
                 case "--reshow-sidebar": options.reshowsSidebar = true
@@ -1259,6 +1265,14 @@
                     let text = try value(for: argument)
                     guard let drag = Move(text) else { throw .invalidValue(argument, text) }
                     options.drag = drag
+                case "--select-rectangle":
+                    let text = try value(for: argument)
+                    let points = text.split(separator: ":").map { $0.split(separator: ",").compactMap { Double($0) } }
+                    guard points.count == 2, points.allSatisfy({ $0.count == 2 && $0.allSatisfy(\.isFinite) }) else {
+                        throw .invalidValue(argument, text)
+                    }
+                    options.selectRectangle = Segment(
+                        a: Vec2(x: points[0][0], z: points[0][1]), b: Vec2(x: points[1][0], z: points[1][1]))
                 case "--stand":
                     let text = try value(for: argument)
                     guard let stand = Stand(text) else { throw .invalidValue(argument, text) }
@@ -1279,6 +1293,20 @@
             }
             if options.showSelected && options.selectItem == nil {
                 throw .conflicting("--show-selected", "without --select-item")
+            }
+            if options.newLayout {
+                if options.layout == nil { throw .conflicting("--new-layout", "without --layout") }
+                if options.renameHouse { throw .conflicting("--new-layout", "--rename-house") }
+                if options.compareAll { throw .conflicting("--new-layout", "--compare-all") }
+            }
+            if options.selectRectangle != nil {
+                if options.layout == nil { throw .conflicting("--select-rectangle", "without --layout") }
+                let others: [(Bool, String)] = [
+                    (options.drag != nil, "--drag"), (options.selectItem != nil, "--select-item"),
+                    (options.selectItems != nil, "--select-items"), (options.compareAll, "--compare-all"),
+                    (options.importPath != nil, "--import"), (options.annotate != nil, "--annotate"),
+                ]
+                if let other = others.first(where: \.0) { throw .conflicting("--select-rectangle", other.1) }
             }
             if options.selectItems != nil {
                 if options.selectItem != nil { throw .conflicting("--select-item", "--select-items") }

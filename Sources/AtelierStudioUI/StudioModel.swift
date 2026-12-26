@@ -206,6 +206,8 @@
         internal(set) var houseName: String
         /// The rename sheet's starting name while it is up; `nil` otherwise (decision 417).
         var houseRename: String?
+        /// The New Layout sheet; `nil` while it is down (decision 1863).
+        var newLayout: NewLayoutSheetState?
         /// The finish sheet's target while it is up; `nil` otherwise (decision 767).
         var finishSheet: FinishSheetState?
         /// Whether a room's finishes are being written to `room.json` (decision 767).
@@ -768,6 +770,9 @@
         var pieceDropHover: PieceDropHover?
         /// What the drag under way with Option held stands its item on, or why it cannot (decision 1834).
         var standingHover: StandingHover?
+        /// The rectangle a drag from empty floor is drawing, and the layout it selects in (decision 1862).
+        var selectionRectangle: SelectionRectangle?
+        @ObservationIgnored var selectionRectangleKey: String?
         /// Add to Room's search under way, which the canvas shows with Cancel; `nil` when none is (decision 496).
         var findingRoom: FindingRoom?
         @ObservationIgnored var findRoomTask: Task<PiecePlacing.Found, Never>?

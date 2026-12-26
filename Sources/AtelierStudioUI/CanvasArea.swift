@@ -167,6 +167,11 @@
                                 hover: hover,
                                 mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))
                         }
+                        if let rectangle = model.selectionRectangle {
+                            SelectionRectangleOverlay(
+                                rectangle: rectangle,
+                                mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))
+                        }
                         // What a drag with Option held stands its item on (decision 1834).
                         if let hover = model.standingHover {
                             StandingOverlay(
@@ -300,7 +305,11 @@
             .onKeyPress(action: handle)
             .onDisappear { escapeWatch.stop() }
             .onChange(of: isGesturing) { _, gesturing in
-                if !gesturing { escapeWatch.stop() }
+                if !gesturing {
+                    escapeWatch.stop()
+                    // SwiftUI may end a gesture without its end.
+                    model.stopSelecting()
+                }
             }
         }
 
@@ -367,6 +376,26 @@
             guard !model.selection.isEmpty, !model.isDragging else { return .ignored }
             Task { await model.nudgeSelected(by: offset) }
             return .handled
+        }
+    }
+
+    /// The rectangle a drag from empty floor draws (decision 1862).
+    private struct SelectionRectangleOverlay: View {
+        var rectangle: SelectionRectangle
+        var mapping: PlanMapping
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            if let corners = mapping.viewPoints([rectangle.minimum, rectangle.maximum]) {
+                let frame = CGRect(
+                    x: min(corners[0].x, corners[1].x), y: min(corners[0].y, corners[1].y),
+                    width: abs(corners[1].x - corners[0].x), height: abs(corners[1].y - corners[0].y))
+                Path(frame)
+                    .fill(colors.accent.opacity(0.12))
+                    .overlay { Path(frame).stroke(colors.accent, lineWidth: 1) }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
     }
 

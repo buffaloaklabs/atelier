@@ -74,11 +74,15 @@
             case .begin:
                 if let start, let layout = displayedLayout, let id = ItemHitTest.item(at: start, in: layout) {
                     beginDrag(itemID: id, at: start, extending: extending)
+                } else if let start {
+                    beginSelecting(from: start, extending: extending)
                 }
                 drag(to: point, standing: standing)
+                selectRectangle(to: point)
                 return true
             case .move:
                 drag(to: point, standing: standing)
+                selectRectangle(to: point)
                 return false
             }
         }
@@ -89,6 +93,7 @@
         /// or there is nothing to commit.
         @discardableResult
         func gestureEnded() -> Task<Void, Never>? {
+            stopSelecting()
             guard canvasGesture.ended(), let commit = releaseDrag() else { return nil }
             return Task { await commit() }
         }
@@ -100,9 +105,46 @@
                 return true
             }
             let canceledGesture = canvasGesture.cancel()
+            if let rectangle = selectionRectangle {
+                selection = rectangle.before
+                if let layout = displayedLayout { selection.keep(in: layout) }
+                stopSelecting()
+            }
             guard isDragging || canceledGesture else { return false }
             cancelDrag()
             return true
+        }
+
+        // MARK: Selecting with a rectangle (decision 1862)
+
+        /// Starts a selection rectangle at `roomPoint`, on empty floor. Not while an item added by hand waits for a click.
+        private func beginSelecting(from roomPoint: Vec2, extending: Bool) {
+            guard pendingMountedKind == nil, let selectedRoom, let activeVariant else { return }
+            selectionRectangleKey = StudioModel.key(selectedRoom, activeVariant)
+            selectionRectangle = SelectionRectangle(
+                start: roomPoint, end: roomPoint, before: selection, isExtending: extending)
+        }
+
+        /// Draws the rectangle to `roomPoint` and selects what it overlaps, so the plan shows the choice as it is made.
+        /// A rectangle begun in another layout ends.
+        private func selectRectangle(to roomPoint: Vec2) {
+            guard var rectangle = selectionRectangle else { return }
+            guard let layout = displayedLayout,
+                selectionRectangleKey == StudioModel.key(selectedRoom ?? "", activeVariant ?? "")
+            else {
+                stopSelecting()
+                return
+            }
+            rectangle.end = roomPoint
+            selectionRectangle = rectangle
+            let chosen = rectangle.selection(in: layout)
+            if chosen != selection { selection = chosen }
+        }
+
+        /// Takes the rectangle away and keeps what it selected.
+        func stopSelecting() {
+            if selectionRectangle != nil { selectionRectangle = nil }
+            selectionRectangleKey = nil
         }
 
         // MARK: Dragging
@@ -797,7 +839,7 @@
                 || products?.importAllAsked != nil
                 || quickLookURL != nil || finishSheet != nil || coveringSheet != nil || roomUpdate != nil
                 || closetAttachRequest != nil || closetSheet != nil || builtInSheet != nil || addRoomForm != nil
-                || foundClosetRequest != nil
+                || foundClosetRequest != nil || newLayout != nil
         }
 
         /// Whether the Edit menu's Undo, Redo and Delete act on the layout: the studio's window is key (no sheet, not

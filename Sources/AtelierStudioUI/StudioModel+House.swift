@@ -16,7 +16,7 @@
                 && designerSheet == nil && critiqueSheet == nil && !showsModelCalls && !showsCritiqueResult
                 && (designRun.map(\.isFinished) ?? true) && finishSheet == nil && coveringSheet == nil
                 && closetAttachRequest == nil && foundClosetRequest == nil
-                && closetSheet == nil && builtInSheet == nil
+                && closetSheet == nil && builtInSheet == nil && newLayout == nil
         }
 
         /// Whether a write that reaches the house is under way: an import being read, a found room being added or an
@@ -25,7 +25,7 @@
         /// refused rather than queued; `house.json`'s lock (decision 472) keeps writers in other processes apart.
         var isWritingHouse: Bool {
             isAnswering || isReadingImport || isRenamingHouse || isDeletingRoom || isMovingHouse || isWritingFinishes
-                || isWritingCoverings
+                || isWritingCoverings || newLayout?.isSaving == true
         }
 
         /// What the window is still writing into the house, or of the owner's choices of products, in the words a quit
@@ -37,6 +37,7 @@
             if isWritingCoverings { return "the room's window covering" }
             if finishSheet?.isSaving == true { return "your finish" }
             if coveringSheet?.isSaving == true { return "your window covering" }
+            if newLayout?.isSaving == true { return "the new layout" }
             if isAnswering { return "your change to the room" }
             if isReadingImport { return "the import" }
             if isRenamingHouse { return "the house's new name" }
