@@ -40,7 +40,7 @@
         // MARK: A proposal
 
         @ViewBuilder private func proposalContent(_ proposal: ProductProposal) -> some View {
-            product(proposal.chosen, isExpired: proposal.isExpired) {
+            product(proposal.chosen, isOutOfDate: proposal.isOutOfDate) {
                 if proposal.isPinned {
                     Button("Unpin") { model.unpinProduct(row: row.id) }
                         .disabled(state.awaitsPlan)
@@ -70,7 +70,7 @@
                         .lineLimit(isExpanded ? nil : 1).truncationMode(.tail)
                     Spacer(minLength: 8)
                     if !isExpanded {
-                        Text(SuggestionText.price(product, expired: state.expired.contains(product.id)))
+                        Text(SuggestionText.price(product, outOfDate: state.outOfDate.contains(product.id)))
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -78,7 +78,7 @@
                     }
                 }
                 if isExpanded {
-                    self.product(candidate, isExpired: state.expired.contains(product.id), showsName: false) {
+                    self.product(candidate, isOutOfDate: state.outOfDate.contains(product.id), showsName: false) {
                         pinButton(product)
                     }
                 }
@@ -87,13 +87,13 @@
 
         /// A product that fits the row's items, with its verdict and its buttons; `pin` is Pin or Unpin.
         private func product(
-            _ candidate: SuggestionCandidate, isExpired: Bool, showsName: Bool = true,
+            _ candidate: SuggestionCandidate, isOutOfDate: Bool, showsName: Bool = true,
             @ViewBuilder pin: () -> some View
         ) -> some View {
             let product = candidate.product
             let pin = pin()
             let isImporting = model.isImportingProduct(product.id, row: row.id)
-            return details(candidate, itemSize: row.itemSize, isExpired: isExpired, showsName: showsName) {
+            return details(candidate, itemSize: row.itemSize, isOutOfDate: isOutOfDate, showsName: showsName) {
                 if let fit = candidate.fit {
                     Text(PieceFitText.verdict(fit)).foregroundStyle(PiecePicker.color(fit.verdict, colors: colors))
                 }
@@ -122,12 +122,12 @@
         }
 
         private func details(
-            _ candidate: SuggestionCandidate, itemSize: ItemSize?, isExpired: Bool, showsName: Bool = true,
+            _ candidate: SuggestionCandidate, itemSize: ItemSize?, isOutOfDate: Bool, showsName: Bool = true,
             isNearest: Bool = false, @ViewBuilder actions: () -> some View
         ) -> some View {
             SuggestionProductRow(
                 candidate: candidate, itemSize: itemSize,
-                context: state.rowContext(candidate.product.id, isExpired: isExpired),
+                context: state.rowContext(candidate.product.id, isOutOfDate: isOutOfDate),
                 cache: model.suggestionThumbnails, request: state.thumbnails[candidate.product.id], compact: true,
                 showsName: showsName, isNearest: isNearest, actions: actions)
         }
@@ -171,7 +171,7 @@
             .fixedSize(horizontal: false, vertical: true)
             if case .noneWithinTolerance(let nearest) = gap {
                 details(
-                    nearest, itemSize: row.itemSize, isExpired: state.expired.contains(nearest.product.id),
+                    nearest, itemSize: row.itemSize, isOutOfDate: state.outOfDate.contains(nearest.product.id),
                     isNearest: true
                 ) {
                     resize
@@ -302,7 +302,7 @@
             let product = candidate.product
             SuggestionProductRow(
                 candidate: candidate, itemSize: nil,
-                context: state.rowContext(product.id, isExpired: state.expired.contains(product.id)),
+                context: state.rowContext(product.id, isOutOfDate: state.outOfDate.contains(product.id)),
                 cache: model.suggestionThumbnails, request: state.thumbnails[product.id], compact: true
             ) {
                 SizeReadStatus(read: model.sizeReads[product.id])

@@ -111,10 +111,14 @@ struct CatalogEndToEndTests {
         let registry = SourceRegistry.load(store: store)
         #expect(registry.sources.map(\.id) == ["made-up", "example-furniture"])
         #expect(registry.problems.isEmpty)
-        // Only the catalog's entries are stamped; the made-up feed's never expire.
+        // Only the catalog's entries are stamped; the made-up feed's are never out of date.
         let shown = SuggestionSources.showable(
             products, registry: registry, now: Self.fetched.addingTimeInterval(8 * 86_400))
-        #expect(shown.count == records.count)
+        #expect(shown.count == records.count + 6)
+        #expect(
+            SuggestionAttribution.outOfDateSources(
+                of: shown, registry: registry, now: Self.fetched.addingTimeInterval(8 * 86_400)
+            ).count == 1)
     }
 
     @Test func aSecondPassWithLessDoesNotDropWhenIncomplete() async throws {
@@ -147,12 +151,10 @@ struct CatalogEndToEndTests {
         #expect(products.allSatisfy { $0.sources.first?.expiresAt == expiry })
         #expect(
             SuggestionSources.showable(products, registry: registry, now: expiry.addingTimeInterval(-1)).count == 6)
-        #expect(SuggestionSources.showable(products, registry: registry, now: expiry).isEmpty)
-        // The purge deletes the products, their judgments and the catalog file with them.
-        let summary = try store.purgeExpired(now: expiry, graceDays: { _ in 0 })
-        #expect(summary.productsDropped == 6 && summary.judgmentsDeleted == 6 && summary.filesDeleted == 1)
-        #expect(try store.products().isEmpty)
-        #expect(SourceRegistry.load(store: store).sources.map(\.id) == ["made-up"])
+        // Out of date, they are all still shown, and say so (decision 1868).
+        let old = SuggestionSources.showable(products, registry: registry, now: expiry)
+        #expect(old.count == 6)
+        #expect(old.allSatisfy { SuggestionAttribution.isOutOfDate($0, now: expiry, registry: registry) })
     }
 
     @Test func variantsAreStoredButNotMatched() async throws {

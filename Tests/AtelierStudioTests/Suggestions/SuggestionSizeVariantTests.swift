@@ -148,7 +148,7 @@ struct SuggestionSizeVariantTests {
         let registry = try Self.hiddenRegistry()
         let products = Self.sharedRug("example-hidden", otherExpiresAt: nil)
         #expect(products.count == 1 && products[0].variants?.count == 2)
-        let shown = SuggestionSources.showable(products, registry: registry, now: Self.seen, includeExpired: true)
+        let shown = SuggestionSources.showable(products, registry: registry, now: Self.seen)
         #expect(shown.count == 1 && shown[0].id == products[0].id)
         #expect(shown[0].sources.map(\.source) == ["example-furniture"])
         #expect(shown[0].sizeVariants.allSatisfy { $0.entry.source == "example-furniture" })
@@ -162,8 +162,7 @@ struct SuggestionSizeVariantTests {
         let products = Self.sharedRug("example-credit", otherExpiresAt: Self.seen)
         for shown in [
             SuggestionSources.showable(products, registry: registry, now: now),
-            SuggestionSources.showable(products, registry: registry, now: now, includeExpired: true),
-            SuggestionSources.unexpired(products, now: now),
+            SuggestionSources.listed(products, now: now),
         ] {
             #expect(shown.first?.sources.map(\.source) == ["example-furniture"])
             #expect(shown.first?.usdPrice?.amount == 300)
@@ -174,30 +173,19 @@ struct SuggestionSizeVariantTests {
         }
     }
 
-    /// With expired products asked for, a hidden first entry gives way to the expired one, which the row then shows.
+    /// A hidden first entry gives way to an out-of-date one, which the row then shows.
     @Test func anExpiredEntryIsShownInPlaceOfAHiddenFirstOne() throws {
         let registry = try Self.hiddenRegistry()
         let now = Self.seen.addingTimeInterval(86_400)
         let products = Self.sharedRug("example-credit", otherExpiresAt: Self.seen, first: "example-hidden")
-        #expect(SuggestionSources.showable(products, registry: registry, now: now).isEmpty)
         let shown = try #require(
-            SuggestionSources.showable(products, registry: registry, now: now, includeExpired: true).first)
+            SuggestionSources.showable(products, registry: registry, now: now).first)
         #expect(shown.sources.map(\.source) == ["example-credit"])
         #expect(shown.name == Self.lines[1].name && shown.pageURL == Self.lines[1].pageURL)
         #expect(abs((shown.size?.width ?? 0) - feet(9)) < 1e-6)
         #expect(shown.prices.map(\.price.amount) == [420])
         #expect(shown.shownEntry?.source == "example-credit" && shown.variants == nil)
-        #expect(SuggestionAttribution.isExpired(shown, now: now, registry: registry))
-    }
-
-    @Test func aPurgeTakesTheExpiredEntrysSize() throws {
-        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
-        try store.write(products: Self.sharedRug("example-credit", otherExpiresAt: Self.seen))
-        let summary = try store.purgeExpired(now: Self.seen.addingTimeInterval(86_400), graceDays: { _ in 0 })
-        #expect(summary.sourceEntriesDropped == 1 && summary.productsDropped == 0)
-        let left = try #require(try store.products().first)
-        #expect(left.variants == nil && left.prices.map(\.price.amount) == [300])
-        #expect(left.name == Self.lines[0].name && left.pageURL == Self.lines[0].pageURL)
+        #expect(SuggestionAttribution.isOutOfDate(shown, now: now, registry: registry))
     }
 
     /// An index an earlier version purged holds the size of an entry that is gone; no list offers it.
@@ -216,7 +204,7 @@ struct SuggestionSizeVariantTests {
         #expect(candidate.sizeChoice?.variant.entry.source == "example-credit")
         #expect(
             SuggestionAttribution.credits(
-                for: candidate.product, registry: registry, now: Self.seen, includeExpired: false) == ["Example Co."])
+                for: candidate.product, registry: registry) == ["Example Co."])
     }
 
     // MARK: A source removed (decision 1590)

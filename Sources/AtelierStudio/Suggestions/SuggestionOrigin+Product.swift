@@ -3,16 +3,16 @@ import Foundation
 
 extension SuggestionOrigin {
     /// The origin a piece imported from `product`'s suggestion records (decision 953): the first source entry the studio
-    /// shows at `now` (current, and from a source in `registry` it may show), else the first entry; its source, terms
+    /// shows (from a source in `registry` it may show), a current one before one out of date at `now`, else the first
+    /// entry; its source, terms
     /// version and dates copied as the host stamped them. `nil` for a product with no source entry.
     /// With `entry`, the entry of the size chosen (decision 1142), that entry when the product lists it. The origin
     /// records the entry's item ID and the size `product` shows, the chosen size of a product sold in several.
     public static func make(
         from product: SuggestionProduct, registry: SourceRegistry, now: Date, entry chosen: ProductSourceRef? = nil
     ) -> SuggestionOrigin? {
-        let shown = product.sources.first { entry in
-            !entry.isExpired(at: now) && registry.source(id: entry.source)?.terms.showableInStudio == true
-        }
+        let showable = product.sources.filter { SuggestionSources.isShown($0, registry: registry) }
+        let shown = showable.first { !$0.isExpired(at: now) } ?? showable.first
         let picked = chosen.flatMap { chosen in product.sources.first { $0 == chosen } }
         guard let entry = picked ?? shown ?? product.sources.first else { return nil }
         // A terms version past what a piece records is cut deliberately rather than dropping the whole origin, which

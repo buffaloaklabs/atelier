@@ -10,7 +10,7 @@
 
     @testable import AtelierCLIKit
 
-    /// Expiry, purge and catalog sources through `atelier suggestions` (decisions 911 to 913), over made-up data in
+    /// Out-of-date products and catalog sources through `atelier suggestions` (decisions 911 to 913), over made-up data in
     /// a temporary `ATELIER_DATA_DIR`, a scripted model and a stand-in transport; a fixed clock.
     struct SuggestionsExpiryTests {
         /// The clock every test binds.
@@ -41,7 +41,7 @@
         }
 
         /// The made-up feed's products, the sofa MU-0001 with its entry expired a day ago.
-        /// `daysAgo` is how long ago the sofa expired; the purge keeps it for a week of grace (decision 957).
+        /// `daysAgo` is how long ago the sofa went out of date.
         static func dataDirectoryWithAnExpiredSofa(daysAgo: Double = 1) throws -> URL {
             let data = try SuggestionsForCommandTests.dataDirectory()
             let store = SuggestionStore(dataDirectory: data)
@@ -74,43 +74,17 @@
             try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: folder.appending(path: name))
         }
 
-        @Test func forHidesExpiredProductsUnlessAsked() async throws {
-            let data = try Self.dataDirectoryWithAnExpiredSofa()
+        /// An out-of-date product is listed and marked, and no command deletes it (decision 1868).
+        @Test func forListsOutOfDateProductsMarked() async throws {
+            let data = try Self.dataDirectoryWithAnExpiredSofa(daysAgo: 40)
             defer { try? FileManager.default.removeItem(at: data) }
+            let store = SuggestionStore(dataDirectory: data)
+            let before = try store.products().count
             let shown = try await Self.run(["for", "living-rect", "good", "sofa-1"], data: data)
-            #expect(shown.outputText.contains("Track-Arm Sofa") || shown.outputText.contains("Suggestions for"))
-            #expect(!shown.outputText.contains("Low Linen Sofa"), "\(shown.outputText)")
-            #expect(!shown.outputText.contains("(expired)"), "\(shown.outputText)")
-
-            let fresh = try Self.dataDirectoryWithAnExpiredSofa()
-            defer { try? FileManager.default.removeItem(at: fresh) }
-            let asked = try await Self.run(
-                ["for", "living-rect", "good", "sofa-1", "--include-expired"], data: fresh)
-            #expect(asked.outputText.contains("Low Linen Sofa"), "\(asked.outputText)")
-            #expect(asked.outputText.contains("(expired)"), "\(asked.outputText)")
-            #expect(!asked.outputText.contains("Dropped"), "\(asked.outputText)")
-        }
-
-        @Test func anExpiredProductInsideItsGraceSurvivesTheStartPurge() async throws {
-            let data = try Self.dataDirectoryWithAnExpiredSofa(daysAgo: 6)
-            defer { try? FileManager.default.removeItem(at: data) }
-            let store = SuggestionStore(dataDirectory: data)
-            let before = try store.products().count
-            let captured = try await Self.run(["status"], data: data)
-            #expect(!captured.outputText.contains("Dropped"), "\(captured.outputText)")
+            #expect(shown.outputText.contains("Low Linen Sofa"), "\(shown.outputText)")
+            #expect(shown.outputText.contains("(out of date)"), "\(shown.outputText)")
+            _ = try await Self.run(["status"], data: data)
             #expect(try store.products().count == before)
-        }
-
-        @Test func startPurgesExpiredProducts() async throws {
-            let data = try Self.dataDirectoryWithAnExpiredSofa(daysAgo: 8)
-            defer { try? FileManager.default.removeItem(at: data) }
-            let store = SuggestionStore(dataDirectory: data)
-            let before = try store.products().count
-            let captured = try await Self.run(["status"], data: data)
-            #expect(captured.outputText.contains("Dropped 1 expired products"), "\(captured.outputText)")
-            #expect(try store.products().count == before - 1)
-            let again = try await Self.run(["status"], data: data)
-            #expect(!again.outputText.contains("Dropped"), "\(again.outputText)")
         }
 
         @Test func statusNamesEachSourcesTermsAndProblems() async throws {

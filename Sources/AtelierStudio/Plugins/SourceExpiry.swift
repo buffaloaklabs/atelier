@@ -2,8 +2,10 @@ import AtelierCore
 import Foundation
 
 extension ProductSourceRef {
-    /// Whether this entry's terms-set lifetime has ended at `now`: its `expiresAt`, inclusive. An entry with no
-    /// `expiresAt` (no refresh limit, or read before stamps existed) never expires (decision 913).
+    /// Whether this entry is out of date at `now`: past its `expiresAt`, inclusive, the time its source's terms ask for it
+    /// to be fetched again by. An entry with no `expiresAt` (no refresh limit, or read before stamps existed) never is
+    /// (decision 913). Age alone hides and deletes nothing: an out-of-date product stays listed and is marked (decision
+    /// 1868).
     public func isExpired(at now: Date) -> Bool {
         guard let expiresAt else { return false }
         return now >= expiresAt
@@ -11,13 +13,6 @@ extension ProductSourceRef {
 }
 
 extension ProductSourceRef {
-    /// Whether this entry is past its grace at `now`: `graceDays` after its `expiresAt` (decision 957), the point at which
-    /// the purge removes it and Show expired no longer offers it. Never for an entry with no `expiresAt`.
-    public func isPastGrace(at now: Date, graceDays: Int) -> Bool {
-        guard let expiresAt else { return false }
-        return now >= expiresAt.addingTimeInterval(Double(graceDays) * 86_400)
-    }
-
     /// This entry's `expiresAt` under a refresh limit of `refreshDays` (decision 1030): `fetchedAt` plus `refreshDays`
     /// when that is earlier than its own, or when it had none, and its own otherwise, so a longer limit never extends
     /// it. An entry read before stamps existed has no `fetchedAt` and keeps what it has.
@@ -31,33 +26,30 @@ extension ProductSourceRef {
 
 /// Where the index's products are filtered for the studio and the CLI (decisions 874 and 913).
 public enum SuggestionSources {
-    /// The products with at least one source entry that has not expired at `now`, without the entries that have
-    /// (decision 1586); with `includeExpired`, those whose every entry has expired too, as they are.
-    /// The CLI's filter: it applies no terms, since the CLI lists what the studio may not show (decision 874).
-    public static func unexpired(
-        _ products: [SuggestionProduct], now: Date, includeExpired: Bool = false
-    ) -> [SuggestionProduct] {
-        reduced(products) { entry in entry.isExpired(at: now) ? (includeExpired ? .expired : .hidden) : .current }
+    /// The CLI's list: every product, each without the entries that are out of date when another is current (decision
+    /// 1586). It applies no terms, since the CLI lists what the studio may not show (decision 874).
+    public static func listed(_ products: [SuggestionProduct], now: Date) -> [SuggestionProduct] {
+        reduced(products) { entry in entry.isExpired(at: now) ? .outOfDate : .current }
     }
 
     /// How a list takes a source entry.
     private enum Standing {
         case current
-        /// Shown only for a product with no current entry.
-        case expired
+        /// Used only for a product with no current entry.
+        case outOfDate
         case hidden
     }
 
     /// Each product with only the entries a list may show, and the products left with none dropped (decision 1586): a
     /// hidden entry's size, price, page and name go with it (`SuggestionProduct.removeSources`), so matching never
-    /// chooses them. An expired entry stands only when no entry is current, since a product with a current one never
-    /// reads as expired (decision 952).
+    /// chooses them. An out-of-date entry stands only when no entry is current, since a product with a current one never
+    /// reads as out of date (decision 952).
     private static func reduced(
         _ products: [SuggestionProduct], standing: (ProductSourceRef) -> Standing
     ) -> [SuggestionProduct] {
         products.compactMap { product in
             let standings = product.sources.map(standing)
-            let wanted: Standing = standings.contains(.current) ? .current : .expired
+            let wanted: Standing = standings.contains(.current) ? .current : .outOfDate
             guard standings.contains(wanted) else { return nil }
             // Asked even when every entry stays: an index an earlier version purged may hold sizes with no entry.
             var product = product
@@ -66,32 +58,26 @@ public enum SuggestionSources {
         }
     }
 
-    /// The products the studio may show: with an entry that is current, or with `includeExpired` expired but within its
-    /// grace (decision 957), whose source is in `registry` and whose terms the studio may show, which is to say shown in
-    /// the app (decisions 913 and 951); an attribution the terms require is displayed with the product. Each comes
-    /// without the entries the studio may not show, and without its expired ones when another is current (decision
-    /// 1586).
+    /// The products the studio may show: those whose source is in `registry` and whose terms let them be shown in the app
+    /// (decisions 913 and 951), however old (decision 1868); an attribution the terms require is displayed with the
+    /// product. Each comes without the entries the studio may not show, and without its out-of-date ones when another is
+    /// current (decision 1586).
     public static func showable(
-        _ products: [SuggestionProduct], registry: SourceRegistry, now: Date, includeExpired: Bool = false
+        _ products: [SuggestionProduct], registry: SourceRegistry, now: Date
     ) -> [SuggestionProduct] {
         reduced(products) { entry in
-            guard isShown(entry, registry: registry, now: now, includeExpired: includeExpired) else { return .hidden }
-            return entry.isExpired(at: now) ? .expired : .current
+            guard isShown(entry, registry: registry) else { return .hidden }
+            return entry.isExpired(at: now) ? .outOfDate : .current
         }
     }
 
-    /// Whether the studio shows `entry` at `now`: its source may be shown, and it is current, or expired and, with
-    /// `includeExpired`, still within its source's grace.
-    public static func isShown(
-        _ entry: ProductSourceRef, registry: SourceRegistry, now: Date, includeExpired: Bool
-    ) -> Bool {
-        guard registry.source(id: entry.source)?.terms.showableInStudio == true else { return false }
-        if !entry.isExpired(at: now) { return true }
-        return includeExpired && !entry.isPastGrace(at: now, graceDays: registry.graceDays(of: entry.source))
+    /// Whether the studio shows `entry`: its source is known and its terms let its products be shown.
+    public static func isShown(_ entry: ProductSourceRef, registry: SourceRegistry) -> Bool {
+        registry.source(id: entry.source)?.terms.showableInStudio == true
     }
 }
 
-/// What a purge or a removal deleted (decision 913).
+/// What a removal deleted (decision 913).
 public struct SourcePurgeSummary: Sendable, Equatable {
     public var productsDropped: Int
     public var sourceEntriesDropped: Int
@@ -100,8 +86,7 @@ public struct SourcePurgeSummary: Sendable, Equatable {
     public var judgmentsDeleted: Int
     /// Sizes read from pages for the entries dropped (decision 985).
     public var pageSizesDeleted: Int
-    /// Why `page-sizes.json` could not be pruned, and what was done with it: a removal deletes it, a purge leaves it
-    /// (decision 989); `nil` when nothing went wrong.
+    /// Why `page-sizes.json` could not be pruned, and that it was deleted (decision 989); `nil` when nothing went wrong.
     public var pageSizesProblem: String?
 
     public init(
@@ -128,41 +113,12 @@ public struct SourcePurgeSummary: Sendable, Equatable {
             + " and \(filesDeleted) catalog files deleted"
             + (pageSizesProblem.map { ". \($0)" } ?? "")
     }
-
-    /// What a purge dropped: "Dropped 1 expired products (2 source entries, 1 photos, 1 judgments, 1 catalog files)."
-    /// with the sizes read from pages when any went (decision 985).
-    public var purgeWords: String {
-        "Dropped \(productsDropped) expired products (\(sourceEntriesDropped) source entries, "
-            + "\(photosDeleted) photos, \(judgmentsDeleted) judgments, "
-            + (pageSizesDeleted > 0 ? "\(pageSizesDeleted) sizes read from pages, " : "")
-            + "\(filesDeleted) catalog files)."
-            + (pageSizesProblem.map { " \($0)." } ?? "")
-    }
 }
 
 extension SuggestionStore {
-    /// Drops every source entry that is past its grace at `now`, with the size read from its page, and each product
-    /// left with none, with its photos and judgment lines; deletes a source's catalog files when every one of its entries went. An entry has expired at its
-    /// `expiresAt` (`ProductSourceRef.isExpired(at:)`) and goes `graceDays(source)` days later: between the two a product
-    /// is expired but kept, which is what Suggest…'s Show expired reveals (decision 957). Rewrites `products.json` once,
-    /// under the index's lock, and only when something went. A product another source still lists stays, with its
-    /// photo and judgment.
-    public func purgeExpired(
-        now: Date,
-        graceDays: (String) -> Int = { _ in Int(SuggestionConstants.expiredGraceDays.value) }
-    ) throws(SuggestionStoreError) -> SourcePurgeSummary {
-        try purge { $0.isPastGrace(at: now, graceDays: graceDays($0.source)) }
-    }
-
-    /// `purgeExpired(now:graceDays:)` with each source's grace from `registry`.
-    public func purgeExpired(now: Date, registry: SourceRegistry) throws(SuggestionStoreError) -> SourcePurgeSummary {
-        try purgeExpired(now: now, graceDays: registry.graceDays(of:))
-    }
-
-    /// Removes a source: all its entries and every size read from its pages, then, as `purgeExpired` does, the products
-    /// left bare with their photos and judgments, and every catalog file of the source (decisions 913 and 985).
+    /// Removes a source: all its entries and every size read from its pages, then the products left bare with their photos and judgments, and every catalog file of the source (decisions 913 and 985).
     public func removeSource(_ id: String) throws(SuggestionStoreError) -> SourcePurgeSummary {
-        var summary = try purge(deletingCatalogFiles: false, removal: true) { $0.source == id }
+        var summary = try removeEntries { $0.source == id }
         summary.filesDeleted += try deleteCatalogFiles(of: id)
         return summary
     }
@@ -217,13 +173,6 @@ extension SuggestionStore {
         }
     }
 
-    /// `purgeExpired(now:graceDays:)` for one source's entries only.
-    public func purgeExpired(source id: String, now: Date, graceDays: Int) throws(SuggestionStoreError)
-        -> SourcePurgeSummary
-    {
-        try purge { $0.source == id && $0.isPastGrace(at: now, graceDays: graceDays) }
-    }
-
     /// Rewrites `judgments.jsonl` without the lines of `productIDs`, every other line byte for byte; returns how many
     /// lines went. Through a temporary file and a rename, holding the file's own lock, so an append waiting for it
     /// writes to the new file (decision 1350).
@@ -262,38 +211,31 @@ extension SuggestionStore {
 
     // MARK: Internals
 
-    private func purge(
-        deletingCatalogFiles: Bool = true, removal: Bool = false, dropping drop: (ProductSourceRef) -> Bool
+    private func removeEntries(
+        where drop: (ProductSourceRef) -> Bool
     ) throws(SuggestionStoreError) -> SourcePurgeSummary {
         try locked { () throws(SuggestionStoreError) -> SourcePurgeSummary in
             var droppedKeys: Set<PageSizeKey> = []
-            var summary = try purgeProductsLocked(
-                deletingCatalogFiles: deletingCatalogFiles, droppedKeys: &droppedKeys, dropping: drop)
+            var summary = try removeProductsLocked(droppedKeys: &droppedKeys, dropping: drop)
             // Page sizes last, so a page-size file that cannot be read never keeps the products, photos, judgments
             // or catalog files the terms say must go (decision 989). A page size goes with its entry, and a removed
             // source's go even when no product lists them or no index is written (decision 985).
-            if removal || !droppedKeys.isEmpty {
-                prunePageSizesLocked(into: &summary, removal: removal) { record in
-                    droppedKeys.contains(record.key)
-                        || drop(ProductSourceRef(source: record.source, itemID: record.itemID))
-                }
+            prunePageSizesLocked(into: &summary) { record in
+                droppedKeys.contains(record.key)
+                    || drop(ProductSourceRef(source: record.source, itemID: record.itemID))
             }
             return summary
         }
     }
 
-    /// Drops the page sizes `drop` names. When the file cannot be read or written, a removal deletes it, since removing
-    /// a source deletes everything it owns, and a purge leaves it; either way the summary says so.
+    /// Drops the page sizes `drop` names. When the file cannot be read or written, it is deleted, since removing a
+    /// source deletes everything it owns, and the summary says so.
     private func prunePageSizesLocked(
-        into summary: inout SourcePurgeSummary, removal: Bool, dropping drop: (PageSizeRecord) -> Bool
+        into summary: inout SourcePurgeSummary, dropping drop: (PageSizeRecord) -> Bool
     ) {
         do {
             summary.pageSizesDeleted = try removePageSizesLocked(where: drop)
         } catch {
-            guard removal else {
-                summary.pageSizesProblem = "\(error.description) It was left as it is"
-                return
-            }
             do {
                 try FileManager.default.removeItem(at: pageSizesFile)
                 summary.pageSizesProblem = "\(error.description) It was deleted, with every size read from a page"
@@ -304,24 +246,15 @@ extension SuggestionStore {
         }
     }
 
-    private func purgeProductsLocked(
-        deletingCatalogFiles: Bool, droppedKeys: inout Set<PageSizeKey>, dropping drop: (ProductSourceRef) -> Bool
+    private func removeProductsLocked(
+        droppedKeys: inout Set<PageSizeKey>, dropping drop: (ProductSourceRef) -> Bool
     ) throws(SuggestionStoreError) -> SourcePurgeSummary {
         guard hasIndex else { return SourcePurgeSummary() }
         var summary = SourcePurgeSummary()
         var kept: [SuggestionProduct] = []
         var droppedIDs: Set<String> = []
-        // Per source, its entries before and how many of them go.
-        var entries: [String: Int] = [:]
-        var dropped: [String: Int] = [:]
         for var product in try products() {
-            for entry in product.sources {
-                entries[entry.source, default: 0] += 1
-                if drop(entry) {
-                    dropped[entry.source, default: 0] += 1
-                    droppedKeys.insert(PageSizeKey(entry))
-                }
-            }
+            for entry in product.sources where drop(entry) { droppedKeys.insert(PageSizeKey(entry)) }
             let before = product.sources.count
             product.removeSources(where: drop)
             summary.sourceEntriesDropped += before - product.sources.count
@@ -336,11 +269,6 @@ extension SuggestionStore {
         try write(products: kept)
         summary.judgmentsDeleted = try removeJudgments(of: droppedIDs)
         summary.photosDeleted = deletePhotos(of: droppedIDs)
-        if deletingCatalogFiles {
-            for (id, count) in dropped where entries[id] == count {
-                summary.filesDeleted += try deleteCatalogFiles(of: id)
-            }
-        }
         return summary
     }
 

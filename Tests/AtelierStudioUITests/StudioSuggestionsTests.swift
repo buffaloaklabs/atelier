@@ -158,23 +158,26 @@
             #expect(!madeUp.isEmpty && madeUp.allSatisfy { state.credits[$0.product.id]?.isEmpty == true })
         }
 
-        @Test func expiredProductsAreHiddenUntilShownAndThenMarked() async throws {
+        /// An old catalog's products stay in the list, marked, under a line naming it (decision 1868).
+        @Test func outOfDateProductsAreListedMarkedUnderAWarning() async throws {
             let (model, _, _) = try await openWithPlugin(daysAgo: 35)
             model.openSuggestions()
             await model.waitForSuggestions()
-            #expect(lampProducts(model).isEmpty)
-            model.setSuggestionFilters(showExpired: true)
-            await model.waitForSuggestions()
             let state = try #require(model.suggestionSheet)
             let lamps = lampProducts(model)
-            #expect(!lamps.isEmpty && state.showExpired)
+            #expect(!lamps.isEmpty)
             for candidate in lamps {
-                #expect(SuggestionAttribution.isExpired(candidate.product, now: state.now))
-                #expect(SuggestionText.price(candidate.product, now: state.now).hasSuffix(", expired"))
+                #expect(state.outOfDate.contains(candidate.product.id))
+                #expect(SuggestionText.price(candidate.product, now: state.now).contains(", last seen "))
             }
-            model.setSuggestionFilters(showExpired: false)
+            #expect(state.outOfDateLine?.hasPrefix("Example Lamps was last fetched ") == true)
+        }
+
+        @Test func aCurrentListHasNoWarning() async throws {
+            let (model, _, _) = try await openWithPlugin(daysAgo: 1)
+            model.openSuggestions()
             await model.waitForSuggestions()
-            #expect(lampProducts(model).isEmpty)
+            #expect(model.suggestionSheet?.outOfDateLine == nil && model.suggestionSheet?.outOfDate.isEmpty == true)
         }
 
         @Test func aSourceWithNoCreditShowsNone() async throws {

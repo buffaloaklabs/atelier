@@ -36,7 +36,7 @@ struct CatalogsDemoTests {
     }
 
     /// `--catalogs-update` (decision 1033): a made-up version 1.1.0 where the demo plugin was installed from, whose
-    /// shorter removal deadline deletes the listings that expired five days ago, and which adds a host.
+    /// terms no longer let its products be stored, and which adds a host.
     @Test func aPublishedUpdateIsReadFromWhereThePluginWasInstalled() async throws {
         let data = FileManager.default.temporaryDirectory.appending(
             path: "catalogs-demo-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -54,7 +54,7 @@ struct CatalogsDemoTests {
         defer { updater.discard(plan) }
         #expect(plan.manifest.version == "1.1.0" && !plan.hasErrors)
         #expect(plan.changes.hostsAdded == ["images.example.com"])
-        #expect(plan.dataLoss.expiredListings == 2 && plan.reasons.contains(.deletesData))
+        #expect(plan.dataLoss.removesAll && plan.dataLoss.products == 2 && plan.reasons.contains(.deletesData))
         #expect(plan.manifest.network.hosts.allSatisfy { $0.hasSuffix("example.com") })
     }
 }

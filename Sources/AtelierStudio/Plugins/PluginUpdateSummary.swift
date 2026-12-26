@@ -125,10 +125,7 @@ public enum PluginUpdateSummary {
             lines.append("Its terms no longer let photos be kept: \(stored.photosDeleted) photos were deleted.")
         }
         if stored.expiryMoved > 0 {
-            lines.append("\(stored.expiryMoved) listings now expire sooner, under its shorter refresh limit.")
-        }
-        if let purged = stored.purged, !purged.isEmpty {
-            lines.append("\(purged.sourceEntriesDropped) expired listings past its removal deadline were dropped.")
+            lines.append("\(stored.expiryMoved) listings now go out of date sooner, under its shorter refresh limit.")
         }
         lines += outcome.problems
         return lines

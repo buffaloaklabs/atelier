@@ -21,7 +21,7 @@ public struct ProductPlanInput: Sendable {
     /// The profile the layout's placed pieces are closest to, the weak style term when `profile` is nil (decision
     /// 1067).
     public var piecesProfile: DesignProfile?
-    /// The caller's `SuggestionSources.showable(…, includeExpired: true)`; the builder filters again.
+    /// The caller's `SuggestionSources.showable`; the builder filters again.
     public var products: [SuggestionProduct]
     public var judgments: [String: SuggestionJudgmentLine]
     public var pageSizes: SuggestionPageSizes
@@ -73,19 +73,19 @@ public struct ProductProposal: Sendable {
     /// At most `ProductPlanBuilder.alternatesCount`, each fitting every item of the row.
     public var alternates: [SuggestionCandidate]
     public var isPinned: Bool
-    /// Only a pinned product, expired but within its grace, can be (decision 952); it is left out of the total.
-    public var isExpired: Bool
+    /// Its catalog was not fetched lately; its price as last seen counts in the total (decision 1868).
+    public var isOutOfDate: Bool
     /// Product ID to `SuggestionAttribution.credits`, for the chosen product and the alternates.
     public var credits: [String: [String]]
 
     public init(
-        chosen: SuggestionCandidate, alternates: [SuggestionCandidate], isPinned: Bool, isExpired: Bool,
+        chosen: SuggestionCandidate, alternates: [SuggestionCandidate], isPinned: Bool, isOutOfDate: Bool,
         credits: [String: [String]]
     ) {
         self.chosen = chosen
         self.alternates = alternates
         self.isPinned = isPinned
-        self.isExpired = isExpired
+        self.isOutOfDate = isOutOfDate
         self.credits = credits
     }
 }
@@ -104,8 +104,8 @@ public enum ProductPlanGap: Sendable {
     case noneWithinTolerance(nearest: SuggestionCandidate)
     /// Products of the kind exist whose size is unknown.
     case sizesUnknown(count: Int)
-    /// The filters hid the rest, and `expired` candidates were passed over as expired.
-    case filteredOut(SuggestionHiddenCounts, expired: Int)
+    /// The filters hid the rest.
+    case filteredOut(SuggestionHiddenCounts)
 }
 
 /// One item, or a group of items one product furnishes together.
@@ -152,18 +152,18 @@ public struct ProductPlanRow: Sendable, Identifiable {
 public struct ProductPlanTotal: Sendable, Equatable {
     /// `proposed` plus `pieces`.
     public var amount: Money
-    /// Each current proposal's US dollar price times its row's count.
+    /// Each proposal's US dollar price times its row's count.
     public var proposed: Money
     /// The US dollar price of each placed piece the owner does not have yet, once per item (decision 1420).
     public var pieces: Money
-    /// Items, count-weighted, with no current price: no price, a missing piece, an expired proposal.
+    /// Items, count-weighted, with no current price: no price or a missing piece.
     public var unpricedItems: Int
     /// Items, count-weighted, whose current price is in another currency, which is never converted (decision 1483).
     public var otherCurrencyItems: Int
     /// Items, count-weighted, in gap rows.
     public var itemsWithoutProposal: Int
-    /// Rows whose proposal is expired.
-    public var expiredProposals: Int
+    /// Items, count-weighted, whose proposal's price is in the total and is out of date (decision 1868).
+    public var outOfDateItems: Int
     /// Items, count-weighted, whose piece the owner has already: in no sum and no other count (decision 1420).
     public var ownedItems: Int
     public var budget: Money?
@@ -172,7 +172,7 @@ public struct ProductPlanTotal: Sendable, Equatable {
 
     public init(
         amount: Money, proposed: Money, pieces: Money, unpricedItems: Int, otherCurrencyItems: Int = 0,
-        itemsWithoutProposal: Int, expiredProposals: Int, ownedItems: Int = 0, budget: Money?, excess: Money?
+        itemsWithoutProposal: Int, outOfDateItems: Int = 0, ownedItems: Int = 0, budget: Money?, excess: Money?
     ) {
         self.amount = amount
         self.proposed = proposed
@@ -180,7 +180,7 @@ public struct ProductPlanTotal: Sendable, Equatable {
         self.unpricedItems = unpricedItems
         self.otherCurrencyItems = otherCurrencyItems
         self.itemsWithoutProposal = itemsWithoutProposal
-        self.expiredProposals = expiredProposals
+        self.outOfDateItems = outOfDateItems
         self.ownedItems = ownedItems
         self.budget = budget
         self.excess = excess
@@ -190,7 +190,7 @@ public struct ProductPlanTotal: Sendable, Equatable {
 /// A pin that has no effect in a plan, and why (decision 1487).
 public struct InactivePin: Sendable, Equatable {
     public enum Reason: Sendable, Equatable {
-        /// Its source's terms, or its expiry, keep it from being shown.
+        /// Its source's terms keep it from being shown.
         case notShown
         case dismissed
         case offStyle

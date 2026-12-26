@@ -44,7 +44,7 @@ public enum PluginRefresh {
         guard let days = plugin.terms.refreshDays else { return .notDue("its terms set no refresh limit") }
         let expires = fetched.addingTimeInterval(Double(days) * 86_400)
         if now.addingTimeInterval(86_400) >= expires {
-            return .due(now >= expires ? "its listings have expired" : "its listings expire within a day")
+            return .due(now >= expires ? "its catalog is out of date" : "its catalog goes out of date within a day")
         }
         return .notDue("fresh until \(ISO8601DateFormatter().string(from: expires))")
     }

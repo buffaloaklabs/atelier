@@ -221,8 +221,8 @@ The terms are data, stated by you and accepted by the person who installs the pl
 | `mayKeepPhotos` | When false, a photo is deleted once it is judged. An update that turns it off deletes the photos already kept. |
 | `mayKeepModels` | Recorded; Drawing Room keeps no model from a catalog in this version. |
 | `mayShowInApp` | When false, the studio, `atelier suggestions plan` and `atelier edit` hide the products; `atelier suggestions for` still lists them. |
-| `refreshDays` | A product is expired this many days after it was fetched: hidden by default, shown only marked as expired with its price as last seen, never as current. When an update or the owner's tightening shortens it, the products already stored expire by the shorter limit at once. |
-| `removalDeadlineDays` | An expired product is deleted after a grace of a week, or this many days when fewer. A product the source dropped goes at the next complete run. |
+| `refreshDays` | A product is out of date this many days after it was fetched: it stays in the owner's lists, marked, with its price as last seen, until the plugin runs again. When an update or the owner's tightening shortens it, the products already stored follow the shorter limit at once. |
+| `removalDeadlineDays` | How soon a product the source dropped must go. It goes at the next complete run; Drawing Room deletes nothing on this deadline by itself. |
 | `automatedAccess` | `none`: nothing may fetch the source, so a feed, crawl or program plugin is refused, and only a plugin that reads the pages its user sends (above, "A source that allows no automated access") may say it; its photos are not fetched either. `feed`: the source's published feed or API only; a program reaches only its `program.feeds`, `robots.txt` and the addresses their answers give. `allowed`: a crawl of product pages, within `robots.txt` and the limits, a program's fetches included. |
 | `attribution` | Shown under each of the source's products in Suggest… and in the footer. |
 
@@ -279,7 +279,7 @@ What an accepted update keeps:
 
 - **Settings and secrets** whose key the new version still declares the same way. A setting you removed loses its saved value, and a removed secret is deleted from the Keychain. A setting you turn from plain to secret, or the reverse, loses its value and must be set again, so avoid it.
 - **The owner's tightenings.**
-- **The products already fetched.** Where your new terms are stricter, they apply to the stored data at once: turning off `mayStoreProducts` deletes the stored products, turning off `mayKeepPhotos` deletes the photos kept, a shorter `refreshDays` moves the stored products' expiry earlier, to their fetch time plus the new days, and a shorter `removalDeadlineDays` deletes expired products past the new grace. Looser terms apply from the next run: a longer `refreshDays` never extends a product already stored.
+- **The products already fetched.** Where your new terms are stricter, they apply to the stored data at once: turning off `mayStoreProducts` deletes the stored products, turning off `mayKeepPhotos` deletes the photos kept, a shorter `refreshDays` marks the stored products out of date sooner, at their fetch time plus the new days. Looser terms apply from the next run: a longer `refreshDays` never extends a product already stored.
 
 So, when you publish a version:
 

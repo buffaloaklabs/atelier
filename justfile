@@ -358,13 +358,13 @@ mac-app-shots:
         products_shot living-rect-products-resize --suggestion-script "$gaps" --products-select table-lamp-1
         products_shot living-rect-products-resize-refused --suggestion-script "$gaps" --products-select plant-1
         products_shot living-rect-products-size-unknown --suggestion-script "$gaps" --listing-script "$auto_read" --products-auto-read
-        # Beside the two made-up plugins: `example-home`'s expired sofa EH-1 pinned to the sofa, and
+        # Beside the two made-up plugins: `example-home`'s out-of-date sofa EH-1 pinned to the sofa, and
         # `example-furniture`'s credited chair EF-4 to the two armchairs; and the shopping list written.
         products_shot living-rect-products-pinned --suggestion-script "$gaps" --catalogs-demo --pin-product sofa-1=example-home-54ef0b304d --pin-product armchair-1=example-furniture-ce148fd94c --products-select sofa-1 --export-shopping-list
         # Settings' Catalogs pane over two made-up plugins installed in a temporary data directory (decision 954): the
         # installed plugins with their terms and what they still need, the install review of the sample plugin, the
-        # removal question, and Suggest… crediting a source and marking the expired products it was asked to show
-        # (decisions 951 and 952). Stand-ins replace the network, the login keychain and git, and the plugins sit in a temporary folder
+        # removal question, and Suggest… crediting a source and marking an out-of-date catalog's products
+        # (decisions 951 and 1868). Stand-ins replace the network, the login keychain and git, and the plugins sit in a temporary folder
         # under `build/`, so no launch reaches a real address or the owner's plugins.
         rm -rf build/catalogs-shot
         mkdir -p build/catalogs-shot
@@ -372,9 +372,9 @@ mac-app-shots:
         ATELIER_DATA_DIR="$PWD/build/catalogs-shot" shot living-rect-catalogs-install --fixture-house "$house" --room living-rect --layout good --catalogs-demo --catalogs-pane --catalogs-install "$PWD/docs/plugins/samples/example-feed"
         ATELIER_DATA_DIR="$PWD/build/catalogs-shot" shot living-rect-catalogs-remove --fixture-house "$house" --room living-rect --layout good --catalogs-demo --catalogs-pane --catalogs-remove example-home
         # Update…'s review over a made-up version 1.1.0 of example-home written where it was installed from: what
-        # changed, the listings its shorter removal deadline deletes, and a destructive Delete and Update (decision 1033).
+        # changed, the products its new terms no longer let be stored, and a destructive Delete and Update (decision 1033).
         ATELIER_DATA_DIR="$PWD/build/catalogs-shot" shot living-rect-catalogs-update --fixture-house "$house" --room living-rect --layout good --catalogs-demo --catalogs-pane --catalogs-update example-home
-        ATELIER_DATA_DIR="$PWD/build/catalogs-shot" shot living-rect-suggest-catalogs --fixture-house "$house" --room living-rect --layout good --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --catalogs-demo --suggest sofa-1 --suggest-show-expired
+        ATELIER_DATA_DIR="$PWD/build/catalogs-shot" shot living-rect-suggest-catalogs --fixture-house "$house" --room living-rect --layout good --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --catalogs-demo --suggest sofa-1
         # Delete Piece…'s confirmation over the piece chosen for sofa-1, which names where it stands (decision 665).
         shot living-rect-delete-piece --fixture-house "$house" --room living-rect --layout good --set-piece sofa-1=harbor-sofa --delete-piece harbor-sofa
         # Delete Room…'s confirmation over living-rect, which counts its layouts and says it goes to the Trash; nothing is

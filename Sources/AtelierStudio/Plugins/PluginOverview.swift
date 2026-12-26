@@ -3,7 +3,7 @@ import Foundation
 
 /// One installed plugin as `atelier plugins list` and the studio's Catalogs pane show it (decision 950): its manifest,
 /// the terms in force with the owner's tightenings, the newest catalog file's fetch time and counts, how many of its
-/// products have expired and which settings have a value. A setting's value never appears here.
+/// products are out of date and which settings have a value. A setting's value never appears here.
 public struct PluginSummary: Sendable, Equatable, Identifiable {
     /// What the newest catalog file says of the last run.
     public struct LastRun: Sendable, Equatable {

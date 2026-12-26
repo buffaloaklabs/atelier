@@ -276,7 +276,7 @@
             // Meanwhile the terms are tightened another way, recorded at once.
             _ = try TermsTightening.record(
                 TermsTightenings(showInApp: false), for: "example-lamps", plugins: PluginStore(dataDirectory: f.data),
-                suggestions: store, now: Self.fetched)
+                suggestions: store)
             f.model.confirmTighten()
             await f.model.waitForIdle()
             #expect(f.model.problem?.contains("tightened again") == true)

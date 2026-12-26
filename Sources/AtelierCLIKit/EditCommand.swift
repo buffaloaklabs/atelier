@@ -193,7 +193,7 @@ public struct EditCommand: AsyncParsableCommand, Sendable {
     // MARK: - Writing
 
     static func lines(
-        _ proposal: EditProposal, number: Int, registry: SourceRegistry, now: Date = SuggestionsCommand.clock()
+        _ proposal: EditProposal, number: Int, registry: SourceRegistry
     ) throws -> [String] {
         var lines = ["\(number). \(proposal.title)"]
         switch proposal.action {
@@ -216,7 +216,7 @@ public struct EditCommand: AsyncParsableCommand, Sendable {
             // Its sources' required credits stay beside the product, as in the studio (decision 951).
             if let product {
                 lines += SuggestionAttribution.credits(
-                    for: product, registry: registry, now: now, includeExpired: false
+                    for: product, registry: registry
                 ).map { "   \($0)" }
             }
         }

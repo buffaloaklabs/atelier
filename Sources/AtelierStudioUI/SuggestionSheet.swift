@@ -73,17 +73,12 @@
                             get: { state.showOffStyle }, set: { model.setSuggestionFilters(showOffStyle: $0) })
                     )
                     .disabled(state.profile == nil)
-                    Toggle(
-                        "Show expired",
-                        isOn: Binding(
-                            get: { state.showExpired }, set: { model.setSuggestionFilters(showExpired: $0) })
-                    )
-                    .help("Include products whose source's terms have ended their listing, marked as expired")
                 }
                 .toggleStyle(.checkbox)
                 if let problem = state.budgetProblem {
                     Text(problem).font(.caption).foregroundStyle(colors.hard)
                 }
+                if let line = state.outOfDateLine { OutOfDateLine(words: line) }
                 if let problem = state.choiceProblem {
                     Text(problem).font(.caption).foregroundStyle(colors.hard)
                 }
@@ -151,7 +146,7 @@
 
         private func context(_ product: SuggestionProduct) -> SuggestionRowContext {
             SuggestionRowContext(
-                profile: state.profile, isExpired: state.expired.contains(product.id), now: state.now,
+                profile: state.profile, isOutOfDate: state.outOfDate.contains(product.id), now: state.now,
                 credits: state.credits[product.id] ?? [])
         }
 
