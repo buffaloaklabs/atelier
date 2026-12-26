@@ -376,6 +376,27 @@ final class USDExporterTests {
         }
     }
 
+    /// A sofa something stands on is drawn with its seat below its back, so what stands on it shows (decision 1877).
+    @Test func aCushionOnASofaShowsOverItsSeat() throws {
+        let room = try catalog.room("living-rect")
+        var layout = try catalog.layout(room: "living-rect", variant: "good")
+        layout.items.append(
+            PlacedItem(
+                id: "cushion-1", kind: .other, name: "Cushion", size: ItemSize(width: 0.45, depth: 0.2, height: 0.4),
+                position: Vec2(x: 2.6, z: 2.2), yawDegrees: 0, elevation: 0, mount: .floor, locked: false,
+                placedBy: .user))
+        let stood = EditApplier.apply(
+            [.stand(itemID: "cushion-1", on: "sofa-1")], to: layout, in: try PreparedRoom(room))
+        let (_, geometry) = try exported(room, try #require(stood.layout))
+        let cushion = geometry.bounds(under: USDLayer.Path("/Room/Items/cushion_1"))
+        #expect(abs(cushion.min.y - Stacking.seatHeight) < 0.001)
+        let sofa = geometry.bounds(under: USDLayer.Path("/Room/Items/sofa_1"))
+        #expect(abs(sofa.max.y - 0.85) < 0.001 && abs(sofa.max.x - sofa.min.x - 2.2) < 0.001)
+        // The front band is the seat's: nothing of the sofa's front is above it.
+        let front = geometry.bounds(under: USDLayer.Path("/Room/Items/sofa_1/Front"))
+        #expect(abs(front.max.y - Stacking.seatHeight) < 0.001)
+    }
+
     @Test func exportIsDeterministic() throws {
         let room = try catalog.room("living-l-shaped")
         let layout = try catalog.layout(room: "living-l-shaped", variant: "tv-over-fireplace")
