@@ -43,6 +43,12 @@
             updateMatches.first { $0.foundIndex == index }
         }
 
+        /// The house room that match updates.
+        func updateTarget(forFoundRoom index: Int) -> UpdatableRoom? {
+            guard let match = updateMatch(forFoundRoom: index) else { return nil }
+            return updatableRooms.first { $0.slug == match.slug }
+        }
+
         /// The house rooms "Update a Room…" offers for the found room `index`: MagicPlan rooms of its floor.
         func updateCandidates(forFoundRoom index: Int) -> [UpdatableRoom] {
             guard let review = importReview, review.record.rooms.indices.contains(index) else { return [] }

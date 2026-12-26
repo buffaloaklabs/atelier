@@ -111,7 +111,7 @@
             importFurniture?.isShown = false
         }
 
-        /// Opens Add to House… for the found room `index`; nothing while another sheet is up, or while an import is read
+        /// Opens Add as New Room… for the found room `index`; nothing while another sheet is up, or while an import is read
         /// or a room answered, which may open another import when done.
         func openAddRoomForm(_ index: Int) {
             guard let review = importReview, !isPresentingSheet, !isReadingImport, !isAnswering else { return }

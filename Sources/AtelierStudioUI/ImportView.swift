@@ -4,7 +4,7 @@
     import SwiftUI
 
     /// The import mode's pane, in place of the inspector (decision 363): for an import, the rooms found by floor, the
-    /// selected one's warnings and problems, Add to House… and Skip; for a house room, its checklist, open rows first,
+    /// selected one's warnings and problems, Add as New Room… and Skip; for a house room, its checklist, open rows first,
     /// with the editor of the row selected. Done ends the mode.
     struct ImportView: View {
         @Environment(\.studioColors) private var colors
@@ -29,6 +29,15 @@
                             ChecklistView(model: model, state: state)
                         }
                     }
+                }
+                // Under the list and outside its scrolling, so a long plan never hides what can be done (decision 1856).
+                if let review = model.importReview, !model.showsImportFurniture {
+                    Divider()
+                    ScrollView {
+                        FoundRoomDetails(model: model, review: review)
+                    }
+                    .frame(maxHeight: 340)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .sheet(item: $model.addRoomForm) { form in
@@ -74,6 +83,8 @@
         /// The import whose found room this is.
         let importID: String
         var index: Int
+        /// The name in the plan, which the sheet's heading keeps while another is typed.
+        let foundName: String
         var name: String
         /// The ceiling over the found room's exact height: untouched, it adds that height (decision 367).
         var ceiling: LengthEntry
@@ -93,6 +104,7 @@
         init(importID: String, index: Int, found: FoundRoom) {
             self.importID = importID
             self.index = index
+            foundName = found.name
             name = found.name
             ceiling = LengthEntry(found.room.ceilingHeight)
             ceilingSource = found.ceilingSource
@@ -149,7 +161,6 @@
         @Environment(\.studioColors) private var colors
         @Bindable var model: StudioModel
         let review: StudioModel.ImportReview
-        @State private var showsWarnings = false
 
         var body: some View {
             let floors = FoundRooms.floors(review.record)
@@ -161,7 +172,8 @@
                 ForEach(floor.indices, id: \.self) { index in
                     FoundRoomRow(
                         found: review.record.rooms[index], isSelected: index == review.selectedRoom && !showsFurniture,
-                        closetOf: model.foundClosets.marks[index], closetSize: model.foundClosets.sizes[index]
+                        closetOf: model.foundClosets.marks[index], closetSize: model.foundClosets.sizes[index],
+                        isInHouse: model.updateTarget(forFoundRoom: index) != nil
                     )
                     .rowButton(isSelected: index == review.selectedRoom && !showsFurniture) {
                         model.selectFoundRoom(index)
@@ -179,21 +191,27 @@
                 FurnitureRow(plan: furniture.plan, isSelected: furniture.isShown)
                     .rowButton(isSelected: furniture.isShown) { model.selectImportFurniture() }
             }
-            Divider().padding(.top, 8)
             if let furniture, furniture.isShown {
+                Divider().padding(.top, 8)
                 FurnitureDetails(model: model, plan: furniture.plan, catalogProblem: furniture.catalogProblem)
-            } else {
-                selected
             }
         }
 
-        /// A found room's menu on a right click: Add to House…, Attach as a Closet to… and Skip for that room, which it selects
+        /// A found room's menu on a right click: Update for one the house holds (decision 1855), Add as New Room…, Attach as a Closet to… and Skip for that room, which it selects
         /// first (decisions 590 and 1325). A closet of a house room already is not offered as a room to add.
         @ViewBuilder
         private func menu(for index: Int) -> some View {
             let found = review.record.rooms[index]
+            if let match = model.updateMatch(forFoundRoom: index), let target = model.updateTarget(forFoundRoom: index)
+            {
+                Button("Update \(target.room.name)…") {
+                    model.selectFoundRoom(index)
+                    model.openRoomUpdate(foundRoom: index, slug: match.slug, how: match.how)
+                }
+                .disabled(!found.canAdd || model.isAnswering || model.isReadingImport)
+            }
             if !model.foundClosets.attached.contains(index) {
-                Button("Add to House…") {
+                Button("Add as New Room…") {
                     model.selectFoundRoom(index)
                     model.openAddRoomForm(index)
                 }
@@ -207,140 +225,12 @@
             .disabled(found.isAdded || found.status == .skipped)
         }
 
-        /// "Update a Room…": the house's MagicPlan rooms of the found room's floor, for the owner to choose (decision
-        /// 1041, rule 3).
-        @ViewBuilder
-        private func updateMenu(for index: Int, found: FoundRoom) -> some View {
-            let candidates = model.updateCandidates(forFoundRoom: index)
-            if review.record.kind == .magicPlan && !candidates.isEmpty {
-                Menu("Update a Room…") {
-                    ForEach(candidates, id: \.slug) { candidate in
-                        Button(candidate.room.name) {
-                            model.openRoomUpdate(foundRoom: index, slug: candidate.slug, how: .chosen)
-                        }
-                    }
-                }
-                .fixedSize()
-                .disabled(!found.canAdd || model.isAnswering)
-            }
-        }
-
         /// The furniture of the import shown, when it is a MagicPlan plan with furniture.
         private var furniture: StudioModel.ImportFurniture? {
             model.importFurniture.flatMap { $0.recordID == review.record.id ? $0 : nil }
         }
 
-        private var showsFurniture: Bool { furniture?.isShown == true }
-
-        @ViewBuilder
-        private var selected: some View {
-            let found = review.found
-            VStack(alignment: .leading, spacing: 8) {
-                if let match = model.updateMatch(forFoundRoom: review.selectedRoom),
-                    let target = model.updatableRooms.first(where: { $0.slug == match.slug })
-                {
-                    // The house already holds this room from an earlier plan (decision 1041).
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Already in the house as \(target.room.name)")
-                            .font(.callout.weight(.medium))
-                        Button("Update \(target.room.name)…") {
-                            model.openRoomUpdate(foundRoom: review.selectedRoom, slug: match.slug, how: match.how)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(!found.canAdd || model.isAnswering)
-                    }
-                }
-                // On two rows when the pane is too narrow for one, so no button's words are cut.
-                ViewThatFits(in: .horizontal) {
-                    HStack {
-                        addButton(found)
-                        attachMenu
-                        skipButton(found)
-                        updateMenu(for: review.selectedRoom, found: found)
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            addButton(found)
-                            skipButton(found)
-                        }
-                        HStack {
-                            attachMenu
-                            updateMenu(for: review.selectedRoom, found: found)
-                        }
-                    }
-                }
-                if !found.issues.isEmpty {
-                    Text(
-                        found.issues.count == 1
-                            ? "1 problem to fix first" : "\(found.issues.count) problems to fix first"
-                    )
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(colors.problem)
-                    ForEach(review.checklist.open.filter { $0.group == .problem }) { row in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(ProblemText.inFeet(row.detail)).font(.callout)
-                            let scope = "\(review.record.id)/\(review.selectedRoom)"
-                            AnswerEditor(
-                                room: found.room, row: row, proposals: .none, isFixing: true,
-                                save: { answer in await model.fixFoundRoom(review.selectedRoom, with: answer) },
-                                saveType: nil, preview: nil
-                            )
-                            .id(AnswerEditor.identity(scope: scope, row: row, room: found.room))
-                            if let alternative = row.alternative {
-                                Text(
-                                    alternative == .ceilingPeak
-                                        ? "Or set the room's highest point, for a vaulted or sloped ceiling:"
-                                        : "Or raise the ceiling:"
-                                )
-                                .font(.caption.weight(.semibold))
-                                AnswerEditor(
-                                    room: found.room, row: row.editing(alternative), proposals: .none, isFixing: true,
-                                    save: { answer in await model.fixFoundRoom(review.selectedRoom, with: answer) },
-                                    saveType: nil, preview: nil
-                                )
-                                .id(AnswerEditor.identity(scope: scope + "/alternative", row: row, room: found.room))
-                            }
-                        }
-                        .disabled(model.isAnswering)
-                        .padding(8)
-                        .background(colors.problem.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-                    }
-                }
-                let warnings = found.log.warnings
-                if !warnings.isEmpty {
-                    DisclosureGroup(
-                        "\(warnings.count) warning\(warnings.count == 1 ? "" : "s")", isExpanded: $showsWarnings
-                    ) {
-                        ForEach(Array(warnings.enumerated()), id: \.offset) { _, warning in
-                            Text("\(warning.subject): \(ProblemText.warning(warning.message))")
-                                .font(.caption)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    .font(.callout)
-                }
-            }
-            .padding(12)
-        }
-
-        @ViewBuilder
-        private func addButton(_ found: FoundRoom) -> some View {
-            if !model.foundClosets.attached.contains(review.selectedRoom) {
-                Button("Add to House…") { model.openAddRoomForm(review.selectedRoom) }
-                    .fixedSize()
-                    .disabled(!found.canAdd || model.isAnswering || model.isReadingImport)
-            }
-        }
-
-        private var attachMenu: some View {
-            AttachToMenu(model: model, index: review.selectedRoom).fixedSize()
-        }
-
-        private func skipButton(_ found: FoundRoom) -> some View {
-            Button("Skip") { model.skipFoundRoom(review.selectedRoom) }
-                .fixedSize()
-                .disabled(found.isAdded || found.status == .skipped)
-        }
+        private var showsFurniture: Bool { model.showsImportFurniture }
 
         /// The record's floors in order, each with its rooms' indices; a capture's room is under "Captured".
         static func floors(_ record: ImportRecord) -> [(name: String, indices: [Int])] {
@@ -515,6 +405,175 @@
         }
     }
 
+    /// The found room selected: what can be done with it, its problems to fix and its warnings.
+    struct FoundRoomDetails: View {
+        @Environment(\.studioColors) private var colors
+        @Bindable var model: StudioModel
+        let review: StudioModel.ImportReview
+        @State private var showsWarnings = false
+
+        var body: some View {
+            let found = review.found
+            VStack(alignment: .leading, spacing: 8) {
+                Text(found.name).font(.callout.weight(.semibold))
+                FoundRoomButtons(model: model, review: review)
+                if !found.issues.isEmpty {
+                    Text(
+                        found.issues.count == 1
+                            ? "1 problem to fix first" : "\(found.issues.count) problems to fix first"
+                    )
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(colors.problem)
+                    ForEach(review.checklist.open.filter { $0.group == .problem }) { row in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(ProblemText.inFeet(row.detail)).font(.callout)
+                            let scope = "\(review.record.id)/\(review.selectedRoom)"
+                            AnswerEditor(
+                                room: found.room, row: row, proposals: .none, isFixing: true,
+                                save: { answer in await model.fixFoundRoom(review.selectedRoom, with: answer) },
+                                saveType: nil, preview: nil
+                            )
+                            .id(AnswerEditor.identity(scope: scope, row: row, room: found.room))
+                            if let alternative = row.alternative {
+                                Text(
+                                    alternative == .ceilingPeak
+                                        ? "Or set the room's highest point, for a vaulted or sloped ceiling:"
+                                        : "Or raise the ceiling:"
+                                )
+                                .font(.caption.weight(.semibold))
+                                AnswerEditor(
+                                    room: found.room, row: row.editing(alternative), proposals: .none, isFixing: true,
+                                    save: { answer in await model.fixFoundRoom(review.selectedRoom, with: answer) },
+                                    saveType: nil, preview: nil
+                                )
+                                .id(AnswerEditor.identity(scope: scope + "/alternative", row: row, room: found.room))
+                            }
+                        }
+                        .disabled(model.isAnswering)
+                        .padding(8)
+                        .background(colors.problem.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                    }
+                }
+                let warnings = found.log.warnings
+                if !warnings.isEmpty {
+                    DisclosureGroup(
+                        "\(warnings.count) warning\(warnings.count == 1 ? "" : "s")", isExpanded: $showsWarnings
+                    ) {
+                        ForEach(Array(warnings.enumerated()), id: \.offset) { _, warning in
+                            Text("\(warning.subject): \(ProblemText.warning(warning.message))")
+                                .font(.caption)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .font(.callout)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// What can be done with the found room selected: Update for one the house holds, else what adding it does, then Add as
+    /// New Room…, Attach as a Closet to…, Skip and Update a Room…. In one row, two or a column, whichever fits, so no
+    /// button widens the pane (decision 1855).
+    struct FoundRoomButtons: View {
+        @Bindable var model: StudioModel
+        let review: StudioModel.ImportReview
+
+        var body: some View {
+            let found = review.found
+            let index = review.selectedRoom
+            VStack(alignment: .leading, spacing: 8) {
+                if let match = model.updateMatch(forFoundRoom: index),
+                    let target = model.updateTarget(forFoundRoom: index)
+                {
+                    // The house already holds this room from an earlier plan (decision 1041).
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Already in the house as \(target.room.name)")
+                            .font(.callout.weight(.medium))
+                        Button("Update \(target.room.name)…") {
+                            model.openRoomUpdate(foundRoom: index, slug: match.slug, how: match.how)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!found.canAdd || model.isAnswering)
+                    }
+                } else if found.status == .pending, model.foundClosets.marks[index] == nil {
+                    Text(RoomUpdateText.newRoomNote(canChoose: offersUpdateMenu))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        addButton(found)
+                        attachMenu
+                        skipButton(found)
+                        updateMenu(for: index, found: found)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            addButton(found)
+                            skipButton(found)
+                        }
+                        HStack {
+                            attachMenu
+                            updateMenu(for: index, found: found)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            addButton(found)
+                            skipButton(found)
+                        }
+                        attachMenu
+                        updateMenu(for: index, found: found)
+                    }
+                }
+            }
+        }
+
+        private var offersUpdateMenu: Bool {
+            review.record.kind == .magicPlan && !model.updateCandidates(forFoundRoom: review.selectedRoom).isEmpty
+        }
+
+        /// "Update a Room…": the house's MagicPlan rooms of the found room's floor, for the owner to choose (decision
+        /// 1041, rule 3).
+        @ViewBuilder
+        private func updateMenu(for index: Int, found: FoundRoom) -> some View {
+            let candidates = model.updateCandidates(forFoundRoom: index)
+            if review.record.kind == .magicPlan && !candidates.isEmpty {
+                Menu("Update a Room…") {
+                    ForEach(candidates, id: \.slug) { candidate in
+                        Button(candidate.room.name) {
+                            model.openRoomUpdate(foundRoom: index, slug: candidate.slug, how: .chosen)
+                        }
+                    }
+                }
+                .fixedSize()
+                .disabled(!found.canAdd || model.isAnswering)
+            }
+        }
+
+        @ViewBuilder
+        private func addButton(_ found: FoundRoom) -> some View {
+            if !model.foundClosets.attached.contains(review.selectedRoom) {
+                Button("Add as New Room…") { model.openAddRoomForm(review.selectedRoom) }
+                    .fixedSize()
+                    .disabled(!found.canAdd || model.isAnswering || model.isReadingImport)
+            }
+        }
+
+        private var attachMenu: some View {
+            AttachToMenu(model: model, index: review.selectedRoom).fixedSize()
+        }
+
+        private func skipButton(_ found: FoundRoom) -> some View {
+            Button("Skip") { model.skipFoundRoom(review.selectedRoom) }
+                .fixedSize()
+                .disabled(found.isAdded || found.status == .skipped)
+        }
+    }
+
     /// A room found: its name, size in feet and inches, walls and openings counted, warnings and status.
     struct FoundRoomRow: View {
         @Environment(\.studioColors) private var colors
@@ -524,6 +583,8 @@
         var closetOf: String?
         /// Such a room's size along its door's wall by across it (decision 1434).
         var closetSize: String?
+        /// Whether a house room matches it, which Update changes (decision 1855).
+        var isInHouse = false
 
         var body: some View {
             VStack(alignment: .leading, spacing: 1) {
@@ -563,7 +624,7 @@
                     return found.issues.count == 1
                         ? "1 problem to fix first" : "\(found.issues.count) problems to fix first"
                 }
-                return ""
+                return closetOf == nil ? RoomUpdateText.rowStatus(isInHouse: isInHouse) : ""
             }
         }
 
@@ -596,6 +657,15 @@
 
         var body: some View {
             VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(RoomUpdateText.addTitle(form.foundName)).font(.headline)
+                    if let target = model.updateTarget(forFoundRoom: form.index) {
+                        Text(RoomUpdateText.addsSecond(target.room.name))
+                            .font(.callout)
+                            .foregroundStyle(colors.soft)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 fields
                 AddRoomFeatures(form: $form, closets: closets)
                 if let problem {
@@ -647,7 +717,7 @@
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("Add to House") {
+                Button("Add New Room") {
                     let form = form
                     let closets = model.checkedClosets(forFound: form.index)
                     problem = nil

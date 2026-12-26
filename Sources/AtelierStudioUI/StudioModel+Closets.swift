@@ -160,7 +160,7 @@
         }
 
         /// The adjoining rooms checked for the found room `index`, as indices into its `adjoining`, in order: the
-        /// closets Add to House… attaches and the canvas draws.
+        /// closets Add as New Room… attaches and the canvas draws.
         func checkedClosets(forFound index: Int) -> [Int] {
             guard let record = importReview?.record, record.rooms.indices.contains(index) else { return [] }
             return StudioModel.checkedClosets(record.rooms[index], chosen: foundClosets.checked[index])
