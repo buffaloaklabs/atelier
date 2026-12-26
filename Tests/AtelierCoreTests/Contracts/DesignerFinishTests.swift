@@ -113,11 +113,11 @@ struct DesignerFinishTests {
         #expect(try edited.validated(in: Samples.room).schemaVersion == Layout.ignoredFindingsSchemaVersion)
     }
 
-    @Test func aLayoutNewerThanNineIsRefused() throws {
-        #expect(Layout.currentSchemaVersion == Layout.designerFinishSchemaVersion)
+    @Test func aLayoutNewerThanTheNewestIsRefused() throws {
+        #expect(Layout.currentSchemaVersion == Layout.seatHeightSchemaVersion)
         #expect(Layout.currentSchemaVersion > Layout.ignoredFindingsSchemaVersion)
         var newer = proposing(RoomSurfaces(walls: Self.designed))
-        newer.schemaVersion = 10
+        newer.schemaVersion = Layout.currentSchemaVersion + 1
         #expect {
             try newer.validated(in: Samples.room)
         } throws: { error in
@@ -195,7 +195,7 @@ struct DesignerFinishTests {
     @Test func aSetSurfacesLineWithADesignerFinishIsNineteen() throws {
         #expect(HistoryEntry.designerFinishSchemaVersion == 19)
         // The newest a line is written at; the numbers below it are not contiguous (none is 15).
-        #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.stackingSchemaVersion)
+        #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.seatHeightSchemaVersion)
         let tiled = RoomSurfaces(
             floor: SurfaceFinish(kind: .wood, source: .image, image: Samples.wallImage), walls: Self.designed)
         for surfaces in Self.everyPlace + [tiled] {

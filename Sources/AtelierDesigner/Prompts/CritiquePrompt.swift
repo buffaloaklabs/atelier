@@ -110,9 +110,11 @@ public enum CritiquePrompt {
     /// The candidate's layout as `ContractCoding.encoder` writes it, without the finishes and coverings it proposes
     /// (decisions 765 and 885): the critic learns of them only from a review's appearance notes, in words, when they
     /// are asked for (decision 1266). Nor does it hold the owner's ignored findings, whose notes are not for a model:
-    /// the table and the report name them (decision 1410).
+    /// the table and the report name them (decision 1410), or the seat heights, which no
+    /// prompt explains (decision 1874).
     static func placement(_ layout: Layout) -> String {
-        guard let data = try? ContractCoding.encoder.encode(layout.withoutProposals().withoutIgnoredFindings())
+        let shown = layout.withoutProposals().withoutIgnoredFindings().withoutSeatHeights()
+        guard let data = try? ContractCoding.encoder.encode(shown)
         else { return "{}" }
         return String(decoding: data, as: UTF8.self)
     }

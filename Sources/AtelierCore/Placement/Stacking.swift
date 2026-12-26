@@ -7,11 +7,10 @@ public enum Stacking {
     /// The kinds that belong on a piece, never on the floor.
     public static let needsSupport: Set<FurnitureKind> = [.tableLamp, .tv]
 
-    /// The kinds the studio never offers to stand something on: seats (a bench is offered, and an ottoman is none),
-    /// beds and cribs, and kinds with no level top. `EditApplier` refuses only what `canStand` does.
+    /// The kinds the studio never offers to stand something on: those with no level top. Seats, beds and cribs are
+    /// offered, at their seat's height (decision 1873). `EditApplier` refuses only what `canStand` does.
     public static let neverOffered: Set<FurnitureKind> = [
-        .sofa, .loveseat, .sectional, .armchair, .deskChair, .diningChair, .bed, .crib, .rug, .floorLamp, .tableLamp,
-        .wallLamp, .ceilingLight, .tv, .plant, .wallArt, .mirror,
+        .rug, .floorLamp, .tableLamp, .wallLamp, .ceilingLight, .tv, .plant, .wallArt, .mirror,
     ]
 
     /// The least share of an item's footprint a piece must hold to be offered (decision 1832): a sofa is not offered a
@@ -34,6 +33,57 @@ public enum Stacking {
 
     /// The height of the item's top above the floor.
     public static func top(of item: PlacedItem) -> Double { item.elevation + item.size.height }
+
+    // MARK: Seats and mattresses (decisions 1871 to 1875)
+
+    /// How high a seat is above the floor when nobody has said: 0.4572 m (18″), a common height of a sofa's, an
+    /// armchair's or a dining chair's seat. Source: interpretation (decision 1871).
+    public static let seatHeight = 0.4572
+
+    /// How high the top of a bed's mattress is when nobody has said: 0.635 m (25″). Source: interpretation (decision
+    /// 1871).
+    public static let mattressHeight = 0.635
+
+    /// How high the top of a crib's mattress is when nobody has said: 0.4572 m (18″), between a crib's lowest and
+    /// highest settings. Source: interpretation (decision 1871).
+    public static let cribMattressHeight = 0.4572
+
+    /// The kinds things stand on at a seat's or a mattress's height, below their top. A bench and an ottoman are level,
+    /// so things stand on their top.
+    public static let seatKinds: Set<FurnitureKind> = [
+        .sofa, .loveseat, .sectional, .armchair, .deskChair, .diningChair, .bed, .crib,
+    ]
+
+    /// The seat height `item` takes when something is first stood on it, never above its own height; `nil` for a kind
+    /// that is no seat or bed.
+    public static func defaultSeatHeight(of item: PlacedItem) -> Double? {
+        guard seatKinds.contains(item.kind) else { return nil }
+        let usual =
+            switch item.kind {
+            case .bed: mattressHeight
+            case .crib: cribMattressHeight
+            default: seatHeight
+            }
+        return min(usual, item.size.height)
+    }
+
+    /// How high above the floor what a person stands on `support` stands: its seat when it has a `seatHeight`, else its
+    /// top.
+    public static func level(of support: PlacedItem) -> Double {
+        support.elevation + (support.seatHeight ?? support.size.height)
+    }
+
+    /// How high above the floor `rider` stands when it rests on `support`: `level(of:)` for an item a person placed.
+    /// Any other reads the support's top, as it did before seats held things, so nothing the designer, solver or critic
+    /// places rests on a seat (decision 1874).
+    public static func level(of support: PlacedItem, under rider: PlacedItem) -> Double {
+        rider.placedBy == .user ? level(of: support) : top(of: support)
+    }
+
+    /// How high an item stood on `support` now would stand: a seat with no height yet takes `defaultSeatHeight(of:)`.
+    static func levelOffered(by support: PlacedItem) -> Double {
+        support.elevation + (support.seatHeight ?? defaultSeatHeight(of: support) ?? support.size.height)
+    }
 
     /// Whether `item`, raised by `rise`, would reach more than `containmentTolerance` above the ceiling over it: its
     /// closet's, else the room's highest point.
@@ -137,8 +187,8 @@ public enum Stacking {
         layout.item(supportID)?.footprint ?? room.placedFeature(supportID)?.footprint
     }
 
-    /// Whether the studio offers `support` to stand `item` on, asked for at `point`: a piece with a level top that is
-    /// no seat or bed, and that holds at least `leastShareHeld` of the item.
+    /// Whether the studio offers `support` to stand `item` on, asked for at `point`: a piece with a level top, a
+    /// seat or a bed, that holds at least `leastShareHeld` of the item.
     public static func isOffered(_ support: PlacedItem, to item: PlacedItem, at point: Vec2) -> Bool {
         support.id != item.id && canStand(support) && !neverOffered.contains(support.kind)
             && shareHeld(of: item, at: landing(at: point, on: support.footprint), by: support.footprint)
@@ -153,9 +203,10 @@ public enum Stacking {
         case support(String)
     }
 
-    /// The highest piece or built-in under `pointer` that is offered to `item`, asked for with its center at `position`;
-    /// so a table with a lamp on it is found through the lamp, and a counter through the stool under it. Rugs, ceiling
-    /// lights and items on a wall are not under it, nor are `excluded` items, nor what is built in and holds nothing.
+    /// The highest piece or built-in under `pointer`, a seat counted at its seat, that is offered to `item`, asked for
+    /// with its center at `position`; so a table with a lamp on it is found through the lamp, and a counter through the
+    /// stool under it. Rugs, ceiling lights and items on a wall are not under it, nor are `excluded` items, nor what is
+    /// built in and holds nothing.
     public static func target(
         at pointer: Vec2, for item: PlacedItem, centeredAt position: Vec2, among items: [PlacedItem], in room: Room,
         excluding excluded: Set<String> = []
@@ -164,7 +215,7 @@ public enum Stacking {
             !excluded.contains($0.id) && canStand($0) && $0.footprint.shape.contains(pointer)
         }.map { support in
             (
-                id: support.id, top: top(of: support), hasTop: !neverOffered.contains(support.kind),
+                id: support.id, top: levelOffered(by: support), hasTop: !neverOffered.contains(support.kind),
                 isOffered: isOffered(support, to: item, at: position)
             )
         }

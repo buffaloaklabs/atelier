@@ -550,6 +550,13 @@
                     for stand in options.stands { await model.stand(stand.itemID, on: stand.supportID) }
                 }
             }
+            if let seat = options.addCushion {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.addCushion(on: seat)
+                }
+            }
             if options.showIgnored {
                 let previous = pendingEdit
                 pendingEdit = Task {

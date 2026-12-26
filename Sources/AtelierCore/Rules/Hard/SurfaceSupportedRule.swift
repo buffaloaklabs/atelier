@@ -13,7 +13,9 @@ import Foundation
 /// gap between the item's bottom and the top of the piece it rests on, or, when it rests on nothing, of the nearest
 /// piece whose footprint overlaps its own; an item over nothing but the floor or a rug has no measurement. A rug is
 /// not a support: a lamp on a rug stands on the floor, where a surface item does not belong. An item a person stood on a
-/// built-in passes too (`Resting.builtIns`, decisions 1843 and 1844), and the finding names the fixed feature.
+/// built-in passes too (`Resting.builtIns`, decisions 1843 and 1844), and the finding names the fixed feature. One a
+/// person stood on a seat or a mattress rests at its seat height, not its top (`Stacking.level(of:under:)`, decision
+/// 1874).
 public struct SurfaceSupportedRule: DesignRule {
     public let id: RuleID = "surfaceSupported"
     public let name = "Resting on something"
@@ -35,7 +37,7 @@ public struct SurfaceSupportedRule: DesignRule {
             if item.kind == .ceilingLight { return ceilingFinding(item, room: context.room, tolerance: tolerance) }
             let overlay = Overlay(.shape(item.footprint.shape), kind: .violation)
             if let supportID = supports[item.id], let support = context.layout.item(supportID) {
-                let gap = abs(support.elevation + support.size.height - item.elevation)
+                let gap = abs(Stacking.level(of: support, under: item) - item.elevation)
                 return finding(
                     .pass, "\(item.name) rests on \(support.name).", itemIDs: [item.id],
                     measurements: [measurement(gap, tolerance: tolerance)])
@@ -102,7 +104,9 @@ public struct SurfaceSupportedRule: DesignRule {
     static func nearestUnder(_ item: PlacedItem, in items: [PlacedItem], room: Room) -> (
         id: String, name: String, top: Double, gap: Double
     )? {
-        var under = piecesUnder(item, in: items).map { (id: $0.id, name: $0.name, top: $0.elevation + $0.size.height) }
+        var under = piecesUnder(item, in: items).map {
+            (id: $0.id, name: $0.name, top: Stacking.level(of: $0, under: item))
+        }
         if item.placedBy == .user, let builtIn = Stacking.builtIn(at: item.position, in: room) {
             under.append((builtIn.id, builtIn.id, builtIn.top))
         }

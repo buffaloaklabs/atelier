@@ -77,8 +77,8 @@
                     .disabled(menu.held != nil || model.isDragging)
                     .help(
                         menu.held
-                            ?? "Stand it on top of another piece or a built-in cabinet, on its whole height, not on a "
-                            + "shelf inside; or on the floor. Option-drag does it on the plan."
+                            ?? "Stand it on top of another piece or a built-in cabinet, not on a shelf inside; on the seat of "
+                            + "a sofa, chair or bed; or on the floor. Option-drag does it on the plan."
                     )
                     .accessibilityLabel("Stands on")
                     .accessibilityValue(InspectorText.standsOn(menu))

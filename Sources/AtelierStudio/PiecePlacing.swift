@@ -178,6 +178,15 @@ public enum PiecePlacing {
         return .success(stood)
     }
 
+    /// The edits that add `item`, which `standing` stood on `supportID`: one `place`, and on a seat or bed nothing
+    /// stands on yet a `stand` after it, which gives the seat its height in the same step (decision 1873).
+    public static func adding(_ item: PlacedItem, on supportID: String, in layout: Layout) -> [EditOperation] {
+        guard let support = layout.item(supportID), support.seatHeight == nil,
+            Stacking.seatKinds.contains(support.kind)
+        else { return [.place(item: item)] }
+        return [.place(item: item), .stand(itemID: item.id, on: supportID)]
+    }
+
     /// The pieces a new item of `piece` could stand on, each at its center, in layout order: for the row's menu. A
     /// locked one, or one too near the ceiling, says so when chosen.
     public static func standingChoices(for piece: Piece, in layout: Layout) -> [String] {

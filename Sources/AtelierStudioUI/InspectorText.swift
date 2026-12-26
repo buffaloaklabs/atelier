@@ -88,6 +88,12 @@
             menu.isOnFloor ? "Floor" : menu.supportID ?? "Nothing"
         }
 
+        /// The label of the row that shows how high things stand on `kind`: a bed's and a crib's mattress, any other's
+        /// seat.
+        static func seatHeightLabel(_ kind: FurnitureKind) -> String {
+            kind == .bed || kind == .crib ? "Mattress" : "Seat"
+        }
+
         /// "4′ 2″ high": how high a stacked item's top is above the floor.
         static func topHeight(_ item: PlacedItem) -> String {
             "\(Length.feetAndInches(Stacking.top(of: item))) high"

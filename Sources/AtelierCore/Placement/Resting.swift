@@ -3,9 +3,10 @@ import Foundation
 /// What rests on what, read the same way by `windowBlocking` and by repair.
 public enum Resting {
     /// Each surface item (not a ceiling light) that rests on another item, and that item: among the floor and surface
-    /// items (not rugs or ceiling lights) whose top lies within `tolerance` of its elevation and whose footprint overlaps
-    /// its own, the one whose footprint overlaps it most, a tie within 1e-9 m² going to the lower ID. A surface item may
-    /// rest on another surface item, so a stack is followed through `supports` until it reaches a floor item.
+    /// items (not rugs or ceiling lights) whose top, or for an item a person placed whose seat
+    /// (`Stacking.level(of:under:)`), lies within `tolerance` of its elevation and whose footprint overlaps its own,
+    /// the one whose footprint overlaps it most, a tie within 1e-9 m² going to the lower ID. A surface item may rest on
+    /// another surface item, so a stack is followed through `supports` until it reaches a floor item.
     public static func supports(of items: [PlacedItem], tolerance: Double) -> [String: String] {
         var result: [String: String] = [:]
         for rider in items where rider.mount == .surface && rider.kind != .ceilingLight {
@@ -14,7 +15,7 @@ public enum Resting {
             for support in items
             where support.id != rider.id && support.kind != .rug && support.kind != .ceilingLight
                 && (support.mount == .floor || support.mount == .surface)
-                && abs(support.elevation + support.size.height - rider.elevation) <= tolerance + 1e-9
+                && abs(Stacking.level(of: support, under: rider) - rider.elevation) <= tolerance + 1e-9
             {
                 let overlap = Polygon(vertices: support.footprint.corners).clipped(to: shape).area
                 guard overlap > 1e-9 else { continue }
@@ -27,6 +28,27 @@ public enum Resting {
                 best = (support.id, overlap)
             }
             if let best { result[rider.id] = best.id }
+        }
+        return result
+    }
+
+    /// Each item that stands on a seat or mattress, directly or through what it rests on, and the IDs of the pieces
+    /// whose seats those are. It stands inside the piece's outer box, below its back, so the two are not taken to
+    /// collide (decision 1874). Empty, at no cost, when no item has a `seatHeight`.
+    public static func seats(under items: [PlacedItem], tolerance: Double) -> [String: Set<String>] {
+        guard items.contains(where: { $0.seatHeight != nil }) else { return [:] }
+        let supports = supports(of: items, tolerance: tolerance)
+        let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var result: [String: Set<String>] = [:]
+        for id in supports.keys {
+            var seen: Set<String> = [id]
+            var rider = id
+            while let support = supports[rider].flatMap({ byID[$0] }), seen.insert(support.id).inserted {
+                if support.seatHeight != nil, byID[rider]?.placedBy == .user {
+                    result[id, default: []].insert(support.id)
+                }
+                rider = support.id
+            }
         }
         return result
     }

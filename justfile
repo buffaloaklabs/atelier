@@ -242,6 +242,10 @@ mac-app-shots:
         shot living-rect-stack-drag --fixture-house "$house" --room living-rect --layout good --drag plant-1@1.8,3.2 --option-key
         shot living-rect-stack-hover --fixture-house "$house" --room living-rect --layout good --hover-piece paper-shade-lamp@1.8,3.2 --option-key
         shot living-rect-stack-3d --fixture-house "$house" --room living-rect --layout good --stand side-table-1=coffee-table-1 --show-3d
+        # A cushion on a seat (decisions 1871 to 1877): the sofa on the plan with the inspector's Seat row, and the reading
+        # chair in 3D, where the near wall hides the sofa.
+        shot living-rect-cushion --fixture-house "$house" --room living-rect --layout good --add-cushion sofa-1 --select-item sofa-1 --show-selected
+        shot living-rect-cushion-3d --fixture-house "$house" --room living-rect --layout good --add-cushion reading-chair-1 --show-3d
         # A lamp on a run of base cabinets (decision 1843): added by a click over the run, on the plan with the inspector and
         # in 3D, and the plant dragged onto the island with Option held.
         shot dining-counter-lamp --fixture-house "$house" --room dining-cabinets --layout good --add tableLamp@0.3,2.0

@@ -395,10 +395,10 @@ struct RepairSession {
 
     /// Sets each unlocked surface item that fails `surfaceSupported` on the piece under it, in item order: the floor or
     /// surface item (not a rug, a ceiling light or something resting on it) whose footprint holds its center and whose
-    /// top lies within `RuleConstants.settleReach` below or above its elevation, the nearest top first, the lower ID on
-    /// a tie; for an item a person placed, also the built-in there (decision 1845). What rests on the item moves
-    /// up or down with it. A ceiling light, an item that carries a locked rider and an item with no such piece under it
-    /// are left for clearing, which has no move for `surfaceSupported`.
+    /// top, or for an item a person placed whose seat, lies within `RuleConstants.settleReach` below or above its
+    /// elevation, the nearest top first, the lower ID on a tie; for an item a person placed, also the built-in there
+    /// (decision 1845). What rests on the item moves up or down with it. A ceiling light, an item that carries a locked
+    /// rider and an item with no such piece under it are left for clearing, which has no move for `surfaceSupported`.
     ///
     /// The settled layout is judged as a clearing candidate is (`Judge`): kept only when it clears the item's failure,
     /// adds no hard failure, keeps the soft score at the floor, zeros no soft finding the input passed, makes no ignored
@@ -439,7 +439,7 @@ struct RepairSession {
                         piece.mount == .floor || piece.mount == .surface,
                         piece.footprint.shape.contains(item.position)
                     else { return nil }
-                    let top = piece.elevation + piece.size.height
+                    let top = Stacking.level(of: piece, under: item)
                     return abs(top - item.elevation) <= reach + 1e-9 ? (top, piece.id) : nil
                 }
                 // What a person stood on a built-in follows its top when the room's answer changed it (decision 1845).

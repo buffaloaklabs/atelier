@@ -335,8 +335,9 @@ extension PlacedItem: SchemaDescribed {
                 "pieceID": .string(
                     enum: nil, pattern: Piece.idPattern,
                     description: "The catalog piece the item stands for, whose size it takes; absent for none."),
+                "seatHeight": .positiveMeters,
             ],
-            optional: ["zoneID", "rationale", "pieceID"])
+            optional: ["zoneID", "rationale", "pieceID", "seatHeight"])
     }
 }
 
@@ -632,6 +633,9 @@ extension EditOperation: SchemaDescribed {
                 Tag.stand.rawValue,
                 ["itemID": .identifier, "supportID": .identifier, "position": Vec2.reference],
                 optional: ["supportID", "position"]),
+            .tagged(
+                Tag.setSeatHeight.rawValue, ["itemID": .identifier, "seatHeight": .positiveMeters],
+                optional: ["seatHeight"]),
         ])
     }
 }

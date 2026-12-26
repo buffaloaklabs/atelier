@@ -5,11 +5,12 @@ import Foundation
 /// undo, a redo or a repair.
 ///
 /// First a `remove` for each item of `before` that `after` lacks or replaces, in `before`'s order. Then, for each item
-/// of `after` in order, a `place` when it is new or differs in anything but `size`, `position`, `yawDegrees`, `locked`
-/// and `pieceID` (and `elevation`, when `pieceID` differs, since a piece keeps a ceiling light's top and a wall item's
-/// center) (its `remove` is in the first group); otherwise a `setPiece` carrying the item's new size and kind when it
-/// names another piece (decision 306), or, when it names none any more, `setPiece` with `nil` and a `resize` when the
-/// size differs too, else a `resize` when the size differs; then `move`, `rotate` and `lock` or `unlock`, each only
+/// of `after` in order, a `place` when it is new or differs in anything but `size`, `position`, `yawDegrees`, `locked`,
+/// `seatHeight` and `pieceID` (and `elevation`, when `pieceID` differs, since a piece keeps a ceiling light's top and a
+/// wall item's center) (its `remove` is in the first group); otherwise a `setPiece` carrying the item's new size and
+/// kind when it names another piece (decision 306), or, when it names none any more, `setPiece` with `nil` and a
+/// `resize` when the size differs too, else a `resize` when the size differs; then a `setSeatHeight` when `seatHeight`
+/// differs (decision 1872), `move`, `rotate` and `lock` or `unlock`, each only
 /// when that field differs. A rider lifted by its support's new piece differs in `elevation`, so it is removed and
 /// placed again. Then a `setProfile` when `provenance.profileID` differs (decision 285), a `setSurfaces` when
 /// `proposedSurfaces` differs (decision 766), a `setCoverings` when `proposedCoverings` differs (decision 883), a
@@ -50,6 +51,9 @@ public enum LayoutDiff {
                 if previous.pieceID != item.pieceID { changes.append(.setPiece(itemID: item.id, piece: nil)) }
                 if previous.size != item.size { changes.append(.resize(itemID: item.id, size: item.size)) }
             }
+            if previous.seatHeight != item.seatHeight {
+                changes.append(.setSeatHeight(itemID: item.id, height: item.seatHeight))
+            }
             if previous.position != item.position { changes.append(.move(itemID: item.id, position: item.position)) }
             if previous.yawDegrees != item.yawDegrees {
                 changes.append(.rotate(itemID: item.id, yawDegrees: item.yawDegrees))
@@ -86,7 +90,8 @@ public enum LayoutDiff {
             + later.filter { !earlier.contains($0) }.map { .ignoreFinding($0) }
     }
 
-    /// Whether the two differ in nothing but what `resize`, `move`, `rotate`, `lock`, `unlock` and `setPiece` change.
+    /// Whether the two differ in nothing but what `resize`, `move`, `rotate`, `lock`, `unlock`, `setSeatHeight` and
+    /// `setPiece` change.
     private static func sameApartFromEdits(_ first: PlacedItem, _ second: PlacedItem) -> Bool {
         var second = second
         if first.pieceID != second.pieceID { second.elevation = first.elevation }
@@ -95,6 +100,7 @@ public enum LayoutDiff {
         second.position = first.position
         second.yawDegrees = first.yawDegrees
         second.locked = first.locked
+        second.seatHeight = first.seatHeight
         return first == second
     }
 }

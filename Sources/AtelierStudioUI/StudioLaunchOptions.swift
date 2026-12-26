@@ -134,6 +134,9 @@
         /// `--stand <item>=<support>` or `<item>=floor`: stand an item on another, or on the floor, at launch, as the
         /// inspector's Stands on menu would; repeatable, in order (decision 1838).
         var stands: [Stand] = []
+        /// `--add-cushion <item>`: a made-up cushion added on a seat or bed of the fixture house at launch, for a
+        /// screenshot (decision 1873).
+        var addCushion: String?
         /// `--option-key`: with `--drag`, `--hover-piece` or `--drop-piece`, as if Option were held, so the item stands on
         /// the piece under the point (decision 1838).
         var holdsOption = false
@@ -1280,6 +1283,7 @@
                     let text = try value(for: argument)
                     guard let stand = Stand(text) else { throw .invalidValue(argument, text) }
                     options.stands.append(stand)
+                case "--add-cushion": options.addCushion = try value(for: argument)
                 case "--option-key": options.holdsOption = true
                 case _ where argument.hasPrefix("-NS") || argument.hasPrefix("-Apple"):
                     _ = remaining.popFirst()
@@ -1324,6 +1328,11 @@
             }
             if options.holdsOption, options.drag == nil, options.hoverPiece == nil, options.dropPiece == nil {
                 throw .conflicting("--option-key", "without --drag, --hover-piece or --drop-piece")
+            }
+            if options.addCushion != nil {
+                if options.fixtureHouse == nil { throw .conflicting("--add-cushion", "without --fixture-house") }
+                if options.layout == nil { throw .conflicting("--add-cushion", "without --layout") }
+                if options.drag != nil { throw .conflicting("--add-cushion", "--drag") }
             }
             if !options.stands.isEmpty {
                 if options.layout == nil { throw .conflicting("--stand", "without --layout") }

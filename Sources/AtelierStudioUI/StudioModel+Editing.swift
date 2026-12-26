@@ -903,6 +903,21 @@
             target.map { sessions[StudioModel.key($0.room, $0.variant)] } ?? session
         }
 
+        /// Sets how high things stand on the seat or bed `id`, from text typed in feet and inches (`Length.parse`),
+        /// whether or not it is still selected, in the layout `target` it was typed in or the one shown; what stands on
+        /// it follows in the same step (decision 1875). Text that is not a length changes nothing and says so.
+        func setSeatHeight(_ text: String, forItem id: String, in target: CommitTarget? = nil) async {
+            guard let item = openedSession(of: target)?.layout.item(id) else { return }
+            guard let meters = Length.parse(text) else {
+                notice = Notice(
+                    message:
+                        "“\(text)” is not a length. Type feet and inches, such as 1′ 6″, or meters, such as 0.45 m.")
+                return
+            }
+            guard item.seatHeight.map({ abs($0 - meters) > 1e-9 }) ?? true else { return }
+            await apply(.setSeatHeight(itemID: id, height: meters), to: target)
+        }
+
         /// Gives the selection a new size; `resize(_:width:depth:height:in:)` with the selected item.
         func resizeSelected(width: String?, depth: String?, height: String?) async {
             guard let id = selectedItemID else { return }

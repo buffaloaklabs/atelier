@@ -650,6 +650,9 @@
         /// Which item the typed yaw is for (`YawFieldEntry`), so leaving a field showing a rounded yaw ("22.5" for
         /// 22.53°) commits nothing, typing "22.5" over it does, and the yaw never lands on an item clicked meanwhile.
         @State private var yawEntry = YawFieldEntry()
+        /// How high things stand on a seat or bed, kept as the yaw is (decision 1875).
+        @State private var seat = ""
+        @State private var seatEntry = YawFieldEntry()
         @FocusState private var focusedField: String?
 
         /// "In closet-1" for an item in one of the room's closets; `nil` for one in the room (decision 1325).
@@ -671,12 +674,14 @@
                 // A size or yaw typed for the item selected before lands on it, before the fields show the new item's.
                 submitSize()
                 submitYaw()
+                submitSeat()
                 fill()
             }
             // Another layout opened: what was typed lands in the one it was typed in, before the fields show this one's.
             .onChange(of: model.activeTarget) {
                 submitSize()
                 submitYaw()
+                submitSeat()
                 fill()
             }
             .onChange(of: yaw) {
@@ -684,10 +689,16 @@
                 yawEntry.edited(yaw, item: item.id)
             }
             .onChange(of: item.yawDegrees) { fillYaw() }
+            .onChange(of: seat) {
+                noteLayout()
+                seatEntry.edited(seat, item: item.id)
+            }
+            .onChange(of: item.seatHeight) { showSeat(item.seatHeight) }
             // While a size or yaw field has focus, the Edit menu's Undo and Redo go to its text (decision 259).
             .onChange(of: focusedField) { old, new in
                 model.isEditingText = new != nil
                 if old == Self.yawFieldID, new != Self.yawFieldID { submitYaw() }
+                if old == Self.seatFieldID, new != Self.seatFieldID { submitSeat() }
                 if let left = SizeFieldEntry.Dimension.allCases.first(where: { Self.label($0) == old }), new != old {
                     submitSize([left])
                 }
@@ -697,6 +708,7 @@
                 // Clicking empty floor clears the selection: a size or yaw typed still lands.
                 submitSize()
                 submitYaw()
+                submitSeat()
             }
         }
 
@@ -736,6 +748,25 @@
                         }
                     }
                     StandsOnRows(model: model, item: item)
+                    if item.seatHeight != nil {
+                        GridRow {
+                            Text(InspectorText.seatHeightLabel(item.kind)).foregroundStyle(.secondary)
+                            HStack(spacing: 4) {
+                                TextField("Seat height", text: $seat)
+                                    .textFieldStyle(.roundedBorder)
+                                    .controlSize(.small)
+                                    .monospacedDigit()
+                                    .frame(width: 72)
+                                    .focused($focusedField, equals: Self.seatFieldID)
+                                    .onSubmit { submitSeat() }
+                                    .disabled(item.locked)
+                                    .help(
+                                        "How high things stand on it, from its bottom, in feet and inches, such as 1′ 6″"
+                                    )
+                                Text("high").foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                     GridRow {
                         Text("Yaw").foregroundStyle(.secondary)
                         HStack(spacing: 4) {
@@ -809,11 +840,14 @@
         private func fill() {
             size.fill(item.size)
             fillYaw()
+            showSeat(item.seatHeight)
         }
 
         /// Remembers the layout typing began in, while nothing typed waits to be sent.
         private func noteLayout() {
-            guard yawEntry.typedFor == nil, !SizeFieldEntry.Dimension.allCases.contains(where: size.isTyped) else {
+            guard yawEntry.typedFor == nil, seatEntry.typedFor == nil,
+                !SizeFieldEntry.Dimension.allCases.contains(where: size.isTyped)
+            else {
                 return
             }
             typedIn = model.activeTarget
@@ -843,6 +877,29 @@
                 await model.setYaw(text, forItem: id, in: target)
                 if model.selectedItemID == id, let current = model.session?.layout.item(id)?.yawDegrees {
                     show(current)
+                }
+            }
+        }
+
+        private static let seatFieldID = "Seat height"
+
+        private func showSeat(_ height: Double?) {
+            let text = height.map { Length.feetAndInches($0) } ?? ""
+            seatEntry.fill(text)
+            seat = text
+        }
+
+        /// Sends the seat height typed since the field was filled to the item it was typed for, once, as `submitYaw`
+        /// does.
+        private func submitSeat() {
+            guard let submission = seatEntry.take(seat) else { return }
+            let target = typedIn
+            Task {
+                await model.setSeatHeight(submission.text, forItem: submission.itemID, in: target)
+                if model.selectedItemID == submission.itemID,
+                    let current = model.session?.layout.item(submission.itemID)
+                {
+                    showSeat(current.seatHeight)
                 }
             }
         }

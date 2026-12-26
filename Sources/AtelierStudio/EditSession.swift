@@ -615,6 +615,7 @@ public struct EditSession: Sendable {
         case .restoreFinding(let identity): "Restore \(RuleCatalog.displayName(of: identity.ruleID))"
         case .setZonePurpose(let zoneID, let purpose): "Set \(zoneID) to \(purposeName(purpose))"
         case .stand(let itemID, let supportID, _): "Stand \(itemID) on \(supportID ?? "the Floor")"
+        case .setSeatHeight(let itemID, _): "Set Seat Height of \(itemID)"
         }
     }
 

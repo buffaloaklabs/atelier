@@ -81,7 +81,7 @@
             if standing,
                 let stood = PiecePlacing.standing(piece, at: point, in: session.layout, room: session.room)
             {
-                await addStanding(stood.map(\.item), byPointer: true)
+                await addStanding(stood, byPointer: true)
                 if let selectedRoom { refreshPlacements(ofRoom: selectedRoom) }
                 return
             }

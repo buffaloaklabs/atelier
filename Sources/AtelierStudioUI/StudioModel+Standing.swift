@@ -87,16 +87,38 @@
             guard canPlacePiece, let piece = pieces.first(where: { $0.id == pieceID }) else { return }
             await waitForQueuedCommits()
             guard canPlacePiece, let session else { return }
-            await addStanding(PiecePlacing.standing(piece, on: supportID, in: session.layout, room: session.room))
+            await addStanding(
+                PiecePlacing.standing(piece, on: supportID, in: session.layout, room: session.room)
+                    .map { (item: $0, supportID: supportID) })
             if let selectedRoom { refreshPlacements(ofRoom: selectedRoom) }
         }
 
+        /// Adds a made-up cushion on `supportID`, through the same edit as a piece from the sidebar: `--add-cushion`'s.
+        func addCushion(on supportID: String) async {
+            guard let session else { return }
+            let cushion = Piece(
+                id: "made-up-cushion", name: "Made-up Cushion", kind: .other,
+                size: ItemSize(width: 0.5, depth: 0.2, height: 0.42), status: .considering)
+            await addStanding(
+                PiecePlacing.standing(cushion, on: supportID, in: session.layout, room: session.room).map { item in
+                    var item = item
+                    item.pieceID = nil
+                    return (item: item, supportID: supportID)
+                })
+            selectedItemID = supportID
+        }
+
         /// Adds the item, or says why it cannot stand there.
-        func addStanding(_ stood: Result<PlacedItem, PiecePlacing.Refusal>, byPointer: Bool = false) async {
+        func addStanding(
+            _ stood: Result<(item: PlacedItem, supportID: String), PiecePlacing.Refusal>, byPointer: Bool = false
+        ) async {
             switch stood {
             case .failure(let refusal): notice = Notice(message: refusal.description)
-            case .success(let item):
-                guard case .applied = await apply(.place(item: item)) else { return }
+            case .success(let (item, supportID)):
+                let outcome = await apply(computingGroup: { session in
+                    (PiecePlacing.adding(item, on: supportID, in: session.layout), "Add \(item.id)")
+                })
+                guard case .applied = outcome else { return }
                 selectedItemID = item.id
                 focusCanvasAfterAdding(byPointer: byPointer)
             }

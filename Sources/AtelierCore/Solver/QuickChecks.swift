@@ -31,7 +31,8 @@ public enum QuickChecks {
                 let otherShape = other.footprint.shape
                 guard bounds.intersects(otherShape.boundingBox, by: c.containmentTolerance) else { continue }
                 if let push = shape.minimumTranslation(awayFrom: otherShape),
-                    push.length > c.containmentTolerance + 1e-9
+                    push.length > c.containmentTolerance + 1e-9,
+                    !sharesSeat(item, other, among: others, tolerance: c.restingTolerance)
                 {
                     return "noOverlap"
                 }
@@ -40,6 +41,14 @@ public enum QuickChecks {
         if item.occupiesFloor, let rule = floorRules(item, shape: shape, bounds: bounds, in: room) { return rule }
         if item.mount == .surface, !supported(item, among: others, in: room) { return "surfaceSupported" }
         return nil
+    }
+
+    /// Whether one of the two stands on the other's seat or mattress, as `noOverlap` reads it.
+    private static func sharesSeat(
+        _ item: PlacedItem, _ other: PlacedItem, among others: [PlacedItem], tolerance: Double
+    ) -> Bool {
+        let seats = Resting.seats(under: others.filter { $0.id != item.id } + [item], tolerance: tolerance)
+        return seats[item.id]?.contains(other.id) == true || seats[other.id]?.contains(item.id) == true
     }
 
     /// `fixedFeatureClear`, `doorSwingClear`, `doorApproachClear` and `fireplaceClear` for a floor-occupying item, the

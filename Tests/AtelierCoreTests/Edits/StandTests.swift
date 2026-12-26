@@ -312,7 +312,7 @@ struct StackingTests {
 
     @Test func offersPiecesWithATopThoseUnderItFirst() throws {
         var layout = try Stack.loose()
-        #expect(try choices("basket-1", layout) == ["nightstand-1", "nightstand-2", "dresser-1", "crate-1"])
+        #expect(try choices("basket-1", layout) == ["bed-1", "nightstand-1", "nightstand-2", "dresser-1", "crate-1"])
         let index = try #require(layout.items.firstIndex { $0.id == "basket-1" })
         layout.items[index].position = Vec2(x: 1.7, z: 0.3)
         #expect(try choices("basket-1", layout).first == "dresser-1")
@@ -322,14 +322,16 @@ struct StackingTests {
         #expect(try choices("crate-1", Stack.stacked()).first == "dresser-1")
     }
 
-    @Test func anOttomanAndABenchAreOfferedAndSeatsBedsAndLampsAreNot() {
-        for kind in [FurnitureKind.ottoman, .bench, .dresser, .wardrobe, .other] {
+    @Test func seatsBedsAndLevelPiecesAreOfferedAndLampsAreNot() {
+        for kind in [FurnitureKind.ottoman, .bench, .dresser, .wardrobe, .other] + Stacking.seatKinds {
             #expect(!Stacking.neverOffered.contains(kind), "\(kind)")
         }
         for kind in FurnitureKind.allCases where kind.isSeating && kind != .bench {
-            #expect(Stacking.neverOffered.contains(kind), "\(kind)")
+            #expect(Stacking.seatKinds.contains(kind), "\(kind)")
         }
-        for kind in [FurnitureKind.bed, .crib, .tableLamp, .tv, .rug] { #expect(Stacking.neverOffered.contains(kind)) }
+        for kind in [FurnitureKind.tableLamp, .floorLamp, .tv, .plant, .mirror, .wallArt, .rug] {
+            #expect(Stacking.neverOffered.contains(kind))
+        }
     }
 
     /// The bed is far wider than a nightstand; a box twice its width is not too wide.
@@ -360,7 +362,7 @@ struct StackingTests {
                 at: point, for: item, centeredAt: point, among: layout.items, in: room, excluding: [item.id])
         }
         #expect(target(Vec2(x: 0.2, z: 1.1), basket) == .support("nightstand-1"))
-        #expect(target(Vec2(x: 1.0, z: 2.1), basket) == .unsuitable("Nothing stands on bed-1."))
+        #expect(target(Vec2(x: 1.0, z: 2.1), basket) == .support("bed-1"))
         #expect(target(Vec2(x: 2.8, z: 3.2), basket) == .nothingUnder)
         let bed = try #require(layout.item("bed-1"))
         #expect(target(Vec2(x: 2.8, z: 0.7), bed) == .unsuitable("bed-1 is too big to stand on crate-1."))
