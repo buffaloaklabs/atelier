@@ -49,6 +49,9 @@ public enum EditOperation: Sendable, Equatable {
     /// the item stays where it is. A center that is not over the support goes to the support's center. `on` may also name
     /// a fixed feature of the room or a closet, such as a base cabinet; an item with that ID comes first (decision 1843).
     case stand(itemID: String, on: String?, position: Vec2? = nil)
+    /// Set how high the seat of a sofa or chair, or the mattress of a bed or crib, is above the item's bottom, or
+    /// forget it with `nil`; what a person stood on it follows (decision 1872).
+    case setSeatHeight(itemID: String, height: Double?)
 }
 
 /// What `setPiece` puts on an item: the piece's ID, and its kind and size as the catalog held them when it was chosen,
@@ -96,6 +99,7 @@ extension EditOperation: Codable {
         case ignore
         case finding
         case supportID
+        case seatHeight
     }
 
     enum Tag: String, Codable, CaseIterable {
@@ -119,6 +123,7 @@ extension EditOperation: Codable {
         case restoreFinding
         case setZonePurpose
         case stand
+        case setSeatHeight
     }
 
     public init(from decoder: any Decoder) throws {
@@ -165,6 +170,9 @@ extension EditOperation: Codable {
             self = .stand(
                 itemID: try itemID(), on: try container.decodeIfPresent(String.self, forKey: .supportID),
                 position: try container.decodeIfPresent(Vec2.self, forKey: .position))
+        case .setSeatHeight:
+            self = .setSeatHeight(
+                itemID: try itemID(), height: try container.decodeIfPresent(Double.self, forKey: .seatHeight))
         }
     }
 
@@ -240,6 +248,10 @@ extension EditOperation: Codable {
             try container.encode(itemID, forKey: .itemID)
             try container.encodeIfPresent(supportID, forKey: .supportID)
             try container.encodeIfPresent(position, forKey: .position)
+        case .setSeatHeight(let itemID, let height):
+            try container.encode(Tag.setSeatHeight, forKey: .type)
+            try container.encode(itemID, forKey: .itemID)
+            try container.encodeIfPresent(height, forKey: .seatHeight)
         }
     }
 }

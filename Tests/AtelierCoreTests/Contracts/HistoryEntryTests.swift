@@ -159,6 +159,7 @@ struct HistoryEntryTests {
                     HistoryEntry.ignoredFindingsSchemaVersion, HistoryEntry.featureFinishesSchemaVersion,
                     HistoryEntry.designerFinishSchemaVersion, HistoryEntry.fixedFeatureEditsSchemaVersion,
                     HistoryEntry.closetFeaturesSchemaVersion, HistoryEntry.stackingSchemaVersion,
+                    HistoryEntry.seatHeightSchemaVersion,
                 ].max())
         let request = EditRequestRecord(words: "Leave the chair", requested: .move(itemID: "chair", position: .zero))
         for operation in [

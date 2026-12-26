@@ -36,7 +36,8 @@
             #expect(menu.isOnFloor && menu.offersFloor && menu.held == nil && menu.supportID == nil)
             #expect(InspectorText.standsOn(menu) == "Floor")
             #expect(menu.choices.contains { $0.supportID == "coffee-table-1" && $0.refusal == nil })
-            #expect(!menu.choices.contains { $0.supportID == "sofa-1" })
+            #expect(menu.choices.contains { $0.supportID == "sofa-1" && $0.refusal == nil })
+            #expect(!menu.choices.contains { $0.supportID == "floor-lamp-1" })
             await model.stand("plant-1", on: "coffee-table-1")
             #expect(try plant(model).position == table && model.selectedItemID == "plant-1")
             let stood = try #require(model.standingMenu(for: "plant-1"))
@@ -79,12 +80,12 @@
             #expect(model.session?.undoName == "Stand plant-1 on coffee-table-1")
         }
 
-        @Test func anOptionDragOverASofaSaysWhyAndMovesAsUsual() async throws {
+        @Test func anOptionDragOverALampSaysWhyAndMovesAsUsual() async throws {
             let model = try await openGood()
             let start = try plant(model).position
             model.beginDrag(itemID: "plant-1", at: start)
-            model.drag(to: Vec2(x: 1.8, z: 4.4), standing: true)
-            #expect(model.standingHover == .init(supportID: nil, message: "Nothing stands on sofa-1."))
+            model.drag(to: Vec2(x: 0.275, z: 0.275), standing: true)
+            #expect(model.standingHover == .init(supportID: nil, message: "Nothing stands on floor-lamp-1."))
             await model.endDrag()
             #expect(try plant(model).mount == .floor)
         }
@@ -142,6 +143,33 @@
             #expect(model.session?.layout.item("table-lamp-1")?.pieceID == nil)
         }
 
+        @Test func aPieceAddedToASofaSitsOnItsSeatAndFollowsATypedHeight() async throws {
+            let model = try await openGood()
+            let chair = Vec2(x: 0.55, z: 0.95)
+            await model.stand("plant-1", on: "sofa-1")
+            #expect(try plant(model).elevation == Stacking.seatHeight)
+            await model.setSeatHeight("1′ 4″", forItem: "sofa-1")
+            let typed = try #require(Length.parse("1′ 4″"))
+            #expect(try plant(model).elevation == typed)
+            #expect(model.session?.layout.item("sofa-1")?.seatHeight == typed)
+            await model.setSeatHeight("soft", forItem: "sofa-1")
+            #expect(model.notice?.message.contains("is not a length") == true)
+            await model.setSeatHeight("9′", forItem: "sofa-1")
+            #expect(model.notice?.message.contains("no higher than sofa-1") == true)
+            #expect(try plant(model).elevation == typed)
+            await model.undo()
+            #expect(try plant(model).elevation == Stacking.seatHeight)
+            // From the sidebar, on a seat nothing stood on yet: one step.
+            await model.dropPiece("paper-shade-lamp", at: chair, standing: true)
+            await model.waitForQueuedCommits()
+            #expect(model.session?.layout.item("table-lamp-2")?.elevation == Stacking.seatHeight)
+            #expect(model.session?.layout.item("reading-chair-1")?.seatHeight == Stacking.seatHeight)
+            #expect(model.session?.undoName == "Add table-lamp-2" && model.selectedItemID == "table-lamp-2")
+            await model.undo()
+            #expect(model.session?.layout.item("table-lamp-2") == nil)
+            #expect(model.session?.layout.item("reading-chair-1")?.seatHeight == nil)
+        }
+
         @Test func onlyOptionStands() {
             #expect(CanvasKeys.stands(.option) && CanvasKeys.stands([.option, .shift]))
             #expect(!CanvasKeys.stands(.command) && !CanvasKeys.stands([]))
@@ -161,6 +189,9 @@
             #expect(throws: StudioLaunchOptions.ParseError.self) {
                 try StudioLaunchOptions.parse(["app", "--option-key"])
             }
+            let cushion = ["app", "--room", "living-rect", "--layout", "good", "--add-cushion", "sofa-1"]
+            #expect(throws: StudioLaunchOptions.ParseError.self) { try StudioLaunchOptions.parse(cushion) }
+            #expect(try StudioLaunchOptions.parse(cushion + ["--fixture-house", "/tmp/house"]).addCushion == "sofa-1")
         }
     }
 #endif

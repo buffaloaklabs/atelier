@@ -637,6 +637,28 @@
             "type"
           ],
           "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "itemID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "seatHeight" : {
+              "description" : "Meters, greater than zero.",
+              "exclusiveMinimum" : 0,
+              "type" : "number"
+            },
+            "type" : {
+              "const" : "setSeatHeight"
+            }
+          },
+          "required" : [
+            "itemID",
+            "type"
+          ],
+          "type" : "object"
         }
       ]
     },
@@ -1284,6 +1306,11 @@
         },
         "rationale" : {
           "type" : "string"
+        },
+        "seatHeight" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
         },
         "size" : {
           "$ref" : "#/$defs/ItemSize"

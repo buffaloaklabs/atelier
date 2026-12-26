@@ -2,7 +2,8 @@ import Foundation
 
 /// No two items that collide intersect (spec section 5, floor occupancy): their footprints overlap and so do their
 /// heights, `elevation ..< elevation + height`. Rugs never collide, so a rug under a sofa is fine, and a TV hung above a
-/// console clears it.
+/// console clears it. An item a person stood on a seat or a mattress, and what rests on it, does not collide with that
+/// piece, whose box reaches up to its back (`Resting.seats`, decision 1874).
 ///
 /// Footprints that penetrate by at most `containmentTolerance` (1 cm), the same allowance `containment` gives a wall,
 /// do not overlap (ruling of 2026-09-28): items that touch in a fixture stay touching when a captured room's walls are
@@ -20,9 +21,13 @@ public struct NoOverlapRule: DesignRule {
         let items = context.layout.items.filter { $0.kind.occupiesFloor }
         guard items.count >= 2 else { return [notApplicable("Fewer than two items can collide.")] }
         let tolerance = context.constants.containmentTolerance
+        let seats = Resting.seats(under: context.layout.items, tolerance: context.constants.restingTolerance)
         var findings: [RuleFinding] = []
         for (index, first) in items.enumerated() {
             for second in items[(index + 1)...] where heightsOverlap(first, second) {
+                if seats[first.id]?.contains(second.id) == true || seats[second.id]?.contains(first.id) == true {
+                    continue
+                }
                 let a = first.footprint.shape
                 let b = second.footprint.shape
                 guard let push = a.minimumTranslation(awayFrom: b), push.length > tolerance + 1e-9 else { continue }

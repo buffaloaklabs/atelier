@@ -241,6 +241,8 @@ enum Samples {
         .stand(itemID: "basket-1", on: "dresser-1"),
         .stand(itemID: "basket-1", on: "dresser-1", position: Vec2(x: 1.5, z: 0.3)),
         .stand(itemID: "basket-1", on: nil),
+        .setSeatHeight(itemID: "sofa-1", height: 0.45),
+        .setSeatHeight(itemID: "sofa-1", height: nil),
     ]
 
     /// A chair's reach into a door's swing, ignored with a note.

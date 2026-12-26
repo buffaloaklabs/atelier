@@ -108,7 +108,11 @@ final class StackingEditsTests {
         #expect(
             standing("plant-1", table)
                 == .support("coffee-table-1", .stand(itemID: "plant-1", on: "coffee-table-1", position: table)))
-        #expect(standing("plant-1", Vec2(x: 1.8, z: 4.4)) == .unsuitable("Nothing stands on sofa-1."))
+        let lamp = Vec2(x: 0.275, z: 0.275)
+        #expect(standing("plant-1", lamp) == .unsuitable("Nothing stands on floor-lamp-1."))
+        let sofa = Vec2(x: 1.8, z: 4.4)
+        #expect(
+            standing("plant-1", sofa) == .support("sofa-1", .stand(itemID: "plant-1", on: "sofa-1", position: sofa)))
         // Only the rug is there.
         #expect(standing("plant-1", Vec2(x: 2.6, z: 2.3)) == .nothingUnder)
         #expect(standing("rug-1", table) == .nothingUnder)
@@ -118,6 +122,49 @@ final class StackingEditsTests {
         let slid = table + Vec2(x: 0.3, z: 0)
         #expect(
             standing("plant-1", slid) == .support("coffee-table-1", .move(itemID: "plant-1", position: slid)))
+    }
+
+    // MARK: On a seat (decisions 1871 to 1875)
+
+    @Test func aStandOnASeatIsOneStepAndItsUndoForgetsTheSeatHeight() throws {
+        var session = try openGood()
+        let original = session.layout
+        let store = try house.store(forRoom: "living-rect")
+        try apply(.stand(itemID: "plant-1", on: "sofa-1"), to: &session)
+        let stood = session.layout
+        #expect(stood.item("sofa-1")?.seatHeight == Stacking.seatHeight && stood.schemaVersion == 10)
+        #expect(stood.item("plant-1")?.elevation == Stacking.seatHeight)
+        #expect(try store.history().map(\.schemaVersion) == [22])
+        _ = try session.undo()
+        #expect(session.layout.items == original.items && session.layout.schemaVersion == original.schemaVersion)
+        let undo = try store.history().dropFirst()
+        #expect(
+            undo.contains { $0.operation == .setSeatHeight(itemID: "sofa-1", height: nil) && $0.schemaVersion == 23 })
+        #expect(try LayoutHistory.read(variant: "good", in: store, limit: 10).steps.first?.reversed != nil)
+        _ = try session.redo()
+        #expect(session.layout.items == stood.items)
+        #expect(try store.layout(variant: "good").items == stood.items)
+        try apply(.setSeatHeight(itemID: "sofa-1", height: 0.4), to: &session)
+        #expect(session.undoName == "Set Seat Height of sofa-1")
+        #expect(session.layout.item("plant-1")?.elevation == 0.4)
+    }
+
+    @Test func aNewPieceOnASeatIsAddedWithTheSeatsHeight() throws {
+        var session = try openGood()
+        let cushion = box(ItemSize(width: 0.45, depth: 0.2, height: 0.4))
+        let item = try PiecePlacing.standing(cushion, on: "sofa-1", in: session.layout, room: session.room).get()
+        #expect(item.elevation == Stacking.seatHeight && item.mount == .surface)
+        let operations = PiecePlacing.adding(item, on: "sofa-1", in: session.layout)
+        guard case .applied = try session.apply(operations, named: "Add \(item.id)") else {
+            Issue.record("not applied")
+            return
+        }
+        #expect(session.layout.item(item.id) == item && supports(session.layout)[item.id] == "sofa-1")
+        #expect(session.layout.item("sofa-1")?.seatHeight == Stacking.seatHeight)
+        // The next one needs only a place, as on a table.
+        let second = try PiecePlacing.standing(cushion, on: "sofa-1", in: session.layout, room: session.room).get()
+        #expect(PiecePlacing.adding(second, on: "sofa-1", in: session.layout) == [.place(item: second)])
+        #expect(PiecePlacing.adding(second, on: "coffee-table-1", in: session.layout) == [.place(item: second)])
     }
 
     // MARK: A piece from the sidebar
@@ -147,12 +194,13 @@ final class StackingEditsTests {
             PiecePlacing.standing(piece, at: Vec2(x: 3.4, z: 1.4), in: session.layout, room: session.room) == nil)
         let art = box(ItemSize(width: 0.6, depth: 0.03, height: 0.5), kind: .wallArt)
         #expect(PiecePlacing.standing(art, at: point, in: session.layout, room: session.room) == nil)
-        let sofa = PiecePlacing.standing(
-            piece, at: Vec2(x: 1.8, z: 4.4), in: session.layout, room: session.room)
-        #expect(throws: PiecePlacing.Refusal.cannotStand("Nothing stands on sofa-1.")) { try sofa?.get() }
+        let lamp = PiecePlacing.standing(
+            piece, at: Vec2(x: 0.275, z: 0.275), in: session.layout, room: session.room)
+        #expect(throws: PiecePlacing.Refusal.cannotStand("Nothing stands on floor-lamp-1.")) { try lamp?.get() }
         #expect(
             PiecePlacing.standingChoices(for: piece, in: session.layout) == [
-                "tv-stand-1", "coffee-table-1", "side-table-1", "bookshelf-1",
+                "tv-stand-1", "sofa-1", "coffee-table-1", "armchair-1", "side-table-1", "reading-chair-1",
+                "bookshelf-1",
             ])
         // A tall one, under a 2.44 m ceiling.
         let tall = box(ItemSize(width: 0.3, depth: 0.3, height: 1.0))

@@ -4,11 +4,11 @@ import Foundation
 ///
 /// Operations apply in order, each to the layout as the earlier ones left it. `move`, `rotate`, `remove`, `lock`,
 /// `unlock`, `resize`, `place`, `setProfile`, `setPiece`, `setSurfaces`, `setCoverings`, `ignoreFinding`,
-/// `restoreFinding`, `setZonePurpose` and `stand` are supported; every other case (`swap`, `add`, `restyle`, `changeZoneIntent`
-/// and `tryAlternative`) is refused as `unsupported`. The critic proposes `move`, `rotate` and `remove`
-/// (`ProposedEdit`), and where adds are allowed an item Core sizes and places, which arrives here as a `place`
-/// (`ProposedEditWithAdds`, decision 1217); the other eleven are a person's (decisions 251, 285, 306, 763, 883, 1201,
-/// 1404 and 1830).
+/// `restoreFinding`, `setZonePurpose`, `stand` and `setSeatHeight` are supported; every other case (`swap`, `add`,
+/// `restyle`, `changeZoneIntent` and `tryAlternative`) is refused as `unsupported`. The critic proposes `move`,
+/// `rotate` and `remove` (`ProposedEdit`), and where adds are allowed an item Core sizes and places, which arrives here
+/// as a `place` (`ProposedEditWithAdds`, decision 1217); the other twelve are a person's (decisions 251, 285, 306, 763,
+/// 883, 1201, 1404, 1830 and 1872).
 /// An operation is refused, and the layout left as it was, when it names no item in the layout (`unknownItem`), a
 /// locked item or an item carrying a locked rider (`lockedItem`, so every kept item), a position, yaw or size that is
 /// not finite (`notFinite`), a position outside the room (`outsideRoom`), a yaw the item may not take
@@ -39,8 +39,9 @@ import Foundation
 ///   checks; `lock` is not refused for a locked rider, and locking a locked item applies with no change.
 /// - `resize` gives the item the size and keeps its `position`, `yawDegrees` and `elevation`; what rests on it, followed
 ///   through stacks, rises or falls by the change in the item's top (decision 1831), and is refused as `aboveCeiling`
-///   when that would lift one of them through the ceiling. A size not above zero is applied and left to the validator to
-///   report.
+///   when that would lift one of them through the ceiling. A seat height is kept, or lowered to the new height, and
+///   what stands on the seat follows the seat (decision 1872). A size not above zero is applied and left to the
+///   validator to report.
 /// - `place` appends a hand-placed item at the end of `items`, `placedBy` `user`, its yaw turned to the nearest allowed
 ///   one by `rotate`'s rule, refused as `outsideRoom` by `move`'s test of its center. With `placesInClosets`, an item
 ///   placed in a closet may take the closet's own directions too. It treats the ignored findings naming the item's ID,
@@ -81,7 +82,13 @@ import Foundation
 ///   would pass the ceiling (`aboveCeiling`), and when it would rest on another item even from the support's center
 ///   (`notOnSupport`). Its refusals are in words for a person. The support may also be a built-in of the room or a
 ///   closet that holds things (`Stacking.holdsThings`), named by its ID; an item of that ID comes first. The item is
-///   then `placedBy` `user` (decisions 1843 and 1844).
+///   then `placedBy` `user` (decisions 1843 and 1844). On a seat, a bed or a crib the item stands at the support's
+///   `seatHeight`, which takes `Stacking.defaultSeatHeight(of:)` when it has none, and is `placedBy` `user` too; what a
+///   person had on the support's top comes down to the seat with it, refused as `lockedItem` when locked (decision
+///   1872).
+/// - `setSeatHeight` sets the seat height of a seat, a bed or a crib, or forgets it with `nil`, and what a person stood
+///   on it follows. It is refused for a locked item or rider, for another kind (`cannotStand`), for a height not above
+///   zero or above the item's own (`badSeatHeight`), and as `resize` is at the ceiling (decision 1872).
 ///
 /// The edited layout's provenance is `edited`, keeping the input's `model`, `profileID` (or the last `setProfile`'s)
 /// and `createdAt`, so the same operations on the same layout always give the same result. When it does not validate
@@ -159,7 +166,8 @@ public struct RefusedEdit: Codable, Sendable, Equatable {
         /// The item is locked, or carries a locked item.
         case lockedItem
         /// Only `move`, `rotate`, `remove`, `lock`, `unlock`, `resize`, `place`, `setProfile`, `setPiece`,
-        /// `setSurfaces`, `setCoverings`, `ignoreFinding`, `restoreFinding`, `setZonePurpose` and `stand` are applied.
+        /// `setSurfaces`, `setCoverings`, `ignoreFinding`, `restoreFinding`, `setZonePurpose`, `stand` and
+        /// `setSeatHeight` are applied.
         case unsupported
         /// The position, yaw or size, or an ignored finding's value or score, is not a finite number.
         case notFinite
@@ -197,6 +205,8 @@ public struct RefusedEdit: Codable, Sendable, Equatable {
         case aboveCeiling
         /// A `stand` whose item would rest on another item than the support it names.
         case notOnSupport
+        /// A `setSeatHeight` not above zero, or above the item's own height (decision 1872).
+        case badSeatHeight
     }
 
     /// The operation's index in the list given to `apply`.
@@ -209,6 +219,12 @@ public struct RefusedEdit: Codable, Sendable, Equatable {
         self.reason = reason
         self.message = message
     }
+}
+
+/// How far an edit raises an item, or lowers it when negative.
+private struct Lift {
+    var itemID: String
+    var rise: Double
 }
 
 /// The work of one `apply`: the layout as the operations so far left it.
@@ -333,10 +349,14 @@ private struct Editing {
                     "resizes '\(itemID)' to \(size.width) × \(size.depth) × \(size.height), not a finite size")
             }
             guard let position = layout.items.firstIndex(where: { $0.id == itemID }) else { return }
-            let topChange = size.height - layout.items[position].size.height
-            if refusesLift(of: itemID, by: topChange, at: index) { return }
-            lift(riders(of: itemID), by: topChange)
+            let item = layout.items[position]
+            let seatHeight = item.seatHeight.map { min($0, size.height) }
+            let lifts = lifts(
+                on: item, topRise: size.height - item.size.height, height: size.height, seatHeight: seatHeight)
+            if refusesLift(of: itemID, lifts, at: index) { return }
+            lift(lifts)
             layout.items[position].size = size
+            layout.items[position].seatHeight = seatHeight
             resizedBy[itemID] = index
         case .setPiece(let itemID, let piece):
             guard let item = target(itemID, at: index, earlier: resizedBy, verb: "resized") else { return }
@@ -362,7 +382,7 @@ private struct Editing {
                     "puts '\(piece.pieceID)' on '\(itemID)' at \(size.width) × \(size.depth) × \(size.height), not a "
                         + "finite size")
             }
-            if refusesLift(of: itemID, by: topChange(of: item, taking: piece), at: index) { return }
+            if refusesLift(of: itemID, lifts(on: item, taking: piece), at: index) { return }
             setPiece(piece, on: item)
             resizedBy[itemID] = index
         case .place(var item):
@@ -444,12 +464,26 @@ private struct Editing {
             layout.zones[zoneIndex].purpose = purpose
         case .stand(let itemID, let supportID, let position):
             guard stand(itemID, on: supportID, position: position, at: index) else { return }
+        case .setSeatHeight(let itemID, let height):
+            guard let item = target(itemID, at: index, earlier: [:], verb: "changed") else { return }
+            guard Stacking.seatKinds.contains(item.kind) else {
+                return refusePlainly(index, .cannotStand, "\(itemID) has no seat, so things stand on its top.")
+            }
+            if let height, !(height > 0) || height > item.size.height + 1e-9 {
+                return refusePlainly(
+                    index, .badSeatHeight,
+                    "\(itemID)'s seat must be above the floor and no higher than \(itemID) itself, "
+                        + "\(Length.feetAndInches(item.size.height)).")
+            }
+            let lifts = lifts(on: item, topRise: 0, height: item.size.height, seatHeight: height)
+            if refusesLift(of: itemID, lifts, at: index) { return }
+            setSeatHeight(height, of: item)
         case .swap, .add, .restyle, .changeZoneIntent, .tryAlternative:
             return refuse(
                 index, .unsupported,
                 "is a \(name(of: operation)), which is not applied to a layout; only move, rotate, remove, lock, "
                     + "unlock, resize, place, setProfile, setPiece, setSurfaces, setCoverings, ignoreFinding, "
-                    + "restoreFinding, setZonePurpose and stand are")
+                    + "restoreFinding, setZonePurpose, stand and setSeatHeight are")
         }
         applied.append(index)
     }
@@ -704,9 +738,10 @@ private struct Editing {
     /// item's top, so it still rests there.
     private mutating func setPiece(_ piece: PieceAssignment, on item: PlacedItem) {
         guard let index = layout.items.firstIndex(where: { $0.id == item.id }) else { return }
-        lift(riders(of: item.id), by: topChange(of: item, taking: piece))
+        lift(lifts(on: item, taking: piece))
         layout.items[index].pieceID = piece.pieceID
         layout.items[index].size = piece.size
+        layout.items[index].seatHeight = item.seatHeight.map { min($0, piece.size.height) }
         layout.items[index].elevation = elevation(of: item, taking: piece)
     }
 
@@ -723,6 +758,41 @@ private struct Editing {
         (elevation(of: item, taking: piece) + piece.size.height) - (item.elevation + item.size.height)
     }
 
+    /// How far each item resting on `item` rises, or falls, when `item` becomes `height` tall with its seat at
+    /// `seatHeight` and its top rises by `topRise`: what stands on the seat goes with the seat, and anything else, such
+    /// as what the designer set on the top, with the top (`Stacking.level(of:under:)`). What rests on one of them goes
+    /// with it.
+    private func lifts(on item: PlacedItem, topRise: Double, height: Double, seatHeight: Double?) -> [Lift] {
+        let riders = riders(of: item.id)
+        guard item.seatHeight != nil || seatHeight != nil else { return riders.map { Lift(itemID: $0, rise: topRise) } }
+        let seatRise = (seatHeight ?? height) - (item.seatHeight ?? item.size.height)
+        let supports = Resting.supports(of: layout.items, tolerance: room.constants.restingTolerance)
+        return riders.map { id in
+            var direct = id
+            var seen: Set<String> = [id]
+            while let next = supports[direct], next != item.id, seen.insert(next).inserted { direct = next }
+            return Lift(itemID: id, rise: layout.item(direct)?.placedBy == .user ? seatRise : topRise)
+        }
+    }
+
+    /// `lifts` for `piece` put on the item.
+    private func lifts(on item: PlacedItem, taking piece: PieceAssignment) -> [Lift] {
+        lifts(
+            on: item, topRise: topChange(of: item, taking: piece), height: piece.size.height,
+            seatHeight: item.seatHeight.map { min($0, piece.size.height) })
+    }
+
+    private mutating func lift(_ lifts: [Lift]) {
+        for change in lifts { lift([change.itemID], by: change.rise) }
+    }
+
+    /// Gives `item` the seat height, and moves what stands on its seat with it.
+    private mutating func setSeatHeight(_ height: Double?, of item: PlacedItem) {
+        lift(lifts(on: item, topRise: 0, height: item.size.height, seatHeight: height))
+        guard let index = layout.items.firstIndex(where: { $0.id == item.id }) else { return }
+        layout.items[index].seatHeight = height
+    }
+
     /// Raises the items by `rise`, or lowers them, none below the floor.
     private mutating func lift(_ itemIDs: [String], by rise: Double) {
         guard rise != 0 else { return }
@@ -731,15 +801,18 @@ private struct Editing {
         }
     }
 
-    /// Whether raising what rests on `itemID` by `rise` would put one of them through the ceiling, the refusal recorded
+    /// Whether `lifts`, of what rests on `itemID`, would put one of them through the ceiling, the refusal recorded
     /// (decision 1831). An item that comes down is never refused.
-    private mutating func refusesLift(of itemID: String, by rise: Double, at index: Int) -> Bool {
-        guard rise > 0,
-            let rider = riders(of: itemID).compactMap({ layout.item($0) }).first(where: {
-                Stacking.passesCeiling($0, raisedBy: rise, in: room)
+    private mutating func refusesLift(of itemID: String, _ lifts: [Lift], at index: Int) -> Bool {
+        guard
+            let rider = lifts.first(where: { change in
+                change.rise > 0
+                    && layout.item(change.itemID).map {
+                        Stacking.passesCeiling($0, raisedBy: change.rise, in: room)
+                    } == true
             })
         else { return false }
-        refusePlainly(index, .aboveCeiling, "\(rider.id) stands on \(itemID) and would go through the ceiling.")
+        refusePlainly(index, .aboveCeiling, "\(rider.itemID) stands on \(itemID) and would go through the ceiling.")
         return true
     }
 
@@ -792,13 +865,31 @@ private struct Editing {
             refusePlainly(index, .lockedItem, "\(supportID) is locked. Unlock it to stand something on it.")
             return false
         }
-        let top = Stacking.top(of: support)
+        // A seat stood on for the first time takes its height, in this step (decision 1872).
+        var seated = self
+        if support.seatHeight == nil, let seatHeight = Stacking.defaultSeatHeight(of: support) {
+            let lifts = lifts(on: support, topRise: 0, height: support.size.height, seatHeight: seatHeight)
+            if let held = lifts.first(where: { $0.rise != 0 && layout.item($0.itemID)?.locked == true }) {
+                refusePlainly(
+                    index, .lockedItem,
+                    "\(held.itemID) is locked on top of \(supportID), and would come down to its seat. Unlock it first."
+                )
+                return false
+            }
+            seated.setSeatHeight(seatHeight, of: support)
+        }
+        guard let support = seated.layout.item(supportID), let item = seated.layout.item(itemID) else { return false }
+        let top = Stacking.level(of: support)
         for center in [position ?? item.position, support.position] {
             guard support.footprint.shape.contains(center) else { continue }
-            var trial = self
+            var trial = seated
             guard trial.stand(item, at: center, elevation: top, mount: .surface, index: index) else {
                 refused = trial.refused
                 return false
+            }
+            // Only what a person placed stands on a seat (decision 1874).
+            if support.seatHeight != nil, let itemIndex = trial.layout.items.firstIndex(where: { $0.id == itemID }) {
+                trial.layout.items[itemIndex].placedBy = .user
             }
             let supports = Resting.supports(of: trial.layout.items, tolerance: room.constants.restingTolerance)
             if supports[itemID] == supportID {
@@ -914,6 +1005,7 @@ private struct Editing {
         case .restoreFinding: "restoreFinding"
         case .setZonePurpose: "setZonePurpose"
         case .stand: "stand"
+        case .setSeatHeight: "setSeatHeight"
         }
     }
 }

@@ -92,14 +92,15 @@ public struct VariantInfo: Codable, Sendable, Equatable {
 /// `ignoreFinding` or `restoreFinding` line version 17 (decision 1404), a `featureFinishes` answer version 18 (decision
 /// 1364), a `setSurfaces` line holding a designer's finish version 19 (decision 1263) and a `setFixedFeatures` or
 /// `removeFixedFeatures` answer version 20 (decision 1725) and an answer that builds something into a closet version 21
-/// (decision 1811), so an older build refuses any of them as written by a newer
+/// (decision 1811), a `stand` line version 22 (decision 1830) and a `setSeatHeight` line, or a `place` of an item that
+/// has a seat height, version 23 (decision 1872), so an older build refuses any of them as written by a newer
 /// version rather than as malformed. A line that is two of these takes the higher version.
 ///
 /// `reversal` is the exception: it raises no version, so an older build, which does not know the field, shows an undo as
 /// the edits it made and not as a line it cannot read (decision 1773).
 public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The newest line this build reads.
-    public static let currentSchemaVersion = stackingSchemaVersion
+    public static let currentSchemaVersion = seatHeightSchemaVersion
     /// The version a layout edit's line is written at, other than a `setPiece`'s or a `setSurfaces`'s.
     public static let editSchemaVersion = 1
     /// The version a `setPiece` line is written at.
@@ -145,6 +146,9 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     public static let closetFeaturesSchemaVersion = 21
     /// The version a `stand` line is written at (decision 1830).
     public static let stackingSchemaVersion = 22
+    /// The version a `setSeatHeight` line, and a `place` of an item that has a seat height, is written at (decision
+    /// 1872).
+    public static let seatHeightSchemaVersion = 23
 
     public enum Actor: String, Codable, Sendable, CaseIterable {
         case user
@@ -312,9 +316,12 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     /// `ignoredFindingsSchemaVersion` for an `ignoreFinding` or `restoreFinding`, else `editSchemaVersion`;
     /// `laterKindSchemaVersion` before all of these for a `place`, `add` or `setPiece` of a later kind;
     /// `conversationSchemaVersion` for a `setZonePurpose` (decision 1201) and `stackingSchemaVersion` for a `stand`
-    /// (decision 1830).
+    /// (decision 1830); `seatHeightSchemaVersion`, before all others, for a `setSeatHeight` and for a `place` whose
+    /// item has a seat height (decision 1872).
     public static func schemaVersion(for operation: EditOperation) -> Int {
         switch operation {
+        case .setSeatHeight: seatHeightSchemaVersion
+        case .place(let item) where item.seatHeight != nil: seatHeightSchemaVersion
         case .stand: stackingSchemaVersion
         case .setZonePurpose: conversationSchemaVersion
         case .place(let item) where item.kind.isLaterKind: laterKindSchemaVersion

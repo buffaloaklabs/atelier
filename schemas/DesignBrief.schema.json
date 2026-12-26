@@ -108,6 +108,11 @@
         "rationale" : {
           "type" : "string"
         },
+        "seatHeight" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        },
         "size" : {
           "$ref" : "#/$defs/ItemSize"
         },

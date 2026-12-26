@@ -152,6 +152,11 @@ enum AlternativeResolution {
         {
             return .nothingToArrange(ConversationText.standsOnBuiltIn(id, builtInID: builtIn))
         }
+        if case .item(let id) = scope,
+            let seat = Resting.seats(under: layout.items, tolerance: room.constants.restingTolerance)[id]?.min()
+        {
+            return .nothingToArrange(ConversationText.standsOnSeat(id, seatID: seat))
+        }
         let over = EditResolver.context(context, over: layout)
         // Locked in this copy alone, so no proposal locks an item the owner only moved.
         var holding = layout
@@ -180,6 +185,8 @@ enum AlternativeResolution {
         guard let output = await run(input, shouldStop: shouldStop, solve: solve) else { return .stopped }
 
         let scoped = Set(derived.scopedItemIDs)
+        // What stands on a seat goes with it (decision 1874).
+        let still = { (item: PlacedItem) in !scoped.contains(item.id) && !derived.carriedItemIDs.contains(item.id) }
         // Seats last: under a profile that allows angled furniture, one may face its focal point from where it stands,
         // a yaw it may take only once the focal item is in place.
         let seats = derived.scopedItemIDs.filter { layout.item($0)?.kind.isSeating == true }
@@ -197,7 +204,7 @@ enum AlternativeResolution {
                 operations, to: layout, in: room, profile: over.profile, placesInClosets: true, placesAgain: true)
             guard let applied = result.layout, result.refused.isEmpty,
                 PoseOperations.matches(applied, target, itemIDs: derived.scopedItemIDs),
-                applied.items.filter({ !scoped.contains($0.id) }) == layout.items.filter({ !scoped.contains($0.id) }),
+                applied.items.filter(still) == layout.items.filter(still),
                 offered.allSatisfy({
                     difference(applied, $0, of: derived, room: room)
                         >= ConversationConstants.alternativeMinimumDifference

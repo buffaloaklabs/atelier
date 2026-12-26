@@ -147,6 +147,31 @@ struct AlternativeResolutionTests {
         #expect(made.first?.layout.item("floor-lamp-1") == layout.item("floor-lamp-1"))
     }
 
+    /// The solver stands nothing on a seat, so what a person stood there goes where the seat goes (decision 1874).
+    @Test func whatStandsOnASeatGoesWithIt() async throws {
+        let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
+        var loose = try good()
+        loose.items.append(
+            PlacedItem(
+                id: "cushion-1", kind: .other, name: "Cushion", size: ItemSize(width: 0.4, depth: 0.2, height: 0.3),
+                position: Vec2(x: 2.6, z: 2.2), yawDegrees: 0, elevation: 0, mount: .floor, locked: false,
+                placedBy: .user))
+        let layout = try #require(
+            EditApplier.apply([.stand(itemID: "cushion-1", on: "reading-chair-1")], to: loose, in: room).layout)
+        let context = try context(layout)
+        let solved = try proposals(await alternatives(.zone(id: "reading"), in: context))
+        #expect(!solved.isEmpty)
+        for proposal in solved {
+            let chair = try #require(proposal.layout.item("reading-chair-1"))
+            let cushion = try #require(proposal.layout.item("cushion-1"))
+            #expect((chair.position - cushion.position).length < 1e-6 && cushion.elevation == Stacking.seatHeight)
+            #expect(chair.seatHeight == Stacking.seatHeight)
+        }
+        #expect(
+            await alternatives(.item(id: "cushion-1"), in: context)
+                == .refusal(ConversationText.standsOnSeat("cushion-1", seatID: "reading-chair-1")))
+    }
+
     @Test func aScopeWithNothingToMoveSaysWhy() async throws {
         var layout = try good()
         for index in layout.items.indices where layout.items[index].zoneID == "reading" {

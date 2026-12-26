@@ -337,6 +337,13 @@ public enum ConversationText {
             + "stands on in the inspector."
     }
 
+    /// Why another place is not looked for: the solver stands nothing on a seat or a bed, so what a person stood on one
+    /// goes only where the seat goes (decision 1874).
+    public static func standsOnSeat(_ itemID: String, seatID: String) -> String {
+        "\(itemID) stands on \(seatID), so I leave it there. Move it on the plan, choose what it stands on in the "
+            + "inspector, or ask about \(seatID)."
+    }
+
     /// "Set the reading zone to work" (decision 1211).
     public static func zonePurposeTitle(_ zoneID: String, purpose: ZonePurpose) -> String {
         "Set \(scopeName(.zone(id: zoneID))) to \(purpose.rawValue)"
@@ -390,7 +397,7 @@ public enum ConversationText {
         case .yawNotAllowed:
             // No step is named: a profile that allows angled furniture adds its own yaws (`ProfileYaws`).
             return "\(id) cannot turn to that angle here."
-        case .focalPoint, .aboveCeiling, .supportCycle, .cannotStand, .needsSupport, .notOnSupport:
+        case .focalPoint, .aboveCeiling, .supportCycle, .cannotStand, .needsSupport, .notOnSupport, .badSeatHeight:
             return refused.message
         case .notFinite: return "\(id) cannot take that position or size."
         // A request makes no `ignoreFinding` or `restoreFinding` (decision 1404), so the last three never reach here.
@@ -407,7 +414,7 @@ public enum ConversationText {
         switch operation {
         case .move(let itemID, _), .rotate(let itemID, _), .swap(let itemID, _), .remove(let itemID),
             .lock(let itemID), .unlock(let itemID), .resize(let itemID, _), .setPiece(let itemID, _),
-            .stand(let itemID, _, _):
+            .stand(let itemID, _, _), .setSeatHeight(let itemID, _):
             itemID
         case .add(let item): item.id
         case .place(let item): item.id

@@ -9,8 +9,14 @@ public struct DerivedIntent: Sendable, Equatable {
     public var keptItems: [PlacedItem]
     /// The unlocked items in scope, in layout order.
     public var scopedItemIDs: [String]
+    /// What a person stood on the seat of a scoped item, in layout order: in neither the intent nor `keptItems`, since
+    /// the solver stands nothing on a seat. It goes where its seat goes (decision 1874).
+    public var carriedItemIDs: [String]
 
-    public init(intent: DesignIntent, keptItems: [PlacedItem], scopedItemIDs: [String]) {
+    public init(
+        intent: DesignIntent, keptItems: [PlacedItem], scopedItemIDs: [String], carriedItemIDs: [String] = []
+    ) {
+        self.carriedItemIDs = carriedItemIDs
         self.intent = intent
         self.keptItems = keptItems
         self.scopedItemIDs = scopedItemIDs
@@ -30,6 +36,9 @@ public struct DerivedIntent: Sendable, Equatable {
 /// - **An item standing in a closet** is never scoped: it is held as a locked one is, kept as it stands, and no
 ///   relation names it, since the solver places items in the room alone and refuses one that does (decision 1316). One
 ///   standing on a built-in is held too, with what it carries, since the solver stands nothing on one (decision 1844).
+/// - **An item a person stood on a seat or a bed**, and what it carries, is never scoped either. When its seat is, it
+///   is left out of the intent and goes with the seat (`carriedItemIDs`); else it is kept as it stands. One that is a
+///   zone's focal item holds its seat in place, since the intent must hold what a focal point names (decision 1874).
 /// - **Relations** come from a fixed list of candidates, and one is kept only when `RelationGeometry.check` finds it
 ///   holds in the layout, so a derived intent never states a relation the layout breaks: `againstWall` with no wall
 ///   named, for each scoped item; `facesFocalPoint` for a seat in a zone with a focal point; `seatedAt` for a desk chair
@@ -56,6 +65,10 @@ public enum LayoutIntent {
             setApart.insert(id)
             setApart.formUnion(Resting.riders(of: id, in: layout, tolerance: tolerance))
         }
+        let seated = Resting.seats(under: layout.items, tolerance: tolerance)
+        for id in seated.keys where layout.zones.contains(where: { $0.focalPoint == .item(id: id) }) {
+            setApart.insert(id)
+        }
         var holding = layout
         for index in holding.items.indices where setApart.contains(holding.items[index].id) {
             holding.items[index].locked = true
@@ -81,10 +94,12 @@ public enum LayoutIntent {
             for rider in stacks.carried[id] ?? [] where !locked.contains(rider) { chosen.insert(rider) }
         }
         chosen.subtract(stacks.heldBy.keys)
+        chosen.subtract(seated.keys)
 
         let scoped = layout.items.filter { chosen.contains($0.id) }
         guard !scoped.isEmpty else { return nil }
-        let kept = layout.items.filter { !chosen.contains($0.id) }
+        let carried = layout.items.map(\.id).filter { seated[$0]?.isDisjoint(with: chosen) == false }
+        let kept = layout.items.filter { !chosen.contains($0.id) && !carried.contains($0.id) }
 
         var zones = layout.zones.map { ZoneIntent(id: $0.id, purpose: $0.purpose, focalPoint: $0.focalPoint) }
         var unzonedID: String?
@@ -111,11 +126,13 @@ public enum LayoutIntent {
                 isAnchor: isAnchor, mount: item.mount)
         }
 
-        let standing = ClosetRegions.split(layout, in: room.room).room
+        var standing = ClosetRegions.split(layout, in: room.room).room
+        standing.items.removeAll { carried.contains($0.id) }
         let angled = profile?.allowsAngledFurniture == true
+        let judged = standing
         func holds(_ relationship: Relationship) -> Bool {
             RelationGeometry.check(
-                relationship, in: standing, room: room, directions: room.directions, constants: room.constants,
+                relationship, in: judged, room: room, directions: room.directions, constants: room.constants,
                 angledFurniture: angled
             ).status == .holds
         }
@@ -134,7 +151,7 @@ public enum LayoutIntent {
         let intent = DesignIntent(
             zones: zones, items: items, relationships: relationships, style: layout.style,
             rationale: "Another arrangement of \(scoped.map(\.id).joined(separator: ", ")) in \(layout.id).")
-        return DerivedIntent(intent: intent, keptItems: kept, scopedItemIDs: scoped.map(\.id))
+        return DerivedIntent(intent: intent, keptItems: kept, scopedItemIDs: scoped.map(\.id), carriedItemIDs: carried)
     }
 
     /// The candidate relations of the scoped items, in a fixed order: per scoped item in layout order, `againstWall`,

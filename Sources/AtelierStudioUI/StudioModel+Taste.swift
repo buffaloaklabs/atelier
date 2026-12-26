@@ -353,6 +353,7 @@
                 case .place(let item): (name, itemID) = ("place", item.id)
                 case .setPiece(let id, _): (name, itemID) = ("setPiece", id)
                 case .stand(let id, _, _): (name, itemID) = ("stand", id)
+                case .setSeatHeight(let id, _): (name, itemID) = ("setSeatHeight", id)
                 case .setProfile, .setSurfaces, .setCoverings, .setZonePurpose, .swap, .add, .restyle,
                     .changeZoneIntent, .tryAlternative, .ignoreFinding, .restoreFinding:
                     continue

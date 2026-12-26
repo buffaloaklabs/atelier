@@ -33,7 +33,7 @@ struct ProposedSurfacesTests {
     }
 
     @Test func aLayoutWithProposalsIsVersionTwo() throws {
-        #expect(Layout.currentSchemaVersion == Layout.designerFinishSchemaVersion)
+        #expect(Layout.currentSchemaVersion == Layout.seatHeightSchemaVersion)
         let base = Samples.layout
         #expect(base.schemaVersion == 1)
         let proposed = Layout(

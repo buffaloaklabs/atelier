@@ -75,7 +75,7 @@ extension HistoryStep {
 
 /// What a change is a change of, the same for an edit and for the edit that takes it back.
 private enum Touched: Hashable {
-    enum Aspect { case presence, position, yaw, size, lock, piece, standing }
+    enum Aspect { case presence, position, yaw, size, lock, piece, standing, seat }
 
     case item(String, Aspect)
     case style
@@ -90,6 +90,7 @@ private enum Touched: Hashable {
         switch operation {
         case .move(let id, _): self = .item(id, .position)
         case .stand(let id, _, _): self = .item(id, .standing)
+        case .setSeatHeight(let id, _): self = .item(id, .seat)
         case .rotate(let id, _): self = .item(id, .yaw)
         case .resize(let id, _): self = .item(id, .size)
         case .lock(let id), .unlock(let id): self = .item(id, .lock)

@@ -103,7 +103,7 @@ public enum ItemFactory {
                 return kind == .tv ? .success(hang()) : .failure(.noSupport(kind))
             }
             guard MountedPlacement.surfaceKinds.contains(support.kind) else { return .failure(.noSupport(kind)) }
-            item.elevation = support.elevation + support.size.height
+            item.elevation = Stacking.level(of: support)
             item.yawDegrees = support.yawDegrees
             item.mount = .surface
             // The rules must read it as resting on the piece clicked, not another.

@@ -63,7 +63,7 @@ struct IgnoredFindingTests {
     }
 
     @Test func anIgnoreRaisesTheLayoutsVersion() throws {
-        #expect(Layout.currentSchemaVersion == Layout.designerFinishSchemaVersion)
+        #expect(Layout.currentSchemaVersion == Layout.seatHeightSchemaVersion)
         let (_, plain, ignored) = try Self.ignoredLayout()
         #expect(plain.schemaVersion < Layout.ignoredFindingsSchemaVersion)
         #expect(ignored.schemaVersion == Layout.ignoredFindingsSchemaVersion)

@@ -473,11 +473,11 @@ extension Layout {
     ///
     /// Reports duplicate IDs, sizes that are not greater than zero, non-finite numbers, a yaw outside [0, 360), zone
     /// IDs and focal points that name nothing, a zone whose focal point is one of its own seats, a layout made for
-    /// another room, a `pieceID` no piece can have (`Piece.isValidID`), malformed palette colors, and a malformed
-    /// ignore (`IgnoredFinding`, decision 1403), whose empty list it turns into `nil`. In a room with closets, also an
-    /// item standing in a closet that names a zone, and a zone's focal point naming such an item: a closet is storage and
-    /// belongs to no zone (decision 1314). An empty layout is valid. Use `Angle.normalized(_:)` on a model's yaw before
-    /// building the layout.
+    /// another room, a `pieceID` no piece can have (`Piece.isValidID`), a `seatHeight` that is not above zero or passes
+    /// the item's height, malformed palette colors, and a malformed ignore (`IgnoredFinding`, decision 1403), whose
+    /// empty list it turns into `nil`. In a room with closets, also an item standing in a closet that names a zone, and
+    /// a zone's focal point naming such an item: a closet is storage and belongs to no zone (decision 1314). An empty
+    /// layout is valid. Use `Angle.normalized(_:)` on a model's yaw before building the layout.
     public func validated(in room: Room) throws(ValidationError) -> Layout {
         var issues = IssueList()
         issues.checkSchemaVersion(schemaVersion, current: Layout.currentSchemaVersion)
@@ -513,6 +513,11 @@ extension Layout {
             issues.checkFinite(item.position, at: "\(path)/position")
             issues.checkYaw(item.yawDegrees, at: "\(path)/yawDegrees")
             issues.checkNonNegative(item.elevation, at: "\(path)/elevation")
+            if let seatHeight = item.seatHeight, issues.checkPositive(seatHeight, at: "\(path)/seatHeight"),
+                item.size.height.isFinite, item.size.height > 0, seatHeight > item.size.height + 1e-9
+            {
+                issues.add("\(path)/seatHeight", "is above the item's own height")
+            }
             if let zoneID = item.zoneID, !zoneIDs.contains(zoneID) {
                 issues.add("\(path)/zoneID", "names unknown zone '\(zoneID)'")
             }
@@ -563,7 +568,8 @@ extension Layout {
         }
 
         guard issues.isEmpty else { throw ValidationError(issues: issues.items) }
-        // Written at the lowest version that holds it (decisions 762, 882 and 1403), with no empty list of ignores.
+        // Written at the lowest version that holds it (decisions 762, 882, 1403 and 1871), with no empty list of
+        // ignores.
         var layout = self
         if layout.ignoredFindings?.isEmpty == true { layout.ignoredFindings = nil }
         layout.schemaVersion = lowestSchemaVersion

@@ -27,6 +27,10 @@ public struct PlacedItem: Codable, Sendable, Equatable {
     /// layout without pieces encodes as before (decision 305). Whether the house's catalog holds it is the studio's
     /// to judge.
     public var pieceID: String?
+    /// How high the seat or mattress is that things stand on, in meters from the item's own bottom (decision 1871).
+    /// Written only on a seat or bed something was stood on, or whose seat height the owner typed; absent otherwise, so
+    /// a layout without one encodes as before and things stand on the item's top.
+    public var seatHeight: Double?
 
     public init(
         id: String,
@@ -41,7 +45,8 @@ public struct PlacedItem: Codable, Sendable, Equatable {
         placedBy: PlacedBy,
         zoneID: String? = nil,
         rationale: String? = nil,
-        pieceID: String? = nil
+        pieceID: String? = nil,
+        seatHeight: Double? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -56,6 +61,7 @@ public struct PlacedItem: Codable, Sendable, Equatable {
         self.zoneID = zoneID
         self.rationale = rationale
         self.pieceID = pieceID
+        self.seatHeight = seatHeight
     }
 
     public var footprint: OrientedBox {
