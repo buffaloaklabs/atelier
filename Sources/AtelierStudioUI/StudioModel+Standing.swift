@@ -1,6 +1,7 @@
 #if os(macOS)
     import AtelierCore
     import AtelierStudio
+    import AtelierUSD
     import Foundation
 
     /// Standing one item on another by hand (decisions 1830 to 1835): the inspector's and the canvas's menu, a piece's Stand
@@ -54,7 +55,29 @@
         func stand(_ itemID: String, on supportID: String?) async {
             guard !isDragging, session?.layout.item(itemID) != nil else { return }
             if !selection.contains(itemID) { selectedItemID = itemID }
-            await apply(.stand(itemID: itemID, on: supportID))
+            await applyMeasuringSeats([.stand(itemID: itemID, on: supportID)], named: "Stand \(itemID)")
+        }
+
+        /// `apply(_:named:to:)`, in which a seat something is stood on for the first time takes the height its piece's
+        /// model shows, when it has one that shows a seat (decision 1878). The model is read where the commit runs, off
+        /// the main actor.
+        @discardableResult
+        func applyMeasuringSeats(_ operations: [EditOperation], named name: String, to target: CommitTarget? = nil)
+            async -> EditOutcome?
+        {
+            let catalog = pieceCatalog
+            return await commit(to: target) { session throws(EditSessionError) in
+                try session.apply(
+                    operations, named: name, measuringSeats: { StudioModel.seatHeight(of: $0, in: catalog) })
+            }
+        }
+
+        /// The seat height the model of `item`'s piece shows; `nil` without a piece, a model or a seat in it.
+        nonisolated static func seatHeight(of item: PlacedItem, in catalog: PieceCatalog) -> Double? {
+            guard let id = item.pieceID, let piece = try? catalog.piece(id),
+                case .success(let url) = catalog.modelURL(for: piece)
+            else { return nil }
+            return PieceModelCheck.seatHeight(modelAt: url, kind: item.kind, size: item.size)
         }
 
         /// Option pressed or let go during a drag, with the pointer still: the drag is worked out again where it is.
@@ -115,9 +138,12 @@
             switch stood {
             case .failure(let refusal): notice = Notice(message: refusal.description)
             case .success(let (item, supportID)):
-                let outcome = await apply(computingGroup: { session in
-                    (PiecePlacing.adding(item, on: supportID, in: session.layout), "Add \(item.id)")
-                })
+                let catalog = pieceCatalog
+                let outcome = await commit { session throws(EditSessionError) in
+                    try session.apply(
+                        PiecePlacing.adding(item, on: supportID, in: session.layout), named: "Add \(item.id)",
+                        measuringSeats: { StudioModel.seatHeight(of: $0, in: catalog) })
+                }
                 guard case .applied = outcome else { return }
                 selectedItemID = item.id
                 focusCanvasAfterAdding(byPointer: byPointer)
