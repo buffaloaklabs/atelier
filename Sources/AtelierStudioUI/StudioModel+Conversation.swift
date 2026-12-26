@@ -249,7 +249,9 @@
         func proposalState(_ proposal: EditProposal) -> ProposalState {
             if let settled = settledProposals[proposal.id] { return settled }
             guard let turn = turn(of: proposal), let target = conversationTargets[turn.id] else { return .stale }
-            guard target == activeTarget, let session else { return .elsewhere("\(target.room) / \(target.variant)") }
+            guard target == activeTarget, let session else {
+                return .elsewhere("\(target.room) / \(layoutName(target.variant, inRoom: target.room))")
+            }
             return session.layout == proposal.baseLayout && session.room.room == conversationRooms[turn.id]
                 ? .open : .stale
         }

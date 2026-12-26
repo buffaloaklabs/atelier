@@ -90,8 +90,10 @@
             let entry = StudioModel.VariantEntry(
                 id: "chair-in-door-swing", softScore: 0.82, plainScore: 0.82, isValid: false, profileID: nil,
                 problem: nil, counts: FindingCounts(passing: 3, soft: 0, hard: 3))
-            let card = LayoutCard(width: 140, variant: entry, thumbnail: nil, isActive: false, isReference: false)
-                .environment(\.studioColors, colors)
+            let card = LayoutCard(
+                width: 140, variant: entry, name: entry.id, thumbnail: nil, isActive: false, isReference: false
+            )
+            .environment(\.studioColors, colors)
             let renderer = ImageRenderer(content: card)
             renderer.scale = 2
             let bytes = try pixels(try #require(renderer.cgImage))

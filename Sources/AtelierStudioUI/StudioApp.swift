@@ -571,13 +571,13 @@
                     try? await Task.sleep(for: .milliseconds(500))
                 }
             }
-            if options.newLayout {
+            if options.newLayout || options.renameLayout {
                 // Its names are the room's layouts', which are listed once evaluated.
                 let previous = pendingEdit
                 pendingEdit = Task {
                     await previous?.value
                     await model.waitForVariants()
-                    model.openNewLayout()
+                    if options.newLayout { model.openNewLayout() } else { model.openRenameLayout() }
                 }
             }
             if let rectangle = options.selectRectangle {

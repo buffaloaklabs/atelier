@@ -597,7 +597,9 @@ public struct ProjectStore: Sendable {
         }
         return try withManifestLock { () throws(ProjectStoreError) -> VariantInfo in
             var manifest = try manifest()
-            guard !manifest.variants.contains(where: { $0.name == name }) else { throw .variantExists(name: name) }
+            guard !manifest.variants.contains(where: { $0.name == name || $0.title == name }) else {
+                throw .variantExists(name: name)
+            }
             let file = fileName(for: name, in: manifest)
             layout.id = "\(layout.roomID)-\(URL(fileURLWithPath: file).deletingPathExtension().lastPathComponent)"
             layout.name = name
@@ -622,7 +624,9 @@ public struct ProjectStore: Sendable {
             let room = try room()
             guard layout.roomID == room.id else { throw .wrongRoom(layoutRoom: layout.roomID, projectRoom: room.id) }
             var manifest = try manifest()
-            guard !manifest.variants.contains(where: { $0.name == name }) else { throw .variantExists(name: name) }
+            guard !manifest.variants.contains(where: { $0.name == name || $0.title == name }) else {
+                throw .variantExists(name: name)
+            }
             let file = fileName(for: name, in: manifest)
             var named = layout
             named.id = "\(layout.roomID)-\(URL(fileURLWithPath: file).deletingPathExtension().lastPathComponent)"
@@ -650,6 +654,35 @@ public struct ProjectStore: Sendable {
             _ = try variantInfo(name, in: manifest)
             guard manifest.activeVariant != name else { return }
             manifest.activeVariant = name
+            manifest.modifiedAt = ProjectStore.now()
+            try write(manifest, to: ProjectStore.manifestFile)
+        }
+    }
+
+    /// What a person calls the variant `name`; the name itself when the manifest cannot be read.
+    public func displayName(ofVariant name: String) -> String {
+        (try? manifest())?.displayName(of: name) ?? name
+    }
+
+    /// Calls the variant named `name` `title` from now on (decision 1865): only the manifest changes, so its file, its
+    /// history and whatever is kept under `name` stay its own. Its own name takes the title away. Refuses
+    /// `variantExists` when another variant is called or named that, whatever the case. Writes nothing when it is
+    /// called that already.
+    public func renameVariant(_ name: String, to title: String) throws(ProjectStoreError) {
+        try withManifestLock { () throws(ProjectStoreError) in
+            var manifest = try manifest()
+            _ = try variantInfo(name, in: manifest)
+            let wanted = title.lowercased()
+            for other in manifest.variants where other.name != name {
+                if other.name.lowercased() == wanted || other.displayName.lowercased() == wanted {
+                    throw .variantExists(name: title)
+                }
+            }
+            let new = title == name ? nil : title
+            guard let index = manifest.variants.firstIndex(where: { $0.name == name }),
+                manifest.variants[index].title != new
+            else { return }
+            manifest.variants[index].title = new
             manifest.modifiedAt = ProjectStore.now()
             try write(manifest, to: ProjectStore.manifestFile)
         }
@@ -982,7 +1015,18 @@ public struct ProjectStore: Sendable {
         }
     }
 
+    /// Writes the manifest at the lowest version that holds it (decision 1865).
+    private func write(_ manifest: ProjectManifest, to file: String) throws(ProjectStoreError) {
+        var lowest = manifest
+        lowest.schemaVersion = manifest.lowestSchemaVersion
+        try writeValue(lowest, to: file)
+    }
+
     private func write<Value: Encodable>(_ value: Value, to file: String) throws(ProjectStoreError) {
+        try writeValue(value, to: file)
+    }
+
+    private func writeValue<Value: Encodable>(_ value: Value, to file: String) throws(ProjectStoreError) {
         let data: Data
         do {
             data = try ContractCoding.encoder.encode(value)

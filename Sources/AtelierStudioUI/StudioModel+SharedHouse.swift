@@ -128,6 +128,8 @@
                 reloadRooms()
                 return false
             }
+            // Another Mac's new name for a layout changes nothing else (decision 1865).
+            if let titles = try? openRoom?.store.manifest().titles, titles != layoutTitles { layoutTitles = titles }
             guard openRoomChangedOnDisk else { return false }
             readOpenRoomAgain()
             reloadRooms()

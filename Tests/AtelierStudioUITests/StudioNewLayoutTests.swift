@@ -64,5 +64,56 @@
             model.dismissNewLayout()
             #expect(model.newLayout == nil)
         }
+
+        @Test func aRenamedLayoutKeepsEverythingUnderItsFirstName() async throws {
+            let model = try await openLivingRect()
+            await model.apply(.move(itemID: "plant-1", position: Vec2(x: 3.9, z: 4.4)))
+            model.openRenameLayout()
+            #expect(model.layoutRename?.layout == "good")
+            #expect(!model.canAddLayout)
+            #expect(await model.renameLayout(to: " Reading corner "))
+            #expect(model.layoutRename == nil)
+            #expect(model.activeVariant == "good")
+            #expect(model.layoutName("good") == "Reading corner")
+            // Undo is still there, and an edit still saves.
+            #expect(model.session?.canUndo == true)
+            await model.apply(.move(itemID: "plant-1", position: Vec2(x: 3.8, z: 4.4)))
+            let store = try house.store(forRoom: "living-rect")
+            #expect(try store.layout(variant: "good").item("plant-1")?.position == Vec2(x: 3.8, z: 4.4))
+            #expect(try store.manifest().displayName(of: "good") == "Reading corner")
+            // Read again from its files.
+            let again = try await openLivingRect()
+            #expect(again.layoutName("good") == "Reading corner")
+            #expect(NewLayoutSheet.proposal(again, copying: "good") == "Reading corner copy")
+        }
+
+        @Test func neitherALayoutsNameNorItsFirstNameIsGivenTwice() async throws {
+            let model = try await openLivingRect()
+            let other = try #require(model.variants.first { $0.id != "good" }).id
+            model.openRenameLayout(other)
+            #expect(await !model.renameLayout(to: "GOOD"))
+            #expect(model.layoutRename?.error != nil)
+            model.dismissRenameLayout()
+            model.openRenameLayout("good")
+            #expect(await model.renameLayout(to: "Cozy"))
+            #expect(model.layoutNameProblem("cozy") != nil)
+            #expect(model.layoutNameProblem("good") == "“Cozy” was first named “good”. Choose another name.")
+            #expect(model.layoutNameProblem("good", renaming: "good") == nil)
+        }
+
+        @Test func anotherMacsRenameIsShownWithoutReadingTheRoomAgain() async throws {
+            let changes = StandInHouseWatcher()
+            let model = StudioModel(house: house, playbook: nil)
+            model.watchHouse(with: changes)
+            model.selectRoom("living-rect")
+            model.selectVariant("good")
+            await model.waitForVariants()
+            try house.store(forRoom: "living-rect").renameVariant("good", to: "Cozy")
+            changes.post(.room(slug: "living-rect"))
+            await Task.yield()
+            await model.waitForHouseChanges()
+            #expect(model.layoutName("good") == "Cozy")
+            #expect(model.notice == nil)
+        }
     }
 #endif

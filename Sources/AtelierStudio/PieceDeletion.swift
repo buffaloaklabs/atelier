@@ -75,13 +75,13 @@ public enum PieceDeletion {
                     case .applied: cleared.append(key)
                     case .invalid(let issues):
                         failures.append(
-                            "\(room.name) · \(variant.name): "
+                            "\(room.name) · \(variant.displayName): "
                                 + issues.map(\.description).joined(separator: "; "))
                     case .refused(let refusal):
-                        failures.append("\(room.name) · \(variant.name): \(refusal.message)")
+                        failures.append("\(room.name) · \(variant.displayName): \(refusal.message)")
                     }
                 } catch {
-                    failures.append("\(room.name) · \(variant.name): \(error)")
+                    failures.append("\(room.name) · \(variant.displayName): \(error)")
                 }
             }
         }

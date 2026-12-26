@@ -52,7 +52,7 @@
                     .fixedSize()
                     .help("Hard rules first, then the rules on which the layouts differ most")
                     Button("Done") { model.leaveCompareAll() }
-                        .help("Return to editing \(model.activeVariant ?? "the layout")")
+                        .help("Return to editing \(model.activeVariant.map { model.layoutName($0) } ?? "the layout")")
                 }
                 .padding(.horizontal, 10)
                 .frame(height: 34)
@@ -122,9 +122,9 @@
         }
 
         /// A column's header as VoiceOver reads it: "good, pinned, score 0.91".
-        static func columnLabel(_ column: ComparisonTable.Column, isPinned: Bool) -> String {
+        static func columnLabel(_ column: ComparisonTable.Column, name: String, isPinned: Bool) -> String {
             [
-                column.id, isPinned ? "pinned" : "not pinned", column.isValid ? nil : "invalid",
+                name, isPinned ? "pinned" : "not pinned", column.isValid ? nil : "invalid",
                 "score \(InspectorText.score(column.plainScore))",
             ].compactMap { $0 }.joined(separator: ", ")
         }
@@ -155,7 +155,7 @@
                         }
                         .contentShape(Rectangle())
                         .onTapGesture(count: 2) { model.edit(variant) }
-                        .help("Double-click to edit \(variant)")
+                        .help("Double-click to edit \(model.layoutName(variant))")
                     }
                 }
             }
@@ -171,11 +171,11 @@
             let column = model.comparisonColumn(variant)
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
-                    Text(variant)
+                    Text(model.layoutName(variant))
                         .font(.callout.weight(.medium))
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .help(variant)
+                        .help(model.layoutName(variant))
                     if variant == model.activeVariant {
                         Text("EDITING")
                             .font(.system(size: 10.5, weight: .semibold))
@@ -198,7 +198,7 @@
                     Button("Unpin", systemImage: "pin.slash") { model.togglePin(variant) }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.borderless)
-                        .help("Unpin \(variant)")
+                        .help("Unpin \(model.layoutName(variant))")
                 }
                 .padding(.horizontal, 10)
                 .frame(height: 26)
@@ -335,7 +335,7 @@
                             .font(.caption2)
                             .foregroundStyle(colors.accent)
                     }
-                    Text(column.id)
+                    Text(model.layoutName(column.id))
                         .font(.caption.weight(.semibold))
                         .multilineTextAlignment(.trailing)
                         .lineLimit(2)
@@ -357,13 +357,15 @@
             .background(pinned ? colors.accent.opacity(0.12) : .clear)
             .overlay(alignment: .trailing) { ColumnRule() }
             .rowButton(
-                isSelected: pinned, label: CompareText.columnLabel(column, isPinned: pinned),
+                isSelected: pinned,
+                label: CompareText.columnLabel(
+                    column, name: model.layoutName(column.id), isPinned: pinned),
                 doubleClick: ("Edit", { model.edit(column.id) })
             ) {
                 model.togglePin(column.id)
             }
             .help(
-                "\(column.id): \(pinned ? "click to unpin" : "click to pin"), double-click to edit. Plain score "
+                "\(model.layoutName(column.id)): \(pinned ? "click to unpin" : "click to pin"), double-click to edit. Plain score "
                     + "\(InspectorText.score(column.plainScore)), the soft score without a profile's deferrals.")
         }
     }
@@ -402,7 +404,8 @@
         private func cell(_ index: Int, selected: Bool) -> some View {
             let variant = layout.columns[index].id
             return CellView(
-                cell: row.cells[index], severity: row.severity, isSelected: selected, rule: row.name, variant: variant
+                cell: row.cells[index], severity: row.severity, isSelected: selected, rule: row.name,
+                variant: model.layoutName(variant)
             )
             .onTapGesture(count: 2) { model.edit(variant) }
             .onTapGesture { select() }
@@ -476,7 +479,7 @@
                         separator: "\n")
                 )
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(variant): \(TasteText.accessibilityLabel(state))")
+                .accessibilityLabel("\(model.layoutName(variant)): \(TasteText.accessibilityLabel(state))")
         }
     }
 
@@ -703,7 +706,7 @@
         var body: some View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text(column.id).font(.callout.weight(.semibold))
+                    Text(model.layoutName(column.id)).font(.callout.weight(.semibold))
                     Spacer()
                     Text(InspectorText.score(column.plainScore))
                         .font(.callout.monospacedDigit())

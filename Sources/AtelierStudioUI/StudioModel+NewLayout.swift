@@ -15,7 +15,7 @@
 
         /// Whether New Layout can open: a layout of the room can be chosen and nothing else holds the window.
         var canAddLayout: Bool {
-            canChooseLayout && newLayout == nil && sheetBlock(besides: nil) == nil && !isPresentingSheet
+            canChooseLayout && !showsLayoutSheet && sheetBlock(besides: nil) == nil && !isPresentingSheet
                 && !isWritingHouse
         }
 
@@ -37,7 +37,7 @@
             let name = LayoutNaming.trimmed(name)
             guard let sheet = newLayout, !sheet.isSaving, !name.isEmpty, let openRoom, openRoom.slug == sheet.room
             else { return false }
-            if let problem = LayoutNaming.problem(with: name, taken: variants.map(\.id)) {
+            if let problem = layoutNameProblem(name) {
                 newLayout?.error = problem
                 return false
             }

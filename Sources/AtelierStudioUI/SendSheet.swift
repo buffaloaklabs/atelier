@@ -20,7 +20,8 @@
         var body: some View {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Send to Vision Pro").font(.title2.weight(.semibold))
-                Text("\(state.roomSlug) · \(state.variant)").foregroundStyle(.secondary)
+                Text("\(state.roomSlug) · \(model.layoutName(state.variant, inRoom: state.roomSlug))").foregroundStyle(
+                    .secondary)
                 destinationChoice
                 if case .confirmingInvalid(let summary) = state.phase {
                     question(summary)

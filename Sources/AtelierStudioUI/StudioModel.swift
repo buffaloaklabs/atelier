@@ -215,6 +215,10 @@
         var houseRename: String?
         /// The New Layout sheet; `nil` while it is down (decision 1863).
         var newLayout: NewLayoutSheetState?
+        /// The Rename Layout sheet; `nil` while it is down (decision 1865).
+        var layoutRename: LayoutRenameState?
+        /// The names given to the open room's renamed layouts, by the name each is kept under (decision 1865).
+        var layoutTitles: [String: String] = [:]
         /// The finish sheet's target while it is up; `nil` otherwise (decision 767).
         var finishSheet: FinishSheetState?
         /// Whether a room's finishes are being written to `room.json` (decision 767).
@@ -1317,6 +1321,7 @@
             openRoom = OpenRoom(slug: slug, store: store, room: prepared)
             selectedRoom = slug
             variants = []
+            layoutTitles = manifest.titles
             thumbnails = [:]
             referenceVariant = nil
             selectedItemID = nil
@@ -1409,7 +1414,7 @@
                 do {
                     sessions[key] = try openSession(name, in: openRoom)
                 } catch {
-                    notice = Notice("Variant '\(name)' cannot be opened: ", unread: error)
+                    notice = Notice("The layout “\(layoutName(name))” cannot be opened: ", unread: error)
                     return
                 }
             }
@@ -1470,7 +1475,7 @@
             do {
                 sessions[key] = try openSession(activeVariant, in: openRoom)
             } catch {
-                notice = Notice("Variant '\(activeVariant)' cannot be opened: ", unread: error)
+                notice = Notice("The layout “\(layoutName(activeVariant))” cannot be opened: ", unread: error)
                 return false
             }
             sessionGenerations[key, default: 0] += 1
@@ -1499,7 +1504,7 @@
             do {
                 sessions[key] = try openSession(name, in: openRoom)
             } catch {
-                notice = Notice("Variant '\(name)' cannot be opened: ", unread: error)
+                notice = Notice("The layout “\(layoutName(name))” cannot be opened: ", unread: error)
                 referenceVariant = nil
             }
         }

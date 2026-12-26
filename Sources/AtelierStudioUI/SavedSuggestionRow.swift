@@ -32,10 +32,12 @@
                         Text(saved.name)
                             .lineLimit(1)
                             .truncationMode(.tail)
-                        Text("Saved for \(saved.target.itemID) in \(saved.target.roomSlug) / \(saved.target.variant)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        Text(
+                            "Saved for \(saved.target.itemID) in \(saved.target.roomSlug) / \(model.layoutName(saved.target.variant, inRoom: saved.target.roomSlug))"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                         if let source = saved.source, let credit = model.suggestionCredit(forSource: source) {
                             Text(credit)
                                 .font(.caption)

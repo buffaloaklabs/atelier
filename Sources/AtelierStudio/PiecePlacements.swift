@@ -84,7 +84,7 @@ public enum PiecePlacements {
             do {
                 layout = try store.layout(variant: variant.name)
             } catch {
-                problems.append("\(room.name) · \(variant.name): \(error.description)")
+                problems.append("\(room.name) · \(variant.displayName): \(error.description)")
                 continue
             }
             for item in layout.items {

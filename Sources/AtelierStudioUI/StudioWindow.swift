@@ -136,6 +136,12 @@
                     if let sheet = model.newLayout { NewLayoutSheet(model: model, source: sheet.source) }
                 }
             }
+            // Rename Layout (decision 1865).
+            .background {
+                Color.clear.sheet(isPresented: renameLayoutPresented) {
+                    if let sheet = model.layoutRename { RenameLayoutSheet(model: model, layout: sheet.layout) }
+                }
+            }
             // Rename House (decision 417).
             .background {
                 Color.clear.sheet(isPresented: renameHousePresented) {
@@ -279,6 +285,10 @@
 
         private var coveringSheetPresented: Binding<Bool> {
             Binding(get: { model.coveringSheet != nil }, set: { if !$0 { model.dismissCoveringSheet() } })
+        }
+
+        private var renameLayoutPresented: Binding<Bool> {
+            Binding(get: { model.layoutRename != nil }, set: { if !$0 { model.dismissRenameLayout() } })
         }
 
         private var newLayoutPresented: Binding<Bool> {

@@ -93,7 +93,7 @@
 
         private func rowHeader(_ variant: String) -> some View {
             VStack(alignment: .leading, spacing: 2) {
-                Text(variant).font(.callout.weight(.medium)).lineLimit(2).truncationMode(.middle)
+                Text(model.layoutName(variant)).font(.callout.weight(.medium)).lineLimit(2).truncationMode(.middle)
                 if variant == model.activeVariant {
                     Text("Editing").font(.caption2).foregroundStyle(.secondary)
                 }

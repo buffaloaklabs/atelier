@@ -520,7 +520,8 @@
         /// What Use for… does, or why it is off, for its help.
         func useSavedHelp(_ saved: SavedSuggestion) -> String {
             if openRoom?.slug != saved.target.roomSlug || activeVariant != saved.target.variant {
-                return "Open \(saved.target.roomSlug) / \(saved.target.variant) to use it"
+                return
+                    "Open \(saved.target.roomSlug) / \(layoutName(saved.target.variant, inRoom: saved.target.roomSlug)) to use it"
             }
             let usable = usableItems(saved)
             if usable.isEmpty {

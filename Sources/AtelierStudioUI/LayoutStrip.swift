@@ -69,7 +69,8 @@
             .frame(height: LayoutStrip.height + (model.stripHoldsProducts ? LayoutStrip.productsLineHeight : 0))
             .background(colors.toolbar)
             .confirmationDialog(
-                "Delete the layout “\(model.pendingVariantDeletion ?? "")”?", isPresented: deletionPresented,
+                "Delete the layout “\(model.pendingVariantDeletion.map { model.layoutName($0) } ?? "")”?",
+                isPresented: deletionPresented,
                 presenting: model.pendingVariantDeletion
             ) { name in
                 Button("Delete", role: .destructive) { Task { await model.deleteVariant(name) } }
@@ -90,7 +91,8 @@
                             let productsCard =
                                 model.stripHoldsProducts ? model.productsCard(forVariant: variant.id) : nil
                             LayoutCard(
-                                width: cardWidth, variant: variant, styleTag: variant.profileID.map(model.styleTag),
+                                width: cardWidth, variant: variant, name: model.layoutName(variant.id),
+                                styleTag: variant.profileID.map(model.styleTag),
                                 thumbnail: model.thumbnails[variant.id],
                                 isActive: variant.id == model.activeVariant,
                                 isReference: variant.id == model.referenceVariant, products: productsCard?.products,
@@ -100,7 +102,8 @@
                             .rowButton(
                                 isSelected: variant.id == model.activeVariant,
                                 label: LayoutCard.accessibilityLabel(
-                                    variant, isReference: variant.id == model.referenceVariant,
+                                    variant, name: model.layoutName(variant.id),
+                                    isReference: variant.id == model.referenceVariant,
                                     products: productsCard?.products)
                             ) {
                                 model.selectVariant(variant.id)
@@ -114,6 +117,8 @@
                                 Button("Use as Reference") { model.referenceVariant = variant.id }
                                     .disabled(variant.id == model.referenceVariant)
                                 Button("Duplicate Layout…") { model.openNewLayout(copying: variant.id) }
+                                    .disabled(!model.canAddLayout)
+                                Button("Rename Layout…") { model.openRenameLayout(variant.id) }
                                     .disabled(!model.canAddLayout)
                                 Button("Critique Layouts…") { model.openCritique() }
                                     .disabled(!model.canCritique)
@@ -196,6 +201,8 @@
     struct LayoutCard: View {
         let width: CGFloat
         let variant: StudioModel.VariantEntry
+        /// What the layout is called.
+        let name: String
         /// The layout's style as `StudioModel.styleTag` shows it; `nil` for none.
         var styleTag: String?
         let thumbnail: PlanScene?
@@ -207,10 +214,10 @@
 
         /// The card as VoiceOver reads it: "good, score 0.91, reference".
         static func accessibilityLabel(
-            _ variant: StudioModel.VariantEntry, isReference: Bool, products: String?
+            _ variant: StudioModel.VariantEntry, name: String, isReference: Bool, products: String?
         ) -> String {
             [
-                variant.id, variant.isValid ? nil : "invalid", "score \(InspectorText.score(variant.softScore))",
+                name, variant.isValid ? nil : "invalid", "score \(InspectorText.score(variant.softScore))",
                 isReference ? "reference" : nil, products,
             ].compactMap { $0 }.joined(separator: ", ")
         }
@@ -241,7 +248,7 @@
                             .padding(4)
                     }
                 }
-                Text(variant.id)
+                Text(name)
                     .font(.system(size: 12, weight: isActive ? .semibold : .regular))
                     .foregroundStyle(colors.text)
                     .lineLimit(1)
@@ -281,7 +288,7 @@
                     .strokeBorder(isActive ? colors.accent : colors.border, lineWidth: isActive ? 2 : 1)
             )
             .contentShape(Rectangle())
-            .help(variant.problem ?? variant.id)
+            .help(variant.problem ?? name)
         }
     }
 #endif

@@ -663,7 +663,9 @@ extension DesignBrief: SchemaDescribed {
 extension VariantInfo: SchemaDescribed {
     public static let schemaName = "VariantInfo"
     public static var jsonSchema: JSONSchema {
-        .record(["name": .text, "file": .text, "createdAt": .date, "note": .text], optional: ["note"])
+        .record(
+            ["name": .text, "title": .text, "file": .text, "createdAt": .date, "note": .text],
+            optional: ["title", "note"])
     }
 }
 

@@ -288,7 +288,8 @@ extension RoomUpdateText {
     /// "the layout old cannot be read", since it may have furniture in a closet that goes; `nil` when every layout was.
     private static func unreadLayouts(_ review: RoomUpdateReview) -> String? {
         guard !review.unread.isEmpty else { return nil }
-        return "the layout\(review.unread.count == 1 ? "" : "s") \(list(review.unread)) cannot be read"
+        return
+            "the layout\(review.unread.count == 1 ? "" : "s") \(list(review.unread.map { review.variantTitles[$0] ?? $0 })) cannot be read"
     }
 
     /// "bookcase-1 stands in it in good and dressed", the layouts that hold the same items together, then "shelving-1 is
@@ -298,9 +299,9 @@ extension RoomUpdateText {
         for variant in review.variantNames {
             guard let items = review.closetContents[closetID]?[variant], !items.isEmpty else { continue }
             if let index = groups.firstIndex(where: { $0.items == items }) {
-                groups[index].variants.append(variant)
+                groups[index].variants.append(review.variantTitles[variant] ?? variant)
             } else {
-                groups.append((items, [variant]))
+                groups.append((items, [review.variantTitles[variant] ?? variant]))
             }
         }
         var parts = groups.map { group in

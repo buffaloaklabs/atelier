@@ -252,7 +252,7 @@
             }
             if pieceSheet != nil || piecePicker != nil || showsStyleGallery || finishSheet != nil
                 || coveringSheet != nil || closetAttachRequest != nil || foundClosetRequest != nil
-                || closetSheet != nil || builtInSheet != nil || newLayout != nil
+                || closetSheet != nil || builtInSheet != nil || showsLayoutSheet
             {
                 return "Close the open sheet first."
             }

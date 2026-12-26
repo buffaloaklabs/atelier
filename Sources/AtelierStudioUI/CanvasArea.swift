@@ -17,7 +17,7 @@
                 if let active = model.activeVariant {
                     EditablePlan(model: model)
                         .overlay(alignment: .topLeading) {
-                            PaneTitle(title: active, caption: "Editing").padding(14)
+                            PaneTitle(title: model.layoutName(active), caption: "Editing").padding(14)
                         }
                 }
                 if let products = model.products {
@@ -44,7 +44,8 @@
                     }
                     .overlay(alignment: .topLeading) {
                         switch reference {
-                        case .variant(let name): PaneTitle(title: name, caption: "Reference").padding(14)
+                        case .variant(let id):
+                            PaneTitle(title: model.layoutName(id), caption: "Reference").padding(14)
                         case .proposal(let proposal):
                             // Its card and the inspector carry the title; here it would cover the plan's dimensions.
                             PaneTitle(title: "Proposal", caption: nil, help: proposal.title).padding(14)
