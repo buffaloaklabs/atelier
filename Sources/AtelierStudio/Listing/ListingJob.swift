@@ -141,10 +141,13 @@ public struct ModelSearch: Sendable, Equatable {
 
     public var result: Result
     public var notes: [String]
+    /// Whether the page has a model of its own whose download failed in a way that may pass (decision 1867).
+    public var pageModelMayPass: Bool
 
-    public init(result: Result, notes: [String]) {
+    public init(result: Result, notes: [String], pageModelMayPass: Bool = false) {
         self.result = result
         self.notes = notes
+        self.pageModelMayPass = pageModelMayPass
     }
 
     /// The entry found, when one was.
@@ -224,6 +227,8 @@ public actor ListingJob {
     var review: ListingReview?
     /// What the extraction read of the page, for `wallArtReview(of:)`.
     private var extracted: PieceFormProposal?
+    /// The page's own models the last search tried, for `fetchPageModel` (decision 1867).
+    private var pageModelLinks: [PageModelLink] = []
     private var droppedIdentifiers: [ProductIdentifier]?
     /// The last generation offered, which `confirm(photo:)` reads.
     var lastOffer: GenerationOffer?
@@ -431,6 +436,7 @@ public actor ListingJob {
         // 3. The page's own model, or on an IKEA page that lists none, IKEA's 3D viewer's (decision 597).
         var links = review?.listing.pageModels ?? []
         var askedViewer = false
+        var mayPass = false
         if let listing = review?.listing, links.isEmpty,
             let product = IKEAViewerModel.product(pageURL: listing.productURL, identifiers: listing.identifiers)
                 ?? IKEAViewerModel.product(pageURL: url.absoluteString, identifiers: listing.identifiers)
@@ -443,25 +449,13 @@ public actor ListingJob {
             }
         }
         if !links.isEmpty {
-            progress("Fetching the page's model…")
-            do {
-                let prepared = try await services.preparer.prepare(
-                    links, workFolder: workFolder.appending(path: "page-model"), progress: progress)
-                notes += prepared.notes
-                let entry = try catalog(
-                    provenance: .pageModel(url: prepared.source.url), working: prepared.working, full: prepared.full,
-                    frontTurn: 0)
-                return ModelSearch(result: .fromPage(entry), notes: notes)
-            } catch let error as ModelPreparationError {
-                if case .noUsableModel(let sentences) = error {
-                    notes += sentences
-                } else {
-                    notes.append(error.description)
-                }
-            } catch let error as ListingFailure {
-                notes.append(error.description)
-            } catch {
-                notes.append(String(describing: error))
+            pageModelLinks = links
+            switch await fetchPageModel(progress: progress) {
+            case .found(let entry, let found):
+                return ModelSearch(result: .fromPage(entry), notes: notes + found)
+            case .failed(let sentences, let failedForNow):
+                notes += sentences
+                mayPass = failedForNow
             }
         } else if review != nil && !askedViewer {
             notes.append(ListingNotes.noPageModel)
@@ -472,7 +466,7 @@ public actor ListingJob {
             if let offer = await library.search(
                 identifiers: identifiers, name: productName, maker: review?.listing.maker)
             {
-                return ModelSearch(result: .libraryMatch(offer), notes: notes)
+                return ModelSearch(result: .libraryMatch(offer), notes: notes, pageModelMayPass: mayPass)
             }
             notes.append(
                 "No library match for \([review?.listing.maker, productName].compactMap { $0 }.joined(separator: " "))."
@@ -480,24 +474,58 @@ public actor ListingJob {
         }
         // 5. A generation the owner confirms.
         guard services.generator != nil, services.spending != nil else {
-            return ModelSearch(result: .none(reason: "Generating a model is not available."), notes: notes)
+            return ModelSearch(
+                result: .none(reason: "Generating a model is not available."), notes: notes, pageModelMayPass: mayPass)
         }
         let photos = review?.listing.photos ?? []
         guard !photos.isEmpty else {
             return ModelSearch(
                 result: .none(
                     reason: "The page has no photos to generate a model from. Drop the product's photos here."),
-                notes: notes)
+                notes: notes, pageModelMayPass: mayPass)
         }
         progress("Downloading the photos…")
         let downloaded = await download(photos: photos)
         guard !downloaded.isEmpty else {
-            return ModelSearch(result: .none(reason: Self.noPhotoReason), notes: notes)
+            return ModelSearch(result: .none(reason: Self.noPhotoReason), notes: notes, pageModelMayPass: mayPass)
         }
         guard let offer = await makeOffer(downloaded) else {
-            return ModelSearch(result: .none(reason: Self.noSpendReason), notes: notes)
+            return ModelSearch(result: .none(reason: Self.noSpendReason), notes: notes, pageModelMayPass: mayPass)
         }
-        return ModelSearch(result: .offerGeneration(offer), notes: notes)
+        return ModelSearch(result: .offerGeneration(offer), notes: notes, pageModelMayPass: mayPass)
+    }
+
+    /// What fetching the page's own model came to.
+    public enum PageModelFetch: Sendable, Equatable {
+        case found(CatalogEntry, notes: [String])
+        /// A sentence for each model tried; `mayPass` when trying again may work.
+        case failed([String], mayPass: Bool)
+    }
+
+    /// The models of the page the last search tried, downloaded and prepared, and the entry they make. It asks only for
+    /// those files, so an offer's Try Again pays for nothing and leaves the offer as it is (decision 1867).
+    public func fetchPageModel(
+        progress: @escaping @Sendable (String) -> Void = { _ in }
+    ) async -> PageModelFetch {
+        progress("Fetching the page's model…")
+        let folder = workFolder.appending(path: "page-model")
+        do {
+            let prepared = try await services.preparer.prepare(pageModelLinks, workFolder: folder, progress: progress)
+            let entry = try catalog(
+                provenance: .pageModel(url: prepared.source.url), working: prepared.working, full: prepared.full,
+                frontTurn: 0)
+            return .found(entry, notes: prepared.notes)
+        } catch let error as ModelPreparationError {
+            switch error {
+            case .noUsableModel(let sentences): return .failed(sentences, mayPass: false)
+            case .notDownloaded(let sentences): return .failed(sentences, mayPass: true)
+            case .canceled: return .failed([error.description], mayPass: false)
+            }
+        } catch let error as ListingFailure {
+            return .failed([error.description], mayPass: false)
+        } catch {
+            return .failed([String(describing: error)], mayPass: false)
+        }
     }
 
     /// Wall art's photos (decision 1197): the page's photos downloaded, at most `maximumPhotos`, each at most
@@ -517,10 +545,11 @@ public actor ListingJob {
     static let noSpendReason = "This month's spend could not be read."
 
     /// Whether looking again may find what the search did not, once what stopped it is fixed: the photos or the month's
-    /// spend could not be reached, where a page with no photos stays one (decision 1823).
+    /// spend could not be reached, where a page with no photos stays one (decision 1823), or the page's own model could
+    /// not be downloaded (decision 1867).
     public static func mayFindMore(_ search: ModelSearch) -> Bool {
         guard case .none(let reason) = search.result else { return false }
-        return [noPhotoReason, noSpendReason, noArtPhotoReason].contains(reason)
+        return search.pageModelMayPass || [noPhotoReason, noSpendReason, noArtPhotoReason].contains(reason)
     }
 
     /// Why a wall art search found no photo: none of the page's could be downloaded.

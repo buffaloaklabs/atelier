@@ -52,10 +52,12 @@
             }
         }
 
-        private func scripted(_ generator: ListingScript.Generator = .done) throws -> ScriptedListingServices {
+        private func scripted(_ generator: ListingScript.Generator = .done, withoutPageModels: Bool = true) throws
+            -> ScriptedListingServices
+        {
             try ScriptedListingServices(
                 script: ListingScript(
-                    page: "listings/pages/jsonld-product-3dmodel.page.json", withoutPageModels: true,
+                    page: "listings/pages/jsonld-product-3dmodel.page.json", withoutPageModels: withoutPageModels,
                     generator: generator,
                     photoStats: [
                         PhotoStats(pixelWidth: 1200, pixelHeight: 1200, borderWhiteness: 0.99, coverage: 0.5)
@@ -309,6 +311,88 @@
             #expect(ListingJob.mayFindMore(search(ListingJob.noArtPhotoReason)))
             #expect(!ListingJob.mayFindMore(search(ListingJob.noArtPhotoListedReason)))
             #expect(!ListingJob.mayFindMore(search("Generating a model is not available.")))
+        }
+
+        // MARK: The page's own model (decision 1867)
+
+        /// Fails a page's model until `open`, and then prepares it as `inner` does.
+        private final class PageModelUntilOpened: ModelPreparing {
+            private let isOpen = Mutex(false)
+            let inner: any ModelPreparing
+            let failure: ModelPreparationError
+
+            init(inner: any ModelPreparing, failure: ModelPreparationError) {
+                self.inner = inner
+                self.failure = failure
+            }
+
+            func open() { isOpen.withLock { $0 = true } }
+
+            func prepare(
+                _ links: [PageModelLink], workFolder: URL, progress: @escaping @Sendable (String) -> Void
+            ) async throws(ModelPreparationError) -> PreparedPageModel {
+                guard isOpen.withLock({ $0 }) else { throw failure }
+                return try await inner.prepare(links, workFolder: workFolder, progress: progress)
+            }
+
+            func prepare(file: URL, workFolder: URL) async throws(ModelPreparationError) -> PreparedModelFile {
+                try await inner.prepare(file: file, workFolder: workFolder)
+            }
+        }
+
+        private func offered(
+            _ failure: ModelPreparationError
+        ) async throws -> (StudioModel, UUID, PageModelUntilOpened, ScriptedListingServices) {
+            let scripted = try scripted(withoutPageModels: false)
+            var services = scripted.services
+            let preparer = PageModelUntilOpened(inner: services.preparer, failure: failure)
+            services.preparer = preparer
+            let model = model(services)
+            let id = try #require(model.startListing(url: Self.chair))
+            await model.waitForListing()
+            model.openListingRow(id)
+            return (model, id, preparer, scripted)
+        }
+
+        /// A free model that could not be downloaded is tried again from the paid offer, which stays as it was until the
+        /// model arrives; nothing is paid for.
+        @Test func thePagesModelIsTriedAgainFromTheOffer() async throws {
+            let (model, id, preparer, scripted) = try await offered(.notDownloaded(["A made-up time-out."]))
+            guard case .offer(let offer, _)? = model.listingSheet?.phase else {
+                Issue.record("expected the offer, got \(String(describing: model.listingSheet?.phase))")
+                return
+            }
+            #expect(offer.photos.count > 0 && model.canRetryPageModel)
+            model.selectListingPhoto(offer.photos.count - 1)
+            let before = model.listingSheet?.phase
+
+            model.retryPageModel()
+            #expect(!model.canRetryPageModel)
+            await model.waitForListing()
+            #expect(model.listingSheet?.phase == before)
+            #expect(model.listingSheet?.problem == "A made-up time-out." && model.canRetryPageModel)
+
+            preparer.open()
+            model.retryPageModel()
+            await model.waitForListing()
+            guard case .review(_, let search?)? = model.listingSheet?.phase, case .fromPage(let entry) = search.result
+            else {
+                Issue.record("expected the page's model, got \(String(describing: model.listingSheet?.phase))")
+                return
+            }
+            #expect(model.listingRow(id)?.entry == entry && model.listingSheet?.problem == nil)
+            #expect(!model.canRetryPageModel)
+            #expect(scripted.generator?.submitCount == 0 && scripted.spending.reservations == 0)
+        }
+
+        /// A model that arrived and could not be used stays so, and has no Try Again.
+        @Test func aModelThatCannotBeUsedIsNotTriedAgain() async throws {
+            let (model, _, _, _) = try await offered(.noUsableModel(["A made-up broken file."]))
+            guard case .offer? = model.listingSheet?.phase else {
+                Issue.record("expected the offer, got \(String(describing: model.listingSheet?.phase))")
+                return
+            }
+            #expect(!model.canRetryPageModel)
         }
 
         /// No download arrives until `open`.

@@ -139,6 +139,7 @@
             updateListingRow(id) {
                 $0.phase = $0.phase.withMonthToDate(spent)
                 $0.readyPhase = $0.readyPhase?.withMonthToDate(spent)
+                $0.offerBeforeRetry = $0.offerBeforeRetry?.withMonthToDate(spent)
                 if let before = $0.offerBeforeArt {
                     $0.offerBeforeArt?.phase = before.phase.withMonthToDate(spent)
                 }

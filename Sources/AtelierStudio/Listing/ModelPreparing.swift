@@ -27,12 +27,15 @@ public struct PreparedPageModel: Sendable, Equatable {
 public enum ModelPreparationError: Error, Sendable, Equatable, CustomStringConvertible {
     /// One sentence per candidate tried; empty when the page had none.
     case noUsableModel([String])
+    /// As `noUsableModel`, where a candidate's download failed in a way that may pass (`TransportError.mayPass`), so
+    /// trying again may find it (decision 1867).
+    case notDownloaded([String])
     case canceled
 
     public var description: String {
         switch self {
         case .noUsableModel(let sentences) where sentences.isEmpty: ListingNotes.noPageModel
-        case .noUsableModel(let sentences):
+        case .noUsableModel(let sentences), .notDownloaded(let sentences):
             "None of the page's models could be used. " + sentences.joined(separator: " ")
         case .canceled: "Preparing the model was canceled."
         }

@@ -34,6 +34,7 @@
         ) async throws(ModelPreparationError) -> PreparedPageModel {
             let ordered = Array(PageModelLink.preferred(links).prefix(Self.maximumCandidates))
             var notes: [String] = []
+            var mayPass = false
             var glbs: [(link: PageModelLink, file: URL)] = []
             do {
                 try FileManager.default.createDirectory(at: workFolder, withIntermediateDirectories: true)
@@ -53,6 +54,7 @@
                     try await transport.download(url, to: downloaded, maximumBytes: Self.maximumBytes) { _ in }
                 } catch {
                     if error == .canceled { throw .canceled }
+                    mayPass = mayPass || error.mayPass
                     notes.append("\(Self.what(link)) (\(name)) could not be downloaded: \(error.description)")
                     continue
                 }
@@ -122,7 +124,7 @@
                     notes.append("The page's GLB models could not be prepared: \(error.description)")
                 }
             }
-            throw .noUsableModel(notes)
+            throw mayPass ? .notDownloaded(notes) : .noUsableModel(notes)
         }
 
         public func prepare(file: URL, workFolder: URL) async throws(ModelPreparationError) -> PreparedModelFile {
