@@ -155,19 +155,19 @@ public struct PluginRunner: Sendable {
         let policed = policedTransport(hopCheck: nil)
         let robots = CrawlRobots(transport: policed, limits: limits)
         let fetchedAt = now()
-        let previous = Self.previousSnapshot(in: store.sourceFolder(id), source: id)
+        let previous = Self.previousCatalog(in: store.sourceFolder(id), source: id, fallback: fetchedAt)
         var fetcher = FeedFetcher(
             transport: policed, pageTransport: policedTransport(hopCheck: robots), robots: robots, manifest: manifest,
             feed: feed, settings: settings, limits: limits,
             gate: URLGate(hosts: manifest.network.hosts), redactor: redactor,
             secretHeaderNames: Self.secretHeaderNames(feed, settings: settings, manifest: manifest), now: now,
             limit: limit, fetchedAt: fetchedAt)
-        fetcher.previousPages = Set(previous.map(\.pageURL))
+        fetcher.previousPages = Set(previous.products.map(\.pageURL))
         let result = try await fetcher.fetch()
         return try writeSnapshot(
             id: id, manifest: manifest, terms: terms, result: result, limit: limit, fetchedAt: fetchedAt,
-            previous: previous, counts: counting.counts, redacted: redacted,
-            acceptedHash: installed.record.treeSHA256
+            previous: previous.products, counts: counting.counts, redacted: redacted,
+            acceptedHash: installed.record.treeSHA256, times: SnapshotTimes(previous: previous.times)
         ).summary
     }
 
@@ -178,22 +178,23 @@ public struct PluginRunner: Sendable {
             ?? RequestPacer(requestsPerSecond: rate, sleep: sleep)
     }
 
-    /// A program's pass, for its snapshot (decisions 1151 and 1154): when each product of the last snapshot was fetched,
-    /// and the pass under way, if any.
-    struct ProgramSnapshotTimes {
+    /// When each product of the last snapshot was fetched, and a program's pass under way, if any (decisions 1151, 1154
+    /// and 1866).
+    struct SnapshotTimes {
         var previous: [String: Date]
         var pass: ProgramPassState?
     }
 
     /// Merges `result` with the last snapshot and writes the new one (decision 917), the same for a feed and a program.
-    /// For a program, `times` carries each product's own fetch time into the header and lets a pass over several runs end
-    /// complete with the products of all its runs; the second value is whether the header kept those times.
+    /// `times` carries each product's own fetch time into the header, so a product an incomplete run did not reach is not
+    /// stamped as fetched by it (decision 1866), and lets a program's pass over several runs end complete with the products
+    /// of all its runs; the second value is whether the header kept those times.
     private func writeSnapshot(
         id: String, manifest: PluginManifest, terms: SuggestionSourceTerms, result: TranslationResult, limit: Int?,
         fetchedAt: Date, previous: [CatalogProduct], counts: (requests: Int, bytes: Int64),
-        redacted: (String) -> String, acceptedHash: String, times: ProgramSnapshotTimes? = nil
+        redacted: (String) -> String, acceptedHash: String, times: SnapshotTimes
     ) throws(PluginRunError) -> (summary: PluginRunSummary, timesKept: Bool) {
-        guard !result.products.isEmpty || !result.deletes.isEmpty || (times?.pass != nil && result.reachedEnd) else {
+        guard !result.products.isEmpty || !result.deletes.isEmpty || (times.pass != nil && result.reachedEnd) else {
             throw .nothingReadable(redacted(result.problems.first ?? "no row gave an item, a name and a page link"))
         }
         var complete =
@@ -218,10 +219,10 @@ public struct PluginRunner: Sendable {
         }
         let folder = store.sourceFolder(id)
         var carried = previous
-        if complete, let pass = times?.pass {
+        if complete, let pass = times.pass {
             // The pass's earlier runs wrote their products into the snapshot; those are the pass's too (decision 1151).
             if pass.fetchTimesKept {
-                carried = previous.filter { (times?.previous[$0.itemID] ?? .distantPast) >= pass.passStartedAt }
+                carried = previous.filter { (times.previous[$0.itemID] ?? .distantPast) >= pass.passStartedAt }
             } else {
                 complete = false
                 problems.append(
@@ -230,7 +231,7 @@ public struct PluginRunner: Sendable {
             }
         }
         let products =
-            complete && times?.pass == nil
+            complete && times.pass == nil
             ? result.products
             : CatalogSnapshot.merged(
                 previous: complete ? carried : previous, upserts: result.products, deletes: Set(result.deletes))
@@ -240,28 +241,26 @@ public struct PluginRunner: Sendable {
             source: id, termsVersion: manifest.terms.termsVersion, complete: complete, terms: CatalogTerms(terms),
             fetchedAt: fetchedAt)
         var timesKept = true
-        if let times {
-            // Each product's own fetch: the oldest is the header's, the later ones listed by time (decision 1154).
-            let upserted = Set(result.products.map(\.itemID))
-            let fetched = products.map {
-                upserted.contains($0.itemID) ? fetchedAt : times.previous[$0.itemID] ?? fetchedAt
-            }
-            let oldest = fetched.min() ?? fetchedAt
-            var groups: [Date: [String]] = [:]
-            for (product, time) in zip(products, fetched) where time > oldest {
-                groups[time, default: []].append(product.itemID)
-            }
-            header.fetchedAt = oldest
-            header.laterFetches =
-                groups.isEmpty
-                ? nil : groups.keys.sorted().map { CatalogFetchGroup(fetchedAt: $0, itemIDs: groups[$0] ?? []) }
-            if header.laterFetches != nil, (Self.headerLineBytes(header) ?? .max) > CatalogReader.maximumLineBytes {
-                header.laterFetches = nil
-                timesKept = false
-                problems.append(
-                    "The catalog's header could not list each product's fetch time within the line limit, so every "
-                        + "product is stamped with the oldest.")
-            }
+        // Each product's own fetch: the oldest is the header's, the later ones listed by time (decision 1154).
+        let upserted = Set(result.products.map(\.itemID))
+        let fetched = products.map {
+            upserted.contains($0.itemID) ? fetchedAt : times.previous[$0.itemID] ?? fetchedAt
+        }
+        let oldest = fetched.min() ?? fetchedAt
+        var groups: [Date: [String]] = [:]
+        for (product, time) in zip(products, fetched) where time > oldest {
+            groups[time, default: []].append(product.itemID)
+        }
+        header.fetchedAt = oldest
+        header.laterFetches =
+            groups.isEmpty
+            ? nil : groups.keys.sorted().map { CatalogFetchGroup(fetchedAt: $0, itemIDs: groups[$0] ?? []) }
+        if header.laterFetches != nil, (Self.headerLineBytes(header) ?? .max) > CatalogReader.maximumLineBytes {
+            header.laterFetches = nil
+            timesKept = false
+            problems.append(
+                "The catalog's header could not list each product's fetch time within the line limit, so every "
+                    + "product is stamped with the oldest.")
         }
         let file = folder.appending(path: CatalogFileName.name(for: fetchedAt))
         guard !FileManager.default.fileExists(atPath: file.path) else {
@@ -348,7 +347,7 @@ public struct PluginRunner: Sendable {
             id: id, manifest: manifest, terms: terms, result: result, limit: limit, fetchedAt: fetchedAt,
             previous: previous.products, counts: counting.counts, redacted: redacted,
             acceptedHash: installed.record.treeSHA256,
-            times: ProgramSnapshotTimes(previous: previous.times, pass: pass))
+            times: SnapshotTimes(previous: previous.times, pass: pass))
         let kept = savePass(
             outcome, pass: pass, folder: folder, fetchedAt: fetchedAt, timesKept: timesKept, installed: installed)
         if let problem = kept.problem { summary.problems.append(redacted(problem)) }
