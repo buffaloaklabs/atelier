@@ -104,6 +104,8 @@
         var hidesSidebar = false
         /// `--rename-house`: open the Rename House sheet at launch, so a screenshot shows it (decision 417).
         var renameHouse = false
+        /// `--new-layout`: open the New Layout sheet over `--layout` (decision 1863).
+        var newLayout = false
         /// `--generation-settings`: show Settings' Generation pane as a sheet over the window, so a screenshot, which
         /// writes the studio's window alone, shows it (decision 451).
         var generationSettings = false
@@ -988,6 +990,7 @@
                 case "--hide-sidebar": options.hidesSidebar = true
                 case "--show-3d": options.showsRoom3D = true
                 case "--rename-house": options.renameHouse = true
+                case "--new-layout": options.newLayout = true
                 case "--generation-settings": options.generationSettings = true
                 case "--account-settings": options.accountSettings = true
                 case "--reshow-sidebar": options.reshowsSidebar = true
@@ -1290,6 +1293,11 @@
             }
             if options.showSelected && options.selectItem == nil {
                 throw .conflicting("--show-selected", "without --select-item")
+            }
+            if options.newLayout {
+                if options.layout == nil { throw .conflicting("--new-layout", "without --layout") }
+                if options.renameHouse { throw .conflicting("--new-layout", "--rename-house") }
+                if options.compareAll { throw .conflicting("--new-layout", "--compare-all") }
             }
             if options.selectRectangle != nil {
                 if options.layout == nil { throw .conflicting("--select-rectangle", "without --layout") }

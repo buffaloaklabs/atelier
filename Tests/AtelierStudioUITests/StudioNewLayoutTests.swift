@@ -1,0 +1,68 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import Foundation
+    import Testing
+
+    @testable import AtelierStudioUI
+
+    /// A layout added by hand (decision 1863).
+    @MainActor
+    struct StudioNewLayoutTests {
+        private let house: House
+
+        init() throws {
+            house = try smallFixtureHouse()
+        }
+
+        private func openLivingRect() async throws -> StudioModel {
+            let model = StudioModel(house: house, playbook: nil)
+            model.selectRoom("living-rect")
+            model.selectVariant("good")
+            await model.waitForVariants()
+            return model
+        }
+
+        @Test func aCopyHoldsTheLastEditAndOpens() async throws {
+            let model = try await openLivingRect()
+            let edit = Task.immediate {
+                await model.apply(.move(itemID: "plant-1", position: Vec2(x: 3.9, z: 4.4)))
+            }
+            #expect(model.queuedCommitCount == 1)
+            model.openNewLayout()
+            #expect(model.newLayout?.source == "good")
+            #expect(!model.canAddLayout)
+            #expect(await model.addLayout(named: " Reading corner ", copying: "good"))
+            _ = await edit.value
+            #expect(model.newLayout == nil)
+            #expect(model.activeVariant == "Reading corner")
+            #expect(model.variants.contains { $0.id == "Reading corner" })
+            let store = try house.store(forRoom: "living-rect")
+            let copy = try store.layout(variant: "Reading corner")
+            #expect(copy.items == (try store.layout(variant: "good")).items)
+            #expect(copy.item("plant-1")?.position == Vec2(x: 3.9, z: 4.4))
+            // The two are apart from here on.
+            await model.apply(.move(itemID: "plant-1", position: Vec2(x: 3.8, z: 4.4)))
+            #expect(try store.layout(variant: "good").item("plant-1")?.position == Vec2(x: 3.9, z: 4.4))
+        }
+
+        @Test func anEmptyLayoutHasNoItems() async throws {
+            let model = try await openLivingRect()
+            model.openNewLayout()
+            #expect(await model.addLayout(named: "new layout", copying: nil))
+            #expect(model.session?.layout.items.isEmpty == true)
+        }
+
+        @Test func aTakenNameKeepsTheSheetUp() async throws {
+            let model = try await openLivingRect()
+            let count = model.variants.count
+            model.openNewLayout()
+            #expect(await !model.addLayout(named: "GOOD", copying: "good"))
+            #expect(model.newLayout?.error != nil)
+            #expect(model.activeVariant == "good")
+            #expect(model.variants.count == count)
+            model.dismissNewLayout()
+            #expect(model.newLayout == nil)
+        }
+    }
+#endif

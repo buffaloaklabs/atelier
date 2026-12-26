@@ -206,6 +206,8 @@
         internal(set) var houseName: String
         /// The rename sheet's starting name while it is up; `nil` otherwise (decision 417).
         var houseRename: String?
+        /// The New Layout sheet; `nil` while it is down (decision 1863).
+        var newLayout: NewLayoutSheetState?
         /// The finish sheet's target while it is up; `nil` otherwise (decision 767).
         var finishSheet: FinishSheetState?
         /// Whether a room's finishes are being written to `room.json` (decision 767).

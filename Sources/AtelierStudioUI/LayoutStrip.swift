@@ -54,8 +54,15 @@
         }
 
         var body: some View {
-            GeometryReader { geometry in
-                strip(cardWidth: LayoutStrip.cardWidth(toFill: geometry.size.width))
+            HStack(spacing: 8) {
+                GeometryReader { geometry in
+                    strip(cardWidth: LayoutStrip.cardWidth(toFill: geometry.size.width))
+                }
+                // Outside the scroll view, so it is there however many layouts the room has (decision 1863).
+                Button("New Layout…", systemImage: "plus") { model.openNewLayout() }
+                    .labelStyle(.iconOnly)
+                    .disabled(!model.canAddLayout)
+                    .help("Add a layout: a copy of this one, or an empty room")
             }
             // Gutters outside the scroll view's clip, so no card shows a sliver at either end.
             .padding(.horizontal, 10)
@@ -106,6 +113,8 @@
                             .contextMenu {
                                 Button("Use as Reference") { model.referenceVariant = variant.id }
                                     .disabled(variant.id == model.referenceVariant)
+                                Button("Duplicate Layout…") { model.openNewLayout(copying: variant.id) }
+                                    .disabled(!model.canAddLayout)
                                 Button("Critique Layouts…") { model.openCritique() }
                                     .disabled(!model.canCritique)
                                 Divider()

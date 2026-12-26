@@ -571,6 +571,15 @@
                     try? await Task.sleep(for: .milliseconds(500))
                 }
             }
+            if options.newLayout {
+                // Its names are the room's layouts', which are listed once evaluated.
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.waitForVariants()
+                    model.openNewLayout()
+                }
+            }
             if let rectangle = options.selectRectangle {
                 model.gestureMoved(rectangle.a, from: rectangle.a, to: rectangle.b)
             }

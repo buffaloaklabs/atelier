@@ -108,7 +108,7 @@
             !variants.isEmpty && !isDragging && mode == .edit && !showsStyleGallery && sendState == nil
                 && finishSheet == nil && coveringSheet == nil && closetAttachRequest == nil && foundClosetRequest == nil
                 && closetSheet == nil
-                && builtInSheet == nil
+                && builtInSheet == nil && newLayout == nil
         }
 
         /// A layout is open, the terms of `canChangeStyle` hold, and no other sheet is up.

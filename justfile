@@ -232,6 +232,7 @@ mac-app-shots:
         # Several items selected (decision 624): the inspector's summary, and a drag moving two together.
         shot living-rect-multi-select --fixture-house "$house" --room living-rect --layout good --select-items sofa-1,coffee-table-1,armchair-1
         shot living-rect-select-rectangle --fixture-house "$house" --room living-rect --layout good --select-rectangle 0.4,1.3:2.6,3.9
+        shot living-rect-new-layout --fixture-house "$house" --room living-rect --layout good --new-layout
         shot living-rect-group-drag --fixture-house "$house" --room living-rect --layout good --select-items armchair-1,side-table-1 --drag armchair-1@3.35,2.5
         # One piece on another (decisions 1830 to 1838): a stack of three on the plan, the inspector's Stands on row, a drag
         # and a sidebar piece with Option held, and the stack in 3D.
