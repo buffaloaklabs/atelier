@@ -93,6 +93,14 @@
             "\(Length.feetAndInches(Stacking.top(of: item))) high"
         }
 
+        /// "0′ 5½″ too tall to fit under wallCabinet-1, whose bottom is 4′ 6″ high.", for an item that runs up into a hung
+        /// built-in (decision 1854); `nil` for one that does not.
+        static func tooTall(_ item: PlacedItem, in room: Room) -> String? {
+            guard let above = Stacking.builtInAbove(item, in: room) else { return nil }
+            return "\(Length.feetAndInches(above.depth)) too tall to fit under \(above.feature.id), whose bottom is "
+                + "\(Length.feetAndInches(above.feature.bottom)) high."
+        }
+
         /// "7′ 0″ × 3′ 0″ × 2′ 8″": width, depth and height.
         static func size(_ size: ItemSize) -> String {
             [size.width, size.depth, size.height].map(Length.feetAndInches).joined(separator: " × ")

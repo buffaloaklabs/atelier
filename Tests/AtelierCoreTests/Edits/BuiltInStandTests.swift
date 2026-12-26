@@ -50,6 +50,33 @@ enum CounterSamples {
 struct BuiltInStandTests {
     typealias Counter = CounterSamples
 
+    @Test func aPieceTooTallForTheWallCabinetAboveIsMeasured() throws {
+        let room = try Counter.room().room
+        func above(_ height: Double, at position: Vec2, elevation: Double = Counter.height) -> (String, Double)? {
+            var lamp = Counter.lamp(at: position, elevation: elevation)
+            lamp.size.height = height
+            return Stacking.builtInAbove(lamp, in: room).map { ($0.feature.id, $0.depth) }
+        }
+        let under = try #require(room.fixedFeatures.first { $0.id == "wallCabinet-1" }).footprint.center
+        // The cabinet hangs 0.458 m over the counter.
+        #expect(above(0.4, at: under) == nil && above(0.458, at: under) == nil)
+        let tall = try #require(above(0.6, at: under))
+        #expect(tall.0 == "wallCabinet-1" && abs(tall.1 - 0.142) < 1e-9)
+        // A tall piece on the floor there meets it too; one on top of it, on the island or on the bare counter does not.
+        #expect(above(1.8, at: under, elevation: 0) != nil)
+        #expect(above(0.3, at: under, elevation: 1.372 + 0.762) == nil)
+        #expect(above(1.2, at: Vec2(x: 2.13, z: 1.5)) == nil && above(1.2, at: Vec2(x: 0.3, z: 2.0)) == nil)
+    }
+
+    @Test func aWallCabinetNobodyGaveAHeightSaysNothing() throws {
+        var room = try Counter.room().room
+        let index = try #require(room.fixedFeatures.firstIndex { $0.id == "wallCabinet-1" })
+        room.fixedFeatures[index].elevation = nil
+        var lamp = Counter.lamp(at: room.fixedFeatures[index].footprint.center)
+        lamp.size.height = 0.6
+        #expect(Stacking.builtInAbove(lamp, in: room) == nil)
+    }
+
     @Test func aPieceStandsOnABaseCabinetAndBlocksNothing() throws {
         let room = try Counter.room()
         let start = try Counter.layout()
