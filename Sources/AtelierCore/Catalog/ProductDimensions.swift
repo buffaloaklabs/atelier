@@ -59,6 +59,7 @@ public enum ProductDimensions {
     /// page's to say.
     public static func overall(_ text: String) -> (width: Double?, depth: Double?, height: Double?) {
         let normalized = normalize(text)
+        if let ordered = labeledOrder(normalized) { return ordered }
         let segments = normalized.split { "xX×,;".contains($0) }.map(String.init)
         let runUnit = segments.lazy.compactMap(unitWord(in:)).first
         var width: Double?
@@ -87,6 +88,38 @@ public enum ProductDimensions {
         return (width, depth, height)
     }
 
+    /// A run whose label gives its axes' order: `Dimensions (WxHxD): 56.7" x 32.5" x 1.0"` (decision 1859). `nil` when the
+    /// label gives no order of three different axes, or the lengths after it are not three plain ones, each with a unit
+    /// or taking the last one's: a run that letters its lengths, or gives a range (`34 / 35.8"`), is not read here.
+    private static func labeledOrder(_ normalized: String) -> (width: Double?, depth: Double?, height: Double?)? {
+        let axes = "([WDHL])"
+        let by = "\\s*[x×*]\\s*"
+        guard
+            let label = try? Regex(
+                "(?i)\\(\\s*\(axes)\(by)\(axes)\(by)\(axes)\\s*\\)\\s*:?",
+                as: (
+                    Substring, Substring, Substring, Substring
+                ).self),
+            let match = normalized.firstMatch(of: label)
+        else { return nil }
+        let letters = [match.output.1, match.output.2, match.output.3].map {
+            $0.uppercased() == "L" ? "D" : $0.uppercased()
+        }
+        let parts = normalized[match.range.upperBound...].split { "xX×".contains($0) }
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        guard Set(letters).count == 3, parts.count == 3 else { return nil }
+        let numbers = parts.map { $0.wholeMatch(of: /([0-9]+(?:\.[0-9]+)?)\s*("|in\.?|inches|inch|cm|mm|ft|m)?/) }
+        guard let unit = numbers[2]?.output.2 else { return nil }
+        var found: [String: Double] = [:]
+        for (letter, number) in zip(letters, numbers) {
+            guard let number else { return nil }
+            let word = unitWord(number.output.2 ?? unit)
+            guard let meters = Length.parse("\(number.output.1) \(word)").flatMap(checked) else { return nil }
+            found[letter] = meters
+        }
+        return (found["W"], found["D"], found["H"])
+    }
+
     /// Whose size a line states, by the label before its first number (decision 1611).
     public enum LineOwner: Sendable, Equatable {
         /// The product's, in words: "Overall: ", "Product dimensions: ".
@@ -105,6 +138,8 @@ public enum ProductDimensions {
         let label = line.prefix { !$0.isNumber }.split { ",;.".contains($0) }.last ?? ""
         var words = label.lowercased().split { !$0.isLetter }.map(String.init)
         if words.contains("overall") { return .product }
+        // An axis order written as one word, "(WxHxD)", names no part and hides none.
+        words.removeAll { $0.wholeMatch(of: /[wdhl](?:x[wdhl])+/) != nil }
         // What the size was taken with is not whose size it is: "Dimensions (with cushions): ".
         if let end = words.firstIndex(where: { inclusionWords.contains($0) }) { words.removeSubrange(end...) }
         // A shelf hung on a wall is a product of its own.

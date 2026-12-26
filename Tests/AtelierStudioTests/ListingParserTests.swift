@@ -262,4 +262,43 @@ struct ListingParserTests {
         page.jsonLD.append(#"{"@type": "Organization", "name": "Larkspur Supply"}"#)
         #expect(ListingParser.parse(page).maker == "Larkspur Supply")
     }
+
+    /// A site that gives each size its own page: the variant whose address is this page's gives the price and the photo,
+    /// and the page's trail of sections is no selection (decision 1860).
+    @Test func theVariantWithThisPagesAddressIsRead() {
+        func page(_ address: String) -> ProductPage {
+            ProductPage(
+                finalURL: address,
+                jsonLD: [
+                    """
+                    {"@type":"ProductGroup","name":"Made-Up Display 65","hasVariant":[
+                    {"@type":"Product","name":"Made-Up Display 55","sku":"MK55","image":"https://media.example.com/55.jpg",
+                     "offers":{"@type":"Offer","url":"https://shop.example.com/display-mk55","price":799,"priceCurrency":"USD"}},
+                    {"@type":"Product","name":"Made-Up Display 65","sku":"MK65","image":"https://media.example.com/65.jpg",
+                     "offers":{"@type":"Offer","url":"https://shop.example.com/display-mk65","price":899,"priceCurrency":"USD"}}]}
+                    """
+                ],
+                titleBlockText: "Home\n/\nDisplays\n/\nMK65\nMade-Up Display 65")
+        }
+        let listing = ListingParser.parse(page("https://shop.example.com/display-mk65?from=mail"))
+        #expect(listing.price?.quote.contains("899") == true)
+        #expect(listing.photos.map(\.absoluteString) == ["https://media.example.com/65.jpg"])
+        #expect(listing.selection?.variantSKU == "MK65")
+        #expect(listing.selection?.options.contains { $0.value == "Home" } != true)
+        let other = ListingParser.parse(page("https://shop.example.com/displays"))
+        #expect(other.price?.quote.contains("799") == true)
+        #expect(other.selection == nil)
+    }
+
+    /// A photo shown small and declared large is a photo; a thumbnail is not (decision 1857).
+    @Test func aPhotoShownSmallIsKept() {
+        func image(_ side: Int, declared: Int?) -> ProductPage.PageImage {
+            ProductPage.PageImage(
+                url: "https://media.example.com/a.jpg", width: side, height: side, alt: "", declaredWidth: declared)
+        }
+        #expect(ListingParser.isLarge(image(352, declared: 1536)))
+        #expect(!ListingParser.isLarge(image(90, declared: 1536)))
+        #expect(!ListingParser.isLarge(image(352, declared: 700)))
+        #expect(!ListingParser.isLarge(image(352, declared: nil)))
+    }
 }

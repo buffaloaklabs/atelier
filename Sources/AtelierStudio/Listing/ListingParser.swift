@@ -111,8 +111,8 @@ public enum ListingParser {
             // "The one selected" only when the address's variant was found in the record (decision 560).
             if let selection, variant != nil {
                 notes.append(
-                    "The page offers \(variantCount) variants; Drawing Room read the one selected, "
-                        + "\(selection.summary).")
+                    "The page offers \(variantCount) variants; Drawing Room read the one selected"
+                        + (selection.options.isEmpty ? "." : ", \(selection.summary)."))
             } else if let selection, selection.sources.contains(.selectionLine) {
                 notes.append(
                     "The page offers \(variantCount) variants; Drawing Room read the options shown, "
@@ -178,9 +178,14 @@ public enum ListingParser {
                     : ListingNotes.viewerGaveNoModel(control))
         }
         if models.isEmpty { notes.append(ListingNotes.noPageModel) }
-        let collected = collectPhotos(
-            product: productImageURLs(page), openGraph: page.openGraphImages, images: page.images, base: page.finalURL,
-            selection: selection, productName: name)
+        func photos(of record: [String]) -> (photos: [URL], texts: [String: String], swatches: [URL]) {
+            collectPhotos(
+                product: record, openGraph: page.openGraphImages, images: page.images, base: page.finalURL,
+                selection: selection, productName: name)
+        }
+        var collected = photos(of: productImageURLs(page))
+        // The chosen variant's own photo, only when the page gives no other (decision 1860).
+        if collected.photos.isEmpty, let variant { collected = photos(of: imageURLs(variant["image"])) }
 
         let detailLines = detailLines(details: page.detailsText, product: product)
         return ProductListing(
@@ -584,10 +589,12 @@ public enum ListingParser {
     }
 
     /// Whether an image is large enough to be a product photo: its short side at least `minimumPhotoSide`, or, for a
-    /// lazy image not yet loaded (0 by 0), its declared `srcset` width (decision 542).
+    /// lazy image not yet loaded (0 by 0), its declared `srcset` width (decision 542). One the page shows at 300 pixels
+    /// or more and declares at 1,000 or more is a photo shown small (decision 1857).
     static func isLarge(_ image: ProductPage.PageImage) -> Bool {
         if image.width == 0 && image.height == 0 { return (image.declaredWidth ?? 0) >= minimumPhotoSide }
-        return min(image.width, image.height) >= minimumPhotoSide
+        let side = min(image.width, image.height)
+        return side >= minimumPhotoSide || (side >= 300 && (image.declaredWidth ?? 0) >= 1000)
     }
 
     /// The image URLs the page's own product record names: its JSON-LD product's `image`, else its microdata

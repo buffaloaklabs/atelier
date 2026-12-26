@@ -118,6 +118,70 @@
     .filter((name) => { try { return modelFile.test(new URL(name).pathname); } catch (error) { return false; } })
     .filter((name, index, all) => all.indexOf(name) === index)
     .slice(0, 20);
+  // The page's data, the JSON some storefronts build the page from: every string in it, and every small object, for
+  // what the page shows only once a tab or a viewer is opened (decisions 1858 and 1859).
+  const dataStrings = [];
+  const dataObjects = [];
+  Array.from(document.querySelectorAll('script[type="application/json"]')).slice(0, 20).forEach((script) => {
+    const source = script.textContent || "";
+    if (source.length > 8000000) { return; }
+    let root = null;
+    try { root = JSON.parse(source); } catch (error) { return; }
+    const waiting = [root];
+    for (let count = 0; waiting.length > 0 && count < 400000; count += 1) {
+      const value = waiting.pop();
+      if (typeof value === "string") {
+        if (value.length < 2000) { dataStrings.push(value); }
+      } else if (value && typeof value === "object") {
+        const inner = Object.values(value);
+        if (!Array.isArray(value) && inner.length <= 8) { dataObjects.push(inner); }
+        for (let index = inner.length - 1; index >= 0; index -= 1) { waiting.push(inner[index]); }
+      }
+    }
+  });
+  // The page of the product's own 3D viewer, when the site keeps it on a page of its own: an address on this site,
+  // framed here or named in the page's data, with "3d" or a viewer's name as a part of its path. A page may name one
+  // for each size it sells, so among several only the one that carries the product's code from this page's address is
+  // taken, and none when that does not settle it (decision 1858).
+  const viewerPath = /(^|[\/_.-])(3d|(3d|ar|model)-?viewer)([\/_.-]|$)/i;
+  const viewerPages = Array.from(document.querySelectorAll("iframe[src]"))
+    .map((frame) => frame.getAttribute("src") || "")
+    .concat(dataStrings.filter((value) => /^(https?|file):\/\/\S+$/i.test(value)))
+    .map(absolute)
+    .filter((value) => {
+      try {
+        const address = new URL(value);
+        const last = address.pathname.split("/").pop();
+        return address.protocol === location.protocol && address.host === location.host
+          && address.pathname !== location.pathname && viewerPath.test(address.pathname)
+          && (/\.html?$/i.test(last) || !last.includes("."));
+      } catch (error) { return false; }
+    })
+    .filter((value, index, all) => all.indexOf(value) === index);
+  const productCodes = (location.pathname.split("/").filter((part) => part).pop() || "").toLowerCase()
+    .replace(/\.html?$/, "").split(/[-_.]/)
+    .filter((part) => part.length >= 5 && /\d/.test(part) && /[a-z]/.test(part));
+  const ownViewerPages = viewerPages.filter((value) => {
+    const path = new URL(value).pathname.toLowerCase();
+    return productCodes.some((code) => path.includes(code));
+  });
+  const viewerPage = ownViewerPages.length === 1 ? ownViewerPages[0]
+    : (viewerPages.length === 1 && ownViewerPages.length === 0 ? viewerPages[0] : null);
+  // A size the page's data names with its axes, "Dimensions (WxHxD)" beside "56.7 x 32.5 x 1.0 in", one line each; a
+  // label given two values is some other product's as well, and is left out (decision 1859).
+  const sizeLabel = /dimension.*\(\s*[WDHL]\s*[x\u00D7*]\s*[WDHL]\s*[x\u00D7*]\s*[WDHL]\s*\)/i;
+  const sizeValue = /^\s*\d[^:]{3,60}$/;
+  const dataSizes = new Map();
+  dataObjects.forEach((values) => {
+    const words = values.filter((value) => typeof value === "string" && value.length <= 200);
+    const label = words.find((value) => sizeLabel.test(value));
+    const size = words.find((value) => sizeValue.test(value) && /[x\u00D7]/i.test(value));
+    if (!label || !size) { return; }
+    const known = dataSizes.get(label);
+    dataSizes.set(label, known === undefined || known === size ? size : null);
+  });
+  const sizeLines = Array.from(dataSizes).filter((entry) => entry[1]).slice(0, 10)
+    .map((entry) => entry[0].replace(/\s+/g, " ").trim() + ": " + entry[1].replace(/\s+/g, " ").trim());
   const siteName = text(document.querySelector('meta[property="og:site_name"]'))
     || text(document.querySelector('meta[name="application-name"]'));
   // The page's own summary, where a paint color's page may give its hex or L*a*b* (decision 838).
@@ -129,10 +193,10 @@
     .map((image) => {
       // A lazy image not yet loaded keeps its address in data-src and data-srcset (the selection's photos, often).
       let url = image.currentSrc || image.getAttribute("src") || image.getAttribute("data-src") || "";
-      const candidates = (image.getAttribute("srcset") || image.getAttribute("data-srcset") || "")
-        .split(",")
-        .map((part) => part.trim().split(/\s+/))
-        .filter((part) => part[0]);
+      // Split as HTML splits it: an address runs to the next space and may hold commas (decision 1857).
+      const candidates = Array.from((image.getAttribute("srcset") || image.getAttribute("data-srcset") || "")
+        .matchAll(/([^\s,](?:\S*[^\s,])?)(?:\s+([\d.]+[wxh]))?\s*(?:,|$)/g))
+        .map((part) => [part[1], part[2]]);
       // The largest candidate, whatever the screen's scale chose: the photo a generation is made from.
       const size = (part) => parseFloat((part[1] || "1x").replace(/[wx]$/, "")) || 0;
       let declaredWidth = 0;
@@ -148,7 +212,9 @@
       const figcaption = figure ? figure.querySelector("figcaption") : null;
       const caption = squeeze(figcaption ? figcaption.textContent : image.getAttribute("title"));
       if (caption) { read.caption = cut(caption, 300); }
-      if (width === 0 && declaredWidth > 0) { read.declaredWidth = Math.round(declaredWidth); }
+      // Shown at a smaller size than it is, too: a gallery's photo at 352 of its 1,536 pixels (decision 1857).
+      const side = Math.min(width, height);
+      if (declaredWidth > 0 && (width === 0 || (side >= 300 && side < 600))) { read.declaredWidth = Math.round(declaredWidth); }
       if (image.closest('button, label, [role="radio"], [role="option"]')) { read.inControl = true; }
       return read;
     })
@@ -224,7 +290,7 @@
       }
     });
   });
-  const detailsText = cut(panels.map(linesOf).join("\n"), 100000);
+  const detailsText = cut(panels.map(linesOf).concat(sizeLines).join("\n"), 100000);
   // The choice a person made on the page before sending it (decision 542): each checked control with its group's
   // name, and the text around the product's name, where pages spell out the selection.
   const labelText = (control) => {
@@ -280,10 +346,11 @@
   };
   const quantity = /^(quantity|qty)\b/i;
   const placeholder = /^(-+|choose|select|pick)\b/i;
+  const sortsReviews = /^(newest|oldest|highest|lowest|most (recent|helpful|relevant)|sort)\b/i;
   const ours = (control) => scope.contains(control) && !showsOtherProducts(control);
   const selectedControls = [];
   const addControl = (group, value) => {
-    if (value && selectedControls.length < 40) { selectedControls.push({ group: group, value: cut(value, 200) }); }
+    if (value && !sortsReviews.test(value) && selectedControls.length < 40) { selectedControls.push({ group: group, value: cut(value, 200) }); }
   };
   document.querySelectorAll('input[type="radio"]:checked, input[type="checkbox"]:checked').forEach((input) => {
     if (!ours(input) || (input.type === "checkbox" && !namedGroup(input))) { return; }
@@ -334,6 +401,7 @@
   if (titleBlockText) { result.titleBlockText = titleBlockText; }
   if (loadedModels.length > 0) { result.loadedModels = loadedModels; }
   if (cylindoViewers.length > 0) { result.cylindoViewers = cylindoViewers; }
+  if (viewerPage) { result.viewerPage = cut(viewerPage, 2000); }
   if (siteName) { result.siteName = cut(siteName, 200); }
   if (metaDescription) { result.metaDescription = cut(metaDescription, 1000); }
   if (canonical && canonical.getAttribute("href")) { result.canonicalURL = absolute(canonical.getAttribute("href")); }

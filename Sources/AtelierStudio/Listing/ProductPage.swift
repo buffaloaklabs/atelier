@@ -37,7 +37,8 @@ public struct ProductPage: Codable, Sendable, Equatable {
         public var alt: String
         /// Its figure's caption, else its `title`, when it has one (decision 542).
         public var caption: String?
-        /// The largest width its `srcset` declares, for a lazy image not yet loaded, whose size reads 0 by 0.
+        /// The largest width its `srcset` declares, for a lazy image not yet loaded, whose size reads 0 by 0,
+        /// and one shown 300 to 599 pixels on its short side (decision 1857).
         public var declaredWidth: Int?
         /// Whether it sits inside a button, a label or an option: a swatch a person picks, not a product photo.
         public var inControl: Bool?
@@ -106,6 +107,9 @@ public struct ProductPage: Codable, Sendable, Equatable {
     public var loadedModels: [String]?
     /// The page's Cylindo viewers, at most 4 (decision 857); `nil` when there are none.
     public var cylindoViewers: [CylindoViewer]?
+    /// The page of the product's own 3D viewer, on the same site, which the page frames or names in its data
+    /// (decision 1858); `nil` when there is none, or when several are named and none by the product's code.
+    public var viewerPage: String?
     /// The words of the 3D or AR control the hidden view clicked to open the page's viewer, when the page showed no
     /// model until opened (decision 800); `nil` when nothing was clicked, as in every page the extension sends.
     public var viewerControl: String?
@@ -121,7 +125,7 @@ public struct ProductPage: Codable, Sendable, Equatable {
         images: [PageImage] = [], openGraphImages: [String] = [], visibleText: String = "",
         detailsText: String? = nil, selectedControls: [SelectedControl]? = nil, titleBlockText: String? = nil,
         loadedModels: [String]? = nil, viewerControl: String? = nil, siteName: String? = nil,
-        metaDescription: String? = nil, cylindoViewers: [CylindoViewer]? = nil
+        metaDescription: String? = nil, cylindoViewers: [CylindoViewer]? = nil, viewerPage: String? = nil
     ) {
         self.finalURL = finalURL
         self.canonicalURL = canonicalURL
@@ -138,6 +142,7 @@ public struct ProductPage: Codable, Sendable, Equatable {
         self.titleBlockText = titleBlockText.map { String($0.prefix(2000)) }
         self.loadedModels = loadedModels.map { Array($0.prefix(20)) }
         self.cylindoViewers = cylindoViewers.map { Array($0.prefix(4)) }
+        self.viewerPage = viewerPage.map { String($0.prefix(2000)) }
         self.viewerControl = viewerControl.map { String($0.prefix(200)) }
         self.siteName = siteName.map { String($0.prefix(200)) }
         self.metaDescription = metaDescription.map { String($0.prefix(1000)) }
