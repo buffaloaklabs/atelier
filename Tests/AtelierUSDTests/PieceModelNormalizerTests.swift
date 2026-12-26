@@ -32,6 +32,16 @@ struct PieceModelNormalizerTests {
         #expect(abs(measured.min.y - 0.05) < 1e-4)
     }
 
+    @Test func aChairsSeatIsReadFromItsModel() throws {
+        let url = try Self.folder().appendingPathComponent("chair.usdz")
+        try SyntheticPieceModel.write(SyntheticPieceModel.chair, to: url)
+        let size = ItemSize(width: 0.6, depth: 0.65, height: 0.8)
+        let height = try #require(PieceModelCheck.seatHeight(modelAt: url, kind: .armchair, size: size))
+        #expect(abs(height - 0.42) < 1e-4)
+        let missing = url.deletingLastPathComponent().appendingPathComponent("none.usdz")
+        #expect(PieceModelCheck.seatHeight(modelAt: missing, kind: .armchair, size: size) == nil)
+    }
+
     @Test(arguments: [0.0, 90.0, 270.0, 37.0])
     func aModelIsTurnedCenteredAndStoodOnTheFloor(yaw: Double) throws {
         let source = try Self.capturedChair()

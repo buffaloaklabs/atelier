@@ -1,6 +1,7 @@
 #if os(macOS)
     import AppKit
     import AtelierCore
+    import AtelierUSD
     import Foundation
     import Testing
 
@@ -168,6 +169,47 @@
             await model.undo()
             #expect(model.session?.layout.item("table-lamp-2") == nil)
             #expect(model.session?.layout.item("reading-chair-1")?.seatHeight == nil)
+        }
+
+        /// A seat whose piece has a model takes the seat's height from it, in the step that stands something there, from
+        /// the menu, an Option-drag and the sidebar alike (decision 1878).
+        @Test func aSeatWithAModelTakesItsHeightFromIt() async throws {
+            let model = try await openGood()
+            let file = house.url.appending(path: "chair.usdz")
+            try SyntheticPieceModel.write(SyntheticPieceModel.chair, to: file)
+            _ = try model.pieceCatalog.attachModel(from: file, to: "reading-lounge-chair")
+            model.reloadPieces()
+            let piece = try #require(model.pieces.first { $0.id == "reading-lounge-chair" })
+            await model.apply(
+                .setPiece(
+                    itemID: "reading-chair-1",
+                    piece: PieceAssignment(pieceID: piece.id, kind: piece.kind, size: piece.size)))
+            func chair() throws -> PlacedItem { try #require(model.session?.layout.item("reading-chair-1")) }
+            let seat = 0.42 / 0.8 * piece.size.height
+            func isSeated(_ item: PlacedItem?) throws -> Bool {
+                let height = try chair().seatHeight ?? 0
+                return abs(height - seat) < 1e-4 && abs((item?.elevation ?? 0) - height) < 1e-9
+            }
+
+            await model.stand("plant-1", on: "reading-chair-1")
+            #expect(try isSeated(plant(model)))
+            #expect(model.session?.undoName == "Stand plant-1 on reading-chair-1")
+            await model.undo()
+            #expect(try chair().seatHeight == nil && plant(model).mount == .floor)
+
+            let start = try plant(model).position
+            model.beginDrag(itemID: "plant-1", at: start)
+            model.drag(to: try chair().position, standing: true)
+            await model.endDrag()
+            #expect(try isSeated(plant(model)))
+            await model.undo()
+
+            await model.standPiece("paper-shade-lamp", on: "reading-chair-1")
+            await model.waitForQueuedCommits()
+            #expect(try isSeated(model.session?.layout.item("table-lamp-2")))
+            #expect(model.session?.undoName == "Add table-lamp-2")
+            await model.undo()
+            #expect(try chair().seatHeight == nil && model.session?.layout.item("table-lamp-2") == nil)
         }
 
         @Test func onlyOptionStands() {

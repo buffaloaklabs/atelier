@@ -322,7 +322,8 @@
             return { [self] in
                 // The preview stays drawn until the commit lands, so the item does not jump back meanwhile.
                 // Several items are one step, "Move 3 items", so one undo puts them all back (decision 622).
-                _ = await self.apply(moves, named: GroupMove.stepName("Move", count: moves.count), to: target)
+                await self.applyMeasuringSeats(
+                    moves, named: GroupMove.stepName("Move", count: moves.count), to: target)
                 self.pendingReleases.removeAll { $0.token == state.token }
                 // A later drag under way draws itself; otherwise the latest release still landing, or the session.
                 if self.drag == nil { self.showLatestRelease() }
