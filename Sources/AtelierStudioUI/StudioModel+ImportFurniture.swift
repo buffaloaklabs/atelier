@@ -16,6 +16,12 @@
             var catalogProblem: String?
         }
 
+        /// Whether the furniture of the import shown is what the pane details.
+        var showsImportFurniture: Bool {
+            guard let importFurniture, importFurniture.recordID == importReview?.record.id else { return false }
+            return importFurniture.isShown
+        }
+
         /// Starts reading the furniture of `record` off the main actor (`readImportFurniture`), after any read already
         /// started; `importFurnitureRead` is the read, which a caller may wait for.
         func startReadingImportFurniture(_ record: ImportRecord) {

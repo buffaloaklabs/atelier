@@ -617,7 +617,7 @@
         var updatableRooms: [UpdatableRoom] = []
         /// What the import shown says of closets, and which are checked (decision 1325).
         var foundClosets = FoundClosets()
-        /// The Add to House… sheet's fields as it opens; `nil` when the sheet is down.
+        /// The Add as New Room… sheet's fields as it opens; `nil` when the sheet is down.
         var addRoomForm: AddRoomForm?
         /// Attach as a Closet to…'s question about the built-ins in a found closet's plan (decision 1815); `nil` when its sheet is
         /// down.

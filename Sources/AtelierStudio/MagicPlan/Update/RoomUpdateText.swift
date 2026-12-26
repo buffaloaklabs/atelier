@@ -16,11 +16,30 @@ public enum RoomUpdateText {
     public static let featuresLabel = "Fixed objects"
 
     /// Under a found room's name while its plan is previewed: "14 fixed objects, such as cabinets. Choose which to bring
-    /// in under Add to House… or Update." `nil` with none (decision 1841).
+    /// in under Add as New Room… or Update." `nil` with none (decision 1841).
     public static func foundFeatures(_ count: Int) -> String? {
         guard count > 0 else { return nil }
         return "\(count) fixed \(count == 1 ? "object" : "objects"), such as cabinets. "
             + "Choose which to bring in when you add or update the room."
+    }
+
+    /// Whether a found room is one the house holds, at the end of its row in the import list (decision 1855).
+    public static func rowStatus(isInHouse: Bool) -> String { isInHouse ? "In the house" : "New" }
+
+    /// What adding the selected found room does, when no house room matches it (decision 1855); `canChoose` when Update a
+    /// Room… is offered beside it.
+    public static func newRoomNote(canChoose: Bool) -> String {
+        "Not in the house as far as Drawing Room can tell. Adding it makes a new room."
+            + (canChoose ? " If you already have it, choose Update a Room… instead." : "")
+    }
+
+    /// The Add sheet's heading: "Add Made-up Hall as a new room".
+    public static func addTitle(_ name: String) -> String { "Add \(name) as a new room" }
+
+    /// In the Add sheet over a room the house holds already.
+    public static func addsSecond(_ name: String) -> String {
+        "\(name) is already in the house, and this adds it a second time. To change that one, cancel and choose "
+            + "Update \(name)…."
     }
 
     /// "Update Made-up Living from the plan of Dec 18", or "Built-ins in Made-up Living's plan".

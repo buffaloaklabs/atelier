@@ -49,6 +49,36 @@
             #expect(model.updateCandidates(forFoundRoom: 0).map(\.slug) == [slug])
         }
 
+        /// Each found room says whether it is new or updates one the house holds (decision 1855).
+        @Test func aFoundRoomSaysWhetherItIsNew() async throws {
+            let (model, slug) = try await importing()
+            #expect(model.updateTarget(forFoundRoom: 0)?.slug == slug)
+            #expect(RoomUpdateText.rowStatus(isInHouse: true) == "In the house")
+            #expect(RoomUpdateText.addsSecond("Made-up Living").contains("choose Update Made-up Living…"))
+            let fresh = StudioModel(house: try smallFixtureHouse(), playbook: nil)
+            await fresh.importFile(at: after)
+            #expect(fresh.updateTarget(forFoundRoom: 0) == nil)
+            #expect(RoomUpdateText.rowStatus(isInHouse: false) == "New")
+            #expect(!RoomUpdateText.newRoomNote(canChoose: false).contains("Update a Room"))
+        }
+
+        /// The buttons fit the pane at its narrowest, 280 points less its margins, whichever are offered (decision 1855):
+        /// a wider row was centered and cut the whole pane off on both sides.
+        @Test func theButtonsNeverWidenThePane() async throws {
+            let (model, _) = try await importing()
+            let review = try #require(model.importReview)
+            let closet = Closet(id: "closet", outline: [], ceilingHeight: 2.44, openingIDs: [])
+            let target = ClosetAttachTarget(
+                parentIndex: 0, parentName: "Made-up Living", slug: nil,
+                proposal: ClosetProposal(
+                    foundIndex: 0, closet: closet, recognized: false, ceilingUnconfirmed: false, gap: 0.1))
+            for targets in [[], [target]] {
+                model.foundClosets.targets[0] = targets
+                let host = NSHostingController(rootView: FoundRoomButtons(model: model, review: review))
+                #expect(host.sizeThatFits(in: CGSize(width: 256, height: 2000)).width <= 256)
+            }
+        }
+
         @Test func theReviewChecksTheLayoutsAndUpdateWritesAndShowsTheChecklist() async throws {
             let (model, slug) = try await importing()
             model.openRoomUpdate(foundRoom: 0, slug: slug, how: .sourceUID)

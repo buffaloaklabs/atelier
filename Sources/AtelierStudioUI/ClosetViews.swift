@@ -135,6 +135,15 @@
                 let found = record.rooms[index]
                 let adjoining = found.adjoining ?? []
                 let checked = model.checkedClosets(forFound: index)
+                if !adjoining.isEmpty {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(ClosetText.attachHeading)
+                        Text(ClosetText.attachNote)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
                 ForEach(adjoining.indices, id: \.self) { position in
                     Toggle(
                         isOn: Binding(

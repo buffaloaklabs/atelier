@@ -7,6 +7,10 @@ public enum ClosetText {
     /// The found room's menu whose rooms it can be a closet of. The room it is opened on is the closet.
     public static let attachMenu = "Attach as a Closet to…"
 
+    /// Over the Add sheet's boxes, one per room a door opens into (decision 1855).
+    public static let attachHeading = "Attach as closets of this room"
+    public static let attachNote = "Leave a room unchecked to keep it a room of its own."
+
     /// The closet's name, else its ID: "Linen closet", "closet-1".
     public static func title(_ closet: Closet) -> String {
         closet.name ?? closet.id

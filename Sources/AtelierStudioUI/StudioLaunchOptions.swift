@@ -169,7 +169,7 @@
         var importPath: URL?
         /// `--select-found <index>`: select that found room of the import shown.
         var selectFound: Int?
-        /// `--add-sheet`: with `--select-found`, open that room's Add to House… sheet; nothing is added (decision 1325).
+        /// `--add-sheet`: with `--select-found`, open that room's Add as New Room… sheet; nothing is added (decision 1325).
         var addSheet = false
         /// `--ask-removal`: with `--built-in-sheet` on a stored built-in, or `--answer-row` on a closet, open its Remove
         /// question; nothing is removed (decision 1819).
