@@ -23,13 +23,15 @@ struct RoomView: View {
         .overlay(alignment: .top) {
             if let open = model.open, let problem = model.layoutProblem {
                 // Clear of the 3D view's info button, at the top right.
-                LayoutProblem(words: problem, shown: open.variant) { model.select(variant: open.variant) }
-                    .padding(.horizontal, 60)
-                    .padding(.top, 8)
+                LayoutProblem(words: problem, shown: open.layoutName(open.variant)) {
+                    model.select(variant: open.variant)
+                }
+                .padding(.horizontal, 60)
+                .padding(.top, 8)
             }
         }
         .navigationTitle(model.open?.name ?? "")
-        .navigationSubtitle(model.open?.variant ?? "")
+        .navigationSubtitle(model.open.map { $0.layoutName($0.variant) } ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let open = model.open, open.variants.count > 1 {
@@ -39,7 +41,10 @@ struct RoomView: View {
                             "Layout", selection: Binding(get: { open.variant }, set: { model.select(variant: $0) })
                         ) {
                             ForEach(open.variants, id: \.self) { name in
-                                Text(name == open.activeVariant ? "\(name) (open on the Mac)" : name).tag(name)
+                                Text(
+                                    name == open.activeVariant
+                                        ? "\(open.layoutName(name)) (open on the Mac)" : open.layoutName(name)
+                                ).tag(name)
                             }
                         }
                     }

@@ -187,14 +187,16 @@
                     (try? store.layout(variant: info.name)).map { (name: info.name, layout: $0) }
                 }
                 if let stranded = ClosetForm.stranded(from: stored, to: answered, layouts: layouts) {
-                    return .refused(ClosetText.strands(variant: stranded.variant, count: stranded.itemIDs.count))
+                    return .refused(
+                        ClosetText.strands(
+                            variant: store.displayName(ofVariant: stranded.variant), count: stranded.itemIDs.count))
                 }
                 try store.replaceRoom(with: answered, expecting: stored, recording: entry)
                 return .written(try preparedRoom(in: store), note: nil)
             } catch .roomChanged {
                 return .changedElsewhere(try? preparedRoom(in: store))
             } catch .layoutInvalidated(let variant, _) {
-                return .refused(ClosetText.layoutNoLongerFits(variant))
+                return .refused(ClosetText.layoutNoLongerFits(store.displayName(ofVariant: variant)))
             } catch .unconfirmedSave {
                 // The room was written, and only its history was not.
                 guard let prepared = try? preparedRoom(in: store) else {

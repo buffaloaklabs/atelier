@@ -57,7 +57,7 @@
             } else if let problem = state.problem {
                 Text(problem).foregroundStyle(colors.hard).padding(24)
             } else {
-                ProgressView("Finding products for \(state.variant)…")
+                ProgressView("Finding products for \(model.layoutName(state.variant))…")
             }
         }
 
@@ -92,7 +92,7 @@
                     if state.isBuilding { ProgressView().controlSize(.small) }
                     Button("Done") { model.leaveProducts() }
                         .controlSize(.small)
-                        .help("Return to editing \(state.variant)")
+                        .help("Return to editing \(model.layoutName(state.variant))")
                 }
                 if let plan = state.plan {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {

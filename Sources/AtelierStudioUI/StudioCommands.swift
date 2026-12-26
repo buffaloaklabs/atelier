@@ -200,10 +200,12 @@
         var body: some View {
             Button("New Layout…") { model.openNewLayout() }
                 .disabled(!model.canAddLayout)
+            Button("Rename Layout…") { model.openRenameLayout() }
+                .disabled(!model.canAddLayout || model.activeVariant == nil)
             Divider()
             Picker("Editing", selection: edited) {
                 ForEach(model.variants) { variant in
-                    Text(variant.id).tag(Optional(variant.id))
+                    Text(model.layoutName(variant.id)).tag(Optional(variant.id))
                 }
             }
             .disabled(!model.canChooseLayout)
@@ -211,7 +213,7 @@
                 Text("None").tag(String?.none)
                 Divider()
                 ForEach(model.variants) { variant in
-                    Text(variant.id).tag(Optional(variant.id))
+                    Text(model.layoutName(variant.id)).tag(Optional(variant.id))
                 }
             }
             .disabled(!model.canChooseLayout)

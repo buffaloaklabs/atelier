@@ -215,7 +215,7 @@
             } catch .roomChanged {
                 return .changedElsewhere(try? preparedRoom(in: store))
             } catch .layoutInvalidated(let variant, _) {
-                return .refused(BuiltInText.layoutNoLongerFits(variant))
+                return .refused(BuiltInText.layoutNoLongerFits(store.displayName(ofVariant: variant)))
             } catch .unconfirmedSave {
                 // The room was written, and only its history was not.
                 guard let prepared = try? preparedRoom(in: store) else {

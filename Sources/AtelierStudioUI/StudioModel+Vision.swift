@@ -108,7 +108,7 @@
             !variants.isEmpty && !isDragging && mode == .edit && !showsStyleGallery && sendState == nil
                 && finishSheet == nil && coveringSheet == nil && closetAttachRequest == nil && foundClosetRequest == nil
                 && closetSheet == nil
-                && builtInSheet == nil && newLayout == nil
+                && builtInSheet == nil && !showsLayoutSheet
         }
 
         /// A layout is open, the terms of `canChangeStyle` hold, and no other sheet is up.
@@ -379,7 +379,8 @@
                 sendState?.notes = plan.notes + notes
             }
             let payload = SendPayload(
-                room: room, layout: layout, options: options, file: file, name: "\(state.roomSlug) – \(state.variant)")
+                room: room, layout: layout, options: options, file: file,
+                name: "\(state.roomSlug) – \(layoutName(state.variant, inRoom: state.roomSlug))")
             lastSendPayload = payload
             await deliver(payload, to: nil)
         }

@@ -105,6 +105,8 @@ public struct OpenRoom: Sendable, Equatable {
     public var variant: String
     /// Every layout of the room, in the manifest's order.
     public var variants: [String]
+    /// The names given to the renamed layouts, by the name each is kept under (decision 1865).
+    public var titles: [String: String] = [:]
     /// The layout the Mac has open.
     public var activeVariant: String
     public var room: Room
@@ -114,6 +116,9 @@ public struct OpenRoom: Sendable, Equatable {
     /// Whether the catalog had arrived when the room was read, or the layout names no piece; without it `pieces` is
     /// empty.
     public var hasCatalog = true
+
+    /// What to call the layout `variant`.
+    public func layoutName(_ variant: String) -> String { titles[variant] ?? variant }
 
     /// Reads the room `slug` with the layout `variant`, or its active one when `variant` is `nil` or gone. `absent` holds
     /// the paths of the files not on this device, which are never read: that would wait for iCloud.
@@ -136,7 +141,7 @@ public struct OpenRoom: Sendable, Equatable {
         let hasCatalog = named.isEmpty || hasArrived(url.appending(path: "pieces/catalog.json"), absent: absent)
         let pieces = named.isEmpty || !hasCatalog ? [] : ((try? PieceCatalog(house: house).pieces()) ?? [])
         return OpenRoom(
-            house: url, slug: slug, name: manifest.name, variant: shown, variants: variants,
+            house: url, slug: slug, name: manifest.name, variant: shown, variants: variants, titles: manifest.titles,
             activeVariant: manifest.activeVariant, room: try store.room(), layout: layout,
             pieces: pieces.filter { named.contains($0.id) }, hasCatalog: hasCatalog)
     }

@@ -138,7 +138,9 @@ struct ProjectStoreTests {
         try Data(text.utf8).write(to: manifestURL)
 
         let error = try #require(throws: ProjectStoreError.self) { try store.manifest() }
-        #expect(error == .newerSchemaVersion(file: "project.json", found: 7, supported: 1))
+        #expect(
+            error
+                == .newerSchemaVersion(file: "project.json", found: 7, supported: ProjectManifest.currentSchemaVersion))
         #expect(error.description.contains("newer"))
     }
 

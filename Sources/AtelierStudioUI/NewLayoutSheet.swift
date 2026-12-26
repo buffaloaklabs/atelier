@@ -14,15 +14,20 @@
 
         init(model: StudioModel, source: String?) {
             self.model = model
-            let proposal = LayoutNaming.suggestion(copying: source, taken: model.variants.map(\.id))
+            let proposal = NewLayoutSheet.proposal(model, copying: source)
             _source = State(initialValue: source)
             _name = State(initialValue: proposal)
             _proposed = State(initialValue: proposal)
         }
 
-        private var taken: [String] { model.variants.map(\.id) }
+        /// A free name, clear of what each layout is called and was first named.
+        static func proposal(_ model: StudioModel, copying source: String?) -> String {
+            LayoutNaming.suggestion(
+                copying: source.map { model.layoutName($0) }, taken: model.layoutNames + model.variants.map(\.id))
+        }
+
         private var isSaving: Bool { model.newLayout?.isSaving == true }
-        private var problem: String? { isSaving ? nil : LayoutNaming.problem(with: name, taken: taken) }
+        private var problem: String? { isSaving ? nil : model.layoutNameProblem(name) }
         private var canAdd: Bool { !isSaving && problem == nil && !LayoutNaming.trimmed(name).isEmpty }
 
         var body: some View {
@@ -33,7 +38,7 @@
                 Form {
                     Picker("Start from:", selection: $source) {
                         ForEach(model.variants) { variant in
-                            Text("A copy of \(variant.id)").tag(Optional(variant.id))
+                            Text("A copy of \(model.layoutName(variant.id))").tag(Optional(variant.id))
                         }
                         Divider()
                         Text("An empty room").tag(String?.none)
@@ -65,7 +70,7 @@
             .interactiveDismissDisabled(isSaving)
             .onAppear { isFocused = true }
             .onChange(of: source) {
-                let proposal = LayoutNaming.suggestion(copying: source, taken: taken)
+                let proposal = NewLayoutSheet.proposal(model, copying: source)
                 if name == proposed { name = proposal }
                 proposed = proposal
             }

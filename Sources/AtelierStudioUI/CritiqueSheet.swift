@@ -83,7 +83,7 @@
 
         private func candidateRow(_ candidate: CritiqueSheetState.Candidate, index: Int) -> some View {
             HStack {
-                Toggle(candidate.variant, isOn: checkBinding(index))
+                Toggle(model.layoutName(candidate.variant), isOn: checkBinding(index))
                     .disabled(!candidate.isValid)
                 Spacer()
                 if let profile = candidate.profileID {

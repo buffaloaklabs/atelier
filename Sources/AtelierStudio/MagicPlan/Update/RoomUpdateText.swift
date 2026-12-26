@@ -90,7 +90,9 @@ public enum RoomUpdateText {
             sections.append(Section(label: "Problems", parts: plan.issues.map { ProblemText.inFeet($0.description) }))
         }
         let layouts = Section(
-            label: "Layouts", parts: layoutsChecked ? review.layouts.map { layout($0, in: plan) } : ["checking…"])
+            label: "Layouts",
+            parts: layoutsChecked
+                ? review.layouts.map { layout($0, in: plan, titles: review.variantTitles) } : ["checking…"])
         if plan.isRereading {
             sections.append(Section(label: featuresLabel, parts: builtIns(plan)))
             return plan.room == plan.before ? sections : sections + [layouts]
@@ -637,34 +639,36 @@ public enum RoomUpdateText {
 
     /// "good: still valid (0.91 → 0.89)", and for a layout that fails with an item left outside its closet, "…;
     /// dresser-1 stood in Made-up Walk-in".
-    public static func layout(_ outcome: LayoutOutcome, in plan: RoomUpdatePlan) -> String {
+    public static func layout(
+        _ outcome: LayoutOutcome, in plan: RoomUpdatePlan, titles: [String: String] = [:]
+    ) -> String {
         let stood = (plan.before.closets ?? []).compactMap { closet in
             outcome.stoodIn[closet.id].map { "; \(list($0)) stood in \(ClosetText.title(closet))" }
         }
-        return layout(outcome) + stood.joined()
+        return layout(outcome, called: titles[outcome.variant] ?? outcome.variant) + stood.joined()
     }
 
-    private static func layout(_ outcome: LayoutOutcome) -> String {
+    private static func layout(_ outcome: LayoutOutcome, called title: String) -> String {
         let scores =
             outcome.before.flatMap { before in
                 outcome.after.map { " (\(score(before)) → \(score($0)))" }
             } ?? ""
         switch outcome.fate {
         case .kept:
-            return "\(outcome.variant): still valid\(scores)"
+            return "\(title): still valid\(scores)"
         case .saved(let name, _, let repaired):
             if repaired {
                 let why = outcome.failures.isEmpty ? "" : " \(outcome.failures.joined(separator: "; "))"
-                return "\(outcome.variant):\(why) → repaired as \(name)\(scores)"
+                return "\(title):\(why) → repaired as \(name)\(scores)"
             }
-            return "\(outcome.variant): \(list(outcome.changes)) → saved as \(name)\(scores)"
+            return "\(title): \(list(outcome.changes)) → saved as \(name)\(scores)"
         case .rejected(let reason):
-            return "\(outcome.variant): stays as it is, invalid; repair could not clear it: "
+            return "\(title): stays as it is, invalid; repair could not clear it: "
                 + ProblemText.namingRules(reason)
         case .alreadyUnreadable:
-            return "\(outcome.variant): already unreadable; left alone"
+            return "\(title): already unreadable; left alone"
         case .alreadyInvalid:
-            return "\(outcome.variant): already invalid before the update; left as it is"
+            return "\(title): already invalid before the update; left as it is"
         }
     }
 

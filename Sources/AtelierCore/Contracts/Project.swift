@@ -1,8 +1,10 @@
 import Foundation
 
 /// `project.json` in a `<Name>.atelier/` project package: the project's name and its design variants.
+///
+/// Written at version 1 until a layout is renamed, and at version 2 while one has a `title` (decision 1865).
 public struct ProjectManifest: Codable, Sendable, Equatable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
 
     public var schemaVersion: Int
     public var id: String
@@ -14,7 +16,7 @@ public struct ProjectManifest: Codable, Sendable, Equatable {
     public var variants: [VariantInfo]
 
     public init(
-        schemaVersion: Int = ProjectManifest.currentSchemaVersion,
+        schemaVersion: Int? = nil,
         id: String,
         name: String,
         createdAt: Date,
@@ -22,26 +24,49 @@ public struct ProjectManifest: Codable, Sendable, Equatable {
         activeVariant: String,
         variants: [VariantInfo]
     ) {
-        self.schemaVersion = schemaVersion
         self.id = id
         self.name = name
         self.createdAt = createdAt
         self.modifiedAt = modifiedAt
         self.activeVariant = activeVariant
         self.variants = variants
+        self.schemaVersion = schemaVersion ?? 1
+        if schemaVersion == nil { self.schemaVersion = lowestSchemaVersion }
+    }
+
+    /// The lowest version that holds this manifest, which it is written at (decision 1865).
+    public var lowestSchemaVersion: Int { variants.contains { $0.title != nil } ? 2 : 1 }
+
+    /// What a person calls the variant `name`: its title, else the name itself.
+    public func displayName(of name: String) -> String {
+        variants.first { $0.name == name }?.displayName ?? name
+    }
+
+    /// The titles of the renamed variants, by name.
+    public var titles: [String: String] {
+        Dictionary(
+            variants.compactMap { info in info.title.map { (info.name, $0) } }, uniquingKeysWith: { first, _ in first })
     }
 }
 
 /// One design variant of a project.
 public struct VariantInfo: Codable, Sendable, Equatable {
+    /// What everything about the variant is kept under, its history, stars, budgets and pins among them: it never
+    /// changes once the variant is made.
     public var name: String
+    /// The name a person gave it since, shown in place of `name`; `nil` until it is renamed (decision 1865).
+    public var title: String?
     /// The layout file's path inside the project package, such as `designs/cozy.json`.
     public var file: String
     public var createdAt: Date
     public var note: String?
 
-    public init(name: String, file: String, createdAt: Date, note: String? = nil) {
+    /// What a person calls it.
+    public var displayName: String { title ?? name }
+
+    public init(name: String, title: String? = nil, file: String, createdAt: Date, note: String? = nil) {
         self.name = name
+        self.title = title
         self.file = file
         self.createdAt = createdAt
         self.note = note

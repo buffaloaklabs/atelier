@@ -286,7 +286,8 @@ public final class PhoneModel {
                 if let variant, variant != open.variant {
                     layoutProblem =
                         error is NotArrived
-                        ? NotArrived(what: variant).description : "\(variant) can’t be shown. \(error)"
+                        ? NotArrived(what: open.layoutName(variant)).description
+                        : "\(open.layoutName(variant)) can’t be shown. \(error)"
                     // The one shown meanwhile goes on following the Mac.
                     let shown = await Task.detached {
                         try? OpenRoom.read(house: house.url, slug: slug, variant: open.variant, absent: absent)

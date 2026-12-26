@@ -19,6 +19,8 @@ public struct RoomUpdateReview: Sendable {
     /// The variants' names, in manifest order, when the review was made; the update refuses when they changed
     /// (decision 1053).
     public var variantNames: [String] = []
+    /// The names given to the renamed layouts, by the name each is kept under (decision 1865).
+    public var variantTitles: [String: String] = [:]
     /// The variants with a focal point on each feature, by its ID, and those whose layout could not be read, when the
     /// review was made; the update refuses when a layout has come to face a feature it takes out (decision 1375).
     public var facing: [String: [String]] = [:]
@@ -184,6 +186,7 @@ public enum RoomUpdater {
             furniture: furniture(planXML: rereading ? nil : data, found: found, house: house),
             activeVariant: manifest.activeVariant)
         review.variantNames = manifest.variants.map(\.name)
+        review.variantTitles = manifest.titles
         review.facing = facing
         review.unread = unread
         review.closetContents = contents
