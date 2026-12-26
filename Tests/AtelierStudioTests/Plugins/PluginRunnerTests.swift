@@ -122,6 +122,31 @@ struct PluginRunnerTests {
         #expect(read.header?.complete == false && read.products.count == 4)
     }
 
+    /// A product the run never reached keeps the time it was really fetched, so its old price expires (decision 1866).
+    @Test func aRunThatStopsEarlyLeavesTheRestAtTheirOwnFetchTimes() async throws {
+        let rig = try Rig(transport: StandInTransport([Self.feedURL: Self.stub(Self.csv(4))]))
+        defer { rig.clean() }
+        let first = try await rig.runner().run("example-feed")
+        let firstTime = try #require(try Self.header(of: first).fetchedAt)
+        rig.clock.advance(86_400)
+        let second = try Self.header(of: await rig.runner().run("example-feed", limit: 2))
+        #expect(second.fetchedAt == firstTime)
+        let secondTime = firstTime.addingTimeInterval(86_400)
+        #expect(second.itemFetchTimes == ["A1": secondTime, "A2": secondTime])
+        rig.clock.advance(86_400)
+        let third = try Self.header(of: await rig.runner().run("example-feed", limit: 1))
+        #expect(third.fetchedAt == firstTime)
+        #expect(third.itemFetchTimes == ["A1": secondTime.addingTimeInterval(86_400), "A2": secondTime])
+        rig.clock.advance(86_400)
+        let whole = try Self.header(of: await rig.runner().run("example-feed"))
+        #expect(whole.complete && whole.laterFetches == nil)
+        #expect(whole.fetchedAt == firstTime.addingTimeInterval(3 * 86_400))
+    }
+
+    private static func header(of summary: PluginRunSummary) throws -> CatalogHeader {
+        try #require(CatalogReader.read(Data(contentsOf: summary.file), expectedSource: "example-feed").header)
+    }
+
     @Test func aFeedCutByAStrayQuoteIsIncompleteAndDropsNothing() async throws {
         let rig = try Rig(transport: StandInTransport([Self.feedURL: Self.stub(Self.csv(4))]))
         defer { rig.clean() }
