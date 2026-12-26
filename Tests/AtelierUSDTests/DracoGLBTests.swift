@@ -266,6 +266,43 @@ struct DracoGLBTests {
         #expect(notGLB == .malformed("it does not begin with a GLB header"))
     }
 
+    /// Two primitives that name the same accessors, each with Draco data of its own, each keep their own points
+    /// (decision 1861).
+    @Test func primitivesSharingAnAccessorKeepTheirOwnData() throws {
+        let original = try Self.fixtureFile()
+        let (plain, _) = try Self.decoded(original)
+        func primitives(_ file: GLBFile) -> [[String: Any]] {
+            (file.json["meshes"] as! [[String: Any]]).flatMap { $0["primitives"] as! [[String: Any]] }
+        }
+        func accessor(_ primitive: [String: Any], _ name: String) -> Int {
+            (primitive["attributes"] as! [String: Int])[name]!
+        }
+        let expected = primitives(plain).map { Self.floats(plain, accessor: accessor($0, "POSITION")) }
+        try #require(expected.count == 2 && expected[0] != expected[1])
+
+        /// The stool with its second primitive's fields replaced by its first's.
+        func sharing(_ keys: [String]) -> GLBFile {
+            var file = original
+            var meshes = file.json["meshes"] as! [[String: Any]]
+            var parts = meshes[0]["primitives"] as! [[String: Any]]
+            for key in keys { parts[1][key] = parts[0][key] }
+            meshes[0]["primitives"] = parts
+            file.json["meshes"] = meshes
+            return file
+        }
+        let file = sharing(["attributes", "indices"])
+        let (shared, summary) = try Self.decoded(file)
+        let found = primitives(shared)
+        #expect(summary.triangles == 24)
+        #expect(found.map { Self.floats(shared, accessor: accessor($0, "POSITION")) } == expected)
+        #expect(found[0]["indices"] as? Int != found[1]["indices"] as? Int)
+
+        // The same Draco data named twice is written once.
+        let twice = sharing(["attributes", "indices", "extensions"])
+        let same = primitives(try Self.decoded(twice).0)
+        #expect(accessor(same[0], "POSITION") == accessor(same[1], "POSITION"))
+    }
+
     /// Bytes changed at random in the Draco data never crash the decoder: each rewrite succeeds or gives a sentence.
     @Test func corruptedDracoDataNeverCrashes() throws {
         let original = try Self.fixtureFile()

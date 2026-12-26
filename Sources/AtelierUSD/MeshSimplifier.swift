@@ -191,6 +191,12 @@ struct MeshInput {
         return ["vertex", "varying", "faceVarying", "uniform"].contains(interpolation?.description ?? "")
     }
 
+    init(positions: [Float], attributes: [Float], indices: [UInt32]) {
+        self.positions = positions
+        self.attributes = attributes
+        self.indices = indices
+    }
+
     /// The mesh with the texture coordinates in the primvar `coordinates`.
     init?(_ prim: USDPrim, coordinates: String = "primvars:st") {
         guard let points: USDArray<USDValue.Vec3f> = prim.attribute(named: USDToken("points")).value(),
@@ -279,6 +285,8 @@ struct MeshInput {
 
     /// The mesh simplified to about `target` triangles, its unused vertices dropped.
     func simplified(toTriangles target: Int) -> MeshOutput {
+        // meshoptimizer ends the process when asked for more triangles than a mesh has (decision 1861).
+        let target = min(target, triangleCount)
         var destination = [UInt32](repeating: 0, count: indices.count)
         var error: Float = 0
         let weights: [Float] = [1, 1, 0.5, 0.5, 0.5]

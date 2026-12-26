@@ -68,6 +68,13 @@ struct MeshSimplifierTests {
         #expect(materials.count == 2)
     }
 
+    /// A part of one triangle, as a small label is, is kept when asked for more than it has (decision 1861).
+    @Test func aPartWithFewerTrianglesThanItsTargetIsKept() {
+        let single = MeshInput(
+            positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], attributes: [Float](repeating: 0, count: 15), indices: [0, 1, 2])
+        #expect(single.simplified(toTriangles: 4).indices == [0, 1, 2])
+    }
+
     /// The dense made-up chair extracted, for the tests that change a mesh before simplifying.
     private func denseChair(in folder: URL) throws -> URL {
         let glb = folder.appending(path: "dense.glb")
