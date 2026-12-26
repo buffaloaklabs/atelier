@@ -79,6 +79,24 @@ public enum Stacking {
         fixedFeatures(around: point, in: room).filter(holdsThings)
     }
 
+    /// The hung built-in `item` runs up into, such as a wall cabinet over a counter, and how far its top passes that
+    /// built-in's bottom: the one it passes furthest, a tie going to the lower ID (decision 1854). `nil` for an item that
+    /// `canStand` refuses, and where nobody has said how high the built-in hangs. No rule reads it.
+    public static func builtInAbove(_ item: PlacedItem, in room: Room) -> (feature: FixedFeature, depth: Double)? {
+        guard canStand(item) else { return nil }
+        let tolerance = RuleConstants.standard.containmentTolerance
+        let shape = item.footprint.shape
+        return fixedFeatures(around: item.position, in: room).compactMap { feature in
+            let depth = top(of: item) - feature.bottom
+            guard feature.isOverhead, item.elevation < feature.top, depth > tolerance,
+                let overlap = shape.minimumTranslation(awayFrom: feature.footprint.shape), overlap.length > tolerance
+            else { return nil }
+            return (feature: feature, depth: depth)
+        }.min { a, b in
+            abs(a.depth - b.depth) > 1e-9 ? a.depth > b.depth : a.feature.id < b.feature.id
+        }
+    }
+
     /// Every fixed feature where `point` lies, as `ClosetRegions` tells an item's closet.
     private static func fixedFeatures(around point: Vec2, in room: Room) -> [FixedFeature] {
         guard let closets = room.closets, !closets.isEmpty else { return room.fixedFeatures }

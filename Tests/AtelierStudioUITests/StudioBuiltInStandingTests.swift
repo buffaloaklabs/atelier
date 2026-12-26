@@ -27,6 +27,22 @@
             try #require(model.session?.layout.item("plant-1"))
         }
 
+        @Test func aPieceTooTallForTheCabinetAboveSaysByHowMuch() async throws {
+            let model = try await openGood()
+            let room = try #require(model.session?.room.room)
+            let cabinet = try #require(room.fixedFeature("wallCabinet-1"))
+            var item = try plant(model)
+            item.position = cabinet.footprint.center
+            item.elevation = 0.914
+            item.mount = .surface
+            item.size.height = 0.6
+            #expect(
+                InspectorText.tooTall(item, in: room)
+                    == "0′ 5½″ too tall to fit under wallCabinet-1, whose bottom is 4′ 6″ high.")
+            item.size.height = 0.4
+            #expect(InspectorText.tooTall(item, in: room) == nil)
+        }
+
         @Test func theMenuListsBuiltInsAfterThePiecesAndStandsTheItem() async throws {
             let model = try await openGood()
             let menu = try #require(model.standingMenu(for: "plant-1"))

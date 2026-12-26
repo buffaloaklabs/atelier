@@ -63,6 +63,7 @@
     struct StandsOnRows: View {
         let model: StudioModel
         let item: PlacedItem
+        @Environment(\.studioColors) private var colors
 
         var body: some View {
             if let menu = model.standingMenu(for: item.id) {
@@ -86,6 +87,18 @@
                     GridRow {
                         Text("Top").foregroundStyle(.secondary)
                         Text(InspectorText.topHeight(item)).monospacedDigit()
+                    }
+                }
+                if let room = model.session?.room.room, let words = InspectorText.tooTall(item, in: room) {
+                    GridRow {
+                        Text(words)
+                            .font(.caption)
+                            .foregroundStyle(colors.soft)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .gridCellColumns(2)
+                            .help(
+                                "Nothing else checks this, and the score does not change. If the cabinet hangs higher, "
+                                    + "change its height in Built-ins.")
                     }
                 }
             }
