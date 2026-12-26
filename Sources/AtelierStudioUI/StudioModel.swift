@@ -768,6 +768,9 @@
         var pieceDropHover: PieceDropHover?
         /// What the drag under way with Option held stands its item on, or why it cannot (decision 1834).
         var standingHover: StandingHover?
+        /// The rectangle a drag from empty floor is drawing, and the layout it selects in (decision 1862).
+        var selectionRectangle: SelectionRectangle?
+        @ObservationIgnored var selectionRectangleKey: String?
         /// Add to Room's search under way, which the canvas shows with Cancel; `nil` when none is (decision 496).
         var findingRoom: FindingRoom?
         @ObservationIgnored var findRoomTask: Task<PiecePlacing.Found, Never>?
