@@ -145,7 +145,7 @@
                 return true
             case .failure(let error):
                 // In the sheet, which covers the inspector's notices (the review's M2).
-                houseRenameError = error.description
+                houseRenameError = Notice.words(saving: error)
                 return false
             }
         }

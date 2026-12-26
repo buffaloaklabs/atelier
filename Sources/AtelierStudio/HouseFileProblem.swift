@@ -34,6 +34,29 @@ public struct HouseFileProblem: Sendable, Equatable {
         self.init(words: words ?? own, detail: words == nil ? nil : own)
     }
 
+    /// Why a save failed (decision 1864): a file that could not be written says what to try, one that could not be read
+    /// first says what reading it says, and a refusal of what was typed keeps its own words.
+    public init(saving error: any Error) {
+        let path: String?
+        switch error {
+        case ProjectStoreError.unwritable(let target, _), HouseError.unwritable(let target, _),
+            PieceCatalogError.unwritable(let target, _), HouseError.store(.unwritable(let target, _)):
+            path = target
+        case PieceCatalogError.invalid:
+            self.init(words: String(describing: error))
+            return
+        default: path = nil
+        }
+        guard let path else {
+            self.init(error)
+            return
+        }
+        self.init(
+            words: "\(URL(fileURLWithPath: path).lastPathComponent) could not be written, so nothing was saved. Check "
+                + "that this Mac has free space and that you can change files in the house's folder, then try again.",
+            detail: String(describing: error))
+    }
+
     private static func words(_ error: ProjectStoreError) -> String? {
         switch error {
         case .unreadable(let file, _), .invalid(let file, _): unreadable(file)
