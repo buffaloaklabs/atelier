@@ -114,6 +114,7 @@
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                if let line = state.outOfDateLine { OutOfDateLine(words: line) }
                 budget
                 if let line = SuggestionSheetText.piecesStyleLine(state.piecesProfile) {
                     Text(line).font(.caption).foregroundStyle(.secondary)

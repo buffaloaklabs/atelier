@@ -41,16 +41,16 @@ struct SuggestionAutoSizeReadTests {
         #expect(plan.map(\.id) == ["fine"])
     }
 
-    /// An expired product, and one whose only source keeps it out of the app, is never read.
-    @Test func onlyCurrentShownProductsAreReadable() {
+    /// A product whose only source keeps it out of the app is never read; an out-of-date one is.
+    @Test func onlyShownProductsAreReadable() {
         let now = SuggestionThumbnailsTests.now
         let current = SuggestionThumbnailsTests.product("current", sources: ["example-shown"], photo: nil)
         let expired = SuggestionThumbnailsTests.product(
             "expired", sources: ["example-shown"], photo: nil, expiresAt: now.addingTimeInterval(-60))
         let hidden = SuggestionThumbnailsTests.product("hidden", sources: ["example-hidden"], photo: nil)
         let readable = SuggestionAutoSizeRead.readable(
-            [current, expired, hidden], registry: SuggestionThumbnailsTests.registry, now: now)
-        #expect(readable == ["current"])
+            [current, expired, hidden], registry: SuggestionThumbnailsTests.registry)
+        #expect(readable == ["current", "expired"])
     }
 
     @Test func robotsTxtIsReadOncePerHostAndDecidesEachPage() async {
@@ -134,7 +134,7 @@ struct SuggestionAutoSizeReadTests {
     @Test func aPlansReadOrderPutsGapRowsFirstAndReadsEachProductOnce() {
         let proposal = ProductProposal(
             chosen: SuggestionTextTests.candidate(SuggestionMatcherTests.product("sized")), alternates: [],
-            isPinned: false, isExpired: false, credits: [:])
+            isPinned: false, isOutOfDate: false, credits: [:])
         let insecure = Self.unsized("insecure", page: "http://shop.example.com/insecure")
         let plan = Self.productPlan([
             Self.planRow("sofa-1", content: .proposal(proposal), sizeUnknown: [Self.unsized("a"), Self.unsized("b")]),

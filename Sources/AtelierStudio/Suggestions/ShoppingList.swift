@@ -3,8 +3,8 @@ import Foundation
 
 /// A layout's shopping list (decision 1229): what is decided (placed pieces), what is only proposed (the plan's
 /// products) and what is still to find, written as Markdown and CSV for the owner. Links are the plain page, never an
-/// affiliate link; a product whose source may not be shown never appears, its items listed still to find; an expired
-/// product is listed "as last seen" and left out of the total (decisions 913 and 952). The file is the owner's own,
+/// affiliate link; a product whose source may not be shown never appears, its items listed still to find; an
+/// out-of-date product is listed "as last seen" and counts in the total (decisions 952 and 1868). The file is the owner's own,
 /// which counts as display to the owner under each source's terms.
 public struct ShoppingList: Sendable, Equatable {
     public enum Section: String, Sendable {
@@ -76,8 +76,8 @@ public struct ShoppingList: Sendable, Equatable {
         self.total = total
     }
 
-    /// The list for `plan`: one line per row; a proposal whose product has no source entry `registry` shows (expired
-    /// within its grace included) is listed still to find with no word of the product, counted as an item without a
+    /// The list for `plan`: one line per row; a proposal whose product has no source entry `registry` shows is
+    /// listed still to find with no word of the product, counted as an item without a
     /// proposal, and the total is taken again over the other rows.
     public static func make(
         plan: ProductPlan, roomSlug: String, variant: String, registry: SourceRegistry, now: Date
@@ -86,7 +86,7 @@ public struct ShoppingList: Sendable, Equatable {
         var lines: [Line] = []
         var hiddenItems = 0
         func isShown(_ product: SuggestionProduct) -> Bool {
-            !SuggestionSources.showable([product], registry: registry, now: now, includeExpired: true).isEmpty
+            !SuggestionSources.showable([product], registry: registry, now: now).isEmpty
         }
         func hidden(_ row: ProductPlanRow) -> Line {
             Line(
@@ -107,7 +107,7 @@ public struct ShoppingList: Sendable, Equatable {
                     continue
                 }
                 let credit = SuggestionAttribution.creditLine(
-                    for: product, registry: registry, now: now, includeExpired: true
+                    for: product, registry: registry
                 )
                 let sighting = product.latestPrice
                 lines.append(
@@ -115,7 +115,7 @@ public struct ShoppingList: Sendable, Equatable {
                         section: .proposed, itemIDs: row.itemIDs, kind: row.kind, name: product.name,
                         maker: product.maker, size: SuggestionText.size(proposal.chosen), count: row.count,
                         unitPrice: sighting?.price,
-                        priceStatus: sighting == nil ? .none : (proposal.isExpired ? .asLastSeen : .current),
+                        priceStatus: sighting == nil ? .none : (proposal.isOutOfDate ? .asLastSeen : .current),
                         priceSeen: sighting?.seenAt, page: product.pageURL, credit: credit))
             case .gap(.noneWithinTolerance(let nearest)) where !isShown(nearest.product):
                 lines.append(hidden(row))
@@ -124,7 +124,7 @@ public struct ShoppingList: Sendable, Equatable {
                 // The nearest product is named, so its source is credited beside it, as a proposal's is.
                 if case .noneWithinTolerance(let nearest) = gap,
                     let credit = SuggestionAttribution.creditLine(
-                        for: nearest.product, registry: registry, now: now, includeExpired: true
+                        for: nearest.product, registry: registry
                     )
                 {
                     note += " \(credit)"

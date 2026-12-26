@@ -29,14 +29,12 @@ public enum SuggestionAutoSizeRead {
         return true
     }
 
-    /// The products of `products` the studio shows under a current entry, which a read on its own may load: an
-    /// expired product, or one whose every current entry's terms keep it out of the app, is never read.
-    public static func readable(_ products: [SuggestionProduct], registry: SourceRegistry, now: Date) -> Set<String> {
+    /// The products of `products` the studio shows, which a read on its own may load: one whose every entry's terms keep it
+    /// out of the app is never read.
+    public static func readable(_ products: [SuggestionProduct], registry: SourceRegistry) -> Set<String> {
         Set(
             products.filter { product in
-                product.sources.contains {
-                    SuggestionSources.isShown($0, registry: registry, now: now, includeExpired: false)
-                }
+                product.sources.contains { SuggestionSources.isShown($0, registry: registry) }
             }.map(\.id))
     }
 

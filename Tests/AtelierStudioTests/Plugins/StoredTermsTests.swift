@@ -12,11 +12,11 @@ struct StoredTermsTests {
     typealias Rig = PluginUpdaterTests.Rig
 
     static func tighten(
-        _ rig: Rig, _ id: String, _ tightenings: TermsTightenings, at now: Date = PluginUpdaterTests.now
+        _ rig: Rig, _ id: String, _ tightenings: TermsTightenings
     )
         throws -> StoredTermsEffect
     {
-        try TermsTightening.record(tightenings, for: id, plugins: rig.plugins, suggestions: rig.suggestions, now: now)
+        try TermsTightening.record(tightenings, for: id, plugins: rig.plugins, suggestions: rig.suggestions)
     }
 
     @Test func noStoreDeletesTheStoredProducts() async throws {
@@ -40,14 +40,13 @@ struct StoredTermsTests {
         #expect(try rig.suggestions.products().count == count)
     }
 
-    @Test func shorterRemovalDaysPurgeWithTheNewGrace() async throws {
+    @Test func shorterRemovalDaysDeleteNothingStored() async throws {
         let rig = try Rig()
         defer { rig.clean() }
-        let mock = try await PluginUpdaterTests.installRunAndIndex(rig) { _ in }
-        let later = PluginUpdaterTests.now.addingTimeInterval(33 * 86_400)
-        let effect = try Self.tighten(rig, mock.id, TermsTightenings(removalDeadlineDays: 1), at: later)
-        #expect((effect.purged?.productsDropped ?? 0) > 0)
-        #expect(try rig.suggestions.products().isEmpty)
+        let mock = try await PluginUpdaterTests.installRunAndIndex(rig) { $0.terms.mayKeepPhotos = true }
+        let count = try rig.suggestions.products().count
+        #expect(try Self.tighten(rig, mock.id, TermsTightenings(removalDeadlineDays: 1)).isEmpty)
+        #expect(try count > 0 && rig.suggestions.products().count == count)
     }
 
     @Test func aLaterTighteningOfAnotherFieldDoesNotRepeatTheDeletion() async throws {
@@ -65,8 +64,7 @@ struct StoredTermsTests {
         let mock = try await PluginUpdaterTests.installRunAndIndex(rig) { _ in }
         let count = try rig.suggestions.products().count
         let loss = TermsTightening.preview(
-            TermsTightenings(storeProducts: false), for: mock.id, suggestions: rig.suggestions,
-            now: PluginUpdaterTests.now)
+            TermsTightenings(storeProducts: false), for: mock.id, suggestions: rig.suggestions)
         #expect(loss.removesAll && loss.products == count)
         let held = try rig.plugins.lockPlugin(mock.id)
         #expect(throws: PluginInstallError.busy(mock.id)) {
@@ -93,32 +91,26 @@ struct StoredTermsTests {
         let before = try Self.expiries(rig, mock.id)
         #expect(!before.isEmpty && before.allSatisfy { $0 == fetched.addingTimeInterval(30 * 86_400) })
         let effect = try Self.tighten(rig, mock.id, TermsTightenings(refreshDays: 10))
-        #expect(effect.expiryMoved == before.count && effect.purged == nil)
+        #expect(effect.expiryMoved == before.count)
         #expect(try Self.expiries(rig, mock.id).allSatisfy { $0 == fetched.addingTimeInterval(10 * 86_400) })
-        #expect(TermsTightening.effectLines(effect).contains { $0.contains("now expire sooner") })
+        #expect(TermsTightening.effectLines(effect).contains { $0.contains("now go out of date sooner") })
         // Clearing the tightening makes the terms looser again, which never extends what is stored.
         let cleared = try Self.tighten(rig, mock.id, TermsTightenings())
         #expect(cleared.expiryMoved == 0)
         #expect(try Self.expiries(rig, mock.id).allSatisfy { $0 == fetched.addingTimeInterval(10 * 86_400) })
     }
 
-    @Test func aShorterRefreshThatPutsListingsPastTheirGraceIsPreviewedAndPurged() async throws {
+    @Test func aShorterRefreshThatPutsListingsOutOfDateDeletesNone() async throws {
         let rig = try Rig()
         defer { rig.clean() }
-        let mock = try await PluginUpdaterTests.installRunAndIndex(rig) { _ in }
+        let mock = try await PluginUpdaterTests.installRunAndIndex(rig) { $0.terms.mayKeepPhotos = true }
         let count = try rig.suggestions.products().count
-        // Twenty days on, a ten-day limit and the week's grace put every listing past it; thirty days did not.
-        let later = PluginUpdaterTests.now.addingTimeInterval(20 * 86_400)
         let loss = TermsTightening.preview(
-            TermsTightenings(refreshDays: 10), for: mock.id, suggestions: rig.suggestions, now: later)
-        #expect(loss.expiredListings == count && loss.products == count && !loss.removesAll)
-        #expect(loss.words?.contains("past their removal deadline under the new terms") == true)
-        let unchanged = TermsTightening.preview(
-            TermsTightenings(refreshDays: 25), for: mock.id, suggestions: rig.suggestions, now: later)
-        #expect(unchanged.expiredListings == 0 && unchanged.products == 0)
-        let effect = try Self.tighten(rig, mock.id, TermsTightenings(refreshDays: 10), at: later)
-        #expect(effect.purged?.productsDropped == count)
-        #expect(try rig.suggestions.products().isEmpty)
+            TermsTightenings(refreshDays: 10), for: mock.id, suggestions: rig.suggestions)
+        #expect(loss.words == nil && loss.products == 0 && !loss.removesAll)
+        let effect = try Self.tighten(rig, mock.id, TermsTightenings(refreshDays: 10))
+        #expect(effect.expiryMoved == count)
+        #expect(try rig.suggestions.products().count == count)
     }
 
     @Test func anUpdateWithAShorterRefreshMovesTheExpiryAndALongerOneDoesNot() async throws {
@@ -139,6 +131,6 @@ struct StoredTermsTests {
         let count = try Self.expiries(rig, mock.id).count
         #expect(count > 0 && shorter.stored.expiryMoved == count)
         #expect(try Self.expiries(rig, mock.id).allSatisfy { $0 == fetched.addingTimeInterval(7 * 86_400) })
-        #expect(PluginUpdateSummary.outcomeLines(shorter).contains { $0.contains("now expire sooner") })
+        #expect(PluginUpdateSummary.outcomeLines(shorter).contains { $0.contains("now go out of date sooner") })
     }
 }

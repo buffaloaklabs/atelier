@@ -4,8 +4,8 @@
 
     @testable import AtelierStudioUI
 
-    /// `--catalogs-demo`, `--catalogs-pane`, `--catalogs-install`, `--catalogs-remove` and `--suggest-show-expired`
-    /// (decisions 952 and 954).
+    /// `--catalogs-demo`, `--catalogs-pane`, `--catalogs-install` and `--catalogs-remove`
+    /// (decision 954).
     struct StudioCatalogsLaunchOptionsTests {
         private let house = ["--fixture-house", "build/studio-house"]
 
@@ -63,16 +63,5 @@
             #expect(options.catalogsPane && options.catalogsRemove == "example-home")
         }
 
-        @Test func showExpiredNeedsSuggest() throws {
-            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--suggest-show-expired", "without --suggest")) {
-                try StudioLaunchOptions.parse(["app"] + house + ["--suggest-show-expired"])
-            }
-            let options = try StudioLaunchOptions.parse(
-                ["app"] + house + [
-                    "--suggestion-script", "Fixtures/studio/suggestion-script.json", "--room", "living-rect",
-                    "--suggest", "sofa-1", "--suggest-show-expired",
-                ])
-            #expect(options.suggestShowsExpired)
-        }
     }
 #endif

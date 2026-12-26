@@ -183,7 +183,7 @@
                         PluginSummaryText.lastRun(row.lastRun) {
                             $0.formatted(date: .abbreviated, time: .shortened)
                         }
-                            + (row.expiredProducts > 0 ? "; \(row.expiredProducts) expired" : "")
+                            + (row.expiredProducts > 0 ? "; \(row.expiredProducts) out of date" : "")
                     )
                     .foregroundStyle(row.expiredProducts > 0 ? colors.soft : .secondary)
                     .multilineTextAlignment(.trailing)

@@ -39,8 +39,10 @@
             /// The profile the plan was ranked under, and the pieces' closest one when the layout names none.
             var profile: DesignProfile?
             var piecesProfile: DesignProfile?
-            /// The products shown as expired (decision 952).
-            var expired: Set<String> = []
+            /// The products shown as out of date (decision 1868).
+            var outOfDate: Set<String> = []
+            /// Which catalogs of the plan were not fetched lately, in words; `nil` with none.
+            var outOfDateLine: String?
             /// The footer: every credit the products shown require, once; `nil` with none shown.
             var footer: String?
             /// The thumbnail each product shown may load, by product ID, under `SuggestionThumbnailPolicy`.
@@ -54,7 +56,7 @@
             /// The room budget as typed, kept until it reads.
             var roomBudgetText = ""
             var budgetProblem: String?
-            /// The time the plan was read at, which decides what is expired.
+            /// The time the plan was read at, which decides what is out of date.
             var now = Date()
             /// The credit each product shown requires, by product ID (decision 951): the plan's proposals' credits, and
             /// those of the nearest products and the size-unknown ones, which the plan does not credit.
@@ -63,9 +65,9 @@
             static func alternateKey(row: String, product: String) -> String { "\(row)/\(product)" }
 
             /// What a product's row reads besides the candidate.
-            func rowContext(_ productID: String, isExpired: Bool) -> SuggestionRowContext {
+            func rowContext(_ productID: String, isOutOfDate: Bool) -> SuggestionRowContext {
                 SuggestionRowContext(
-                    profile: profile, isExpired: isExpired, now: now, credits: credits[productID] ?? [])
+                    profile: profile, isOutOfDate: isOutOfDate, now: now, credits: credits[productID] ?? [])
             }
         }
 
@@ -117,7 +119,8 @@
             /// The size-unknown products a read on its own may load.
             var autoReadable: Set<String> = []
             var pageSizesProblem: String?
-            var expired: Set<String> = []
+            var outOfDate: Set<String> = []
+            var outOfDateLine: String?
             var footer: String?
             var profile: DesignProfile?
             var piecesProfile: DesignProfile?
@@ -314,7 +317,8 @@
                 state.plan = build.plan
                 state.thumbnails = build.thumbnails
                 state.credits = build.credits
-                state.expired = build.expired
+                state.outOfDate = build.outOfDate
+                state.outOfDateLine = build.outOfDateLine
                 state.footer = build.footer
                 state.profile = build.profile
                 state.piecesProfile = build.piecesProfile
@@ -332,7 +336,8 @@
                 state.plan = nil
                 state.thumbnails = [:]
                 state.credits = [:]
-                state.expired = []
+                state.outOfDate = []
+                state.outOfDateLine = nil
                 state.footer = nil
                 state.autoReadable = []
                 state.problem = error.description
@@ -437,7 +442,7 @@
             let registry = SourceRegistry.loadInstalled(store: store)
             let now = Date()
             guard let indexed = try context.cache.products(of: store) else { return nil }
-            let products = SuggestionSources.showable(indexed, registry: registry, now: now, includeExpired: true)
+            let products = SuggestionSources.showable(indexed, registry: registry, now: now)
             let judgments = try store.judgments()
             let dismissed = try store.dismissed(profileID: context.profile?.id)
             let (pageSizes, pageSizesProblem) = store.pageSizesForMatching()
@@ -481,19 +486,21 @@
             }
             for product in shown where build.credits[product.id] == nil {
                 build.credits[product.id] = SuggestionAttribution.credits(
-                    for: product, registry: registry, now: now, includeExpired: true)
+                    for: product, registry: registry)
             }
-            build.expired = Set(
-                shown.filter { SuggestionAttribution.isExpired($0, now: now, registry: registry) }.map(\.id))
+            build.outOfDateLine = SuggestionSheetText.outOfDate(
+                SuggestionAttribution.outOfDateSources(of: shown, registry: registry, now: now))
+            build.outOfDate = Set(
+                shown.filter { SuggestionAttribution.isOutOfDate($0, now: now, registry: registry) }.map(\.id))
             if !shown.isEmpty {
                 build.footer = SuggestionSheetText.footer(
                     sources: SuggestionAttribution.sourceNames(of: shown, registry: registry),
                     credits: SuggestionAttribution.footerCredits(
-                        for: shown, registry: registry, now: now, includeExpired: true),
+                        for: shown, registry: registry),
                     uncredited: SuggestionAttribution.uncreditedSources(in: shown, registry: registry))
             }
             build.autoReadable = SuggestionAutoSizeRead.readable(
-                plan.rows.flatMap { $0.sizeUnknown.map(\.product) }, registry: registry, now: now)
+                plan.rows.flatMap { $0.sizeUnknown.map(\.product) }, registry: registry)
             if let hosts = context.hosts {
                 build.thumbnails = SuggestionThumbnailPolicy.requests(
                     for: shown, registry: registry, now: now, hosts: hosts, scripted: context.scripted)

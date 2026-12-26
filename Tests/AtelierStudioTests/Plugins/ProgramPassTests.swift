@@ -132,7 +132,7 @@ struct ProgramPassTests {
         try rig.plugins.updateTrust {
             $0.plugins["example-program"]?.tightenings = TermsTightenings(storeProducts: false)
         }
-        _ = StoredTerms.enforce("example-program", suggestions: rig.store, now: rig.clock.now)
+        _ = StoredTerms.enforce("example-program", suggestions: rig.store)
         #expect(!ProgramPassState.exists(in: folder))
     }
 
@@ -276,9 +276,9 @@ struct ProgramPassTests {
         #expect(PluginRefresh.pauseBetweenRuns(requestsPerSecond: 0.5) == .seconds(2))
     }
 
-    /// The purge deletes a source's catalog files, which hold a pass's products so far, so the pass starts over
+    /// A removal deletes a source's catalog files, which hold a pass's products so far, so the pass starts over
     /// (decision 1589).
-    @Test func aPurgeThatDeletesThePassesProductsForgetsItsCursor() async throws {
+    @Test func aRemovalForgetsThePassesCursor() async throws {
         let reads = ReadLog()
         let rig = try await ProgramRig(
             host: StandInProgramHost(
@@ -294,7 +294,7 @@ struct ProgramPassTests {
             script: Self.script(products: ["EX-1"], cursor: "page=2", complete: false, reads: reads))
         _ = try await rig.runner(host: partial).run("example-program")
         #expect(ProgramPassState.exists(in: folder))
-        _ = try rig.store.purgeExpired(now: rig.clock.now, registry: SourceRegistry.loadInstalled(store: rig.store))
+        _ = try rig.store.removeSource("example-program")
         #expect(SourceRegistry.newestCatalogFile(in: folder) == nil)
         rig.clock.advance(60)
         let next = StandInProgramHost(

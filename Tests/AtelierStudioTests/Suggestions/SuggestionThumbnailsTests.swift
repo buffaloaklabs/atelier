@@ -112,12 +112,12 @@ struct SuggestionThumbnailsTests {
                 == "example-shown")
     }
 
-    @Test func anExpiredFirstEntryGetsNoThumbnail() {
+    @Test func anOutOfDateProductKeepsItsThumbnail() {
         let https = "https://img.example.com/p.jpg"
         let expired = Self.product("a", sources: ["example-shown"], photo: https, expiresAt: Self.now)
         let current = Self.product(
             "b", sources: ["example-shown"], photo: https, expiresAt: Self.now.addingTimeInterval(60))
-        #expect(request(expired) == nil)
+        #expect(request(expired) != nil)
         #expect(request(current) != nil)
     }
 

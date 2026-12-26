@@ -482,12 +482,11 @@
             }
             guard tightened != row.tightenings else { return }
             let suggestions = suggestions
-            let at = now()
             let name = row.name
             let base = row.tightenings
             tighteningTask = Task { [weak self] in
                 let loss = await Task.detached {
-                    TermsTightening.preview(tightened, for: id, suggestions: suggestions, now: at)
+                    TermsTightening.preview(tightened, for: id, suggestions: suggestions)
                 }.value
                 guard let self, !Task.isCancelled else { return }
                 if let words = loss.words {
@@ -514,12 +513,11 @@
         private func record(_ tightenings: TermsTightenings, for id: String, expecting: TermsTightenings? = nil) async {
             let store = store
             let suggestions = suggestions
-            let at = now()
             let result = await Task.detached { () -> Result<StoredTermsEffect, PluginInstallError> in
                 do throws(PluginInstallError) {
                     return .success(
                         try TermsTightening.record(
-                            tightenings, for: id, plugins: store, suggestions: suggestions, now: at,
+                            tightenings, for: id, plugins: store, suggestions: suggestions,
                             expecting: expecting))
                 } catch {
                     return .failure(error)

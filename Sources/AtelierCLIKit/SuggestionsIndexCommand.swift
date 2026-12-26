@@ -152,7 +152,6 @@ extension SuggestionsCommand {
                         + "\(StyleJudgePrompt.versions.upperBound), not \(promptVersion).")
             }
             let store = SuggestionsCommand.store
-            try SuggestionsCommand.purgeExpired(store: store, console: console)
             if let skipped = try? store.readJudgments().skippedLines {
                 SuggestionsCommand.tellSkippedJudgments(skipped, console: console)
             }
@@ -381,7 +380,6 @@ extension SuggestionsCommand {
 
         func execute(console: Console) throws {
             let store = SuggestionsCommand.store
-            try SuggestionsCommand.purgeExpired(store: store, console: console)
             let registry = SourceRegistry.loadInstalled(store: store)
             func registryProblems() {
                 for problem in registry.problems { console.output("Source problem: \(problem)") }

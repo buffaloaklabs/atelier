@@ -172,14 +172,11 @@ public enum SentPageRouter {
         // Checked again under the lock: a `tighten --no-store` since the page was read keeps it out (decision 1003).
         guard terms.mayStoreProducts else { return "its terms do not keep products" }
         let folder = suggestions.sourceFolder(id)
-        // From the last snapshot only what the index still lists for this source within its grace, with when each was
-        // fetched, so the purge reaches the catalog file and nothing past the removal deadline is carried forward
-        // (decision 1002).
-        let registry = SourceRegistry.loadInstalled(store: suggestions)
-        let grace = registry.graceDays(of: id)
+        // From the last snapshot only what the index still lists for this source, with when each was fetched, so what was
+        // taken out of the index is not carried forward (decision 1002).
         var fetched: [String: Date] = [:]
         for product in (try? suggestions.products()) ?? [] {
-            for entry in product.sources where entry.source == id && !entry.isPastGrace(at: now, graceDays: grace) {
+            for entry in product.sources where entry.source == id {
                 if let date = entry.fetchedAt { fetched[entry.itemID] = date }
             }
         }

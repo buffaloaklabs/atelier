@@ -641,10 +641,6 @@
                     model.openSuggestions()
                     await model.waitForSuggestions()
                     if options.suggestPhoto { model.openFirstSuggestedPhoto() }
-                    if options.suggestShowsExpired {
-                        model.setSuggestionFilters(showExpired: true)
-                        await model.waitForSuggestions()
-                    }
                     // Over the listing script's made-up page; the read is not waited for, since a hanging page never
                     // ends (decision 986).
                     if let item = options.suggestReadSize, let sheet = model.suggestionSheet,
@@ -1640,15 +1636,11 @@
             } else {
                 let store = SuggestionStore(dataDirectory: DataDirectory.url())
                 model.suggestionStore = store
-                // Expired products are purged once at launch, off the main actor (decision 913); a screenshot
-                // launch changes nothing in the owner's data.
+                // A screenshot launch changes nothing in the owner's data.
                 if options.screenshot == nil {
                     // A staging folder an install left behind when the app quit is swept once it is an hour old.
                     let plugins = PluginStore(dataDirectory: DataDirectory.url())
                     Task.detached(priority: .utility) { plugins.sweepStaging(olderThan: 3_600) }
-                    Task.detached(priority: .utility) {
-                        _ = try? store.purgeExpired(now: Date(), registry: SourceRegistry.loadInstalled(store: store))
-                    }
                 }
             }
             // Suggest…'s thumbnails (decision 1012): made-up photos drawn at launch under `--suggestion-script`, else the

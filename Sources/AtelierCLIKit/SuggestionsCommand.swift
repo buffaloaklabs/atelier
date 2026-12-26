@@ -44,20 +44,6 @@ public struct SuggestionsCommand: AsyncParsableCommand {
         return { fixed }
     }
 
-    /// Drops the expired products at the start of a command and says so on one line when it dropped anything
-    /// (decision 913).
-    static func purgeExpired(store: SuggestionStore, console: Console) throws {
-        let summary: SourcePurgeSummary
-        do {
-            summary = try store.purgeExpired(now: clock(), registry: SourceRegistry.loadInstalled(store: store))
-        } catch {
-            console.error(error.description)
-            throw ExitCode(1)
-        }
-        guard !summary.isEmpty else { return }
-        console.output(summary.purgeWords)
-    }
-
     /// Says on standard error which lines of `judgments.jsonl` were skipped as unreadable and why, when any were: their
     /// products are judged again (decisions 1350 and 1522).
     static func tellSkippedJudgments(_ skipped: [UnreadableLine], console: Console) {

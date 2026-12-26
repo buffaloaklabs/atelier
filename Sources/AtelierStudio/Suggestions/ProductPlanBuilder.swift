@@ -24,7 +24,7 @@ public enum ProductPlanBuilder {
         _ input: ProductPlanInput, fitCheck: @escaping ProductFitChecking = standardFitCheck
     ) -> ProductPlan {
         let products = SuggestionSources.showable(
-            input.products, registry: input.registry, now: input.now, includeExpired: true)
+            input.products, registry: input.registry, now: input.now)
         var rows: [ProductPlanRow] = []
         var notCovered: [String] = []
         var grouped: [PlacedItem] = []
@@ -85,7 +85,7 @@ public enum ProductPlanBuilder {
         var unpriced = 0
         var otherCurrency = 0
         var withoutProposal = 0
-        var expired = 0
+        var outOfDate = 0
         var owned = 0
         for row in rows {
             switch row.content {
@@ -102,11 +102,9 @@ public enum ProductPlanBuilder {
                     unpriced += row.count
                 }
             case .proposal(let proposal):
-                if proposal.isExpired {
-                    expired += 1
-                    unpriced += row.count
-                } else if let price = proposal.chosen.product.usdPrice {
+                if let price = proposal.chosen.product.usdPrice {
                     proposed += price.amount * Decimal(row.count)
+                    if proposal.isOutOfDate { outOfDate += row.count }
                 } else if proposal.chosen.product.latestPrice != nil {
                     otherCurrency += row.count
                 } else {
@@ -124,7 +122,7 @@ public enum ProductPlanBuilder {
         return ProductPlanTotal(
             amount: Money(amount: amount, currency: "USD"), proposed: Money(amount: proposed, currency: "USD"),
             pieces: Money(amount: pieces, currency: "USD"), unpricedItems: unpriced,
-            otherCurrencyItems: otherCurrency, itemsWithoutProposal: withoutProposal, expiredProposals: expired,
+            otherCurrencyItems: otherCurrency, itemsWithoutProposal: withoutProposal, outOfDateItems: outOfDate,
             ownedItems: owned, budget: budget,
             excess: excess)
     }
@@ -178,8 +176,6 @@ private struct GroupWork {
     var alternates: [SuggestionCandidate] = []
     /// Fit checks made, the pin's included.
     var checked = 0
-    /// Candidates passed over as expired.
-    var expiredSkipped = 0
     /// Candidates passed over as chosen for another group.
     var takenByOthers = 0
     /// Products checked that do not fit, so a failed pin is not checked again.
@@ -214,7 +210,7 @@ private struct GroupWork {
     }
 
     /// Whether the pinned product holds: listed among the group's candidates, not another group's, and fitting every
-    /// item; it may be expired within its grace. `products` are those the plan may show.
+    /// item; it may be out of date. `products` are those the plan may show.
     mutating func claimPin(
         _ productID: String, taken: Set<String>, products: [SuggestionProduct], checks: PlanChecks
     ) -> PinClaim {
@@ -275,8 +271,8 @@ private struct GroupWork {
         }
     }
 
-    /// Walks the candidates in rank order, passing over other groups' chosen products, expired products and failed
-    /// ones, until a chosen product and the alternates are found or `checkedPerGroup` checks are made. A locked group
+    /// Walks the candidates in rank order, passing over other groups' chosen products and failed ones,
+    /// until a chosen product and the alternates are found or `checkedPerGroup` checks are made. A locked group
     /// is never ranked: nothing may be put on its item.
     mutating func rank(taken: Set<String>, checks: PlanChecks) {
         guard !locked else { return }
@@ -287,10 +283,6 @@ private struct GroupWork {
             if id == chosen?.product.id || failed.contains(id) { continue }
             if taken.contains(id) {
                 takenByOthers += 1
-                continue
-            }
-            if SuggestionAttribution.isExpired(candidate.product, now: input.now, registry: input.registry) {
-                expiredSkipped += 1
                 continue
             }
             if checked >= ProductPlanBuilder.checkedPerGroup { break }
@@ -353,12 +345,13 @@ private struct GroupWork {
             var credits: [String: [String]] = [:]
             for candidate in [chosen] + alternates {
                 credits[candidate.product.id] = SuggestionAttribution.credits(
-                    for: candidate.product, registry: input.registry, now: input.now, includeExpired: true)
+                    for: candidate.product, registry: input.registry)
             }
-            let expired = SuggestionAttribution.isExpired(chosen.product, now: input.now, registry: input.registry)
+            let outOfDate = SuggestionAttribution.isOutOfDate(chosen.product, now: input.now, registry: input.registry)
             content = .proposal(
                 ProductProposal(
-                    chosen: chosen, alternates: alternates, isPinned: isPinned, isExpired: expired, credits: credits))
+                    chosen: chosen, alternates: alternates, isPinned: isPinned, isOutOfDate: outOfDate, credits: credits
+                ))
         } else {
             let gap = gap(input: input, products: products)
             if case .noneWithinTolerance(let nearest) = gap, !Task.isCancelled {
@@ -386,6 +379,6 @@ private struct GroupWork {
             return .noneWithinTolerance(nearest: nearest)
         }
         if !list.sizeUnknown.isEmpty { return .sizesUnknown(count: list.sizeUnknown.count) }
-        return .filteredOut(list.hidden, expired: expiredSkipped)
+        return .filteredOut(list.hidden)
     }
 }

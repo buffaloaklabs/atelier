@@ -174,7 +174,7 @@ struct ProductPlanBuilderTests {
         #expect(proposal.alternates.map(\.product.id) == ["s3", "s4"])
         #expect(proposal.alternates.allSatisfy { $0.fit.map(SuggestionFitCheck.fits) == true })
         #expect(!proposal.isPinned)
-        #expect(!proposal.isExpired)
+        #expect(!proposal.isOutOfDate)
         // It stops at one chosen and two alternates.
         #expect(stub.calls(on: "sofa-1") == ["s1@sofa-1", "s2@sofa-1", "s3@sofa-1", "s4@sofa-1"])
         #expect(Set(proposal.credits.keys) == ["s2", "s3", "s4"])
@@ -665,32 +665,27 @@ struct ProductPlanBuilderTests {
             plan.total
                 == ProductPlanTotal(
                     amount: Self.usd(2500), proposed: Self.usd(2500), pieces: Self.usd(0), unpricedItems: 1,
-                    itemsWithoutProposal: 8, expiredProposals: 0, budget: nil, excess: nil))
+                    itemsWithoutProposal: 8, budget: nil, excess: nil))
         #expect(plan.coveredItemCount == 4)
     }
 
-    @Test func anExpiredPinIsShownMarkedAndLeftOutOfTheTotal() throws {
+    /// An out-of-date product is proposed on its rank, marked, and its price counts (decision 1868).
+    @Test func anOutOfDateProductIsProposedMarkedAndCounted() throws {
         let setting = try Self.setting()
         let sofa = try #require(setting.layout.item("sofa-1"))
-        let expired = Self.product("E", like: sofa, price: 900, expiresAt: Self.now.addingTimeInterval(-86_400))
-        let products = [expired] + Self.sofas(["s1", "s2"], in: setting.layout)
+        let old = Self.product("E", like: sofa, price: 900, expiresAt: Self.now.addingTimeInterval(-40 * 86_400))
+        let products = [old] + Self.sofas(["s1", "s2"], in: setting.layout)
 
-        // Unpinned, an expired product is never proposed, though it ranks first.
-        let plain = ProductPlanBuilder.build(setting.input(products), fitCheck: setting.stub().check)
-        #expect(Self.proposal(plain, "sofa-1")?.chosen.product.id == "s1")
-        #expect(Self.proposal(plain, "sofa-1")?.alternates.map(\.product.id) == ["s2"])
-
-        let pinned = ProductPlanBuilder.build(
-            setting.input(products, pins: ["sofa-1": "E"]), fitCheck: setting.stub().check)
-        let proposal = try #require(Self.proposal(pinned, "sofa-1"))
-        #expect(proposal.chosen.product.id == "E")
-        #expect(proposal.isPinned)
-        #expect(proposal.isExpired)
-        #expect(proposal.credits["E"] != nil)
-        #expect(pinned.total.expiredProposals == 1)
-        #expect(pinned.total.unpricedItems == 1)
-        #expect(pinned.total.amount == Self.usd(0))
-        #expect(pinned.stalePins.isEmpty)
+        for pins in [[:], ["sofa-1": "E"]] {
+            let plan = ProductPlanBuilder.build(setting.input(products, pins: pins), fitCheck: setting.stub().check)
+            let proposal = try #require(Self.proposal(plan, "sofa-1"))
+            #expect(proposal.chosen.product.id == "E")
+            #expect(proposal.isPinned == !pins.isEmpty && proposal.isOutOfDate)
+            #expect(proposal.credits["E"] != nil)
+            #expect(plan.total.outOfDateItems == 1 && plan.total.unpricedItems == 0)
+            #expect(plan.total.amount == Self.usd(900))
+            #expect(plan.stalePins.isEmpty)
+        }
     }
 
     @Test func anotherCurrencyIsSaidAndNotSummed() throws {

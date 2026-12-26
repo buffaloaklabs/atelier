@@ -12,7 +12,7 @@ extension PluginsCommand {
             discussion: """
                 For each plugin: its name, version, tier and license, the hosts it may reach, its effective terms \
                 (the manifest's with your tightenings), the newest catalog file's fetch time, product count and \
-                whether it was complete, how many of its products have expired, and which required settings have \
+                whether it was complete, how many of its products are out of date, and which required settings have \
                 no value. A plugin whose copy changed since you accepted it is marked and will not run. Makes no \
                 request.
                 """
@@ -58,7 +58,7 @@ extension PluginsCommand {
                 lines.append("\(id)  \(plugin.name) \(plugin.version)  (tier \(plugin.tier), \(plugin.license))")
                 lines.append("  hosts: \(plugin.hosts.joined(separator: ", "))")
                 lines.append("  terms: \(PluginsCommand.termsLine(plugin.terms))")
-                lines.append("  last run: \(last); \(plugin.expiredProducts) expired")
+                lines.append("  last run: \(last); \(plugin.expiredProducts) out of date")
                 if !missing.isEmpty {
                     lines.append(
                         "  missing settings: \(missing.joined(separator: ", ")) (set one with "

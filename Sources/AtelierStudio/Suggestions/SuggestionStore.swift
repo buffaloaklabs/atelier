@@ -76,7 +76,7 @@ public struct SuggestionStore: Sendable {
     }
 
     /// The index's lock, `suggestions/.lock`: every read-modify-write of `products.json` holds it, so two writers (a
-    /// pass, a run's indexing, a purge, a removal) never lose each other's products (decision 958).
+    /// pass, a run's indexing, a removal) never lose each other's products (decision 958).
     var lockFile: URL { root.appending(path: ".lock") }
 
     /// Runs `body` holding an exclusive `flock` on `lockFile`. Not re-entrant: `body` must not call another locked

@@ -330,17 +330,17 @@ struct SuggestionIndexPassTests {
         #expect(!products.contains { $0.id == dropped })
     }
 
-    @Test func noModelCallIsMadeForAProductWhoseEveryEntryHasExpired() async throws {
+    @Test func anOutOfDateCatalogsProductsAreJudged() async throws {
         let store = SuggestionStore(dataDirectory: try temporaryDirectory())
         let recorder = Recorder()
-        // The first pass indexes with stamps that have long expired (refresh after 1 day, fetched long ago).
+        // Listed like any other, they are judged like any other (decision 1868): stamps long out of date (refresh after 1 day, fetched long ago).
         let stamp = SourceStamp(fetchedAt: Date(timeIntervalSince1970: 1_000_000), refreshDays: 1, termsVersion: "1")
         let pass = SuggestionIndexPass(
             store: store, source: TermsSource(keepsPhotos: false), records: Self.records(), stamp: stamp,
             judge: recorder.judge(), kindProposer: Self.sofaProposer, transport: nil, limit: nil, sleep: { _ in })
         let (summary, _) = try await Self.run(pass)
-        #expect(summary.calls == 0 && summary.judged == 0 && summary.proposed == 0)
-        #expect(recorder.requests.withLock { $0.isEmpty })
+        #expect(summary.judged > 0 && summary.calls > 0)
+        #expect(recorder.requests.withLock { !$0.isEmpty })
     }
 
     // MARK: Kinds kept as they are proposed (decision 1587)

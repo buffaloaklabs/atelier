@@ -149,12 +149,6 @@ public struct SuggestionIndexPass: Sendable {
         // than as it was when the pass began, so another writer's fresher stamps and prices stand and a product it
         // dropped stays dropped (decision 958).
         var proposedKinds: [String: (reading: SuggestionKindReading, origin: SuggestionKindOrigin)] = [:]
-        // A product past its refresh deadline is kept for Show expired only: no model call and no photo fetch on it.
-        let passNow = now()
-        func isKeptExpired(_ product: SuggestionProduct) -> Bool {
-            SuggestionAttribution.isExpired(product, now: passNow)
-        }
-
         var state = RunState()
         var status = SuggestionPassStatus.finished
         // The models past their usage limit, passed over for the rest of the pass in every chain (decision 1180).
@@ -203,8 +197,7 @@ public struct SuggestionIndexPass: Sendable {
             var index = 0
             while index < products.count, status == .finished {
                 let product = products[index]
-                guard product.kindReading == .unmapped, product.sources.first?.source == source.id,
-                    !isKeptExpired(product)
+                guard product.kindReading == .unmapped, product.sources.first?.source == source.id
                 else {
                     index += 1
                     continue
@@ -294,7 +287,7 @@ public struct SuggestionIndexPass: Sendable {
         }
         var queue = products.indices.filter { index in
             let product = products[index]
-            guard product.kind != nil, product.sources.first?.source == source.id, !isKeptExpired(product) else {
+            guard product.kind != nil, product.sources.first?.source == source.id else {
                 return false
             }
             return !isJudged(product)

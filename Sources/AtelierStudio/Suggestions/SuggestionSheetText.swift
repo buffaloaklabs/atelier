@@ -79,4 +79,23 @@ public enum SuggestionSheetText {
         }
         return "\(line). Prices as last seen; check the page."
     }
+
+    /// The warning over a list that shows products of a catalog not fetched lately (decision 1868): "Hem was last fetched
+    /// Dec 21, so its prices may be out of date. Run it again in Settings > Catalogs."; `nil` with none. Each catalog is
+    /// named with its date.
+    public static func outOfDate(
+        _ sources: [SuggestionAttribution.OutOfDateSource], timeZone: TimeZone = .current
+    ) -> String? {
+        guard let first = sources.first else { return nil }
+        func fetched(_ source: SuggestionAttribution.OutOfDateSource) -> String? {
+            source.fetchedAt.map { SuggestionText.dayWords($0, timeZone: timeZone) }
+        }
+        guard sources.count > 1 else {
+            let when = fetched(first).map { " was last fetched \($0), so its" } ?? " was not fetched lately, so its"
+            return "\(first.name)\(when) prices may be out of date. Run it again in \(ProductPlanText.catalogsHint)."
+        }
+        let names = sources.map { source in source.name + (fetched(source).map { " (\($0))" } ?? "") }
+        return "These catalogs were not fetched lately, so their prices may be out of date: "
+            + "\(names.joined(separator: ", ")). Run them again in \(ProductPlanText.catalogsHint)."
+    }
 }

@@ -58,7 +58,7 @@
         /// every one an opening (decisions 1130 and 1170), or, while Products is open, of the plan's, gap rows first
         /// (decision 1232): only with the setting on, the list read, the listing services set and no run under way.
         /// Skips a product with a size kept from its page, one under way or failed this launch, one not https, and one
-        /// expired or whose terms keep it out of the app.
+        /// whose terms keep it out of the app.
         func startAutoSizeReads() {
             guard autoReadsSizes, autoSizeRead.task == nil, let scope = autoSizeRead.scope,
                 let services = listingServices, suggestionStore != nil

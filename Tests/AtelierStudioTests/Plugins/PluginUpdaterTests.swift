@@ -362,20 +362,23 @@ struct PluginUpdaterTests {
         #expect(terms.termsVersion == "2026-12-01")
     }
 
-    @Test func aShorterRemovalDeadlinePurgesWithTheNewGrace() async throws {
+    /// A listing's age deletes nothing, whatever the removal deadline (decision 1868).
+    @Test func aShorterRemovalDeadlineDeletesNothingStored() async throws {
         let rig = try Rig()
         defer { rig.clean() }
-        // Fetched 33 days before the update with a 30-day refresh: expired 3 days ago, inside the week of grace.
-        let mock = try await Self.installRunAndIndex(rig) { _ in }
+        let mock = try await Self.installRunAndIndex(rig) { $0.terms.mayKeepPhotos = true }
+        let count = try rig.suggestions.products().count
         let updater = PluginUpdater(
             store: rig.plugins, fetcher: rig.fetcher, now: { Self.now.addingTimeInterval(33 * 86_400) },
             secrets: rig.secrets, suggestionStore: rig.suggestions, programs: rig.host)
         var manifest = mock.manifest
+        manifest.terms.mayKeepPhotos = true
         manifest.terms.removalDeadlineDays = 1
         try ContractCoding.encoder.encode(manifest).write(
             to: rig.scratch.appending(path: mock.id).appending(path: "plugin.json"))
-        let outcome = try updater.accept(try await updater.prepare(id: mock.id))
-        #expect((outcome.stored.purged?.productsDropped ?? 0) > 0)
-        #expect(try rig.suggestions.products().isEmpty)
+        let plan = try await updater.prepare(id: mock.id)
+        #expect(plan.dataLoss.words == nil)
+        _ = try updater.accept(plan)
+        #expect(try count > 0 && rig.suggestions.products().count == count)
     }
 }

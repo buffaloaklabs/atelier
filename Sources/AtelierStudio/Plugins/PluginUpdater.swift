@@ -151,7 +151,7 @@ public struct PluginUpdater: Sendable {
         let loss =
             StoredTerms.afterUpdate(
                 id, terms: staged.manifest.terms, tightenings: record.tightenings, suggestions: suggestions
-            ).map { StoredTerms.preview(id, terms: $0, suggestions: suggestions, now: installer.now()) }
+            ).map { StoredTerms.preview(id, terms: $0, suggestions: suggestions) }
             ?? StoredDataLoss()
         var reasons = Self.reasons(changes, intact: intact)
         if !loss.isEmpty { reasons.append(.deletesData) }
@@ -282,7 +282,7 @@ public struct PluginUpdater: Sendable {
                 problems.append(error.description)
             }
         }
-        let stored = StoredTerms.applyManifest(manifest.terms, to: id, suggestions: suggestions, now: installer.now())
+        let stored = StoredTerms.applyManifest(manifest.terms, to: id, suggestions: suggestions)
         problems += stored.problems
         // A program's pass belongs to the copy that began it: an update starts the next run on a new pass (1151).
         let folder = suggestions.sourceFolder(id)

@@ -71,11 +71,11 @@
 
         private static func proposal(
             _ chosen: SuggestionCandidate, alternates: [SuggestionCandidate] = [], pinned: Bool = false,
-            expired: Bool = false
+            outOfDate: Bool = false
         ) -> ProductPlanRow.Content {
             .proposal(
                 ProductProposal(
-                    chosen: chosen, alternates: alternates, isPinned: pinned, isExpired: expired, credits: [:]))
+                    chosen: chosen, alternates: alternates, isPinned: pinned, isOutOfDate: outOfDate, credits: [:]))
         }
 
         private static func plan(_ rows: [ProductPlanRow], budget: Decimal? = nil) -> ProductPlan {
@@ -148,7 +148,7 @@
             let piece = try #require(model.pieces.first)
             let rows: [(String, ProductPlanRow)] = [
                 ("proposal", Self.row(items: ["sofa-1", "sofa-2"], Self.proposal(sofa, alternates: [wide]))),
-                ("expired pin", Self.row(Self.proposal(past, pinned: true, expired: true))),
+                ("out of date pin", Self.row(Self.proposal(past, pinned: true, outOfDate: true))),
                 ("piece", Self.row(.piece(pieceID: piece.id, piece: piece))),
                 ("missing piece", Self.row(.piece(pieceID: "gone", piece: nil))),
                 ("none of kind", Self.row(.gap(.noneOfKind))),
@@ -168,7 +168,7 @@
                         resize: .refused("Fits after moving side-table-1 · 0.84"))
                 ),
                 ("sizes unknown", Self.row(.gap(.sizesUnknown(count: 1)), sizeUnknown: [unsized])),
-                ("filtered out", Self.row(.gap(.filteredOut(hidden, expired: 1)))),
+                ("filtered out", Self.row(.gap(.filteredOut(hidden)))),
             ]
             for scheme in [ColorScheme.light, .dark] {
                 for (name, row) in rows {
@@ -288,7 +288,7 @@
             await model.waitForListing()
         }
 
-        /// An expired product, shown because it is pinned, with its source's credit, under the layout's profile.
+        /// An out-of-date product, pinned, with its source's credit, under the layout's profile.
         @Test func thePlansCreditsExpiryAndProfileReachTheRows() async throws {
             let playbook = try Playbook.load(from: repoRoot.appending(path: "Playbook"))
             let house = try smallFixtureHouse()
@@ -316,38 +316,27 @@
             model.enterProducts()
             await model.waitForProductPlan()
             let state = try #require(model.products)
-            #expect(state.expired.contains(expired.id))
+            #expect(state.outOfDate.contains(expired.id))
             let current = Set(
                 try store.products().filter { $0.sources.allSatisfy { $0.source == "made-up" } }.map(\.id))
-            #expect(!current.isEmpty && state.expired.isDisjoint(with: current))
+            #expect(!current.isEmpty && state.outOfDate.isDisjoint(with: current))
             #expect(state.credits[expired.id] == ["Products from Example Lamps"])
             #expect(state.footer?.contains("Products from Example Lamps") == true)
             #expect(state.profile?.id == "japandi")
-            let context = state.rowContext(expired.id, isExpired: state.expired.contains(expired.id))
-            #expect(context.isExpired && context.profile?.id == "japandi" && context.now == state.now)
+            let context = state.rowContext(expired.id, isOutOfDate: state.outOfDate.contains(expired.id))
+            #expect(context.isOutOfDate && context.profile?.id == "japandi" && context.now == state.now)
             #expect(context.credits == ["Products from Example Lamps"])
             #expect(model.canExportShoppingList)
             model.leaveProducts()
             #expect(!model.canExportShoppingList)
         }
 
-        /// An expired product is marked under Size unknown too, in Suggest… and in Products (decisions 952 and 1233).
-        @Test func anExpiredProductOfUnknownSizeIsMarked() throws {
+        /// An out-of-date product's price reads as last seen under Size unknown too (decisions 1233 and 1868).
+        @Test func anOutOfDateProductOfUnknownSizeIsMarked() throws {
             let past = try Self.candidate(
                 "sofa-past", width: nil, expires: Self.now.addingTimeInterval(-86_400), verdict: nil)
-            for compact in [false, true] {
-                func height(expired: Bool) throws -> Int {
-                    try draw(
-                        SuggestionProductRow(
-                            candidate: past, itemSize: nil,
-                            context: SuggestionRowContext(
-                                profile: nil, isExpired: expired, now: Self.now, credits: []),
-                            cache: model.suggestionThumbnails, request: nil, compact: compact
-                        ) { EmptyView() }
-                    ).height
-                }
-                #expect(try height(expired: true) > height(expired: false), "compact \(compact)")
-            }
+            #expect(SuggestionText.price(past.product, outOfDate: true).contains(", last seen "))
+            #expect(!SuggestionText.price(past.product, outOfDate: false).contains(", last seen "))
         }
 
         @Test func theRowsOpenAndClose() async throws {
