@@ -32,6 +32,8 @@
             /// How long a viewer opened by its button has to download its model (decision 800).
             var reveal: Duration = .seconds(6)
             var revealInterval: Duration = .milliseconds(500)
+            /// How long the viewer's own page has to load and name its model (decision 1858).
+            var viewerPage: Duration = .seconds(10)
         }
 
         let policy: Policy
@@ -149,6 +151,8 @@
         private let timing: OffscreenPageLoader.Timing
         private var webView: WKWebView?
         private var navigation: CheckedContinuation<PageLoadError?, Never>?
+        /// Which navigation is waited on, so the first one's time limit never ends the viewer page's.
+        private var navigationNumber = 0
         private var blockedStatus: Int?
         /// The page's address once its viewer button is clicked: no main-frame navigation leaves it (decision 800).
         private var heldPage: URL?
@@ -195,13 +199,16 @@
             let navigationResult: PageLoadError? = await withTaskCancellationHandler {
                 await withCheckedContinuation { continuation in
                     navigation = continuation
+                    navigationNumber += 1
+                    let number = navigationNumber
                     switch policy {
                     case .live: view.load(URLRequest(url: url, timeoutInterval: 30))
                     case .offline: view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
                     }
                     Task { @MainActor [weak self, timing] in
                         try? await Task.sleep(for: timing.navigation)
-                        self?.finishNavigation(.timedOut)
+                        guard let self, self.navigationNumber == number else { return }
+                        self.finishNavigation(.timedOut)
                     }
                 }
             } onCancel: {
@@ -234,9 +241,18 @@
             {
                 last = await revealModel(of: page)
             }
+            var beacon: String?
+            if onDebugBeacon != nil { beacon = await pageDebugBeacon() }
+            // Last, since it leaves the page: the viewer the site keeps on a page of its own (decision 1858).
+            if let page = last, page.refusal == nil, ListingParser.parse(page).pageModels.isEmpty,
+                let address = page.viewerPage.flatMap(URL.init(string:)),
+                clock.now + timing.viewerPage + .seconds(2) < started + timing.total
+            {
+                last = await models(of: page, fromViewerAt: address)
+            }
             if Task.isCancelled || abandoned { return .failure(.canceled) }
             progress(.reading)
-            if let onDebugBeacon, let beacon = await pageDebugBeacon() { onDebugBeacon(beacon) }
+            if let onDebugBeacon, let beacon { onDebugBeacon(beacon) }
             guard let last else { return .failure(.unreachable("the page could not be read")) }
             return .success(last)
         }
@@ -263,6 +279,49 @@
                 if !ListingParser.parse(revealed).pageModels.isEmpty { break }
             }
             return revealed
+        }
+
+        /// `page` with the models of its viewer's own page (decision 1858), loaded in the same view and read until it has
+        /// one, for at most `timing.viewerPage`. Only the models are taken; `page` as it was when the viewer's page does
+        /// not load, moves to another site or has none.
+        private func models(of page: ProductPage, fromViewerAt address: URL) async -> ProductPage {
+            guard let view = webView, !abandoned else { return page }
+            heldPage = address
+            blockedStatus = nil
+            let clock = ContinuousClock()
+            let deadline = clock.now + timing.viewerPage
+            let failure: PageLoadError? = await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    navigation = continuation
+                    navigationNumber += 1
+                    let number = navigationNumber
+                    switch policy {
+                    case .live: view.load(URLRequest(url: address, timeoutInterval: 10))
+                    case .offline:
+                        view.loadFileURL(address, allowingReadAccessTo: address.deletingLastPathComponent())
+                    }
+                    Task { @MainActor [weak self, timing] in
+                        try? await Task.sleep(for: timing.viewerPage)
+                        guard let self, self.navigationNumber == number else { return }
+                        self.finishNavigation(.timedOut)
+                    }
+                }
+            } onCancel: {
+                Task { @MainActor [weak self] in self?.finishNavigation(.canceled) }
+            }
+            guard failure == nil else { return page }
+            var found = page
+            while !Task.isCancelled && !abandoned {
+                if let viewer = await read() {
+                    found.arLinks = viewer.arLinks
+                    found.modelViewers = viewer.modelViewers
+                    found.loadedModels = viewer.loadedModels
+                    if !ListingParser.parse(found).pageModels.isEmpty { return found }
+                }
+                if clock.now >= deadline { break }
+                try? await Task.sleep(for: timing.revealInterval)
+            }
+            return page
         }
 
         /// Ends the session where it stands: every WebKit call waited on answers `nil`, the navigation ends with

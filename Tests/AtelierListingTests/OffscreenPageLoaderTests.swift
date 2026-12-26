@@ -172,6 +172,55 @@ struct OffscreenPageLoaderTests {
         #expect(page.title == "Made-Up Stool | Larkspur Supply")
     }
 
+    /// The made-up display's page in a folder of its own, with a viewer's page for each of `codes`.
+    private func displayPage(viewersFor codes: [String], in folder: URL) throws -> URL {
+        let html = try String(contentsOf: listingsFolder.appending(path: "viewer-page.html"), encoding: .utf8)
+            .replacingOccurrences(
+                of: "VIEWERS",
+                with: String(folder.absoluteString.dropLast(folder.absoluteString.hasSuffix("/") ? 1 : 0)))
+        let page = folder.appending(path: "made-up-display-mk65x1.html")
+        try html.write(to: page, atomically: true, encoding: .utf8)
+        let viewers = folder.appending(path: "3d")
+        try FileManager.default.createDirectory(at: viewers, withIntermediateDirectories: true)
+        for code in codes {
+            let viewer = "<model-viewer src=\"https://media.example.com/\(code).glb\" ar></model-viewer>"
+            try viewer.write(
+                to: viewers.appending(path: "DISPLAY_\(code)_360.html"), atomically: true, encoding: .utf8)
+        }
+        return page
+    }
+
+    /// The viewer a site keeps on a page of its own is followed, and of one for each size, this product's (decision
+    /// 1858); everything else stays the product's page.
+    @Test func followsTheProductsOwnViewerPage() async throws {
+        let folder = try temporaryDirectory().resolvingSymlinksInPath()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = try displayPage(viewersFor: ["MK55X1", "MK65X1"], in: folder)
+        let page = try await OffscreenPageLoader(policy: .offline).load(url) { _ in }
+        #expect(page.viewerPage?.hasSuffix("/3d/DISPLAY_MK65X1_360.html") == true)
+        let listing = ListingParser.parse(page)
+        #expect(listing.pageModels.map(\.url) == ["https://media.example.com/MK65X1.glb"])
+        #expect(page.finalURL.hasSuffix("made-up-display-mk65x1.html"))
+        #expect(listing.name == "Made-Up Display 65")
+        // An address with commas is one address (decision 1857).
+        #expect(page.images.map(\.url) == ["https://media.example.com/display-front?io=transform:fill,width:1536"])
+        // The product's size, not the package's nor another product's (decision 1859).
+        #expect(page.detailsText?.contains("Speaker") == false)
+        #expect(listing.dimensions.width.map { ($0.value * 1000).rounded() } == 1440)
+        #expect(listing.dimensions.height.map { ($0.value * 1000).rounded() } == 826)
+        #expect(listing.dimensions.depth.map { ($0.value * 1000).rounded() } == 25)
+    }
+
+    /// A viewer's page that is missing leaves the product's page as it was read.
+    @Test func aMissingViewerPageLeavesThePage() async throws {
+        let folder = try temporaryDirectory().resolvingSymlinksInPath()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = try displayPage(viewersFor: ["MK55X1"], in: folder)
+        let page = try await OffscreenPageLoader(policy: .offline).load(url) { _ in }
+        #expect(ListingParser.parse(page).pageModels.isEmpty)
+        #expect(page.title == "Made-Up Display 65 | Larkspur Supply")
+    }
+
     /// A page with a model of its own is never clicked (decision 800).
     @Test func aPageWithAModelIsNotClicked() async throws {
         let folder = try temporaryDirectory()

@@ -126,10 +126,18 @@ enum SelectionReader {
     // MARK: The variant
 
     /// The `hasVariant` node the address's `variant` parameter names: by its `url`, its offer's `url` or its `@id`,
-    /// else by its SKU; `nil` when none does.
+    /// else by its SKU; with no such parameter, the one variant whose address is this page's own, as a site that gives
+    /// each size a page writes it (decision 1860); `nil` when none does.
     static func selectedVariant(page: ProductPage, product: [String: Any]) -> [String: Any]? {
-        guard let wanted = queryValue("variant", in: page.finalURL), !wanted.isEmpty else { return nil }
         let variants = ListingParser.flatten(product["hasVariant"] ?? [Any]())
+        guard let wanted = queryValue("variant", in: page.finalURL), !wanted.isEmpty else {
+            guard let own = ListingParser.imageKey(page.finalURL, base: page.finalURL) else { return nil }
+            // Variants that share the page's path differ in their queries, which say nothing here.
+            let here = variants.filter { node in
+                addresses(of: node).contains { ListingParser.imageKey($0, base: page.finalURL) == own }
+            }
+            return here.count == 1 && variants.count > 1 ? here[0] : nil
+        }
         let byAddress = variants.first { node in
             addresses(of: node).contains { queryValue("variant", in: $0, base: page.finalURL) == wanted }
         }
@@ -198,6 +206,11 @@ enum SelectionReader {
                     next += 2
                 }
                 run = run.filter(isOption)
+                // The page's trail of sections ("Home / Chairs / …") is no selection (decision 1860).
+                if run.first?.lowercased() == "home" {
+                    index = next
+                    continue
+                }
                 if run.count >= 2 { return run }
             }
             index += 1

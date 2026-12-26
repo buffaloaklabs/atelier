@@ -145,4 +145,21 @@ struct ListingSizeFormatsTests {
         let found = try #require(ListingParser.visibleDimensions(line))
         #expect(abs((found.width?.value ?? 0) - 30 * Self.inch) < 1e-9)
     }
+
+    /// A label that gives its axes' order names the lengths after it (decision 1859).
+    @Test func aLabelsOrderNamesTheLengths() {
+        let read = ProductDimensions.overall("Display Dimensions without Stand (WxHxD): 56.7\" x 32.5\" x 1.0\"")
+        #expect(read.width.map { ($0 * 1000).rounded() } == 1440)
+        #expect(read.height.map { ($0 * 1000).rounded() } == 826)
+        #expect(read.depth.map { ($0 * 1000).rounded() } == 25)
+        let metric = ProductDimensions.overall("Size (W x D x H): 200 x 90 x 75 cm")
+        #expect(metric.width == 2 && metric.depth == 0.9 && metric.height == 0.75)
+        // Lettered lengths keep their own letters, and a range or a missing unit is not read.
+        let lettered = ProductDimensions.overall("Dimensions (W x D x H): 30\"D x 60\"W x 34\"H")
+        #expect(lettered.width.map { ($0 * 1000).rounded() } == 1524)
+        for line in ["With Stand (WxHxD): 56.7\" x 34 / 35.8\" x 10.4\"", "Size (WxHxD): 56 x 32 x 1"] {
+            #expect(ListingParser.visibleDimensions(line) == nil, "\(line)")
+        }
+        #expect(ListingParser.visibleDimensions("Packaging Dimensions (WxHxD): 63\" x 38\" x 7\"") == nil)
+    }
 }

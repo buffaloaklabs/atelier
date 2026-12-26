@@ -262,8 +262,10 @@ struct Rewriter {
     /// The new buffer views' bytes, each placed after the kept views when the binary is re-packed.
     private var added: [(view: [String: Any], data: Data)] = []
     private var addedBytes = 0
-    /// Each accessor rewritten, by index, with the Draco data it came from, so two primitives sharing one agree.
-    private var rewritten: [Int: String] = [:]
+    /// The accessors already rewritten in their own place.
+    private var rewritten: Set<Int> = []
+    /// Where each accessor's data from one Draco source went, so primitives sharing both share the result.
+    private var placed: [String: Int] = [:]
     /// The buffer views a primitive's Draco data lives in.
     private var dracoViews: Set<Int> = []
 
@@ -278,6 +280,8 @@ struct Rewriter {
             throw .unsupported("data in a buffer outside the GLB's binary chunk")
         }
         var accessors = json["accessors"] as? [[String: Any]] ?? []
+        /// The accessors as the file wrote them, whose component types say how the data is read.
+        let originals = accessors
         let views = json["bufferViews"] as? [[String: Any]] ?? []
         guard var meshes = json["meshes"] as? [[String: Any]] else {
             throw .malformed("it has no meshes")
@@ -301,7 +305,7 @@ struct Rewriter {
                     throw .unsupported("\(label) draws something other than triangles")
                 }
                 if primitive["targets"] != nil { throw .unsupported("\(label) has morph targets") }
-                guard let attributes = primitive["attributes"] as? [String: Any], !attributes.isEmpty else {
+                guard var attributes = primitive["attributes"] as? [String: Any], !attributes.isEmpty else {
                     throw .malformed("\(label) has no attributes")
                 }
                 guard views.indices.contains(viewIndex) else {
@@ -330,36 +334,31 @@ struct Rewriter {
                 guard let indices = mesh.indices() else {
                     throw .decodeFailed(primitive: label, reason: "a face names a point that does not exist")
                 }
-                var indexData = Data(capacity: indices.count * 4)
-                for value in indices { withUnsafeBytes(of: value.littleEndian) { indexData.append(contentsOf: $0) } }
-                let indexView = try add(indexData, target: 34963)
-                let indexAccessor: Int
-                if let given = Self.integer(primitive["indices"]) {
-                    guard accessors.indices.contains(given) else {
-                        throw .malformed("\(label)'s indices name accessor \(given), which does not exist")
-                    }
-                    indexAccessor = given
-                } else {
-                    accessors.append([:])
-                    indexAccessor = accessors.count - 1
-                    primitive["indices"] = indexAccessor
+                let given = Self.integer(primitive["indices"])
+                if let given, !originals.indices.contains(given) {
+                    throw .malformed("\(label)'s indices name accessor \(given), which does not exist")
                 }
-                try claim(indexAccessor, source: "\(viewIndex)/indices", label: label)
-                accessors[indexAccessor] = Self.kept(from: accessors[indexAccessor]).merging([
-                    "bufferView": indexView, "byteOffset": 0, "componentType": 5125, "count": indices.count,
-                    "type": "SCALAR",
-                ]) { $1 }
+                let (indexAccessor, isPlaced) = place(given, source: "\(viewIndex)/indices", in: &accessors)
+                primitive["indices"] = indexAccessor
+                if !isPlaced {
+                    var data = Data(capacity: indices.count * 4)
+                    for value in indices { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
+                    accessors[indexAccessor] = Self.kept(from: accessors[indexAccessor]).merging([
+                        "bufferView": try add(data, target: 34963), "byteOffset": 0, "componentType": 5125,
+                        "count": indices.count, "type": "SCALAR",
+                    ]) { $1 }
+                }
 
                 // Attributes.
                 for (name, value) in attributes.sorted(by: { $0.key < $1.key }) {
                     if name.hasPrefix("JOINTS_") { throw .unsupported("\(label) has joints (\(name))") }
-                    guard let accessorIndex = Self.integer(value), accessors.indices.contains(accessorIndex) else {
+                    guard let given = Self.integer(value), originals.indices.contains(given) else {
                         throw .malformed("\(label)'s \(name) names an accessor that does not exist")
                     }
                     guard let id = Self.integer(map[name]), id >= 0, id <= Int(UInt32.max) else {
                         throw .unsupported("\(label)'s \(name) is not in its Draco data")
                     }
-                    let accessor = accessors[accessorIndex]
+                    let accessor = originals[given]
                     guard let type = accessor["type"] as? String, let components = Self.components[type] else {
                         throw .malformed("\(label)'s \(name) accessor has no type glTF allows for an attribute")
                     }
@@ -374,6 +373,9 @@ struct Rewriter {
                             reason: "\(name) has \(info.components) components in the Draco data and \(components) "
                                 + "in its accessor")
                     }
+                    let (accessorIndex, isPlaced) = place(given, source: "\(viewIndex)/\(id)", in: &accessors)
+                    attributes[name] = accessorIndex
+                    if isPlaced { continue }
                     guard var floats = mesh.values(UInt32(id), components: components) else {
                         throw .decodeFailed(primitive: label, reason: "\(name)'s values cannot be read as numbers")
                     }
@@ -392,7 +394,6 @@ struct Rewriter {
                         withUnsafeBytes(of: float.bitPattern.littleEndian) { data.append(contentsOf: $0) }
                     }
                     let view = try add(data, target: 34962)
-                    try claim(accessorIndex, source: "\(viewIndex)/\(id)", label: label)
                     var replaced = Self.kept(from: accessor).merging([
                         "bufferView": view, "byteOffset": 0, "componentType": 5126, "count": points, "type": type,
                     ]) { $1 }
@@ -408,6 +409,7 @@ struct Rewriter {
                     }
                     accessors[accessorIndex] = replaced
                 }
+                primitive["attributes"] = attributes
                 extensions[DracoGLB.extensionName] = nil
                 primitive["extensions"] = extensions.isEmpty ? nil : extensions
                 primitives[primitiveIndex] = primitive
@@ -449,11 +451,25 @@ struct Rewriter {
         return views.count + added.count - 1
     }
 
-    private mutating func claim(_ accessor: Int, source: String, label: String) throws(DracoGLBError) {
-        if let earlier = rewritten[accessor], earlier != source {
-            throw .unsupported("accessor \(accessor), which \(label) shares with other Draco data")
+    /// The accessor that takes the data `source` holds for accessor `given`, and whether it holds it already. Primitives
+    /// may name one accessor and each compress its own data for it: the first keeps the accessor, and each other source
+    /// gets a copy (decision 1861). A new accessor when `given` is `nil`.
+    private mutating func place(
+        _ given: Int?, source: String, in accessors: inout [[String: Any]]
+    ) -> (index: Int, isPlaced: Bool) {
+        guard let given else {
+            accessors.append([:])
+            return (accessors.count - 1, false)
         }
-        rewritten[accessor] = source
+        let key = "\(given)/\(source)"
+        if let index = placed[key] { return (index, true) }
+        var index = given
+        if !rewritten.insert(given).inserted {
+            accessors.append(Self.kept(from: accessors[given]))
+            index = accessors.count - 1
+        }
+        placed[key] = index
+        return (index, false)
     }
 
     /// Writes the binary chunk again: the views kept, then the views added, each on a 4-byte boundary. A view only
