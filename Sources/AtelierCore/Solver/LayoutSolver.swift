@@ -32,7 +32,8 @@ import Foundation
 /// returns no valid layout (and the room and the intent are sound), it runs once more from the start with
 /// `retryBudgetFactor` times the budget; the output then says so in a note and counts both searches' evaluations. A
 /// search that ended at a required item no pose was proposed for, while the beam had budget left, is not run again, and
-/// its note says why it ended. The output never depends on `workers`: parallel work draws from its own split of the
+/// its note says why it ended. Under a profile that `seeksAxis`, three searches run, each within the budget, and their
+/// layouts are pooled (`AxisSearch`; decision 1881). The output never depends on `workers`: parallel work draws from its own split of the
 /// seeded generator and its results are merged in a fixed order.
 public enum LayoutSolver {
     /// Two soft scores closer than this are a tie, broken by the preferences met: 0.005. Source: the plan (Task 7).
@@ -51,6 +52,10 @@ public enum LayoutSolver {
     /// re-review's finding N3; a third round changed no fixture intent's result and lengthens the longest climb).
     static let climbRounds = 2
 
+    /// How far below the best objective a more centered layout may score and still come first under a profile that seeks
+    /// the focal axis: 0.02 (`AxisSearch`). Source: interpretation (decision 1881).
+    public static let axisPreferenceMargin = 0.02
+
     /// The note a solve its task canceled returns, with no layout.
     public static let canceledNote = "The solve was canceled before it finished."
 
@@ -65,7 +70,7 @@ public enum LayoutSolver {
     /// closet items rejoined at their poses, its report and objective those of the rejoined layout (decision 1316).
     public static func solve(_ input: SolverInput) async -> SolverOutput {
         let closetItems = input.keptItems.filter { ClosetRegions.closetID(of: $0, in: input.room.room) != nil }
-        guard !closetItems.isEmpty else { return SolverRun(input: input).run() }
+        guard !closetItems.isEmpty else { return AxisSearch.solve(input) }
         return solve(input, settingAside: closetItems)
     }
 
@@ -80,7 +85,7 @@ public enum LayoutSolver {
         var roomInput = input
         roomInput.keptItems = input.keptItems.filter { !closetIDs.contains($0.id) }
         roomInput.options.evaluationBudget = max(input.options.evaluationBudget - max(input.options.count, 0), 0)
-        var output = SolverRun(input: roomInput).run()
+        var output = AxisSearch.solve(roomInput)
         let constants = input.room.constants
         for index in output.layouts.indices {
             var scored = output.layouts[index]
@@ -346,9 +351,13 @@ struct SolverRun {
     let options: SolverOptions
     let workers: Int
     let generator: SeededGenerator
+    /// Whether half of the beam and half of the layouts refined are kept for those nearest the main group's focal axis
+    /// (`SolverSearch.reservingAxis`; decision 1881).
+    let keepsAxis: Bool
 
-    init(input: SolverInput) {
+    init(input: SolverInput, keepsAxis: Bool = false) {
         self.input = input
+        self.keepsAxis = keepsAxis
         room = input.room
         options = input.options
         workers =
@@ -363,8 +372,15 @@ struct SolverRun {
     /// budget scores more poses per state and can reach states that have a pose for the item, but none of the recorded
     /// searches that end this way solves at the larger budget, and the skip saves the second search.
     func run() -> SolverOutput {
+        var choice: [String] = []
+        return run(choice: &choice)
+    }
+
+    /// `run()`, with the notes that describe the layouts it chose (`choiceNotes`) also given in `choice`, for a caller
+    /// that chooses again.
+    func run(choice: inout [String]) -> SolverOutput {
         var noPose: NoPose?
-        var first = search(noPose: &noPose)
+        var first = search(noPose: &noPose, choice: &choice)
         guard first.layouts.isEmpty, first.roomProblem == nil, first.intentProblems.isEmpty, !Task.isCancelled,
             !first.notes.contains(LayoutSolver.canceledNote), options.retryBudgetFactor > 1,
             options.evaluationBudget > 0
@@ -378,7 +394,7 @@ struct SolverRun {
         var larger = input
         larger.options.evaluationBudget = options.evaluationBudget * options.retryBudgetFactor
         var ignored: NoPose?
-        var second = SolverRun(input: larger).search(noPose: &ignored)
+        var second = SolverRun(input: larger, keepsAxis: keepsAxis).search(noPose: &ignored, choice: &choice)
         second.evaluations += first.evaluations
         second.notes.insert(
             "No valid layout with \(options.evaluationBudget) evaluations budgeted (\(first.evaluations) spent), so "
@@ -395,8 +411,8 @@ struct SolverRun {
     }
 
     /// One search within `options.evaluationBudget`; `noPose` is set when it ended at an item with no pose while the
-    /// beam had budget left.
-    func search(noPose: inout NoPose?) -> SolverOutput {
+    /// beam had budget left, and `choice` holds the notes on the layouts chosen, which `notes` holds too.
+    func search(noPose: inout NoPose?, choice: inout [String]) -> SolverOutput {
         func output(
             layouts: [ScoredLayout] = [], unplaced: [UnplacedItem] = [],
             failedRelationships: [FailedRelationship] = [], roomProblem: String? = nil,
@@ -424,7 +440,7 @@ struct SolverRun {
             intent: intent, kept: input.keptItems, room: room, options: options, workers: workers,
             provenance: LayoutProvenance(
                 path: .intent, model: input.model, createdAt: input.createdAt, profileID: input.profile?.id),
-            profile: input.profile, ignoredFindings: input.ignoredFindings)
+            profile: input.profile, ignoredFindings: input.ignoredFindings, keepsAxis: keepsAxis)
 
         // The beam search, and again with optional items last when every partial layout ended at a required item.
         let order = SolverPlacementOrder.order(intent, kept: input.keptItems)
@@ -566,8 +582,32 @@ struct SolverRun {
         // Under a profile, a layout dropped for a yaw its profile does not allow says so; none is dropped without one.
         notes += yawReasons.prefix(3)
         if chosen.isEmpty { notes += brokenAtEnd.prefix(3).map(\.reason) }
+        choice = Self.choiceNotes(chosen, ranked: ranked.count, options: options)
+        notes += choice
+        if budget.used >= budget.total {
+            notes.append("The evaluation budget of \(budget.total) was spent.")
+        }
+        let unplaced = (chosen.first?.droppedItemIDs ?? []).map { id in
+            UnplacedItem(itemID: id, reason: beam.dropReasons[id] ?? "Dropped so the required items would fit.")
+        }
+        var failed: [FailedRelationship] = []
+        if chosen.isEmpty {
+            for relation in finished.failedRelationships + brokenAtEnd
+            where !failed.contains(where: { $0.index == relation.index }) {
+                failed.append(relation)
+            }
+        }
+        return output(
+            layouts: chosen, unplaced: unplaced, failedRelationships: failed, evaluations: budget.used, notes: notes,
+            unjudged: finished.unjudged)
+    }
+
+    /// What a solve says of the layouts it chose from `ranked` ones: fewer than asked for, and those stepped off or left
+    /// on a reading that jumps.
+    static func choiceNotes(_ chosen: [ScoredLayout], ranked: Int, options: SolverOptions) -> [String] {
+        var notes: [String] = []
         if chosen.count < options.count {
-            let alike = ranked.count - chosen.count
+            let alike = ranked - chosen.count
             notes.append(
                 "\(chosen.count) layout\(chosen.count == 1 ? "" : "s") of the \(options.count) asked for: "
                     + (alike > 0
@@ -587,22 +627,7 @@ struct SolverRun {
                 "\(unsteady) layout\(unsteady == 1 ? " has" : "s have") an item on a reading that jumps under a 1 mm "
                     + "move or a 0.1° turn, and rank\(unsteady == 1 ? "s" : "") after the steady ones.")
         }
-        if budget.used >= budget.total {
-            notes.append("The evaluation budget of \(budget.total) was spent.")
-        }
-        let unplaced = (chosen.first?.droppedItemIDs ?? []).map { id in
-            UnplacedItem(itemID: id, reason: beam.dropReasons[id] ?? "Dropped so the required items would fit.")
-        }
-        var failed: [FailedRelationship] = []
-        if chosen.isEmpty {
-            for relation in finished.failedRelationships + brokenAtEnd
-            where !failed.contains(where: { $0.index == relation.index }) {
-                failed.append(relation)
-            }
-        }
-        return output(
-            layouts: chosen, unplaced: unplaced, failedRelationships: failed, evaluations: budget.used, notes: notes,
-            unjudged: finished.unjudged)
+        return notes
     }
 
     /// No layout for an intent that does not validate: each problem of a relation as a failed relation, each problem
@@ -649,12 +674,16 @@ struct SolverSearch: Sendable {
     let profile: DesignProfile?
     /// The ignored findings every layout carries; `nil` for none (`SolverInput.ignoredFindings`).
     let ignoredFindings: [IgnoredFinding]?
+    /// Whether half of the beam and of the layouts refined are kept for those nearest the axis (`reservingAxis`).
+    let keepsAxis: Bool
 
     init(
         intent: DesignIntent, kept: [PlacedItem], room: PreparedRoom, options: SolverOptions, workers: Int,
-        provenance: LayoutProvenance, profile: DesignProfile? = nil, ignoredFindings: [IgnoredFinding]? = nil
+        provenance: LayoutProvenance, profile: DesignProfile? = nil, ignoredFindings: [IgnoredFinding]? = nil,
+        keepsAxis: Bool = false
     ) {
         self.profile = profile
+        self.keepsAxis = keepsAxis
         self.ignoredFindings = ignoredFindings
         self.intent = intent
         self.kept = kept
@@ -677,6 +706,32 @@ struct SolverSearch: Sendable {
             id: "solution", roomID: room.room.id, name: "Solution", items: ordered + extra, zones: zones,
             style: intent.style, rationale: intent.rationale, provenance: provenance,
             ignoredFindings: ignoredFindings)
+    }
+
+    /// `kept` (indices into `candidates`, best first) as it is; when the search `keepsAxis`, with half its places given
+    /// to those candidates `eligible` accepts whose items miss the focal axis least (`ProfileFit.axisMiss`), the rest
+    /// of `kept` keeping theirs in order. Candidates with no main group to read take no place.
+    func reservingAxis(_ kept: [Int], of candidates: [[PlacedItem]], eligible: (Int) -> Bool) -> [Int] {
+        let reserve = keepsAxis ? kept.count / 2 : 0
+        guard reserve > 0, candidates.count > kept.count else { return kept }
+        let pool = candidates.indices.filter(eligible)
+        let misses = ParallelWork.map(pool.count, workers: workers) {
+            fit(layout(candidates[pool[$0]]), complete: false)?.axisMiss(constants: room.constants)
+        }
+        var measured: [(index: Int, miss: Double)] = []
+        for (index, miss) in zip(pool, misses) {
+            if let miss { measured.append((index, miss)) }
+        }
+        measured.sort { a, b in a.miss != b.miss ? a.miss < b.miss : a.index < b.index }
+        let nearest: [Int] = measured.prefix(reserve).map { $0.index }
+        let added = nearest.filter { !kept.contains($0) }
+        let staying = kept.filter { nearest.contains($0) }
+        let others = kept.filter { !nearest.contains($0) }
+        let places = max(kept.count - staying.count - added.count, 0)
+        var result: [Int] = staying
+        result += others.prefix(places)
+        result += added
+        return result.sorted()
     }
 
     /// Whether the search's profile `allowsAngledFurniture`, so `faces` and `facesFocalPoint` accept an item's
@@ -1042,9 +1097,11 @@ struct SolverSearch: Sendable {
     func refine(
         _ candidates: [Candidate], budget: inout EvaluationBudget, generator: SeededGenerator, limit: Int
     ) -> [Candidate] {
-        let chosen = Diversity.spread(
-            candidates.map(\.layout.items), limit: limit, minimumDifference: options.minimumDifference, room: room,
-            anchorIDs: anchorIDs
+        let items = candidates.map(\.layout.items)
+        let chosen = reservingAxis(
+            Diversity.spread(
+                items, limit: limit, minimumDifference: options.minimumDifference, room: room, anchorIDs: anchorIDs),
+            of: items, eligible: { _ in true }
         ).map { candidates[$0] }
         guard !chosen.isEmpty else { return [] }
         // Kept back: the final reports, and one wiggle of every solver-placed item of each layout (`steady`).
