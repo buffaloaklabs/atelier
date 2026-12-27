@@ -78,8 +78,21 @@ public struct ProfileFit: Codable, Sendable, Equatable {
     /// `1 + share`, so a reading far outside its target keeps pulling the search toward it. `miss` as reported is
     /// unchanged; this is the search's reading only.
     public func searchMiss(constants: RuleConstants) -> Double {
+        let graded = gradedMisses(readings, constants: constants)
+        return graded.isEmpty ? 0 : graded.reduce(0, +) / Double(graded.count)
+    }
+
+    /// `searchMiss` over the two readings of the focal axis alone, `symmetry` and `focalAxisOffset`, of those that have
+    /// a target and a value; `nil` when neither does (decision 1881).
+    public func axisMiss(constants: RuleConstants) -> Double? {
+        let graded = gradedMisses(
+            readings.filter { $0.measure == .symmetry || $0.measure == .focalAxisOffset }, constants: constants)
+        return graded.isEmpty ? nil : graded.reduce(0, +) / Double(graded.count)
+    }
+
+    private func gradedMisses(_ readings: [TendencyReading], constants: RuleConstants) -> [Double] {
         let tail = constants.profileMissTailShare
-        let graded = readings.compactMap { reading -> Double? in
+        return readings.compactMap { reading -> Double? in
             guard reading.miss != nil, let value = reading.value, let target = reading.target else { return nil }
             let outside =
                 if let minimum = target.minimum, value < minimum {
@@ -95,7 +108,6 @@ public struct ProfileFit: Codable, Sendable, Equatable {
             let distance = outside / scale
             return distance <= 1 ? distance : 1 + tail * (1 - exp(-(distance - 1)))
         }
-        return graded.isEmpty ? 0 : graded.reduce(0, +) / Double(graded.count)
     }
 
     /// The distance between two layouts' readings: the mean, over the measures both have, of `|a − b|` over the

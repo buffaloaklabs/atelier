@@ -195,11 +195,13 @@ struct BeamSearch {
         var seen = Set<String>()
         let unique = ranked.filter { seen.insert(Self.key(children[$0].items)).inserted }.map { children[$0] }
         let fewestFailures = unique.first?.hardFailures ?? 0
-        return Diversity.spread(
-            unique.map(\.items), limit: search.options.beamWidth,
-            minimumDifference: search.options.minimumDifference, room: search.room, anchorIDs: search.anchorIDs,
-            eligible: { unique[$0].hardFailures == fewestFailures }
-        ).map { unique[$0] }
+        let items = unique.map(\.items)
+        let sound = { (index: Int) in unique[index].hardFailures == fewestFailures }
+        let kept = Diversity.spread(
+            items, limit: search.options.beamWidth, minimumDifference: search.options.minimumDifference,
+            room: search.room, anchorIDs: search.anchorIDs, eligible: sound)
+        return search.reservingAxis(kept, of: items, eligible: sound)
+            .map { unique[$0] }
     }
 
     /// The candidates for `item` in `state`: up to `limit` placed items, taken in turn across its sizes, or the
