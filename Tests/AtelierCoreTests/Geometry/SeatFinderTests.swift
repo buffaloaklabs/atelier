@@ -55,6 +55,30 @@ struct SeatFinderTests {
         #expect(Self.height(bed, .sofa, size) == nil)
     }
 
+    /// The three shapes of decision 1879: a seat open in front of its short part, slats with gaps and a low seat.
+    @Test func openAndLowSeatsAreRead() throws {
+        let sectional: [Box] = [
+            (SIMD3(-1.2, 0, -0.7), SIMD3(1.2, 0.8, -0.4)), (SIMD3(-1.2, 0, -0.4), SIMD3(1.2, 0.45, 0.15)),
+            (SIMD3(0.5, 0, 0.15), SIMD3(1.2, 0.45, 0.7)),
+        ]
+        let size = ItemSize(width: 2.4, depth: 1.4, height: 0.8)
+        #expect(abs(try #require(Self.height(sectional, .sectional, size)) - 0.45) < 1e-9)
+
+        let slats = (0..<20).map { index -> Box in
+            let z = -1 + 0.1 * Double(index)
+            return (SIMD3(-0.5, 0.8, z), SIMD3(0.5, 0.86, z + 0.05))
+        }
+        let posts: [Box] = [(SIMD3(-0.52, 0, -1), SIMD3(-0.5, 1.15, 1)), (SIMD3(0.5, 0, -1), SIMD3(0.52, 1.15, 1))]
+        let bed = ItemSize(width: 1.04, depth: 2, height: 1.15)
+        #expect(abs(try #require(Self.height(slats + posts, .bed, bed)) - 0.86) < 1e-9)
+
+        let low: [Box] = [
+            (SIMD3(-0.3, 0, -0.25), SIMD3(0.3, 0.19, 0.25)), (SIMD3(-0.3, 0, -0.25), SIMD3(0.3, 0.55, -0.1)),
+        ]
+        let small = ItemSize(width: 0.6, depth: 0.5, height: 0.55)
+        #expect(abs(try #require(Self.height(low, .armchair, small)) - 0.19) < 1e-9)
+    }
+
     @Test func nothingIsGuessed() {
         // A plain block has no seat, nor has a table; an L open in the middle of its front shows too little.
         #expect(Self.height([(SIMD3(-1, 0, -0.5), SIMD3(1, 0.8, 0.5))]) == nil)
