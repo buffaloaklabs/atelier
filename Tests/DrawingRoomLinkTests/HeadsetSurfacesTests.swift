@@ -191,6 +191,42 @@ struct HeadsetSurfacesTests {
         #expect(try !HeadsetSurfaces.stripped(room: room, layout: plain).changed)
     }
 
+    /// The scene says how high a seat is beside the layout, which has none (decision 1884).
+    @Test func theSceneCarriesSeatHeightsBesideTheLayout() async throws {
+        let room = try linkFixtures.room("living-rect").validated()
+        var layout = try linkFixtures.layout(room: "living-rect", variant: "good").validated(in: room)
+        func scene() async throws -> SceneMessage {
+            try await SceneMessage.make(
+                room: room, layout: layout, layoutName: "living-rect – good", invalidSummary: nil, pieceModels: [:],
+                digests: ModelDigests()
+            ).scene
+        }
+        let plain = try await scene()
+        #expect(plain.seatHeights == nil)
+        #expect(!String(decoding: try ContractCoding.encoder.encode(plain), as: UTF8.self).contains("seatHeight"))
+        let sofa = try #require(layout.items.firstIndex { $0.id == "sofa-1" })
+        layout.items[sofa].seatHeight = 0.45
+        layout = try layout.validated(in: room)
+        let made = try await scene()
+        #expect(made.seatHeights == [SeatHeight(itemID: "sofa-1", height: 0.45)])
+        #expect(made.layout.schemaVersion == plain.layout.schemaVersion)
+        let data = try ContractCoding.encoder.encode(made)
+        #expect(
+            try ContractCoding.decoder.decode(SceneMessage.self, from: data).checked().seatHeights == made.seatHeights)
+        let refused: [[SeatHeight]] = [
+            [SeatHeight(itemID: "no-such-item", height: 0.45)],
+            [SeatHeight(itemID: "coffee-table-1", height: 0.2)],
+            [SeatHeight(itemID: "sofa-1", height: 0.45), SeatHeight(itemID: "sofa-1", height: 0.4)],
+            [SeatHeight(itemID: "sofa-1", height: 0)],
+            [SeatHeight(itemID: "sofa-1", height: 9)],
+        ]
+        for seats in refused {
+            var bad = made
+            bad.seatHeights = seats
+            #expect(throws: LinkError.self) { try bad.checked() }
+        }
+    }
+
     @Test func aDesignerFinishAloneAddsNoTiledNote() async throws {
         let (room, layout) = try Self.designedLayout()
         let made = try await SceneMessage.make(

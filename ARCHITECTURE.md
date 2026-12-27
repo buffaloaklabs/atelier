@@ -1198,7 +1198,7 @@ owner's device check is `docs/anchored-viewer.md`.
   removed from its finish, the color kept, a finish that was only its image becoming `.lab` with no color (its kind's
   default, which the headset does not paint), and a proposed finish the designer suggested becoming `.hex`, which an
   older build accepts and the headset never reads (decision 1264), and every item's `seatHeight` removed, each item
-  keeping its own elevation (decision 1876). The copy is validated again, so its versions fall back to the lowest
+  keeping its own elevation (decision 1876); the scene's own `seatHeights` carries them, so a sofa drawn as a box is a seat with a back (decision 1884). The copy is validated again, so its versions fall back to the lowest
   that holds them, at most `Room` 8 and `Layout` 6, and a headset of any build neither refuses the scene nor counts an
   image missing. The copy also has no closets (`HeadsetClosets`, decision 1320), which no note mentions, since the real
   closet is already there; the items standing in them are sent at their poses. Its cabinets are plain `builtIn`s with

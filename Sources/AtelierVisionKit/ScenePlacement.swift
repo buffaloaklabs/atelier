@@ -14,9 +14,13 @@ public struct PlacedPiece: Sendable, Equatable {
     /// How far `pose` is raised over a rug under this one, as a model or an image is; 0 for a box, which is made taller
     /// instead (decision 1607).
     public var lift: Double
+    /// The seat a sofa, chair or bed that things stand on shows when it is drawn as a box; nil for any other piece
+    /// (decision 1884).
+    public var seat: SeatFinder.Seat?
 
     public init(
-        itemID: String, kind: FurnitureKind, size: ItemSize, pose: ItemPose, model: URL?, lift: Double = 0
+        itemID: String, kind: FurnitureKind, size: ItemSize, pose: ItemPose, model: URL?, lift: Double = 0,
+        seat: SeatFinder.Seat? = nil
     ) {
         self.itemID = itemID
         self.kind = kind
@@ -24,6 +28,7 @@ public struct PlacedPiece: Sendable, Equatable {
         self.pose = pose
         self.model = model
         self.lift = lift
+        self.seat = seat
     }
 
     /// The size of the copy of its model that stands on the floor under a raised rug, `lift` below its pose; nil for a
@@ -33,6 +38,36 @@ public struct PlacedPiece: Sendable, Equatable {
     /// Where the box drawn in place of a model that did not load starts below the pose, and how high it is: a raised
     /// rug's reaches down to the floor (decision 1783).
     public var fallbackBox: (bottom: Double, height: Double) { (-lift, pose.boxHeight + lift) }
+
+    /// The boxes drawn in place of the model, the one whose front carries the dark strip first: the whole piece, or its
+    /// seat and then its back, so that what stands on the seat shows, as `USDExporter` draws it (decisions 1877 and
+    /// 1884).
+    public var fallbackBoxes: [PieceBox] {
+        let (bottom, height) = fallbackBox
+        guard let seat, seat.height < height - 0.05 else {
+            return [PieceBox(bottom: bottom, height: height, depth: size.depth, centerZ: 0)]
+        }
+        let back = seat.backDepth
+        return [
+            PieceBox(bottom: bottom, height: seat.height, depth: size.depth - back, centerZ: back / 2),
+            PieceBox(bottom: bottom, height: height, depth: back, centerZ: (back - size.depth) / 2),
+        ]
+    }
+}
+
+/// One box of a piece drawn without its model, as wide as the piece, in the piece's frame, its front toward +z.
+public struct PieceBox: Sendable, Equatable {
+    public var bottom: Double
+    public var height: Double
+    public var depth: Double
+    public var centerZ: Double
+
+    public init(bottom: Double, height: Double, depth: Double, centerZ: Double) {
+        self.bottom = bottom
+        self.height = height
+        self.depth = depth
+        self.centerZ = centerZ
+    }
 }
 
 /// A scene's items placed through Core's `ItemPose`, the same pose the USDZ exporter uses (decision 522).
@@ -48,6 +83,8 @@ public enum ScenePlacement {
             if paintedRugs.contains(rug.id) { return ScenePaint.rugLift }
             return modelFiles[rug.id] == nil ? ItemPose.rugHeight : rug.size.height
         }
+        let seats = Dictionary(
+            (scene.seatHeights ?? []).map { ($0.itemID, $0.height) }, uniquingKeysWith: { first, _ in first })
         return scene.layout.items.map { item in
             var pose = ItemPose(item: item)
             var lift = lifts[item.id] ?? 0
@@ -59,7 +96,10 @@ public enum ScenePlacement {
             }
             return PlacedPiece(
                 itemID: item.id, kind: item.kind, size: item.size, pose: pose, model: modelFiles[item.id],
-                lift: lift)
+                lift: lift,
+                seat: seats[item.id].map {
+                    SeatFinder.Seat(height: $0, backDepth: Stacking.defaultBackDepth(of: item))
+                })
         }
     }
 }

@@ -28,6 +28,31 @@ struct ScenePlacementTests {
     }
 
     /// A rug over another lies on it, higher when the one under it shows its image (decision 1601).
+    /// A sofa things stand on, drawn as a box, is a seat with a back behind it; without a seat height, or with one near
+    /// its top, it is one box (decision 1884).
+    @Test func aSeatIsDrawnWithABack() throws {
+        var scene = try goodScene()
+        let sofa = try #require(scene.layout.item("sofa-1"))
+        func boxes() throws -> [PieceBox] {
+            try #require(ScenePlacement.pieces(of: scene, modelFiles: [:]).first { $0.itemID == "sofa-1" })
+                .fallbackBoxes
+        }
+        let whole = PieceBox(bottom: 0, height: sofa.size.height, depth: sofa.size.depth, centerZ: 0)
+        #expect(try boxes() == [whole])
+        scene.seatHeights = [SeatHeight(itemID: "sofa-1", height: 0.45)]
+        let parts = try boxes()
+        try #require(parts.count == 2)
+        let (seat, back) = (parts[0], parts[1])
+        #expect(
+            seat.height == 0.45 && back.height == sofa.size.height && back.depth == Stacking.defaultBackDepth(of: sofa))
+        // Side by side from the front edge to the rear one.
+        #expect(abs(seat.centerZ + seat.depth / 2 - sofa.size.depth / 2) < 1e-12)
+        #expect(abs((seat.centerZ - seat.depth / 2) - (back.centerZ + back.depth / 2)) < 1e-12)
+        #expect(abs(back.centerZ - back.depth / 2 + sofa.size.depth / 2) < 1e-12)
+        scene.seatHeights = [SeatHeight(itemID: "sofa-1", height: sofa.size.height)]
+        #expect(try boxes() == [whole])
+    }
+
     @Test func aRugOverAnotherIsRaised() throws {
         var scene = try goodScene()
         let rug = try #require(scene.layout.item("rug-1"))

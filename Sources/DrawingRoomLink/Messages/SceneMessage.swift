@@ -19,10 +19,13 @@ public struct SceneMessage: Codable, Sendable, Equatable {
     public var images: [SceneImage]?
     /// One per rug item whose piece carries an image and no model (decision 842); nil, never empty.
     public var rugImages: [RugImage]?
+    /// One per seat or bed that has a seat's height, which `layout` is sent without (decision 1876), so that one drawn
+    /// as a box shows what stands on it (decision 1884); nil, never empty. An older headset ignores it.
+    public var seatHeights: [SeatHeight]?
 
     public init(
         sendID: UUID, room: Room, layout: Layout, layoutName: String, invalidSummary: String?, models: [ItemModel],
-        images: [SceneImage] = [], rugImages: [RugImage] = []
+        images: [SceneImage] = [], rugImages: [RugImage] = [], seatHeights: [SeatHeight] = []
     ) {
         self.sendID = sendID
         self.room = room
@@ -32,6 +35,7 @@ public struct SceneMessage: Codable, Sendable, Equatable {
         self.models = models
         self.images = images.isEmpty ? nil : images
         self.rugImages = rugImages.isEmpty ? nil : rugImages
+        self.seatHeights = seatHeights.isEmpty ? nil : seatHeights
     }
 
     /// Every image file the scene may draw, each once by file name, in order: its proposed wall finishes' images
@@ -74,7 +78,28 @@ public struct SceneMessage: Codable, Sendable, Equatable {
         checked.room = room
         checked.layout = layout
         try checked.checkImages(limits: limits)
+        try checked.checkSeatHeights()
         return checked
+    }
+
+    /// The seat heights (decision 1884): each a seat or bed of the layout, listed once, above the floor and no higher
+    /// than the item.
+    private func checkSeatHeights() throws(LinkError) {
+        var seen: Set<String> = []
+        for seat in seatHeights ?? [] {
+            guard let item = layout.item(seat.itemID) else {
+                throw .malformed("a seat height names \(seat.itemID), which is not an item of the layout")
+            }
+            guard Stacking.seatKinds.contains(item.kind) else {
+                throw .malformed("a seat height names \(seat.itemID), which is not a seat or bed")
+            }
+            guard seen.insert(seat.itemID).inserted else {
+                throw .malformed("\(seat.itemID) is given two seat heights")
+            }
+            guard seat.height > 0, seat.height <= item.size.height + 1e-9 else {
+                throw .malformed("\(seat.itemID)'s seat height is \(seat.height) m")
+            }
+        }
     }
 
     /// The images and rug images (decision 842): each image a valid digest of a file the scene names, of a size
@@ -142,6 +167,17 @@ public struct RugImage: Codable, Sendable, Equatable {
     public init(itemID: String, image: SurfaceImage) {
         self.itemID = itemID
         self.image = image
+    }
+}
+
+/// How high a seat or bed holds what stands on it, above its own bottom, in meters (decision 1884).
+public struct SeatHeight: Codable, Sendable, Equatable {
+    public var itemID: String
+    public var height: Double
+
+    public init(itemID: String, height: Double) {
+        self.itemID = itemID
+        self.height = height
     }
 }
 
