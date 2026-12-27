@@ -161,9 +161,11 @@ final class StackingEditsTests {
         }
         #expect(session.layout.item(item.id) == item && supports(session.layout)[item.id] == "sofa-1")
         #expect(session.layout.item("sofa-1")?.seatHeight == Stacking.seatHeight)
-        // The next one needs only a place, as on a table.
+        // The next one is stood there too, which keeps it clear of the back (decision 1880); on a table a place is enough.
         let second = try PiecePlacing.standing(cushion, on: "sofa-1", in: session.layout, room: session.room).get()
-        #expect(PiecePlacing.adding(second, on: "sofa-1", in: session.layout) == [.place(item: second)])
+        #expect(
+            PiecePlacing.adding(second, on: "sofa-1", in: session.layout)
+                == [.place(item: second), .stand(itemID: second.id, on: "sofa-1")])
         #expect(PiecePlacing.adding(second, on: "coffee-table-1", in: session.layout) == [.place(item: second)])
     }
 

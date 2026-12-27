@@ -1,24 +1,41 @@
 import AtelierCore
 import Foundation
 
-/// A seat's height read from its piece's model the first time something is stood on it (decision 1878).
+/// What is stood on a seat takes the seat's height and stands clear of its back, both read from the seat's model when it
+/// has one (decisions 1878 and 1880).
 extension EditSession {
-    /// `apply(_:named:)`, in which a `stand` on a seat or bed that has no seat height yet is followed by a
-    /// `setSeatHeight` of what `measure` reads for it, in the same step; what `measure` answers `nil` for keeps
-    /// `Stacking.defaultSeatHeight(of:)`. `measure` is asked once for a seat, and for none with a height.
+    /// `apply(_:named:)`, in which what a `stand` puts on a seat or bed stands clear of its back, and a seat that has no
+    /// height yet is given the height `measure` reads, by a `setSeatHeight` in the same step. Where `measure` answers
+    /// `nil`, `Stacking.defaultSeatHeight(of:)` and `defaultBackDepth(of:)` hold. It is asked once for a seat.
     public mutating func apply(
-        _ operations: [EditOperation], named name: String, measuringSeats measure: (PlacedItem) -> Double?
+        _ operations: [EditOperation], named name: String, measuringSeats measure: (PlacedItem) -> SeatFinder.Seat?
     ) throws(EditSessionError) -> EditOutcome {
-        var measured: Set<String> = []
+        var seats: [String: SeatFinder.Seat?] = [:]
+        var placed: [String: PlacedItem] = [:]
+        var edited: [EditOperation] = []
         var heights: [EditOperation] = []
-        for case .stand(_, let supportID?, _) in operations where measured.insert(supportID).inserted {
-            guard let seat = layout.item(supportID), seat.seatHeight == nil, Stacking.seatKinds.contains(seat.kind),
-                let height = measure(seat), height > 0, height <= seat.size.height
-            else { continue }
-            heights.append(.setSeatHeight(itemID: supportID, height: height))
+        for operation in operations {
+            if case .place(let item) = operation { placed[item.id] = item }
+            guard case .stand(let itemID, let supportID?, let position) = operation,
+                let seat = layout.item(supportID), Stacking.seatKinds.contains(seat.kind),
+                let rider = placed[itemID] ?? layout.item(itemID)
+            else {
+                edited.append(operation)
+                continue
+            }
+            let isFirst = seats[supportID] == nil
+            let found = seats[supportID] ?? measure(seat)
+            seats[supportID] = .some(found)
+            let landing = Stacking.landing(at: position ?? rider.position, on: seat.footprint)
+            let clear = Stacking.clearOfBack(
+                rider, at: landing, on: seat, backDepth: found?.backDepth ?? Stacking.defaultBackDepth(of: seat))
+            edited.append(
+                .stand(itemID: itemID, on: supportID, position: clear == landing ? position : clear))
+            if isFirst, seat.seatHeight == nil, let height = found?.height, height > 0, height <= seat.size.height {
+                heights.append(.setSeatHeight(itemID: supportID, height: height))
+            }
         }
-        guard !heights.isEmpty else { return try apply(operations, named: name) }
-        return try apply(
-            operations + heights, named: operations.count == 1 ? EditSession.stepName(operations[0]) : name)
+        guard !heights.isEmpty else { return try apply(edited, named: name) }
+        return try apply(edited + heights, named: edited.count == 1 ? EditSession.stepName(edited[0]) : name)
     }
 }
