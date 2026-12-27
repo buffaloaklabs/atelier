@@ -226,6 +226,12 @@
             #expect(stood.mount == .surface)
             let nearest = stood.footprint.corners.map { ($0 - sofa.position).dot(forward) }.min() ?? 0
             #expect(abs(nearest - (Stacking.defaultBackDepth(of: sofa) - sofa.size.depth / 2)) < 1e-6)
+            // Dragged into the back again without Option, it comes to the same place (decision 1883).
+            model.beginDrag(itemID: "plant-1", at: stood.position)
+            model.drag(to: rear)
+            await model.endDrag()
+            let again = try self.plant(model)
+            #expect(again.mount == .surface && again.position.distance(to: stood.position) < 1e-6)
         }
 
         @Test func onlyOptionStands() {
