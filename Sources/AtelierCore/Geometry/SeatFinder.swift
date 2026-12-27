@@ -15,14 +15,17 @@ public enum SeatFinder {
     /// How far from the middle height a cell may lie and still be of the seat: 0.06 m, about a cushion's crown. Source:
     /// interpretation (decision 1878).
     static let evenness = 0.06
-    /// The least share of the cells that must be. Source: interpretation (decision 1878).
-    static let leastShare = 0.6
+    /// The least share of the cells with a surface that must be. Source: interpretation (decision 1879).
+    static let leastShare = 0.8
+    /// The least share of the cells that must have a surface: an L-shaped sectional is open in front of its short part,
+    /// and a bed's slats have gaps between them. Source: interpretation (decision 1879).
+    static let leastCovered = 0.35
 
     /// The heights a seat or mattress of `kind` may have, in meters; `nil` for a kind that is neither. Source:
     /// interpretation (decision 1878).
     static func heights(of kind: FurnitureKind) -> ClosedRange<Double>? {
         guard Stacking.seatKinds.contains(kind) else { return nil }
-        return kind == .bed || kind == .crib ? 0.15...1.0 : 0.2...0.65
+        return kind == .bed || kind == .crib ? 0.15...1.0 : 0.15...0.65
     }
 
     /// The seat's height above the bottom of an item of `kind` and `size`, whose model, with Y up and its front toward
@@ -75,7 +78,9 @@ public enum SeatFinder {
         guard !found.isEmpty else { return nil }
         let middle = found[found.count / 2]
         let even = found.count { abs($0 - middle) <= evenness }
-        guard heights.contains(middle), Double(even) >= leastShare * Double(tops.count) else { return nil }
+        guard heights.contains(middle), Double(found.count) >= leastCovered * Double(tops.count),
+            Double(even) >= leastShare * Double(found.count)
+        else { return nil }
         return min(middle, size.height)
     }
 }
