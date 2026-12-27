@@ -10,9 +10,26 @@ public enum BakeoffArm: String, Codable, Sendable, CaseIterable {
     case textOnly = "text-only"
     /// Arm 3: the on-device model with the text alone.
     case onDevice = "on-device"
+    /// Arm 6: a Claude model through the subscription, with what arm 1 is given, since it judges when `pcc`'s daily
+    /// calls run out (decision 1885).
+    case claude = "claude"
 
     /// Whether the photo is attached.
-    public var withPhoto: Bool { self == .photoAndText }
+    public var withPhoto: Bool { self == .photoAndText || self == .claude }
+
+    /// The model the arm runs on, in words for a refusal.
+    public var expectedModel: String {
+        switch self {
+        case .photoAndText, .textOnly: "pcc"
+        case .onDevice: "on-device"
+        case .claude: "a claude-code: model"
+        }
+    }
+
+    /// Whether the arm runs on the model of this registry name.
+    public func runs(on model: String) -> Bool {
+        self == .claude ? model.hasPrefix("claude-code:") : model == expectedModel
+    }
 }
 
 /// Which products a pass judges.
