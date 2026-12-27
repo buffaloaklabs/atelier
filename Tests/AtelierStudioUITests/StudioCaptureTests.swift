@@ -118,7 +118,7 @@
             #expect(piece.fullModelFile == "made-up-captured-chair.full.usdz")
             let outline = try #require(piece.planOutline)
             #expect(Piece.outlineProblems(outline, size: piece.size).isEmpty)
-            #expect(model.pieceOutlines["made-up-captured-chair"]?.vertices == outline)
+            #expect(model.pieceDrawing.outlines["made-up-captured-chair"]?.vertices == outline)
             #expect(!FileManager.default.fileExists(atPath: pending.workFolder.path))
             // The house's copy stands alone once the work folder is gone.
             let stored = try PieceCatalog(house: house).modelURL(for: piece).get()
@@ -168,6 +168,27 @@
             #expect(saved.mirrored == nil && saved.finishes == nil)
         }
 
+        /// The plan calls an item by its piece's name, and by the new one once the piece is renamed (decision 1886).
+        @Test func thePlanCallsAnItemByItsPiecesName() async throws {
+            let (model, _) = model(.done)
+            func labels(_ model: StudioModel) -> [String] {
+                guard let scene = model.planScene(for: "good") else { return [] }
+                return scene.elements.filter { $0.subject == "sofa-1" }.compactMap { element in
+                    if case .text(let lines, _, _, _, _) = element.shape { lines.joined(separator: " ") } else { nil }
+                }
+            }
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            #expect(labels(model) == ["sofa-1"])
+            let piece = try #require(model.pieces.first { $0.id == "harbor-sofa" })
+            await model.apply(.setPiece(itemID: "sofa-1", piece: PieceAssignment(piece)))
+            #expect(labels(model) == [piece.name])
+            model.openPiece("harbor-sofa")
+            model.updateForm { $0.set(.name, to: "Window Sofa") }
+            try model.savePiece()
+            #expect(labels(model) == ["Window Sofa"])
+        }
+
         /// Saving a piece's fields without a new model keeps its mirror and finishes.
         @Test func savingFieldsKeepsTheMirrorAndFinishes() throws {
             let (model, _) = model(.done)
@@ -197,7 +218,7 @@
             let piece = try #require(model.pieces.first { $0.id == "harbor-sofa" })
             #expect(piece.modelFile == "harbor-sofa.usdz")
             #expect(piece.planOutline == nil)
-            #expect(model.pieceOutlines["harbor-sofa"] == nil)
+            #expect(model.pieceDrawing.outlines["harbor-sofa"] == nil)
         }
 
         /// A captured model that does not attach stays in its work folder for Try Again, and the folder goes once it has

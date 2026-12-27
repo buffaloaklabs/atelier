@@ -114,7 +114,7 @@
             let slug = openRoom.slug
             let playbook = playbook
             let checker = pieceFitChecker
-            let outlines = pieceOutlines
+            let drawing = pieceDrawing
             pickerTask = Task.detached(priority: .userInitiated) { [weak self] in
                 for (key, piece, layout) in pending {
                     guard !Task.isCancelled else { return }
@@ -122,7 +122,7 @@
                     let cell = checker(piece, layout, key.variant, room, profile, itemID)
                     guard !Task.isCancelled else { return }
                     let scene = StudioModel.thumbnail(
-                        room: room.room, layout: cell.layout, report: cell.report, outlines: outlines)
+                        room: room.room, layout: cell.layout, report: cell.report, drawing: drawing)
                     await self?.receive(
                         cell, scene: scene, for: key, layout: layout, piece: piece, room: room, profile: profile,
                         slug: slug, generation: generation)

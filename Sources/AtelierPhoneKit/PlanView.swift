@@ -150,11 +150,10 @@ struct DrawnPlan: Sendable {
         _ open: OpenRoom, in size: CGSize, labelPoints: Double = PlanTextScale.targetPoints,
         shouldStop: () -> Bool = { false }
     ) {
-        let outlines = PlanPieces.outlines(of: open.pieces)
+        let pieces = PlanPieces.Drawing(of: open.pieces)
         func scene(textScale: Double) -> PlanScene {
-            var options = PlanOptions.canvas
+            var options = pieces.applied(to: .canvas)
             options.textScale = textScale
-            options.pieceOutlines = outlines
             return PlanSceneBuilder.build(room: open.room, layout: open.layout, report: nil, options: options)
         }
         func region(of scene: PlanScene) -> PlanScene.Rect? {
