@@ -169,6 +169,44 @@ final class StackingEditsTests {
         #expect(PiecePlacing.adding(second, on: "coffee-table-1", in: session.layout) == [.place(item: second)])
     }
 
+    /// What stands on a seat and is dragged into its back, without Option, comes clear of it, and is left where it was
+    /// put when it moves with its seat, off a table, or clear of the back already (decision 1883).
+    @Test func aMoveOnASeatStaysClearOfItsBack() throws {
+        var session = try openGood()
+        let cushion = box(ItemSize(width: 0.45, depth: 0.2, height: 0.4))
+        let item = try PiecePlacing.standing(cushion, on: "sofa-1", in: session.layout, room: session.room).get()
+        _ = try session.apply(PiecePlacing.adding(item, on: "sofa-1", in: session.layout), named: "Add")
+        let sofa = try #require(session.layout.item("sofa-1"))
+        let forward = Vec2(x: 0, z: 1).rotated(byDegrees: sofa.yawDegrees)
+        let aside = Vec2(x: 1, z: 0).rotated(byDegrees: sofa.yawDegrees) * 0.3
+        let back = 0.25
+        func move(_ operations: [EditOperation]) throws -> Vec2 {
+            _ = try session.apply(
+                operations, named: "Move", measuringSeats: { _ in SeatFinder.Seat(height: 0.4, backDepth: back) })
+            return try #require(session.layout.item(item.id)).position
+        }
+        func rear() throws -> Double {
+            let footprint = try #require(session.layout.item(item.id)).footprint
+            return try #require(footprint.corners.map { ($0 - sofa.position).dot(forward) }.min())
+        }
+        let intoTheBack = sofa.position + aside - forward * (sofa.size.depth / 2 - 0.05)
+        let landed = try move([.move(itemID: item.id, position: intoTheBack)])
+        #expect(try abs(rear() - (back - sofa.size.depth / 2)) < 1e-6)
+        #expect(abs((landed - intoTheBack).dot(aside)) < 1e-9)
+        #expect(session.undoName == "Move \(item.id)")
+        // The height the seat has is kept: a move measures the back alone.
+        #expect(session.layout.item("sofa-1")?.seatHeight == Stacking.seatHeight)
+        let clear = sofa.position + forward * 0.1
+        #expect(try move([.move(itemID: item.id, position: clear)]) == clear)
+        // With its sofa, it keeps its place on it.
+        let shift = Vec2(x: 0.02, z: 0)
+        let together = try move([
+            .move(itemID: "sofa-1", position: sofa.position + shift),
+            .move(itemID: item.id, position: intoTheBack),
+        ])
+        #expect(together == intoTheBack)
+    }
+
     // MARK: A piece from the sidebar
 
     private func box(_ size: ItemSize, kind: FurnitureKind = .other) -> Piece {
