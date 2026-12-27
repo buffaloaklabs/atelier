@@ -32,10 +32,12 @@ enum PieceEntities {
                 item.addChild(under)
             }
         } else {
-            let (bottom, height) = piece.fallbackBox
-            let box = box(width: piece.size.width, height: height, depth: piece.size.depth)
-            box.position.y += Float(bottom)
-            item.addChild(box)
+            for (index, part) in piece.fallbackBoxes.enumerated() {
+                let box = box(width: piece.size.width, height: part.height, depth: part.depth, hasFront: index == 0)
+                box.position.y += Float(part.bottom)
+                box.position.z += Float(part.centerZ)
+                item.addChild(box)
+            }
         }
         castShadows(item)
         return item
@@ -70,12 +72,14 @@ enum PieceEntities {
         return fitted
     }
 
-    /// A neutral, translucent box standing on y = 0, with a darker strip on its front (+z), lit by the room's light.
-    private static func box(width: Double, height: Double, depth: Double) -> Entity {
+    /// A neutral, translucent box standing on y = 0, lit by the room's light, with a darker strip on its front (+z)
+    /// when it `hasFront`.
+    private static func box(width: Double, height: Double, depth: Double, hasFront: Bool) -> Entity {
         let body = ModelEntity(
             mesh: .generateBox(width: Float(width), height: Float(height), depth: Float(depth)),
             materials: [litMaterial(white: 0.82, opacity: 0.55)])
         body.position = [0, Float(height / 2), 0]
+        guard hasFront else { return body }
         let stripDepth: Float = 0.02
         let strip = ModelEntity(
             mesh: .generateBox(width: Float(width), height: Float(height), depth: stripDepth),

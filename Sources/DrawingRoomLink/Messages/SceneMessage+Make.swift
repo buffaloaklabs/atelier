@@ -16,7 +16,8 @@ extension SceneMessage {
     /// `imageFiles` (by `SurfaceImage.fileName`) has it, its size read from the file and its digest from its name, as
     /// the Mac stores it; `imageFiles` in the result is by digest. An image larger than `limits.imageBody` is left out,
     /// so the headset never refuses the scene for it, and `notes` says so: its wall is drawn in its color, or not at
-    /// all, and its rug as a box (decision 843, as amended).
+    /// all, and its rug as a box (decision 843, as amended). The items' seat heights, which the copy lacks, are the
+    /// scene's `seatHeights` (decision 1884).
     public static func make(
         room: Room, layout: Layout, layoutName: String, invalidSummary: String?, pieceModels: [String: URL],
         imageFiles: [String: URL] = [:], rugImages: [String: SurfaceImage] = [:], digests: ModelDigests,
@@ -27,6 +28,9 @@ extension SceneMessage {
         // a designer's finish sent as hex (decision 1264), change nothing the headset shows.
         let removedImage =
             room.surfaces?.hasFloorImageOrTile == true || layout.proposedSurfaces?.hasFloorImageOrTile == true
+        let seats = layout.items.compactMap { item in
+            item.seatHeight.map { SeatHeight(itemID: item.id, height: $0) }
+        }
         let (room, layout) = (copy.room, copy.layout)
         var models: [ItemModel] = []
         var files: [String: URL] = [:]
@@ -43,7 +47,7 @@ extension SceneMessage {
         }
         var scene = SceneMessage(
             sendID: sendID, room: room, layout: layout, layoutName: layoutName, invalidSummary: invalidSummary,
-            models: models, rugImages: rugs)
+            models: models, rugImages: rugs, seatHeights: seats)
         var images: [SceneImage] = []
         var imagesByDigest: [String: URL] = [:]
         var notes: [String] = []
