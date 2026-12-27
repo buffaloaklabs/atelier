@@ -212,6 +212,22 @@
             #expect(try chair().seatHeight == nil && model.session?.layout.item("table-lamp-2") == nil)
         }
 
+        /// An Option-drag onto the back of a sofa ends clear of it (decision 1880).
+        @Test func whatIsDroppedOnASofasBackComesForward() async throws {
+            let model = try await openGood()
+            let sofa = try #require(model.session?.layout.item("sofa-1"))
+            let plant = try plant(model)
+            let forward = Vec2(x: 0, z: 1).rotated(byDegrees: sofa.yawDegrees)
+            let rear = sofa.position - forward * (sofa.size.depth / 2 - 0.05)
+            model.beginDrag(itemID: "plant-1", at: plant.position)
+            model.drag(to: rear, standing: true)
+            await model.endDrag()
+            let stood = try self.plant(model)
+            #expect(stood.mount == .surface)
+            let nearest = stood.footprint.corners.map { ($0 - sofa.position).dot(forward) }.min() ?? 0
+            #expect(abs(nearest - (Stacking.defaultBackDepth(of: sofa) - sofa.size.depth / 2)) < 1e-6)
+        }
+
         @Test func onlyOptionStands() {
             #expect(CanvasKeys.stands(.option) && CanvasKeys.stands([.option, .shift]))
             #expect(!CanvasKeys.stands(.command) && !CanvasKeys.stands([]))

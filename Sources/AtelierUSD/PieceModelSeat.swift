@@ -3,9 +3,9 @@ import Foundation
 import USDKit
 
 extension PieceModelCheck {
-    /// The seat's or mattress's height above the bottom of an item of `kind` and `size` drawn as the model at `url`
+    /// The seat or mattress, and the back behind it, of an item of `kind` and `size` drawn as the model at `url`
     /// (`SeatFinder`, decision 1878); `nil` when the model cannot be read, refers to files outside it or shows no seat.
-    public static func seatHeight(modelAt url: URL, kind: FurnitureKind, size: ItemSize) -> Double? {
+    public static func seat(modelAt url: URL, kind: FurnitureKind, size: ItemSize) -> SeatFinder.Seat? {
         USDWork.begin()
         defer { USDWork.end() }
         guard outsideReferences(of: url).isEmpty, let stage = try? USDStage.open(url),
@@ -25,6 +25,6 @@ extension PieceModelCheck {
             }
         }
         guard meshes != nil else { return nil }
-        return SeatFinder.seatHeight(in: triangles, kind: kind, size: size)
+        return SeatFinder.seat(in: triangles, kind: kind, size: size)
     }
 }

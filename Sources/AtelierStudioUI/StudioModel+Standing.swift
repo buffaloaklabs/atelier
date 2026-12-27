@@ -68,16 +68,16 @@
             let catalog = pieceCatalog
             return await commit(to: target) { session throws(EditSessionError) in
                 try session.apply(
-                    operations, named: name, measuringSeats: { StudioModel.seatHeight(of: $0, in: catalog) })
+                    operations, named: name, measuringSeats: { StudioModel.seat(of: $0, in: catalog) })
             }
         }
 
-        /// The seat height the model of `item`'s piece shows; `nil` without a piece, a model or a seat in it.
-        nonisolated static func seatHeight(of item: PlacedItem, in catalog: PieceCatalog) -> Double? {
+        /// The seat the model of `item`'s piece shows; `nil` without a piece, a model or a seat in it.
+        nonisolated static func seat(of item: PlacedItem, in catalog: PieceCatalog) -> SeatFinder.Seat? {
             guard let id = item.pieceID, let piece = try? catalog.piece(id),
                 case .success(let url) = catalog.modelURL(for: piece)
             else { return nil }
-            return PieceModelCheck.seatHeight(modelAt: url, kind: item.kind, size: item.size)
+            return PieceModelCheck.seat(modelAt: url, kind: item.kind, size: item.size)
         }
 
         /// Option pressed or let go during a drag, with the pointer still: the drag is worked out again where it is.
@@ -142,7 +142,7 @@
                 let outcome = await commit { session throws(EditSessionError) in
                     try session.apply(
                         PiecePlacing.adding(item, on: supportID, in: session.layout), named: "Add \(item.id)",
-                        measuringSeats: { StudioModel.seatHeight(of: $0, in: catalog) })
+                        measuringSeats: { StudioModel.seat(of: $0, in: catalog) })
                 }
                 guard case .applied = outcome else { return }
                 selectedItemID = item.id

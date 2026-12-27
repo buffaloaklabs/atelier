@@ -34,6 +34,35 @@ struct SeatFinderTests {
         #expect(abs(try #require(Self.height(Self.sofa)) - 0.44) < 1e-9)
     }
 
+    @Test func theBackBehindTheSeatIsMeasured() throws {
+        let sofa = try #require(SeatFinder.seat(in: Self.triangles(Self.sofa), kind: .sofa, size: Self.size))
+        #expect(abs(sofa.backDepth - 0.25) < 0.02)
+        let backless = try #require(
+            SeatFinder.seat(
+                in: Self.triangles([(SIMD3(-1, 0, -0.5), SIMD3(1, 0.5, 0.5))]), kind: .bed,
+                size: ItemSize(width: 2, depth: 1, height: 0.5)))
+        #expect(backless.backDepth == 0)
+    }
+
+    /// What is asked for in a seat's back comes forward to clear it, whichever way the seat faces, and stays put when it
+    /// is clear or fits nowhere on the seat (decision 1880).
+    @Test(arguments: [0.0, 90, 180, 37]) func whatStandsOnASeatClearsItsBack(yaw: Double) {
+        let seat = PlacedItem(
+            id: "sofa-1", kind: .sofa, name: "Sofa", size: Self.size, position: Vec2(x: 3, z: 2), yawDegrees: yaw,
+            placedBy: .user)
+        let forward = Vec2(x: 0, z: 1).rotated(byDegrees: yaw)
+        func place(_ depth: Double, _ along: Double) -> Double {
+            let rider = PlacedItem(
+                id: "pillow-1", kind: .other, name: "Pillow", size: ItemSize(width: 0.5, depth: depth, height: 0.4),
+                position: Vec2(x: 0, z: 0), yawDegrees: yaw, placedBy: .user)
+            let center = seat.position + forward * along
+            return (Stacking.clearOfBack(rider, at: center, on: seat, backDepth: 0.25) - seat.position).dot(forward)
+        }
+        #expect(abs(place(0.2, -0.45) - -0.15) < 1e-9)
+        #expect(abs(place(0.2, 0.1) - 0.1) < 1e-9)
+        #expect(abs(place(0.8, 0) - 0) < 1e-9)
+    }
+
     @Test func theHeightIsScaledAsTheModelIs() throws {
         let taller = ItemSize(width: 2, depth: 1, height: 1)
         #expect(abs(try #require(Self.height(Self.sofa, .sofa, taller)) - 0.55) < 1e-9)

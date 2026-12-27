@@ -36,10 +36,10 @@ struct PieceModelNormalizerTests {
         let url = try Self.folder().appendingPathComponent("chair.usdz")
         try SyntheticPieceModel.write(SyntheticPieceModel.chair, to: url)
         let size = ItemSize(width: 0.6, depth: 0.65, height: 0.8)
-        let height = try #require(PieceModelCheck.seatHeight(modelAt: url, kind: .armchair, size: size))
+        let height = try #require(PieceModelCheck.seat(modelAt: url, kind: .armchair, size: size)?.height)
         #expect(abs(height - 0.42) < 1e-4)
         let missing = url.deletingLastPathComponent().appendingPathComponent("none.usdz")
-        #expect(PieceModelCheck.seatHeight(modelAt: missing, kind: .armchair, size: size) == nil)
+        #expect(PieceModelCheck.seat(modelAt: missing, kind: .armchair, size: size) == nil)
     }
 
     @Test(arguments: [0.0, 90.0, 270.0, 37.0])

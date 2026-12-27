@@ -371,12 +371,6 @@ public enum USDExporter {
         return stage
     }
 
-    /// How deep the back of a seat drawn as a box is, at most a quarter of its depth: 0.2 m (about 8″). Source:
-    /// interpretation (decision 1877).
-    private static let seatBackDepth = 0.2
-    /// How deep the headboard of a bed drawn as a box is: 0.08 m (about 3″). Source: interpretation (decision 1877).
-    private static let headboardDepth = 0.08
-
     /// An item's transform and its boxes, in its own frame: centered on the origin, front toward +z, from y = 0 up.
     /// `lift` raises a rug that lies over another. Neither floats where it reaches past the rug under it: a box is made
     /// taller, its bottom on the floor (decision 1607), and a model is moved up over a second copy of itself, `Underlay`,
@@ -458,8 +452,7 @@ public enum USDExporter {
         if let seat = item.seatHeight, seat < height - 0.05 {
             // A seat or bed things stand on is drawn as one, its back or headboard at the rear, so what stands on it
             // shows (decision 1877). The front band is the seat's.
-            let isBed = item.kind == .bed || item.kind == .crib
-            let back = min(isBed ? headboardDepth : seatBackDepth, depth / 4)
+            let back = Stacking.defaultBackDepth(of: item)
             let seatBand = min(band, seat / 3)
             body.addPrism(
                 Prism(box(width: width, depth: back, centerZ: (back - depth) / 2), bottom: 0, top: height))

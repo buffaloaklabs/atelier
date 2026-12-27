@@ -178,12 +178,13 @@ public enum PiecePlacing {
         return .success(stood)
     }
 
-    /// The edits that add `item`, which `standing` stood on `supportID`: one `place`, and on a seat or bed nothing
-    /// stands on yet a `stand` after it, which gives the seat its height in the same step (decision 1873).
+    /// The edits that add `item`, which `standing` stood on `supportID`: one `place`, and on a seat or bed a
+    /// `stand` after it, which gives the seat its height in the same step and stands the item clear of its back
+    /// (decisions 1873 and 1880).
     public static func adding(_ item: PlacedItem, on supportID: String, in layout: Layout) -> [EditOperation] {
-        guard let support = layout.item(supportID), support.seatHeight == nil,
-            Stacking.seatKinds.contains(support.kind)
-        else { return [.place(item: item)] }
+        guard let support = layout.item(supportID), Stacking.seatKinds.contains(support.kind) else {
+            return [.place(item: item)]
+        }
         return [.place(item: item), .stand(itemID: item.id, on: supportID)]
     }
 
