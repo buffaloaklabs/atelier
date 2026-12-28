@@ -197,6 +197,24 @@ struct PhoneViewTests {
         #expect(try textScale(60) == textScale(22))
     }
 
+    /// The phone's plan calls an item by its piece's name, as the Mac's does (decision 1886).
+    @Test func thePlanCallsAnItemByItsPiecesName() throws {
+        let catalog = try FixtureCatalog()
+        var layout = try catalog.layout(room: "living-rect", variant: "good")
+        let index = try #require(layout.items.firstIndex { $0.id == "sofa-1" })
+        layout.items[index].pieceID = "harbor-sofa"
+        let pieces = try catalog.pieces().pieces
+        let name = try #require(pieces.first { $0.id == "harbor-sofa" }?.name)
+        let open = OpenRoom(
+            house: URL(filePath: "/made-up"), slug: "living-rect", name: "Living", variant: "good", variants: ["good"],
+            activeVariant: "good", room: try catalog.room("living-rect"), layout: layout, pieces: pieces)
+        let plan = try #require(DrawnPlan(open, in: CGSize(width: 390, height: 640)))
+        let labels = plan.scene.elements.filter { $0.subject == "sofa-1" }.compactMap { element in
+            if case .text(let lines, _, _, _, _) = element.shape { lines.joined(separator: " ") } else { nil }
+        }
+        #expect(labels == [name])
+    }
+
     /// A plan for a size the view has left stops before its next build (decision 1633).
     @Test func aPlanNoLongerWantedStops() throws {
         let catalog = try FixtureCatalog()

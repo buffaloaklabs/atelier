@@ -520,7 +520,7 @@
         @ObservationIgnored private var comparisonArrivals: [String] = []
         /// The pinned plans, by variant, with the rule each was drawn for.
         @ObservationIgnored private var pinnedScenes:
-            [String: (rule: RuleID?, outlines: [String: PieceOutline], scene: PlanScene)] = [:]
+            [String: (rule: RuleID?, drawing: PlanPieces.Drawing, scene: PlanScene)] = [:]
         /// Bumped by each `enterCompareAll`, so a table built for an earlier entry is dropped.
         @ObservationIgnored private var comparisonGeneration = 0
         /// The table being built, canceled when the person leaves Compare All or chooses another room.
@@ -587,8 +587,8 @@
             var layout: Layout
             var report: RuleReport
             var scene: PlanScene
-            /// The piece outlines it was drawn with (decision 426).
-            var outlines: [String: PieceOutline]
+            /// The piece outlines and names it was drawn with (decisions 426 and 1886).
+            var drawing: PlanPieces.Drawing
         }
 
         /// The window's title (ruling 11, decision 413): the selected room's name, or the house's with no room or in the
@@ -702,9 +702,9 @@
         @ObservationIgnored var modelChecksTask: Task<Void, Never>?
         /// The Read Description call running for the piece sheet, which closing the sheet cancels.
         @ObservationIgnored var extractionTask: Task<Result<PieceFormProposal, PieceExtractionError>, Never>?
-        /// Each piece's plan outline, by piece ID, which the canvas, Compare All and the strip draw in the blueprint
-        /// look (decision 426); read with the catalog.
-        var pieceOutlines: [String: PieceOutline] = [:]
+        /// Each piece's plan outline and name, by piece ID, which the canvas, Compare All and the strip draw in the
+        /// blueprint look (decisions 426 and 1886); read with the catalog.
+        var pieceDrawing = PlanPieces.Drawing()
 
         // MARK: The designer conversation (`StudioModel+Conversation`, decision 1214)
 
@@ -1720,7 +1720,7 @@
             guard let selectedRoom, let session = openedSession(variant) else { return nil }
             let key = StudioModel.key(selectedRoom, variant)
             if let cached = scenes[key], cached.layout == session.layout, cached.report == session.report,
-                cached.scene.textScale == canvasTextScale.current, cached.outlines == pieceOutlines
+                cached.scene.textScale == canvasTextScale.current, cached.drawing == pieceDrawing
             {
                 return cached.scene
             }
@@ -1728,7 +1728,7 @@
                 room: session.room.room, layout: session.layout, report: session.report,
                 options: canvasPlanOptions)
             scenes[key] = CachedScene(
-                layout: session.layout, report: session.report, scene: scene, outlines: pieceOutlines)
+                layout: session.layout, report: session.report, scene: scene, drawing: pieceDrawing)
             return scene
         }
 
@@ -1737,11 +1737,11 @@
             shownProposal == nil ? referenceVariant.flatMap(planScene(for:)) : proposalScene
         }
 
-        /// The shown proposal's plan with its report, built once per proposal, text scale and outlines.
+        /// The shown proposal's plan with its report, built once per proposal, text scale and the pieces as drawn.
         var proposalScene: PlanScene? {
             guard let proposal = shownProposal, let session else { return nil }
             if let cached = proposalSceneCache, cached.id == proposal.id,
-                cached.scene.scene.textScale == canvasTextScale.current, cached.scene.outlines == pieceOutlines
+                cached.scene.scene.textScale == canvasTextScale.current, cached.scene.drawing == pieceDrawing
             {
                 return cached.scene.scene
             }
@@ -1749,7 +1749,7 @@
                 room: session.room.room, layout: proposal.layout, report: proposal.report, options: canvasPlanOptions)
             proposalSceneCache = (
                 proposal.id,
-                CachedScene(layout: proposal.layout, report: proposal.report, scene: scene, outlines: pieceOutlines)
+                CachedScene(layout: proposal.layout, report: proposal.report, scene: scene, drawing: pieceDrawing)
             )
             return scene
         }
@@ -1807,14 +1807,14 @@
             else { return }
             let store = openRoom.store
             let room = openRoom.room
-            let outlines = pieceOutlines
+            let drawing = pieceDrawing
             var evaluated: (VariantEntry, PlanScene?)
             var judgedUnder: DesignProfile?
             // Again when the playbook was read again meanwhile and the layout's profile changed (decision 1250).
             repeat {
                 let playbook = self.playbook
                 evaluated = await Task.detached(priority: .userInitiated) {
-                    StudioModel.evaluateVariant(name, store: store, room: room, playbook: playbook, outlines: outlines)
+                    StudioModel.evaluateVariant(name, store: store, room: room, playbook: playbook, drawing: drawing)
                 }.value
                 judgedUnder = StudioModel.profile(evaluated.0.profileID, in: playbook)
             } while judgedUnder != StudioModel.profile(evaluated.0.profileID, in: self.playbook)
@@ -1884,7 +1884,7 @@
         private func evaluateVariants(_ names: [String], store: ProjectStore, room: PreparedRoom, slug: String) {
             let listed = Set(variants.map(\.id))
             let playbook = playbook
-            let outlines = pieceOutlines
+            let drawing = pieceDrawing
             variantsTask = Task { [weak self] in
                 let scoring = Task.detached(priority: .userInitiated) {
                     // Selecting another room cancels this task and, through the handler below, the scoring: the
@@ -1892,7 +1892,7 @@
                     names.compactMap { name -> (VariantEntry, PlanScene?)? in
                         guard !Task.isCancelled else { return nil }
                         return StudioModel.evaluateVariant(
-                            name, store: store, room: room, playbook: playbook, outlines: outlines)
+                            name, store: store, room: room, playbook: playbook, drawing: drawing)
                     }
                 }
                 let evaluated = await withTaskCancellationHandler {
@@ -1923,7 +1923,7 @@
 
         nonisolated private static func evaluateVariant(
             _ name: String, store: ProjectStore, room: PreparedRoom, playbook: Playbook?,
-            outlines: [String: PieceOutline] = [:]
+            drawing: PlanPieces.Drawing = PlanPieces.Drawing()
         ) -> (VariantEntry, PlanScene?) {
             do {
                 let layout = try store.layout(variant: name)
@@ -1934,7 +1934,7 @@
                     id: name, softScore: report.softScore,
                     plainScore: report.softScoreWithoutDeferrals ?? report.softScore, isValid: report.isValid,
                     profileID: layout.provenance.profileID, problem: nil, counts: FindingCounts(report: report))
-                return (entry, thumbnail(room: room.room, layout: layout, report: report, outlines: outlines))
+                return (entry, thumbnail(room: room.room, layout: layout, report: report, drawing: drawing))
             } catch {
                 let entry = VariantEntry(
                     id: name, softScore: 0, plainScore: 0, isValid: false, profileID: nil, problem: error.description)
@@ -1956,7 +1956,7 @@
         var canvasPlanOptions: PlanOptions {
             var options = StudioModel.planOptions
             options.textScale = canvasTextScale.current
-            options.pieceOutlines = pieceOutlines
+            options = pieceDrawing.applied(to: options)
             return options
         }
 
@@ -1975,10 +1975,10 @@
 
         /// A variant's plan for the strip, whose hard failures are drawn in red.
         nonisolated static func thumbnail(
-            room: Room, layout: Layout, report: RuleReport, outlines: [String: PieceOutline] = [:]
+            room: Room, layout: Layout, report: RuleReport, drawing: PlanPieces.Drawing = PlanPieces.Drawing()
         ) -> PlanScene {
             var options = thumbnailOptions
-            options.pieceOutlines = outlines
+            options = drawing.applied(to: options)
             return PlanSceneBuilder.build(room: room, layout: layout, report: report, options: options)
         }
 
@@ -1996,10 +1996,10 @@
             let report = session.report
             let room = session.room.room
             let key = StudioModel.key(slug, session.variant)
-            let outlines = pieceOutlines
+            let drawing = pieceDrawing
             Task { [weak self] in
                 let scene = await Task.detached(priority: .utility) {
-                    StudioModel.thumbnail(room: room, layout: layout, report: report, outlines: outlines)
+                    StudioModel.thumbnail(room: room, layout: layout, report: report, drawing: drawing)
                 }.value
                 guard let self, self.selectedRoom == slug, self.sessions[key]?.layout == layout else { return }
                 self.thumbnails[session.variant] = scene
@@ -2854,11 +2854,11 @@
             guard let comparison, let layout = comparisonLayouts[variant], let room = openRoom?.room.room else {
                 return nil
             }
-            if let cached = pinnedScenes[variant], cached.rule == selectedRule, cached.outlines == pieceOutlines {
+            if let cached = pinnedScenes[variant], cached.rule == selectedRule, cached.drawing == pieceDrawing {
                 return cached.scene
             }
             var options = StudioModel.compareOptions
-            options.pieceOutlines = pieceOutlines
+            options = pieceDrawing.applied(to: options)
             let report: RuleReport?
             if let selectedRule {
                 report = comparison.report(column: variant, onlyRule: selectedRule)
@@ -2867,7 +2867,7 @@
                 report = comparisonColumn(variant)?.report
             }
             let scene = PlanSceneBuilder.build(room: room, layout: layout, report: report, options: options)
-            pinnedScenes[variant] = (selectedRule, pieceOutlines, scene)
+            pinnedScenes[variant] = (selectedRule, pieceDrawing, scene)
             return scene
         }
 

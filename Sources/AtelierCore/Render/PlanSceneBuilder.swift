@@ -60,6 +60,10 @@ public struct PlanOptions: Sendable, Equatable {
     /// as that outline, stretched to the item's size and placed by its pose, in place of its rectangle (decision 426).
     /// Empty by default, and read by no other look, so every other plan is unchanged.
     public var pieceOutlines: [String: PieceOutline]
+    /// What to call the catalog's pieces, by piece ID: in the blueprint look an item naming one of them is labeled with
+    /// that name in place of its ID, and with its ID's number too when another item on the plan has the same name
+    /// (decision 1886). Empty by default, and read by no other look, so every other plan is unchanged.
+    public var pieceNames: [String: String]
 
     public init(
         showClearances: ClearanceDisplay = .failing,
@@ -74,7 +78,8 @@ public struct PlanOptions: Sendable, Equatable {
         look: Look = .classic,
         showTags: Bool = true,
         textScale: Double = 1,
-        pieceOutlines: [String: PieceOutline] = [:]
+        pieceOutlines: [String: PieceOutline] = [:],
+        pieceNames: [String: String] = [:]
     ) {
         self.showClearances = showClearances
         self.showDimensions = showDimensions
@@ -89,6 +94,7 @@ public struct PlanOptions: Sendable, Equatable {
         self.showTags = showTags
         self.textScale = textScale
         self.pieceOutlines = pieceOutlines
+        self.pieceNames = pieceNames
     }
 
     /// The label sizes the builder tries in `look`, largest first, at a text scale of 1 (decision 407).
@@ -1184,12 +1190,16 @@ struct SceneBuilder {
             let secondArea = second.element.size.width * second.element.size.depth
             return firstArea != secondArea ? firstArea > secondArea : first.offset < second.offset
         }.map(\.element)
+        let names = itemNames(in: layout)
+        func variants(_ item: PlacedItem) -> [[String]] {
+            names[item.id].map(SceneBuilder.nameVariants) ?? SceneBuilder.lineVariants(item.id)
+        }
         var pending: [PlacedItem] = []
         for item in ordered {
             let short = min(item.size.width, item.size.depth)
             // A ceiling light's symbol would be hidden by its own label, so it always gets a leader.
             if short >= minimumInsideLabelSide, item.kind != .ceilingLight,
-                placeInside(SceneBuilder.lineVariants(item.id), subject: item.id, box: drawnBox(of: item))
+                placeInside(variants(item), subject: item.id, box: drawnBox(of: item))
             {
                 continue
             }
@@ -1198,10 +1208,15 @@ struct SceneBuilder {
         // In the blueprint look a small item is labeled just outside itself when a spot is clear, and takes a
         // leader only when none is (decision 409).
         if isBlueprint {
-            pending = pending.filter { !placeBeside($0) }
+            pending = pending.filter { item in
+                !placeBeside(item, names[item.id].map(SceneBuilder.outsideVariants) ?? [[item.id]])
+            }
         }
         for item in layout.items where pending.contains(where: { $0.id == item.id }) {
-            placeLeader([item.id], subject: item.id, box: drawnBox(of: item), isCircle: item.kind == .ceilingLight)
+            let texts = names[item.id].map(SceneBuilder.outsideVariants) ?? [[item.id]]
+            placeLeader(
+                texts[0], shorter: Array(texts.dropFirst()), subject: item.id, box: drawnBox(of: item),
+                isCircle: item.kind == .ceilingLight)
         }
     }
 

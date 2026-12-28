@@ -90,9 +90,9 @@
                 pieces = []
                 notice = Notice(unread: error)
             }
-            let outlines = StudioModel.outlines(of: pieces)
-            if outlines != pieceOutlines {
-                pieceOutlines = outlines
+            let drawing = PlanPieces.Drawing(of: pieces)
+            if drawing != pieceDrawing {
+                pieceDrawing = drawing
                 refreshThumbnails()
             }
             refreshModelChecks()
@@ -331,11 +331,6 @@
             // A wall art photo held for the sheet is let go, never stored (decision 1198).
             clearPieceSheetArtImages()
             if let row { listingPlacingEnded(row, saved: false) }
-        }
-
-        /// Each piece's outline with the size it is fitted to, by ID.
-        nonisolated static func outlines(of pieces: [Piece]) -> [String: PieceOutline] {
-            PlanPieces.outlines(of: pieces)
         }
 
         /// The unit the form opens in: the last one the owner chose.

@@ -492,7 +492,8 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                 abstract: "Judge a set's products' style with one arm, resumably.",
                 discussion: """
                     Arms: photo-and-text and text-only run on pcc, through the signed CLI (`just suggestions …`); \
-                    on-device runs on the on-device model. Sets: sample (the 240), throughput (the unlabeled set), \
+                    on-device runs on the on-device model; claude, given the photo and the text, runs on a \
+                    claude-code: model through the subscription. Sets: sample (the 240), throughput (the unlabeled set), \
                     repeat (the sample's first 40, judged again at least 20 hours after the arm's sample run \
                     ended), labeling (the labeling page's 120, whose best fits `page --run` reveals) and topup (the \
                     top-up's products, decision 856). Each call \
@@ -506,10 +507,10 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                     """
             )
 
-            @Option(help: "The arm: photo-and-text, text-only or on-device.")
+            @Option(help: "The arm: photo-and-text, text-only, on-device or claude.")
             var arm: String
 
-            @Option(help: "The model: pcc, or on-device for the on-device arm.")
+            @Option(help: "The model: pcc, on-device for the on-device arm, or a claude-code: one for claude's.")
             var model: String
 
             @Option(help: "The set: sample, throughput, repeat, labeling or topup.")
@@ -542,15 +543,15 @@ public struct SuggestionsCommand: AsyncParsableCommand {
             func execute(console: Console) async throws {
                 guard let arm = BakeoffArm(rawValue: arm) else {
                     throw ArgumentParser.ValidationError(
-                        "--arm must be photo-and-text, text-only or on-device, not '\(self.arm)'.")
+                        "--arm must be photo-and-text, text-only, on-device or claude, not '\(self.arm)'.")
                 }
                 guard let set = BakeoffSet(rawValue: set) else {
                     throw ArgumentParser.ValidationError(
                         "--set must be sample, throughput, repeat, labeling or topup, not '\(self.set)'.")
                 }
-                let expected = arm == .onDevice ? "on-device" : "pcc"
-                guard model == expected else {
-                    throw ArgumentParser.ValidationError("The \(arm.rawValue) arm runs on \(expected), not \(model).")
+                guard arm.runs(on: model) else {
+                    throw ArgumentParser.ValidationError(
+                        "The \(arm.rawValue) arm runs on \(arm.expectedModel), not \(model).")
                 }
                 guard StyleJudgePrompt.versions.contains(promptVersion) else {
                     throw ArgumentParser.ValidationError(

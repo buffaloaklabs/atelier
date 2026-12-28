@@ -54,7 +54,8 @@ public struct BakeoffResults: Sendable, Equatable {
     public var labeled: Int
     /// How many of `labeled` are the top-up's products (decision 856).
     public var topUpLabeled: Int
-    /// Arms 1 to 5 by number; an arm not yet run is missing.
+    /// Arms 1 to 6 by number; an arm not yet run is missing. Arm 6, Claude's, answers none of the plan's questions,
+    /// which were about Apple's models (decision 1885).
     public var arms: [Int: ArmResult]
     /// ABO's own agreement with the owner.
     public var aboOwner: Rate
@@ -384,7 +385,7 @@ extension BakeoffResults {
         var arms: [Int: ArmResult] = [:]
         let titles: [(Int, BakeoffArm, String)] = [
             (1, .photoAndText, "Arm 1: pcc, photo and text"), (2, .textOnly, "Arm 2: pcc, text only"),
-            (3, .onDevice, "Arm 3: on-device, text only"),
+            (3, .onDevice, "Arm 3: on-device, text only"), (6, .claude, "Arm 6: Claude, photo and text"),
         ]
         var arm1Judgments: [String: StyleJudgment] = [:]
         var arm1Version: Int?

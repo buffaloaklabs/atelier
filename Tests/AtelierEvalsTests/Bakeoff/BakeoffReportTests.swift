@@ -128,6 +128,19 @@ struct BakeoffReportTests {
         #expect(!markdown.contains("## Also fits"))
     }
 
+    /// Claude's arm is graded beside `pcc`'s, and answers none of the plan's questions (decision 1885).
+    @Test func reportGradesClaudesArm() throws {
+        #expect(BakeoffArm.claude.withPhoto)
+        #expect(BakeoffArm.claude.runs(on: "claude-code:made-up") && !BakeoffArm.claude.runs(on: "pcc"))
+        #expect(BakeoffArm.photoAndText.runs(on: "pcc") && !BakeoffArm.photoAndText.runs(on: "claude-code:made-up"))
+        var results = Self.results(arm1: [0.4, 0.4, 0.4, 0.4], arm3: 0.3)
+        results.arms[6] = ArmResult(title: "Arm 6: Claude, photo and text", precision: results.arms[1]!.precision)
+        #expect(BakeoffReport.markdown(results).contains("| Profile | Arm 1 | Arm 3 | Arm 6 |"))
+        let better = Dictionary(uniqueKeysWithValues: Self.shipped.map { ($0, Rate(successes: 9, trials: 10)) })
+        results.arms[6] = ArmResult(title: "Arm 6: Claude, photo and text", precision: better)
+        #expect(Self.test("Stop and ask the owner", in: results) == true)
+    }
+
     @Test func reportCountsAlsoFits() throws {
         let folder = try BakeoffTestSupport.folder()
         defer { try? FileManager.default.removeItem(at: folder.dataDirectory) }

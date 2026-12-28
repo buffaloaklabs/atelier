@@ -292,6 +292,10 @@
                     ["judge", "--arm", "photo-and-text", "--model", "on-device", "--set", "sample", "--name", "x"],
                     data: data)
             }
+            await #expect(throws: ArgumentParser.ValidationError.self) {
+                _ = try await BakeoffCommandSupport.run(
+                    ["judge", "--arm", "claude", "--model", "pcc", "--set", "sample", "--name", "arm6"], data: data)
+            }
             await #expect(throws: ExitCode(2)) {
                 _ = try await BakeoffCommandSupport.run(
                     ["page", "--set", "attributes", "--run", "missing"], data: data)

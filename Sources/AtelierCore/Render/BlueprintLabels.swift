@@ -248,17 +248,16 @@ extension SceneBuilder {
 
     /// Labels a small item just outside its drawn box, with no leader: below, above, right and left of it (a ceiling
     /// light: right, left, below, above), at each size, the first spot clear of every label, line and other item.
-    /// Returns whether it did.
-    mutating func placeBeside(_ item: PlacedItem) -> Bool {
+    /// The texts of `variants` are tried in order at each size. Returns whether it did.
+    mutating func placeBeside(_ item: PlacedItem, _ variants: [[String]]) -> Bool {
         let corners = drawnBox(of: item).corners.map(px)
         let minX = corners.map(\.x).min() ?? 0
         let maxX = corners.map(\.x).max() ?? 0
         let minZ = corners.map(\.z).min() ?? 0
         let maxZ = corners.map(\.z).max() ?? 0
         let gap = SceneBuilder.besideGap * textScale
-        let lines = [item.id]
-        for size in labelSizes {
-            let height = PlanScene.lineHeight * size
+        for (size, lines) in labelSizes.flatMap({ size in variants.map { (size, $0) } }) {
+            let height = PlanScene.lineHeight * size * Double(lines.count)
             let below = LabelPlacer.Candidate(
                 lines: lines, position: PlanScene.Point(x: (minX + maxX) / 2, y: maxZ + gap + height / 2),
                 anchor: .middle, fontSize: size, cost: 0, monospaced: true)
