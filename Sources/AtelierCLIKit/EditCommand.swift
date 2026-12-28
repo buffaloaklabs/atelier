@@ -146,7 +146,7 @@ public struct EditCommand: AsyncParsableCommand, Sendable {
                 room: prepared, layout: loadedLayout,
                 report: RuleCatalog.standard.evaluate(prepared: prepared, layout: loadedLayout, profile: profile),
                 roomSlug: Self.name(of: room), variant: Self.name(of: layout), profile: profile, profiles: profiles,
-                pieces: housePieces, now: now)
+                pieces: housePieces, now: now, words: request)
             do {
                 context.suggestions = try suggestions(store, registry: registry, profile: profile, now: now)
             } catch {

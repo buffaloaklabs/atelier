@@ -5,6 +5,10 @@
 
     /// The words the pane and the inspector's Proposal section show beside Core's own.
     enum ConversationPaneText {
+        /// Under a proposal that adds a plain item (decision 1890).
+        static func findProducts(isKept: Bool) -> String { isKept ? "Find Products…" : "Keep and Find Products…" }
+        static let findProductsHelp = "List real products from your stores' catalogs that fit in its place"
+
         /// The first hard failure of a proposal that fails one, "Invalid: …"; `nil` for a valid one and for an import,
         /// which changes nothing.
         static func invalid(_ proposal: EditProposal) -> String? {
@@ -213,6 +217,15 @@
                             Text(verbatim: words)
                                 .font(.callout)
                                 .foregroundStyle(state == .stale ? colors.soft : colors.secondaryText)
+                        }
+                        if model.canFindProducts(for: proposal) {
+                            // A plain item is only a kind and a size: this is where it becomes something to buy.
+                            Button(ConversationPaneText.findProducts(isKept: state == .kept)) {
+                                Task { await model.findProducts(for: proposal) }
+                            }
+                            .controlSize(.small)
+                            .help(ConversationPaneText.findProductsHelp)
+                            .padding(.top, 2)
                         }
                     }
                     .fixedSize(horizontal: false, vertical: true)

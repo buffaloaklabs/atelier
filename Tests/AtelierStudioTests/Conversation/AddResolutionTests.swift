@@ -55,6 +55,31 @@ struct AddResolutionTests {
         return (proposal, item)
     }
 
+    /// "Choose an armchair" is not a request for the armchair the owner has (decision 1890).
+    @Test func aPieceTheWordsDoNotNameComesAfterAPlainItem() async throws {
+        var context = try context()
+        let piece = try #require(context.pieces.first { $0.kind == .armchair })
+        context.words = "choose some armchairs to go by the window"
+        guard case .proposals(let proposals) = await resolve([add(.armchair, piece: piece.id)], in: context) else {
+            Issue.record("no proposals")
+            return
+        }
+        #expect(proposals.count == 2)
+        #expect(proposals.first?.plainAddedItemID != nil && proposals.last?.plainAddedItemID == nil)
+        context.words = "add the \(piece.name)"
+        let (named, item) = try await proposal([add(.armchair, piece: piece.id)], in: context)
+        #expect(item.pieceID == piece.id && named.plainAddedItemID == nil)
+    }
+
+    @Test func wordsNameAPieceByMoreThanItsKind() {
+        var piece = Self.hugeSofa()
+        #expect(AddResolution.names("put the huge sofa here", piece))
+        #expect(AddResolution.names("add made-up-huge-sofa", piece))
+        #expect(!AddResolution.names("choose some sofas for the wall", piece))
+        piece.maker = "Example Home"
+        #expect(AddResolution.names("the Example Home one", piece))
+    }
+
     @Test func aTableLampLandsOnASurface() async throws {
         let context = try context()
         let (proposal, item) = try await proposal([add(.tableLamp)], in: context)

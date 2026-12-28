@@ -181,7 +181,7 @@
                 context: EditResolverContext(
                     room: session.room, layout: layout, report: session.report, roomSlug: target.room,
                     variant: target.variant, profile: profile(for: layout), profiles: profiles, pieces: pieces,
-                    now: designClock()),
+                    now: designClock(), words: words),
                 suggestions: suggestions)
         }
 
@@ -355,6 +355,33 @@
                     if proposalState(proposal) == .stale { notice = Notice(message: ConversationText.stale) }
                 }
             }
+        }
+
+        /// Whether products can be looked for in the place of the plain item `proposal` adds: it can be kept, or was kept
+        /// and the item is still a plain one of the layout open (decision 1890).
+        func canFindProducts(for proposal: EditProposal) -> Bool {
+            // `canSuggest` asks for a selected item, which this one is only once it is kept.
+            guard let itemID = proposal.plainAddedItemID, suggestionStore != nil, canChangeStyle,
+                conversationHold == nil
+            else { return false }
+            switch proposalState(proposal) {
+            case .open: return proposal.isValid
+            case .kept:
+                guard let turn = turn(of: proposal), conversationTargets[turn.id] == activeTarget,
+                    let item = session?.layout.item(itemID)
+                else { return false }
+                return item.pieceID == nil && !item.locked
+            default: return false
+            }
+        }
+
+        /// Keeps `proposal` when it is not kept yet, selects the item it added and opens Suggest… on it.
+        func findProducts(for proposal: EditProposal) async {
+            guard canFindProducts(for: proposal), let itemID = proposal.plainAddedItemID else { return }
+            if proposalState(proposal) == .open { await keep(proposal) }
+            guard proposalState(proposal) == .kept, canFindProducts(for: proposal) else { return }
+            selectedItemID = itemID
+            openSuggestions()
         }
 
         /// Puts `proposal` aside, and the reference variant back when it was the one shown.
