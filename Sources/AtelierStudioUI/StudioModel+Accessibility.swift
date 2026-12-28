@@ -56,11 +56,13 @@
         /// The items of the plan drawn, in the order the commands step through (decision 1701).
         var planItems: [SpokenPlanItem] {
             guard let layout = displayedLayout, let session else { return [] }
+            let names = itemNames
             let places = PlanItemText.places(
-                of: layout, in: session.room.room, tolerance: session.room.constants.restingTolerance)
+                of: layout, in: session.room.room, tolerance: session.room.constants.restingTolerance,
+                names: names)
             return layout.items.map { item in
                 SpokenPlanItem(
-                    id: item.id, name: PlanItemText.name(item), place: places[item.id] ?? "",
+                    id: item.id, name: PlanItemText.name(item, names: names), place: places[item.id] ?? "",
                     footprint: item.footprint)
             }
         }

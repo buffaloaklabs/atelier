@@ -306,7 +306,7 @@
                 SectionHeading("Proposal")
                 Card {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(verbatim: proposal.title)
+                        Text(verbatim: model.itemNames.naming(proposal.title))
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(colors.text)
                             .fixedSize(horizontal: false, vertical: true)

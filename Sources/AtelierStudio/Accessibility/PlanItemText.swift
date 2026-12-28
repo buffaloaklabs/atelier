@@ -3,21 +3,23 @@ import Foundation
 
 /// What VoiceOver says of an item on the plan, which it cannot read (decision 1701).
 public enum PlanItemText {
-    /// "Sofa, sofa-1".
-    public static func name(_ item: PlacedItem) -> String {
-        "\(ItemFactory.words(item.kind)), \(item.id)"
+    /// "Sofa, Harbor Sofa", or "Sofa, sofa-1" for one with no piece.
+    public static func name(_ item: PlacedItem, names: PlanItemNames = PlanItemNames()) -> String {
+        "\(ItemFactory.words(item.kind)), \(names[item.id])"
     }
 
     /// Where every item of `layout` stands, by ID: "On side-table-1, at the top left, facing right, locked", or for one
     /// in a closet "In Walk-in, facing down". The ninths are of the plan as drawn, the top being the room's −z side.
-    public static func places(of layout: Layout, in room: Room, tolerance: Double) -> [String: String] {
+    public static func places(
+        of layout: Layout, in room: Room, tolerance: Double, names: PlanItemNames = PlanItemNames()
+    ) -> [String: String] {
         let supports = Resting.supports(of: layout.items, tolerance: tolerance)
             .merging(Resting.builtIns(under: layout.items, in: room, tolerance: tolerance)) { item, _ in item }
         let box = room.outlinePolygon.boundingBox
         return Dictionary(
             layout.items.map { item -> (String, String) in
                 var parts: [String] = []
-                if let support = supports[item.id] { parts.append("on \(support)") }
+                if let support = supports[item.id] { parts.append("on \(names[support])") }
                 if let closet = ClosetRegions.closetID(of: item, in: room).flatMap({ room.closet($0) }) {
                     let place = ClosetText.itemPlace(closet)
                     parts.append(place.prefix(1).lowercased() + place.dropFirst())

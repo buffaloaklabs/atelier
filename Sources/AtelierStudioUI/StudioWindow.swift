@@ -362,6 +362,7 @@
                 CompareInspector(model: model)
             } else {
                 Inspector(model: model)
+                    .environment(\.itemNames, model.itemNames)
             }
         }
 

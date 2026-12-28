@@ -35,6 +35,8 @@ package enum LaunchQuestion: Sendable {
 
 extension EnvironmentValues {
     @Entry package var studioAppearance = StudioAppearance(increasedContrast: false, reduceTransparency: false)
+    /// What the items of the findings shown are called (decision 1887).
+    @Entry package var itemNames = PlanItemNames()
     /// What a launch from the command line asks for once its view shows (decision 1819).
     @Entry package var launchQuestion: LaunchQuestion?
 }

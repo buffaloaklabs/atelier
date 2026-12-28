@@ -2835,6 +2835,17 @@
             comparison?.columns.first { $0.id == variant }
         }
 
+        /// What the items of the layout shown are called, as on its plan (decision 1887).
+        var itemNames: PlanItemNames {
+            displayedLayout.map { PlanItemNames(layout: $0, pieceNames: pieceDrawing.names) } ?? PlanItemNames()
+        }
+
+        /// The same for a layout Compare All shows.
+        func comparedItemNames(_ variant: String) -> PlanItemNames {
+            comparisonLayouts[variant].map { PlanItemNames(layout: $0, pieceNames: pieceDrawing.names) }
+                ?? PlanItemNames()
+        }
+
         /// The part of the pinned plans each pane fits: the room's own drawing at Compare All's options grown to hold
         /// every pinned plan's items and hard failures, as `canvasRegion` (decision 303), so the plans fill their panes
         /// and keep one scale; `nil` with nothing pinned.

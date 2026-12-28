@@ -2,25 +2,9 @@ import Foundation
 
 /// The names of the owner's pieces as the blueprint look's item labels (decision 1886).
 extension SceneBuilder {
-    /// The name each item of `layout` is labeled with, by item ID: that of the piece it names in
-    /// `PlanOptions.pieceNames`. Items that would read alike each get their ID's number, "Oak Chair 2" for
-    /// `dining-chair-2`, or the whole ID where the numbers are the same too, so that each can be told from the others.
-    /// An item left out is labeled with its ID.
+    /// The name each item of `layout` is labeled with, by item ID (`PlanItemNames`); one left out is labeled with its ID.
     func itemNames(in layout: Layout) -> [String: String] {
-        guard isBlueprint, !options.pieceNames.isEmpty else { return [:] }
-        var names: [String: String] = [:]
-        for item in layout.items {
-            if let pieceID = item.pieceID, let name = options.pieceNames[pieceID], !name.isEmpty {
-                names[item.id] = name
-            }
-        }
-        let alike = Dictionary(grouping: names.keys) { names[$0] ?? "" }.filter { $0.value.count > 1 }
-        for (name, ids) in alike {
-            let numbers = ids.map { String($0.split(separator: "-").last ?? "") }
-            let tellsApart = Set(numbers).count == ids.count && numbers.allSatisfy { $0.allSatisfy(\.isNumber) }
-            for (id, number) in zip(ids, numbers) { names[id] = "\(name) \(tellsApart ? number : id)" }
-        }
-        return names
+        isBlueprint ? PlanItemNames(layout: layout, pieceNames: options.pieceNames).names : [:]
     }
 
     /// `name` on one line, then split between words onto two and three lines, each split as even as its words allow.

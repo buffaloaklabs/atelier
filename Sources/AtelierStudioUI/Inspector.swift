@@ -594,7 +594,11 @@
                         VStack(alignment: .leading, spacing: 2) {
                             ForEach(ids, id: \.self) { id in
                                 HStack(spacing: 6) {
-                                    Text(id).font(.system(size: 12, design: .monospaced))
+                                    if let name = model.itemNames.names[id] {
+                                        Text(name).font(.system(size: 12, weight: .medium))
+                                    } else {
+                                        Text(id).font(.system(size: 12, design: .monospaced))
+                                    }
                                     if let item = layout.item(id) {
                                         Text(InspectorText.kind(item.kind)).foregroundStyle(.secondary)
                                     }
@@ -715,8 +719,20 @@
         private var selected: some View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text(item.id).font(.system(size: 13, weight: .semibold, design: .monospaced))
-                    Text(InspectorText.kind(item.kind)).foregroundStyle(.secondary)
+                    if let name = model.itemNames.names[item.id] {
+                        // The ID too: the designer conversation and the history call it that.
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(name).font(.system(size: 13, weight: .semibold))
+                            Text("\(InspectorText.kind(item.kind)) · \(item.id)")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                    } else {
+                        Text(item.id).font(.system(size: 13, weight: .semibold, design: .monospaced))
+                        Text(InspectorText.kind(item.kind)).foregroundStyle(.secondary)
+                    }
                     Spacer()
                     Toggle(isOn: lockBinding) {
                         Label("Locked", systemImage: item.locked ? "lock.fill" : "lock.open")

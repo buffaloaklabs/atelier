@@ -177,7 +177,7 @@
                         if let hover = model.standingHover {
                             StandingOverlay(
                                 support: model.standingOutline,
-                                message: hover.message,
+                                message: model.itemNames.naming(hover.message),
                                 mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))
                         }
                         if let finding = model.findingRoom {

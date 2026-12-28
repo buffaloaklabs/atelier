@@ -11,6 +11,7 @@
         let model: StudioModel
         let lines: [InspectorText.FindingLine]
         @Environment(\.studioColors) private var colors
+        @Environment(\.itemNames) private var itemNames
 
         /// The lines in cards: a card starts at each line that names its rule.
         static func cards(_ lines: [InspectorText.FindingLine]) -> [[InspectorText.FindingLine]] {
@@ -54,7 +55,9 @@
                     RoundedRectangle(cornerRadius: 9)
                         .strokeBorder(isHard && first.status == .fail ? colors.hard : colors.border, lineWidth: 1)
                 )
-                .help(first.message.isEmpty ? first.ruleID.rawValue : "\(first.message) (\(first.ruleID.rawValue))")
+                .help(
+                    first.message.isEmpty
+                        ? first.ruleID.rawValue : "\(itemNames.naming(first.message)) (\(first.ruleID.rawValue))")
             }
         }
 
@@ -80,6 +83,7 @@
     struct FindingSubject: View {
         let change: ReportDelta.FindingChange
         @Environment(\.studioColors) private var colors
+        @Environment(\.itemNames) private var itemNames
 
         var body: some View {
             if let finding = change.after ?? change.before {
@@ -89,7 +93,7 @@
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(FindingRow.badgeColor(change.change, colors: colors))
                     }
-                    FindingRow.subjectText(finding, change: change, colors: colors)
+                    FindingRow.subjectText(finding, change: change, names: itemNames, colors: colors)
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
@@ -111,6 +115,7 @@
         let change: ReportDelta.FindingChange
         var namesRule = true
         @Environment(\.studioColors) private var colors
+        @Environment(\.itemNames) private var itemNames
 
         private var finding: RuleFinding? { change.after ?? change.before }
 
@@ -142,7 +147,7 @@
                                 .foregroundStyle(FindingRow.badgeColor(change.change, colors: colors))
                         }
                     }
-                    FindingRow.subjectText(finding, change: change, colors: colors)
+                    FindingRow.subjectText(finding, change: change, names: itemNames, colors: colors)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -154,7 +159,7 @@
             }
             .help(
                 finding.message.isEmpty
-                    ? finding.ruleID.rawValue : "\(finding.message) (\(finding.ruleID.rawValue))"
+                    ? finding.ruleID.rawValue : "\(itemNames.naming(finding.message)) (\(finding.ruleID.rawValue))"
             )
         }
 
@@ -188,19 +193,20 @@
 
         /// The items, openings and features the finding names, monospaced at 11.5 pt, and its telling measurement at
         /// 12 pt.
-        static func subjectText(_ finding: RuleFinding, change: ReportDelta.FindingChange, colors: StudioColors)
-            -> Text
-        {
-            let names = (finding.itemIDs + finding.openingIDs + finding.featureIDs).joined(separator: ", ")
+        static func subjectText(
+            _ finding: RuleFinding, change: ReportDelta.FindingChange, names: PlanItemNames, colors: StudioColors
+        ) -> Text {
+            let subjects = finding.itemIDs.map { names[$0] } + finding.openingIDs + finding.featureIDs
+            let named = subjects.joined(separator: ", ")
             // A passing hard finding's value says nothing ("0′ 0″ outside"); a failure's or a soft score's does.
             let telling = finding.status == .fail || finding.severity != .hard || change.change != .unchanged
             let measured = telling ? InspectorText.measured(finding) : nil
             var text = Text("")
-            if !names.isEmpty {
-                text = Text(names).font(.system(size: 11.5, design: .monospaced))
+            if !named.isEmpty {
+                text = Text(named).font(.system(size: 11.5, design: .monospaced))
             }
             if let measured {
-                let words = Text((names.isEmpty ? "" : " · ") + measured).font(.system(size: 12))
+                let words = Text((named.isEmpty ? "" : " · ") + measured).font(.system(size: 12))
                 text = Text("\(text)\(words)")
             }
             return text.foregroundStyle(colors.secondaryText)

@@ -25,7 +25,7 @@
 
         var body: some View {
             VStack(alignment: .leading, spacing: 10) {
-                Text(IgnoredFindingText.popoverTitle(request.finding))
+                Text(model.itemNames.naming(IgnoredFindingText.popoverTitle(request.finding)))
                     .font(.headline)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(IgnoredFindingText.popoverBody)
@@ -183,7 +183,7 @@
 
         var body: some View {
             let name = InspectorText.ruleName(row.id.ruleID)
-            let subject = IgnoredFindingText.subject(row.ignore)
+            let subject = model.itemNames.naming(IgnoredFindingText.subject(row.ignore))
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: "eye.slash")
                     .foregroundStyle(colors.secondaryText)

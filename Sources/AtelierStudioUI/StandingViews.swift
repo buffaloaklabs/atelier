@@ -32,11 +32,13 @@
         private func choices(_ choices: [Stacking.Choice]) -> some View {
             ForEach(choices, id: \.supportID) { option in
                 if let refusal = option.refusal {
-                    Button(Self.title(option)) {}
+                    Button(model.itemNames.naming(Self.title(option))) {}
                         .disabled(true)
-                        .help(refusal)
+                        .help(model.itemNames.naming(refusal))
                 } else {
-                    choice(option.supportID, isChosen: option.supportID == menu.supportID, on: option.supportID)
+                    choice(
+                        model.itemNames[option.supportID], isChosen: option.supportID == menu.supportID,
+                        on: option.supportID)
                 }
             }
         }
@@ -69,19 +71,19 @@
             if let menu = model.standingMenu(for: item.id) {
                 GridRow {
                     Text("Stands on").foregroundStyle(.secondary)
-                    Menu(InspectorText.standsOn(menu)) {
+                    Menu(model.itemNames.naming(InspectorText.standsOn(menu))) {
                         StandingMenuItems(model: model, menu: menu)
                     }
                     .controlSize(.small)
                     .fixedSize()
                     .disabled(menu.held != nil || model.isDragging)
                     .help(
-                        menu.held
+                        menu.held.map(model.itemNames.naming)
                             ?? "Stand it on top of another piece or a built-in cabinet, not on a shelf inside; on the seat of "
                             + "a sofa, chair or bed; or on the floor. Option-drag does it on the plan."
                     )
                     .accessibilityLabel("Stands on")
-                    .accessibilityValue(InspectorText.standsOn(menu))
+                    .accessibilityValue(model.itemNames.naming(InspectorText.standsOn(menu)))
                 }
                 if !menu.isOnFloor {
                     GridRow {
