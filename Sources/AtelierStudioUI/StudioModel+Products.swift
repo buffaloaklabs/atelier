@@ -177,6 +177,8 @@
 
         /// Forgets the mode's state and its build; `mode`'s observer calls it when another mode takes the window.
         func dropProducts() {
+            // The question over Products goes with it; a preview already in the room stays (decision 1891).
+            if productPreview?.phase == .asking { endProductPreview() }
             guard products != nil || productsTask != nil else { return }
             productsTask?.cancel()
             productsTask = nil
@@ -237,6 +239,7 @@
         /// layout's rows go at once, since they would act on the one now shown; the same layout's stay, acting on
         /// nothing until its plan lands (decision 1233). With no session left to build from, Products is left.
         func productsLayoutChanged() {
+            productPreviewLayoutChanged()
             guard mode == .products, products != nil else { return }
             guard let openRoom, let activeVariant, let store = suggestionStore, session != nil else {
                 return leaveProducts()

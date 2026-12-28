@@ -1,5 +1,6 @@
 #if os(macOS)
     import AppKit
+    import AtelierStudio
     import AtelierUSD
     import SceneKit
     import SwiftUI
@@ -11,7 +12,20 @@
         @Bindable var model: StudioModel
         @Environment(\.studioColors) private var colors
 
+        /// Only what is on the layout is sent, never a preview's products (decision 1891).
+        private var canSend: Bool { model.canSend && model.productPreview == nil }
+
         var body: some View {
+            HStack(spacing: 0) {
+                canvas
+                if let preview = model.productPreview {
+                    Rectangle().fill(colors.border).frame(width: 1)
+                    ProductPreviewPanel(model: model, preview: preview).frame(width: 300)
+                }
+            }
+        }
+
+        private var canvas: some View {
             ZStack {
                 if let scene = model.room3D.scene {
                     RoomSceneCanvas(
@@ -45,7 +59,8 @@
             }
             .overlay(alignment: .topLeading) {
                 if let active = model.activeVariant {
-                    PaneTitle(title: active, caption: "3D").padding(14)
+                    PaneTitle(title: model.layoutName(active), caption: model.productPreview == nil ? "3D" : "Preview")
+                        .padding(14)
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -59,9 +74,12 @@
                     }
                 }
                 .buttonStyle(.plain)
-                .disabled(!model.canSend)
-                .opacity(model.canSend ? 1 : 0.5)
-                .help("See the layout at full size on Apple Vision Pro")
+                .disabled(!canSend)
+                .opacity(canSend ? 1 : 0.5)
+                .help(
+                    model.productPreview == nil
+                        ? "See the layout at full size on Apple Vision Pro" : ProductPreviewText.sendWaits
+                )
                 .padding(14)
             }
             .overlay(alignment: .bottomLeading) {

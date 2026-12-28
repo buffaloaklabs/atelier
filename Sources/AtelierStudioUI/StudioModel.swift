@@ -1183,6 +1183,30 @@
         /// Bumped by each export and send, so a result that lands after a newer one started is dropped.
         @ObservationIgnored var sendGeneration = 0
 
+        // MARK: See the Room with These (`StudioModel+ProductPreview`, decision 1891)
+
+        /// The products being looked up or shown in the room in 3D; `nil` with no preview.
+        var productPreview: ProductPreview?
+        /// The room with them in it, as last worked out.
+        var previewRoom: ProductPreviewRoom?
+        /// The row whose model is being turned.
+        var turningPreviewRow: String?
+        /// Each product's photo in Products, which the preview's lists show too.
+        @ObservationIgnored var previewThumbnails: [String: SuggestionThumbnailRequest] = [:]
+        @ObservationIgnored var previewServices: ListingServices?
+        /// The temporary folder its pages' files, models and pictures go in.
+        @ObservationIgnored var previewFolder: URL?
+        /// The job behind each offer, by row.
+        @ObservationIgnored var previewJobs: [String: ListingJob] = [:]
+        /// The catalog entries whose models it draws, by ID.
+        @ObservationIgnored var previewEntries: [String: CatalogEntry] = [:]
+        @ObservationIgnored var previewFindTask: Task<Void, Never>?
+        @ObservationIgnored var previewRoomTask: Task<Void, Never>?
+        @ObservationIgnored var previewRoomKey: PreviewRoomKey?
+        /// The generations it started, each by its place in `generationLine`; they outlive it (decision 1895).
+        @ObservationIgnored var previewGenerations: [UUID: PreviewGeneration] = [:]
+        @ObservationIgnored var previewTasks: [UUID: Task<Void, Never>] = [:]
+
         // MARK: The room in 3D (`StudioModel+Room3D`, decision 834)
 
         /// Whether the canvas shows the room in 3D in place of the plan: window state, never saved to the house. Set it

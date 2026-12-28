@@ -116,7 +116,7 @@
         private static let productsFlags = [
             ["--products"], ["--products-select", "sofa-1"], ["--pin-product", "sofa-1=made-up-1"],
             ["--room-budget", "4000"], ["--products-auto-read"], ["--products-import-all"],
-            ["--export-shopping-list"],
+            ["--export-shopping-list"], ["--products-preview", "room"],
         ]
 
         @Test func productsFlagsNeedTheSuggestionScript() throws {
@@ -163,6 +163,9 @@
             refuses(
                 "--products-import-all", "without --listing-script",
                 room + layout + ["--products", "--products-import-all"])
+            refuses(
+                "--products-preview", "without --listing-script",
+                room + layout + ["--products", "--products-preview", "ask"])
             refuses("--products", "--suggest", room + layout + ["--products", "--suggest", "sofa-1"])
             refuses("--products", "--compare-all", room + layout + ["--products", "--compare-all"])
             refuses("--products", "--show-3d", room + layout + ["--products", "--show-3d"])
