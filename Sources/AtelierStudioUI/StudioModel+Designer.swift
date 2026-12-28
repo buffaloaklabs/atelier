@@ -945,7 +945,7 @@
             }
             if extractionTask != nil { return "A piece description is being read. Stop it and quit?" }
             if captureTask != nil { return "A capture is being processed into a model. Stop it and quit?" }
-            var generating = false
+            var generating = !previewTasks.isEmpty
             // A retexture from a piece's sheet runs outside the import rows (decision 1494).
             var retexturing = isRetexturingOpenModel
             for row in listingRows {
@@ -961,7 +961,9 @@
                 return paid
             }
             if askTask != nil { return "A request to the designer is being read. Stop it and quit?" }
-            if !listingTasks.isEmpty { return "A product page is being read. Stop it and quit?" }
+            if !listingTasks.isEmpty || productPreview?.isFinding == true {
+                return "A product page is being read. Stop it and quit?"
+            }
             // Judge Styles of All Pieces…, or a piece from its sheet or on add (decision 1396).
             if isJudgingStyles { return "Piece styles are being judged. Stop and quit?" }
             return nil
@@ -995,7 +997,8 @@
             // So is a retexture from a piece's sheet, which no import holds (decision 1494).
             let listings =
                 Array(listingTasks.values) + listingPromptWork.values.compactMap(\.edit)
-                + [retextureTask].compactMap { $0 } + Array(endingRetextures.values)
+                + [retextureTask, previewFindTask].compactMap { $0 } + Array(endingRetextures.values)
+                + Array(previewTasks.values)
             for task in listings { task.cancel() }
             let judging = stopStyleJudging()
             let asking = askTask

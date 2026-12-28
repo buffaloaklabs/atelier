@@ -251,6 +251,7 @@
         var canSwitchHouse: Bool {
             canRenameHouse && queuedCommitCount == 0 && pendingReleases.isEmpty && runTask == nil
                 && askTask == nil && captureTask == nil && anchoredSession == nil && generationLine.running.isEmpty
+                && productPreview == nil && previewTasks.isEmpty
                 && listingRows.allSatisfy {
                     if case .failed = $0.phase { true } else { false }
                 }

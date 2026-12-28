@@ -59,11 +59,19 @@
             var pieces: [Piece]
             /// `room3DImageArrivals`, so an image arriving exports again.
             var imageArrivals: Int
+            /// What See the Room with These draws on the products' pieces, which the house does not hold (decision 1891).
+            var preview: PreviewDrawing?
         }
 
         /// The input as it stands, `nil` when no layout is open.
         var room3DInput: Room3DInput? {
             guard let selectedRoom, let session else { return nil }
+            if productPreview != nil, let previewRoom {
+                return Room3DInput(
+                    roomSlug: selectedRoom, variant: session.variant, room: session.room.room,
+                    layout: previewRoom.layout, pieces: pieces + previewRoom.pieces, imageArrivals: room3DImageArrivals,
+                    preview: previewDrawing)
+            }
             return Room3DInput(
                 roomSlug: selectedRoom, variant: session.variant, room: session.room.room, layout: session.layout,
                 pieces: pieces, imageArrivals: room3DImageArrivals)
@@ -100,6 +108,8 @@
         func hideRoom3D() {
             guard showsRoom3D else { return }
             showsRoom3D = false
+            // The products are shown in the 3D view alone (decision 1891).
+            endProductPreview()
             room3DWatch += 1
             room3DGeneration += 1
             room3DTask?.cancel()
@@ -205,10 +215,15 @@
             let (plan, result) = await Task.detached(executorPreference: USDWork.executor) {
                 // Off the main actor, since it looks for each model's and image's file, and from the pieces the studio
                 // holds, so the catalog is not read again (decision 1605).
-                let plan = VisionExport.plan(
+                var plan = VisionExport.plan(
                     house: house, roomSlug: input.roomSlug, variant: input.variant, layout: input.layout,
                     report: report, catalog: PieceCatalog(house: house), pieces: input.pieces, room: input.room,
                     includeCeiling: false, seeThroughWalls: false)
+                if let preview = input.preview {
+                    plan.pieceModels.merge(preview.models) { _, new in new }
+                    plan.imageFiles.merge(preview.imageFiles) { _, new in new }
+                    plan.pieceImages.merge(preview.pieceImages) { _, new in new }
+                }
                 do {
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 } catch {

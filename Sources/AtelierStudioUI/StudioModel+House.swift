@@ -46,6 +46,7 @@
             if isCopyingHouse { return "the house's move" }
             if pieceSheet?.isSaving == true { return "the piece's changes" }
             if attachesUnderWay > 0 { return "the piece's model" }
+            if productPreview?.phase == .keeping { return "the products you kept" }
             // Not in the house but in the suggestion index's files, and as easily lost (decision 1761).
             if !pendingChoices.isEmpty { return "your last choice of products" }
             return nil

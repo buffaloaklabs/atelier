@@ -115,6 +115,10 @@
             .background {
                 Color.clear.sheet(isPresented: designerPresented) { DesignerSheet(model: model) }
             }
+            // See the Room with These (decision 1891).
+            .background {
+                Color.clear.sheet(isPresented: previewPresented) { ProductPreviewSheet(model: model) }
+            }
             .background {
                 Color.clear.sheet(isPresented: $model.showsModelCalls) { ModelCallsSheet(model: model) }
             }
@@ -321,6 +325,12 @@
             Binding(
                 get: { model.showsCritiqueResult && model.designRun?.critique != nil },
                 set: { if !$0 { model.showsCritiqueResult = false } })
+        }
+
+        private var previewPresented: Binding<Bool> {
+            Binding(
+                get: { model.productPreview?.phase == .asking },
+                set: { if !$0, model.productPreview?.phase == .asking { model.endProductPreview() } })
         }
 
         private var designerPresented: Binding<Bool> {

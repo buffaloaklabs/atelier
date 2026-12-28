@@ -25,12 +25,15 @@
             case autoRead = "--products-auto-read"
             /// Asks Import All…'s question, over `--listing-script`'s services.
             case importAll = "--products-import-all"
+            /// `<ask|room>`: See the Room with These over `--listing-script`'s services: its question, or the question
+            /// answered and the room in 3D (decision 1891).
+            case preview = "--products-preview"
             /// Writes the shopping list under `ATELIER_DATA_DIR`, with no save panel.
             case export = "--export-shopping-list"
 
             var takesValue: Bool {
                 switch self {
-                case .select, .pin, .roomBudget: true
+                case .select, .pin, .roomBudget, .preview: true
                 case .products, .autoRead, .importAll, .export: false
                 }
             }
@@ -41,6 +44,13 @@
         var pins: [Pin] = []
         /// US dollars, above 0.
         var roomBudget: Decimal?
+
+        var preview: Preview?
+
+        enum Preview: String, Sendable {
+            case ask
+            case room
+        }
 
         var opens: Bool { flags.contains(.products) }
         var autoReads: Bool { flags.contains(.autoRead) }
@@ -61,6 +71,9 @@
                     throw .invalidValue(flag.rawValue, text)
                 }
                 roomBudget = dollars
+            case .preview:
+                guard let value = Preview(rawValue: text) else { throw .invalidValue(flag.rawValue, text) }
+                preview = value
             }
             flags.insert(flag)
         }
@@ -70,7 +83,8 @@
         /// The Products options (decision 1235): each needs `--suggestion-script`, and so `--fixture-house`, never
         /// `--house`, so its pins and budget sit in the script's temporary folder; `--products` needs `--room` and
         /// `--layout` and excludes everything that holds the window; the others need `--products`; and
-        /// `--products-auto-read` and `--products-import-all` need `--listing-script`, so neither reaches a real page.
+        /// `--products-auto-read`, `--products-import-all` and `--products-preview` need `--listing-script`, so none
+        /// reaches a real page.
         func checkProductsOptions() throws(ParseError) {
             let flags = ProductsLaunch.Flag.allCases.filter(products.flags.contains)
             guard !flags.isEmpty else { return }
@@ -78,7 +92,7 @@
                 if house != nil { throw .conflicting(flag.rawValue, "--house") }
                 if suggestionScript == nil { throw .conflicting(flag.rawValue, "without --suggestion-script") }
                 if !products.opens { throw .conflicting(flag.rawValue, "without --products") }
-                if [.autoRead, .importAll].contains(flag), listingScript == nil {
+                if [.autoRead, .importAll, .preview].contains(flag), listingScript == nil {
                     throw .conflicting(flag.rawValue, "without --listing-script")
                 }
             }
@@ -171,6 +185,14 @@
                 }
             }
             if launch.asksToImportAll { askToImportAll() }
+            if let preview = launch.preview {
+                startProductPreview()
+                await waitForProductPreview()
+                if preview == .room {
+                    await showProductPreview()
+                    await waitForProductPreview()
+                }
+            }
         }
 
         /// Whether `plan` proposes the pin's product, pinned, for the row that holds its item.

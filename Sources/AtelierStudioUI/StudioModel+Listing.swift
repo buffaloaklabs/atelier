@@ -917,6 +917,8 @@
         /// Starts row `id`'s consented generation, which has a place in the line; nothing once the app is quitting.
         func startGeneration(_ id: UUID) {
             guard !isStoppingToQuit else { return }
+            // A generation of See the Room with These (decision 1895).
+            if previewGenerations[id] != nil { return startPreviewGeneration(id) }
             guard let job = listingJobs[id], let consent = listingConsents[id], let row = listingRow(id) else {
                 for next in generationLine.finish(id) { startGeneration(next) }
                 return

@@ -106,6 +106,13 @@
                             .disabled(model.listingServices == nil || model.importAllCount == 0)
                             .help(importAllHelp)
                     }
+                    Button {
+                        model.startProductPreview()
+                    } label: {
+                        Label(ProductPreviewText.button, systemImage: "cube")
+                    }
+                    .disabled(!model.canPreviewProducts)
+                    .help(previewHelp)
                     let notes = ProductPlanText.totalNotes(plan.total)
                     if !notes.isEmpty {
                         Text(notes.joined(separator: " "))
@@ -170,6 +177,12 @@
                         .foregroundStyle(total.excess == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(colors.hard))
                 }
             }
+        }
+
+        private var previewHelp: String {
+            if model.listingServices == nil { return "Not available in this build" }
+            if state.awaitsPlan { return ProductPlanText.awaitsPlan }
+            return model.canPreviewProducts ? ProductPreviewText.buttonHelp : "No product is proposed for this room"
         }
 
         private var importAllHelp: String {
