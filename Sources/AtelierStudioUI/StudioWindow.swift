@@ -226,7 +226,13 @@
             // Add a Built-In… and a built-in's Change… (decision 1733).
             .background {
                 Color.clear.sheet(isPresented: builtInSheetPresented) {
-                    if let state = model.builtInSheet { BuiltInSheet(model: model, state: state) }
+                    if let state = model.builtInSheet {
+                        if state.removesAll {
+                            RemoveBuiltInsSheet(model: model, state: state)
+                        } else {
+                            BuiltInSheet(model: model, state: state)
+                        }
+                    }
                 }
             }
             // Delete Room…'s confirmation, from a room's row or the File menu (decision 722).

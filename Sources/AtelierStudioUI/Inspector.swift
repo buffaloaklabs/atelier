@@ -397,6 +397,12 @@
                 ) { model.openBuiltInFinishSheet(row: row) }
             }
             InspectorRow(title: "", showsDivider: true) {
+                if !BuiltInFinishes.rows(in: room).isEmpty {
+                    Button(BuiltInText.removeAllTitle) { model.openRemoveBuiltInsSheet() }
+                        .controlSize(.small)
+                        .disabled(!model.canEditBuiltIns)
+                        .help(BuiltInText.removeAllHelp)
+                }
                 Button(BuiltInText.addTitle) { model.openBuiltInSheet() }
                     .controlSize(.small)
                     .disabled(!model.canEditBuiltIns)

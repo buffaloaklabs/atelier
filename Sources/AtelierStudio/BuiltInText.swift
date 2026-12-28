@@ -159,6 +159,26 @@ public enum BuiltInText {
             : "The layouts \(names) have their focal points here, so this can't be removed."
     }
 
+    // MARK: Removing all (decision 1888)
+
+    public static let removeAllTitle = "Remove All…"
+    public static let removeAllHelp =
+        "Remove the room's built-ins, all at once. You see what goes before anything does."
+    public static let removeAllSheetTitle = "Remove All Built-Ins"
+    /// "Remove 12 Built-Ins", "Remove 1 Built-In".
+    public static func removeAllButton(_ count: Int) -> String { "Remove \(count) Built-In\(count == 1 ? "" : "s")" }
+
+    /// "fireplace-1 stays: the layout “good” has its focal point there."
+    public static func keeps(_ featureIDs: [String], facedBy layouts: [String]) -> String? {
+        guard !featureIDs.isEmpty, !layouts.isEmpty else { return nil }
+        let names = RoomUpdateText.list(layouts.map { "“\($0)”" })
+        return "\(RoomUpdateText.list(featureIDs)) \(featureIDs.count == 1 ? "stays" : "stay"): the "
+            + "\(layouts.count == 1 ? "layout \(names) has its" : "layouts \(names) have their") focal point there."
+    }
+
+    /// When every built-in is one a layout faces.
+    public static let nothingToRemove = "Nothing here can be removed."
+
     // MARK: Why it cannot be saved
 
     /// "Enter the depth as a length, such as 2′ 0″."

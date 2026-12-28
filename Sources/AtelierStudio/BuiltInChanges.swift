@@ -47,6 +47,14 @@ public enum BuiltInChanges {
         return layouts.map(\.name).filter(names.contains)
     }
 
+    /// What Remove All… takes out of `room` (decision 1888): every built-in the Built-ins group lists, its closets' too, but
+    /// those a layout has its focal point on, which cannot go. `kept` holds those, in the same order.
+    public static func removingAll(in room: Room, layouts: [NamedLayout]) -> (removed: [String], kept: [String]) {
+        let faced = RoomUpdater.variantsFacingFeatures(layouts.map { (variant: $0.name, layout: $0.layout) })
+        let ids = BuiltInFinishes.rows(in: room).flatMap(\.featureIDs)
+        return (ids.filter { faced[$0]?.isEmpty ?? true }, ids.filter { !(faced[$0]?.isEmpty ?? true) })
+    }
+
     /// The items that stand on one of `featureIDs` in each layout, in the layouts' order, those without one left out
     /// (decision 1845).
     public static func standing(
