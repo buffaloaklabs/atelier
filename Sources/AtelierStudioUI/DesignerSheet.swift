@@ -16,99 +16,98 @@
         }
 
         private func content(_ sheet: DesignerSheetState) -> some View {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Designer").font(.headline)
-                VStack(alignment: .leading, spacing: 4) {
-                    label("Brief")
-                    TextEditor(text: binding(\.brief, in: sheet))
-                        .font(.body)
-                        .frame(height: 72)
-                        .overlay(alignment: .topLeading) {
-                            // An example while the brief is empty (decision 704).
-                            if sheet.brief.isEmpty {
-                                Text(DesignerText.briefPlaceholder)
-                                    .font(.body)
-                                    .foregroundStyle(.tertiary)
-                                    .padding(.horizontal, 5)
-                                    .allowsHitTesting(false)
-                                    .accessibilityHidden(true)
+            FittedSheet {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Designer").font(.headline)
+                    VStack(alignment: .leading, spacing: 4) {
+                        label("Brief")
+                        TextEditor(text: binding(\.brief, in: sheet))
+                            .font(.body)
+                            .frame(height: 72)
+                            .overlay(alignment: .topLeading) {
+                                // An example while the brief is empty (decision 704).
+                                if sheet.brief.isEmpty {
+                                    Text(DesignerText.briefPlaceholder)
+                                        .font(.body)
+                                        .foregroundStyle(.tertiary)
+                                        .padding(.horizontal, 5)
+                                        .allowsHitTesting(false)
+                                        .accessibilityHidden(true)
+                                }
                             }
-                        }
-                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.quaternary))
-                        .accessibilityLabel("Brief")
-                        .accessibilityHint(DesignerText.briefPlaceholder)
-                    Text(DesignerText.briefCaption)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    label("Styles")
-                    // Two columns, so sixteen styles and No style keep the sheet short (decision 851).
-                    LazyVGrid(columns: Self.styleColumns, alignment: .leading, spacing: 4) {
-                        ForEach(sheet.styles.indices, id: \.self) { index in
-                            let style = sheet.styles[index]
-                            Toggle(isOn: styleBinding(index)) {
-                                HStack(spacing: 5) {
-                                    Text(style.title)
-                                    // The style the placed pieces are closest to, one click away (decision 1066).
-                                    if style.profileID != nil, style.profileID == model.closestStyleID {
-                                        PiecesStyleBadge(text: PieceStyleText.designerTag)
-                                            .help(model.piecesStyleLine ?? "")
+                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.quaternary))
+                            .accessibilityLabel("Brief")
+                            .accessibilityHint(DesignerText.briefPlaceholder)
+                        Text(DesignerText.briefCaption)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        label("Styles")
+                        // Two columns, so sixteen styles and No style keep the sheet short (decision 851).
+                        LazyVGrid(columns: Self.styleColumns, alignment: .leading, spacing: 4) {
+                            ForEach(sheet.styles.indices, id: \.self) { index in
+                                let style = sheet.styles[index]
+                                Toggle(isOn: styleBinding(index)) {
+                                    HStack(spacing: 5) {
+                                        Text(style.title)
+                                        // The style the placed pieces are closest to, one click away (decision 1066).
+                                        if style.profileID != nil, style.profileID == model.closestStyleID {
+                                            PiecesStyleBadge(text: PieceStyleText.designerTag)
+                                                .help(model.piecesStyleLine ?? "")
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
-                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 8) {
-                    GridRow {
-                        Text("Model").foregroundStyle(.secondary)
-                        Picker("Model", selection: binding(\.modelName, in: sheet)) {
-                            ForEach(model.modelChoices) { choice in
-                                Text(modelLabel(choice)).tag(choice.name)
+                    Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 8) {
+                        GridRow {
+                            Text("Model").foregroundStyle(.secondary)
+                            Picker("Model", selection: binding(\.modelName, in: sheet)) {
+                                ForEach(model.modelChoices) { choice in
+                                    Text(modelLabel(choice)).tag(choice.name)
+                                }
                             }
+                            .labelsHidden()
                         }
-                        .labelsHidden()
-                    }
-                    GridRow {
-                        Text("Method").foregroundStyle(.secondary)
-                        Picker("Method", selection: binding(\.path, in: sheet)) {
-                            Text("Solver places a design intent").tag(DesignPath.intent)
-                            Text("Model places every item").tag(DesignPath.direct)
+                        GridRow {
+                            Text("Method").foregroundStyle(.secondary)
+                            Picker("Method", selection: binding(\.path, in: sheet)) {
+                                Text("Solver places a design intent").tag(DesignPath.intent)
+                                Text("Model places every item").tag(DesignPath.direct)
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
                         }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
                     }
-                }
-                if !sheet.lockedItems.isEmpty {
-                    Toggle(
-                        DesignerText.keepLine(count: sheet.lockedItems.count, layout: sheet.layoutName),
-                        isOn: binding(\.keepsLockedPieces, in: sheet))
-                }
-                Toggle("Show the model the plan", isOn: binding(\.attachPlanImage, in: sheet))
-                Toggle("Suggest window coverings", isOn: binding(\.suggestCoverings, in: sheet))
-                Toggle(DesignerText.considerAppearance, isOn: binding(\.sendsAppearance, in: sheet))
-                    .disabled(sheet.suggestFinishes)
-                    .help(DesignerText.considerHelp(suggesting: sheet.suggestFinishes))
-                Toggle(DesignerText.suggestFinishes, isOn: binding(\.suggestFinishes, in: sheet))
-                Text(sheet.callCountLine).font(.callout)
-                Divider()
-                ModelCallsView(tally: model.callTally, models: model.modelChoices)
-                HStack {
-                    Spacer()
-                    Button("Cancel", role: .cancel) { model.dismissDesigner() }
-                        .keyboardShortcut(.cancelAction)
-                    let missing = sheet.missing(tally: model.callTally, openRoom: model.openRoom?.slug)
-                    Button("Start") {
-                        rememberedModel = sheet.modelName
-                        Task { await model.startDesign() }
+                    if !sheet.lockedItems.isEmpty {
+                        Toggle(
+                            DesignerText.keepLine(count: sheet.lockedItems.count, layout: sheet.layoutName),
+                            isOn: binding(\.keepsLockedPieces, in: sheet))
                     }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(missing != nil)
-                    .help(missing ?? "Start one model call per style")
+                    Toggle("Show the model the plan", isOn: binding(\.attachPlanImage, in: sheet))
+                    Toggle("Suggest window coverings", isOn: binding(\.suggestCoverings, in: sheet))
+                    Toggle(DesignerText.considerAppearance, isOn: binding(\.sendsAppearance, in: sheet))
+                        .disabled(sheet.suggestFinishes)
+                        .help(DesignerText.considerHelp(suggesting: sheet.suggestFinishes))
+                    Toggle(DesignerText.suggestFinishes, isOn: binding(\.suggestFinishes, in: sheet))
+                    Text(sheet.callCountLine).font(.callout)
+                    Divider()
+                    ModelCallsView(tally: model.callTally)
                 }
+            } buttons: {
+                Button("Cancel", role: .cancel) { model.dismissDesigner() }
+                    .keyboardShortcut(.cancelAction)
+                let missing = sheet.missing(tally: model.callTally, openRoom: model.openRoom?.slug)
+                Button("Start") {
+                    rememberedModel = sheet.modelName
+                    Task { await model.startDesign() }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(missing != nil)
+                .help(missing ?? "Start one model call per style")
             }
-            .padding(20)
             .frame(width: 500)
             .onAppear {
                 if model.modelChoices.contains(where: { $0.name == rememberedModel }) {

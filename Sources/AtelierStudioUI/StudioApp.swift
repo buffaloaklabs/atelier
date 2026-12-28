@@ -1859,6 +1859,9 @@
             StudioColors.resolve(colorScheme: colorScheme, appearance: appearance)
         }
 
+        /// The window's height under its toolbar.
+        @State private var windowHeight: CGFloat = .infinity
+
         var body: some View {
             Group {
                 if let model = launch.model {
@@ -1885,6 +1888,13 @@
                 }
             }
             .frame(minWidth: 900, minHeight: 600)
+            // So no sheet is taller than the window and hides its buttons (decision 1889).
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.height
+            } action: {
+                windowHeight = $0
+            }
+            .environment(\.sheetRoom, windowHeight)
             .environment(\.studioAppearance, appearance)
             .environment(\.studioColors, colors)
             .environment(\.launchQuestion, launch.options.launchQuestion)

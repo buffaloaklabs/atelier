@@ -17,62 +17,62 @@
         }
 
         private func content(_ sheet: CritiqueSheetState) -> some View {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Critique Layouts").font(.headline)
-                VStack(alignment: .leading, spacing: 4) {
-                    heading("Layouts")
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 4) {
-                            ForEach(sheet.candidates.indices, id: \.self) { index in
-                                candidateRow(sheet.candidates[index], index: index)
+            FittedSheet {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Critique Layouts").font(.headline)
+                    VStack(alignment: .leading, spacing: 4) {
+                        heading("Layouts")
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 4) {
+                                ForEach(sheet.candidates.indices, id: \.self) { index in
+                                    candidateRow(sheet.candidates[index], index: index)
+                                }
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(maxHeight: 200)
                     }
-                    .frame(maxHeight: 200)
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    heading("Brief")
-                    TextEditor(text: binding(\.brief, in: sheet))
-                        .font(.body)
-                        .frame(height: 60)
-                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.quaternary))
-                }
-                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 8) {
-                    GridRow {
-                        Text("Model").foregroundStyle(.secondary)
-                        Picker("Model", selection: binding(\.modelName, in: sheet)) {
-                            ForEach(model.modelChoices) { Text(modelLabel($0)).tag($0.name) }
+                    VStack(alignment: .leading, spacing: 4) {
+                        heading("Brief")
+                        TextEditor(text: binding(\.brief, in: sheet))
+                            .font(.body)
+                            .frame(height: 60)
+                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.quaternary))
+                    }
+                    Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 8) {
+                        GridRow {
+                            Text("Model").foregroundStyle(.secondary)
+                            Picker("Model", selection: binding(\.modelName, in: sheet)) {
+                                ForEach(model.modelChoices) { Text(modelLabel($0)).tag($0.name) }
+                            }
+                            .labelsHidden()
                         }
-                        .labelsHidden()
+                        GridRow {
+                            Text("Rounds").foregroundStyle(.secondary)
+                            Stepper(
+                                "\(sheet.rounds)", value: binding(\.rounds, in: sheet), in: 1...CritiqueLoopLimit.rounds
+                            )
+                        }
                     }
-                    GridRow {
-                        Text("Rounds").foregroundStyle(.secondary)
-                        Stepper(
-                            "\(sheet.rounds)", value: binding(\.rounds, in: sheet), in: 1...CritiqueLoopLimit.rounds)
-                    }
+                    Toggle("Show the critic each plan", isOn: binding(\.attachPlanImages, in: sheet))
+                    Toggle(DesignerText.considerAppearance, isOn: binding(\.considerAppearance, in: sheet))
+                        .help(DesignerText.considerHelp(suggesting: false))
+                    Text("At most \(sheet.mostCalls) model calls").font(.callout)
+                    Divider()
+                    ModelCallsView(tally: model.callTally)
                 }
-                Toggle("Show the critic each plan", isOn: binding(\.attachPlanImages, in: sheet))
-                Toggle(DesignerText.considerAppearance, isOn: binding(\.considerAppearance, in: sheet))
-                    .help(DesignerText.considerHelp(suggesting: false))
-                Text("At most \(sheet.mostCalls) model calls").font(.callout)
-                Divider()
-                ModelCallsView(tally: model.callTally, models: model.modelChoices)
-                HStack {
-                    Spacer()
-                    Button("Cancel", role: .cancel) { model.dismissCritique() }
-                        .keyboardShortcut(.cancelAction)
-                    let missing = sheet.missing(tally: model.callTally)
-                    Button("Start") {
-                        rememberedModel = sheet.modelName
-                        Task { await model.startCritique() }
-                    }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(missing != nil)
-                    .help(missing ?? "Start the critique")
+            } buttons: {
+                Button("Cancel", role: .cancel) { model.dismissCritique() }
+                    .keyboardShortcut(.cancelAction)
+                let missing = sheet.missing(tally: model.callTally)
+                Button("Start") {
+                    rememberedModel = sheet.modelName
+                    Task { await model.startCritique() }
                 }
+                .keyboardShortcut(.defaultAction)
+                .disabled(missing != nil)
+                .help(missing ?? "Start the critique")
             }
-            .padding(20)
             .frame(width: 500)
             .onAppear {
                 if model.modelChoices.contains(where: { $0.name == rememberedModel }) {
