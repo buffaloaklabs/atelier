@@ -41,6 +41,16 @@ public struct EditProposal: Sendable, Identifiable, Equatable {
 
     public var isValid: Bool { report.isValid }
 
+    /// The item it adds that is no real piece yet, only a kind at a usual size, for which products can be looked for
+    /// (decision 1890); `nil` when it adds none, several, or a piece of the house's.
+    public var plainAddedItemID: String? {
+        guard case .apply(let operations) = action else { return nil }
+        let added = operations.compactMap { operation in
+            if case .place(let item) = operation, baseLayout.item(item.id) == nil { item } else { nil }
+        }
+        return added.count == 1 && added[0].pieceID == nil ? added[0].id : nil
+    }
+
     public init(
         id: UUID = UUID(), title: String, stepName: String, notes: [String], baseLayout: Layout, layout: Layout,
         report: RuleReport, delta: ReportDelta, action: Action, requested: EditOperation,
@@ -91,11 +101,14 @@ public struct EditResolverContext: Sendable {
     public var alternativeSeed: UInt64
     public var solverOptions: SolverOptions
     public var now: Date
+    /// The owner's request, for whether it names a piece the model chose (decision 1890); `nil` when not known.
+    public var words: String?
 
     public init(
         room: PreparedRoom, layout: Layout, report: RuleReport, roomSlug: String, variant: String,
         profile: DesignProfile?, profiles: [DesignProfile], pieces: [Piece], suggestions: SuggestionSnapshot? = nil,
-        alternativeSeed: UInt64 = 1, solverOptions: SolverOptions = SolverOptions(count: 6), now: Date
+        alternativeSeed: UInt64 = 1, solverOptions: SolverOptions = SolverOptions(count: 6), now: Date,
+        words: String? = nil
     ) {
         self.room = room
         self.layout = layout
@@ -109,5 +122,6 @@ public struct EditResolverContext: Sendable {
         self.alternativeSeed = alternativeSeed
         self.solverOptions = solverOptions
         self.now = now
+        self.words = words
     }
 }

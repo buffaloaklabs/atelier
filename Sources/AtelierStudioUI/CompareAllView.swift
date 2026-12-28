@@ -405,7 +405,7 @@
             let variant = layout.columns[index].id
             return CellView(
                 cell: row.cells[index], severity: row.severity, isSelected: selected, rule: row.name,
-                variant: model.layoutName(variant)
+                variant: model.layoutName(variant), names: model.comparedItemNames(variant)
             )
             .onTapGesture(count: 2) { model.edit(variant) }
             .onTapGesture { select() }
@@ -518,6 +518,8 @@
         /// The rule's name and the layout's, for VoiceOver.
         let rule: String
         let variant: String
+        /// What the layout's items are called.
+        let names: PlanItemNames
 
         var body: some View {
             let text = CompareText.cell(cell, severity: severity)
@@ -547,7 +549,7 @@
             .background(tint)
             .overlay(alignment: .trailing) { ColumnRule() }
             .contentShape(Rectangle())
-            .help(CompareText.help(cell) ?? "")
+            .help(CompareText.help(cell).map(names.naming) ?? "")
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(CompareText.spoken(cell, severity: severity, rule: rule, variant: variant))
             .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -732,7 +734,7 @@
                             .foregroundStyle(.secondary)
                     }
                     ForEach(findings.indices, id: \.self) { index in
-                        RuleFindingMessage(finding: findings[index])
+                        RuleFindingMessage(finding: findings[index], names: model.comparedItemNames(column.id))
                     }
                 }
             }
@@ -740,15 +742,16 @@
         }
     }
 
-    /// A finding of the selected rule: its status, its message as the rule wrote it, and its score.
+    /// A finding of the selected rule: its status, its message with each item's name, and its score.
     private struct RuleFindingMessage: View {
         @Environment(\.studioColors) private var colors
         let finding: RuleFinding
+        let names: PlanItemNames
 
         var body: some View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 symbol.frame(width: 14)
-                Text(finding.message)
+                Text(names.naming(finding.message))
                     .font(.caption)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)

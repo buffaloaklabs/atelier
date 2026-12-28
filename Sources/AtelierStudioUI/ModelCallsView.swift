@@ -7,13 +7,14 @@
     /// models list` prints them (decision 376).
     struct ModelCallsView: View {
         let tally: Result<CallTally, CallTallyError>?
-        let models: [ModelChoice]
+        /// Empty on the Designer and Critique sheets, whose Model menu lists them with their billing (decision 1889).
+        var models: [ModelChoice] = []
 
         var body: some View {
             VStack(alignment: .leading, spacing: 4) {
                 SectionHeading("MODEL CALLS")
                 ForEach(ModelCallsView.lines(tally: tally), id: \.self) { line in
-                    Text(line).font(.callout)
+                    Text(line).font(.callout).fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(models) { model in
                     Text(ModelCallsView.line(model))
@@ -51,16 +52,15 @@
         let model: StudioModel
 
         var body: some View {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Model Calls").font(.headline)
-                ModelCallsView(tally: model.callTally, models: model.modelChoices)
-                HStack {
-                    Spacer()
-                    Button("Done") { model.showsModelCalls = false }
-                        .keyboardShortcut(.defaultAction)
+            FittedSheet {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Model Calls").font(.headline)
+                    ModelCallsView(tally: model.callTally, models: model.modelChoices)
                 }
+            } buttons: {
+                Button("Done") { model.showsModelCalls = false }
+                    .keyboardShortcut(.defaultAction)
             }
-            .padding(20)
             .frame(width: 460)
             .task { await model.refreshTally() }
         }

@@ -48,7 +48,13 @@
         private static let swap = "Find another chair for armchair-1"
         private static let again = "Try the made-up zone another way"
 
+        private static let addition = "Choose a made-up chair for the corner"
+
         private static let script = ConversationScript(entries: [
+            .init(
+                words: addition,
+                parsed: .edits(
+                    [.add(AddRequest(kind: .armchair, zoneID: nil, besideItemID: nil, pieceID: nil))], dropped: [])),
             .init(
                 words: nudge,
                 parsed: .edits([.move(itemID: "coffee-table-1", direction: .left, distance: 0.1)], dropped: [])),
@@ -682,6 +688,29 @@
         }
 
         // MARK: Importing
+
+        /// An add's plain item leads to Suggest… (decision 1890): one click keeps it and opens the list on it, and the
+        /// button stays while the item is plain.
+        @Test func aPlainAddedItemLeadsToProducts() async throws {
+            let model = await open()
+            let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+            try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
+                .install(into: store, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
+            let proposal = try #require(try await proposals(Self.addition, of: model).first)
+            let itemID = try #require(proposal.plainAddedItemID)
+            // With no store catalogs there is nothing to find.
+            #expect(!model.canFindProducts(for: proposal))
+            model.suggestionStore = store
+            #expect(model.canFindProducts(for: proposal))
+            await model.findProducts(for: proposal)
+            #expect(model.proposalState(proposal) == .kept)
+            #expect(model.selectedItemID == itemID && model.suggestionSheet?.target.itemID == itemID)
+            #expect(try history().count == 1)
+            model.closeSuggestions()
+            #expect(model.canFindProducts(for: proposal))
+            await model.findProducts(for: proposal)
+            #expect(try history().count == 1 && model.suggestionSheet != nil)
+        }
 
         @Test func anImportProposalStartsAnImportRowWithTheTarget() async throws {
             let model = await open()

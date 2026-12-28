@@ -248,6 +248,18 @@ struct BuiltInFormTests {
                 == "The layout “good” would then fail a hard rule. Nothing in it is moved. Open it and use Repair.")
     }
 
+    @Test func removingAllSaysWhatStays() {
+        #expect(BuiltInText.removeAllButton(1) == "Remove 1 Built-In")
+        #expect(BuiltInText.removeAllButton(12) == "Remove 12 Built-Ins")
+        #expect(BuiltInText.keeps([], facedBy: ["good"]) == nil)
+        #expect(
+            BuiltInText.keeps(["fireplace-1"], facedBy: ["good"])
+                == "fireplace-1 stays: the layout “good” has its focal point there.")
+        #expect(
+            BuiltInText.keeps(["fireplace-1", "island-1"], facedBy: ["good", "cozy"])
+                == "fireplace-1 and island-1 stay: the layouts “good” and “cozy” have their focal point there.")
+    }
+
     @Test func removingSaysWhatGoes() throws {
         var features = room.fixedFeatures.filter { $0.kind == .baseCabinet }
         #expect(

@@ -10,18 +10,22 @@
             /// In the closet of that ID, or in the room.
             case add(FixedFeature.Kind, closetID: String?)
             case change(String, FeatureFinishScope.Reach)
+            /// Remove All… (decision 1888).
+            case removeAll
         }
 
         var action: Action
         var text: String
 
-        /// From `add`, `add@<kind>`, `add@<kind>@<closet-id>` (decision 1814), `<feature-id>`, `<feature-id>@kindInRun`
+        /// From `remove-all`, `add`, `add@<kind>`, `add@<kind>@<closet-id>` (decision 1814), `<feature-id>`, `<feature-id>@kindInRun`
         /// or `<feature-id>@run`; `nil` for anything else.
         init?(_ text: String) {
             let parts = text.split(separator: "@", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
             guard parts.allSatisfy({ !$0.isEmpty }) else { return nil }
             self.text = text
-            if parts[0] == "add" {
+            if text == "remove-all" {
+                action = .removeAll
+            } else if parts[0] == "add" {
                 let name = parts.count == 1 ? FixedFeature.Kind.baseCabinet.rawValue : parts[1]
                 guard let kind = FixedFeature.Kind(rawValue: name) else { return nil }
                 action = .add(kind, closetID: parts.count > 2 ? parts[2] : nil)
@@ -50,6 +54,7 @@
         func openBuiltInSheet(for launch: BuiltInSheetLaunch) {
             let earlier = notice
             switch launch.action {
+            case .removeAll: openRemoveBuiltInsSheet()
             case .add(let kind, let closetID): openBuiltInSheet(adding: kind, inCloset: closetID)
             case .change(let id, let reach):
                 if let room = session?.room.room {

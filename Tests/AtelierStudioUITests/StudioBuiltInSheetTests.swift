@@ -167,6 +167,61 @@
             #expect(try store.room() == room)
         }
 
+        /// Remove All… (decision 1888) takes out all but the island a layout faces, in one answer.
+        @Test func removingAllKeepsWhatALayoutFaces() async throws {
+            let store = try store()
+            var layout = try store.layout(variant: "good")
+            layout.zones[0].focalPoint = .feature(id: "island-1")
+            try store.save(layout: layout, variant: "good")
+            let model = await open()
+            let lines = try store.history().count
+            model.openRemoveBuiltInsSheet()
+            let state = try #require(model.builtInSheet)
+            #expect(state.removesAll && model.isPresentingSheet && state.layouts == nil)
+            await model.checkBuiltIns(nil)
+            let layouts = try #require(model.builtInSheet?.layouts)
+            let all = BuiltInChanges.removingAll(in: state.room, layouts: layouts)
+            #expect(all.kept == ["island-1"] && !all.removed.contains("island-1"))
+            #expect(Set(all.removed + all.kept) == Set(BuiltInFinishes.rows(in: state.room).flatMap(\.featureIDs)))
+            #expect(await model.saveBuiltIns(BuiltInChanges.removal(of: all.removed, in: state.room)))
+            #expect(model.builtInSheet == nil && model.notice == nil)
+            #expect(BuiltInFinishes.rows(in: try store.room()).flatMap(\.featureIDs) == ["island-1"])
+            #expect(try store.history().count == lines + 1)
+        }
+
+        /// Its closets' built-ins go too, and each one's MagicPlan uid is recorded, so an update does not bring it back.
+        @Test func removingAllReachesTheClosets() async throws {
+            let slug = "bedroom-closet-shelves"
+            let store = try house.store(forRoom: slug)
+            let before = try store.room()
+            var room = before
+            let feature = try #require(room.closets?[0].fixedFeatures?[0].id)
+            room.closets?[0].fixedFeatures?[0].sourceUID = "made-up-uid"
+            try store.replaceRoom(
+                with: room, expecting: before,
+                recording: HistoryEntry(
+                    timestamp: Date(timeIntervalSince1970: 1_790_000_000), variant: "good",
+                    roomAnswer: .confirmFixedFeature(featureID: feature), actor: .user))
+            let model = StudioModel(house: house, playbook: nil)
+            model.selectRoom(slug)
+            model.selectVariant("good")
+            await model.waitForVariants()
+            model.openRemoveBuiltInsSheet()
+            await model.checkBuiltIns(nil)
+            let state = try #require(model.builtInSheet)
+            let all = BuiltInChanges.removingAll(in: state.room, layouts: try #require(state.layouts))
+            #expect(all.kept.isEmpty && !all.removed.isEmpty)
+            #expect(await model.saveBuiltIns(BuiltInChanges.removal(of: all.removed, in: state.room)))
+            #expect(BuiltInFinishes.rows(in: try store.room()).isEmpty)
+            guard case .removeFixedFeatures(_, let uids)? = try store.history().last?.roomAnswer else {
+                Issue.record("no removal in the history")
+                return
+            }
+            #expect(uids == [feature: "made-up-uid"])
+            model.openRemoveBuiltInsSheet()
+            #expect(model.builtInSheet == nil)
+        }
+
         @Test func aRoomChangedElsewhereIsTakenAndNothingIsWritten() async throws {
             let model = await open()
             let store = try store()

@@ -432,6 +432,15 @@
             }
         }
 
+        /// `--built-in-sheet remove-all` opens Remove All… (decision 1888), and names nothing more.
+        @Test func builtInSheetCanRemoveAll() throws {
+            let start = ["app", "--fixture-house", "/tmp/h", "--room", "dining-cabinets", "--built-in-sheet"]
+            #expect(try StudioLaunchOptions.parse(start + ["remove-all"]).builtInSheet?.action == .removeAll)
+            #expect(throws: StudioLaunchOptions.ParseError.self) {
+                try StudioLaunchOptions.parse(start + ["remove-all@island-1@run"])
+            }
+        }
+
         /// `--built-in-finish` writes the room, so it needs `--fixture-house`, never `--house` (decision 1378).
         @Test func builtInFinishNeedsTheFixtureHouse() throws {
             let finish = ["--room", "dining-cabinets", "--built-in-finish", "wallCabinet-1=#f2efe6"]

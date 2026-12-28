@@ -16,6 +16,8 @@
             var rowFeatureIDs: [String]
             /// Those the fields change now, one of the row's `BuiltInChoice`s; empty while adding.
             var featureIDs: [String]
+            /// Remove All… (decision 1888): `rowFeatureIDs` are every built-in listed, and there are no fields.
+            var removesAll = false
             /// The kind Add starts with.
             var addingKind = FixedFeature.Kind.baseCabinet
             /// The closet Add starts in; `nil` for the room.
@@ -59,6 +61,15 @@
             guard (rowFeatureIDs + selected).allSatisfy({ room.placedFeature($0) != nil }) else { return }
             builtInSheet = BuiltInSheetState(
                 id: UUID(), slug: slug, room: room, rowFeatureIDs: rowFeatureIDs, featureIDs: selected)
+        }
+
+        /// Opens the sheet that removes every built-in the room's Built-ins group lists; nothing when it lists none.
+        func openRemoveBuiltInsSheet() {
+            guard let (slug, room) = roomForBuiltInSheet() else { return }
+            let ids = BuiltInFinishes.rows(in: room).flatMap(\.featureIDs)
+            guard !ids.isEmpty else { return }
+            builtInSheet = BuiltInSheetState(
+                id: UUID(), slug: slug, room: room, rowFeatureIDs: ids, featureIDs: ids, removesAll: true)
         }
 
         /// The open room; `nil` while no sheet may open. While an edit is still being saved the notice says so.
@@ -158,7 +169,9 @@
                     if builtInSheet?.id == state.id {
                         let room = prepared.room
                         let subjects = state.rowFeatureIDs + state.featureIDs
-                        if subjects.contains(where: { room.placedFeature($0) != expected.placedFeature($0) }) {
+                        if state.removesAll
+                            || subjects.contains(where: { room.placedFeature($0) != expected.placedFeature($0) })
+                        {
                             closeBuiltInSheet()
                         } else {
                             builtInSheet?.room = room

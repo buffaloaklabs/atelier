@@ -8,7 +8,48 @@ import Foundation
 /// `place` of it, under an ID no item of the session's layout has, so it is never read as an item the request removes
 /// (decision 1500), requested as an `add` of fixed ranges at that size, or as the `place` when the layout has no zone.
 enum AddResolution {
+    /// The proposals of an add: one, or two when the model chose a piece of the house's that the owner's words do not
+    /// name, "choose a bookshelf" read as the one the owner has. Then a plain item of the kind asked for comes first, for
+    /// which products can be looked for, and the piece second (decision 1890).
     static func proposals(
+        _ request: AddRequest, base: Layout, in context: EditResolverContext, shouldStop: @Sendable () -> Bool
+    ) -> EditResolution {
+        let asked = resolution(request, base: base, in: context, shouldStop: shouldStop)
+        guard let words = context.words, let pieceID = request.pieceID,
+            let piece = context.pieces.first(where: { $0.id == pieceID }), !names(words, piece)
+        else { return asked }
+        var plain = request
+        plain.pieceID = nil
+        let first = resolution(plain, base: base, in: context, shouldStop: shouldStop)
+        switch (first, asked) {
+        case (.proposals(let plain), .proposals(let piece)): return .proposals(plain + piece)
+        case (.proposals, _): return first
+        default: return asked
+        }
+    }
+
+    /// Whether `words` name `piece`: they hold its ID, or a word of its name or its maker's that is not only the word for
+    /// its kind.
+    static func names(_ words: String, _ piece: Piece) -> Bool {
+        if words.localizedCaseInsensitiveContains(piece.id) { return true }
+        let said = distinctWords(words)
+        let kind = distinctWords(ItemFactory.words(piece.kind))
+        return !distinctWords("\(piece.name) \(piece.maker ?? "")").subtracting(kind).isDisjoint(with: said)
+    }
+
+    /// The words of three letters or more in lower case, a plural as its singular, without those that name nothing.
+    private static func distinctWords(_ text: String) -> Set<String> {
+        let words = text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        let long = words.filter { $0.count >= 3 && !emptyWords.contains($0) }
+        return Set(long.map { $0.count > 3 && $0.hasSuffix("s") && !$0.hasSuffix("ss") ? String($0.dropLast()) : $0 })
+    }
+
+    private static let emptyWords: Set<String> = [
+        "add", "and", "are", "for", "from", "has", "near", "next", "not", "one", "our", "put", "some", "that", "the",
+        "this", "with", "you",
+    ]
+
+    private static func resolution(
         _ request: AddRequest, base: Layout, in context: EditResolverContext, shouldStop: @Sendable () -> Bool
     ) -> EditResolution {
         var piece: Piece?

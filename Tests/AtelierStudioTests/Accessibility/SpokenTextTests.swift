@@ -25,6 +25,10 @@ struct SpokenTextTests {
         var (room, layout) = try good()
         let index = try #require(layout.items.firstIndex { $0.id == "sofa-1" })
         #expect(PlanItemText.name(layout.items[index]) == "Sofa, sofa-1")
+        var linked = layout
+        linked.items[index].pieceID = "harbor-sofa"
+        let names = PlanItemNames(layout: linked, pieceNames: ["harbor-sofa": "Harbor Sofa"])
+        #expect(PlanItemText.name(linked.items[index], names: names) == "Sofa, Harbor Sofa")
         let box = room.outlinePolygon.boundingBox
         layout.items[index].position = Vec2(x: box.min.x + 0.1, z: box.min.z + 0.1)
         layout.items[index].yawDegrees = 90
