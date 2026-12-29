@@ -770,6 +770,18 @@
                         }
                     }
                     StandsOnRows(model: model, item: item)
+                    if let room = model.session?.room.room, let words = InspectorText.aboveCeiling(item, in: room) {
+                        GridRow {
+                            Text(words)
+                                .font(.caption)
+                                .foregroundStyle(colors.soft)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .gridCellColumns(2)
+                                .help(
+                                    "No rule checks this, and the score does not change. If the ceiling is higher, "
+                                        + "correct its height in the room's checklist.")
+                        }
+                    }
                     if item.seatHeight != nil {
                         GridRow {
                             Text(InspectorText.seatHeightLabel(item.kind)).foregroundStyle(.secondary)

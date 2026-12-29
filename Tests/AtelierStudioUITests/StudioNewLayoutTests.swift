@@ -87,6 +87,20 @@
             #expect(NewLayoutSheet.proposal(again, copying: "good") == "Reading corner copy")
         }
 
+        /// Decision 1998: the Designer sheet names the layout as the rest of the window does.
+        @Test func theDesignerSheetCallsARenamedLayoutByItsNewName() async throws {
+            let model = StudioModel(
+                house: house, playbook: nil, designer: StandIn([:]), calls: StandInLedger(remaining: 5))
+            model.selectRoom("living-rect")
+            model.selectVariant("good")
+            await model.waitForVariants()
+            model.openRenameLayout()
+            #expect(await model.renameLayout(to: "Evening"))
+            await model.apply(.lock(itemID: "sofa-1"))
+            model.openDesigner()
+            #expect(model.designerSheet?.layoutName == "Evening")
+        }
+
         @Test func neitherALayoutsNameNorItsFirstNameIsGivenTwice() async throws {
             let model = try await openLivingRect()
             let other = try #require(model.variants.first { $0.id != "good" }).id

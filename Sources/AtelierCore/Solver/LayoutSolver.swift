@@ -808,11 +808,14 @@ struct SolverSearch: Sendable {
     /// Under a profile that `allowsAngledFurniture`, turns each lounge seat not kept or locked whose yaw a move left
     /// off its allowed yaws (one that faced its focal point from where it stood, or the focal item moved) to the yaw of
     /// its set nearest the yaw facing the focal point from where it stands now, and adds it to `changed`; nothing with
-    /// any other profile or none. The climb, steadying and the repairs inside the search re-aim this way, and the turn
-    /// is judged with the move that caused it.
+    /// any other profile or none. What rests on the seat, followed through stacks, turns with it about its center and is
+    /// added too (decision 2000); a seat that carries a kept or locked item stays, as that item does. The climb, steadying
+    /// and the repairs inside the search re-aim this way, and the turn is judged with the move that caused it.
     func reaim(_ layout: inout Layout, changed: inout [String]) {
         guard let profile, profile.allowsAngledFurniture else { return }
         let keptIDs = Set(kept.map(\.id))
+        // Read before anything turns, and only when a seat does.
+        var stacks: [String: [String]]?
         for index in layout.items.indices {
             let item = layout.items[index]
             guard !keptIDs.contains(item.id), !item.locked, item.kind.isLoungeSeat, ProfileYaws.gainsExtraYaws(item),
@@ -822,8 +825,21 @@ struct SolverSearch: Sendable {
             guard let focal = ProfileYaws.focalYaw(for: item, zone: zone, in: room, layout: layout) else { continue }
             let yaws = ProfileYaws.yaws(for: item, zone: zone, in: room, layout: layout, angled: true)
             guard let nearest = ProfileYaws.nearest(to: focal, in: yaws) else { continue }
+            let carried =
+                stacks ?? RepairSession.stacks(in: layout, tolerance: room.constants.restingTolerance).carried
+            stacks = carried
+            let riders = layout.items.indices.filter { carried[item.id]?.contains(layout.items[$0].id) == true }
+            guard !riders.contains(where: { layout.items[$0].locked || keptIDs.contains(layout.items[$0].id) })
+            else { continue }
             layout.items[index].yawDegrees = nearest
             if !changed.contains(item.id) { changed.append(item.id) }
+            let turn = nearest - item.yawDegrees
+            for rider in riders {
+                let offset = layout.items[rider].position - item.position
+                layout.items[rider].position = item.position + offset.rotated(byDegrees: turn)
+                layout.items[rider].yawDegrees = Angle.normalized(layout.items[rider].yawDegrees + turn)
+                if !changed.contains(layout.items[rider].id) { changed.append(layout.items[rider].id) }
+            }
         }
     }
 

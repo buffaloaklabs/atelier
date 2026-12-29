@@ -43,6 +43,32 @@
             #expect(InspectorText.tooTall(item, in: room) == nil)
         }
 
+        /// Decision 1999: words alone, in the room, under a vaulted ceiling and in a closet.
+        @Test func aPieceAboveTheCeilingSaysByHowMuch() throws {
+            var room = try fixtureCatalog.room("bedroom-closets")
+            let layout = try fixtureCatalog.layout(room: "bedroom-closets", variant: "dresser-in-walk-in")
+            var item = try #require(layout.item("dresser-1"))
+            item.size.height = 2.44
+            #expect(InspectorText.aboveCeiling(item, in: room) == nil)
+            item.size.height = 2.6
+            #expect(
+                InspectorText.aboveCeiling(item, in: room)
+                    == "Its top is 0′ 6½″ above the ceiling, which is 8′ 0″ high.")
+            item.kind = .ceilingLight
+            #expect(InspectorText.aboveCeiling(item, in: room) == nil)
+            item.kind = .dresser
+            room.ceilingPeakHeight = 3
+            #expect(InspectorText.aboveCeiling(item, in: room) == nil)
+
+            let index = try #require(room.closets?.firstIndex { $0.id == "closet-2" })
+            room.closets?[index].ceilingHeight = 2
+            var inCloset = try #require(layout.item("dresser-2"))
+            inCloset.size.height = 2.1
+            #expect(
+                InspectorText.aboveCeiling(inCloset, in: room)
+                    == "Its top is 0′ 4″ above the ceiling of Walk-in, which is 6′ 6½″ high.")
+        }
+
         @Test func theMenuListsBuiltInsAfterThePiecesAndStandsTheItem() async throws {
             let model = try await openGood()
             let menu = try #require(model.standingMenu(for: "plant-1"))
