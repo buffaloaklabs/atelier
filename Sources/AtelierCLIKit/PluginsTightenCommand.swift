@@ -43,7 +43,11 @@ extension PluginsCommand {
         @Option(help: "Mark its products out of date after this many days.")
         var refreshDays: Int?
 
-        @Option(help: "Delete products it dropped within this many days.")
+        @Option(
+            help: """
+                Record that a product the source dropped must go within this many days; it goes at the next complete \
+                run, not by itself.
+                """)
         var removalDays: Int?
 
         @Option(help: ArgumentHelp("Allow at most this access: none or feed.", valueName: "none|feed"))
