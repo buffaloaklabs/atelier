@@ -91,6 +91,55 @@ extension SuggestionStore {
         try? removeBudgets(layout: layout, under: prefix)
     }
 
+    /// The house's folder was moved and is called `house` in place of `old`: what was chosen for the rooms it lists, their
+    /// pins, room budgets and items' budgets, is kept under the new name (decision 1937). A room the house does not list
+    /// keeps its choices where they are, and so does one whose key is taken already under the new name, as when another
+    /// house of that name chose first. Each file is written only when it changes; both are tried before a failure is
+    /// thrown.
+    public func moveChoices(
+        fromHouse old: String, to house: String, rooms: [String]
+    ) throws(SuggestionStoreError) {
+        guard old != house, !rooms.isEmpty else { return }
+        let prefixes = rooms.map { "\(old)/\($0)/" }
+        func moved<Value>(_ choices: [String: Value]) -> [String: Value]? {
+            var result = choices
+            var changed = false
+            for (key, value) in choices where prefixes.contains(where: { key.hasPrefix($0) }) {
+                let next: String = house + key.dropFirst(old.count)
+                guard choices[next] == nil else { continue }
+                result[key] = nil
+                result[next] = value
+                changed = true
+            }
+            return changed ? result : nil
+        }
+        var failure: SuggestionStoreError?
+        if FileManager.default.fileExists(atPath: pinsFile.path) {
+            do throws(SuggestionStoreError) {
+                try withLock { () throws(SuggestionStoreError) in
+                    var file = try readPins()
+                    guard let pins = moved(file.pins) else { return }
+                    file.pins = pins
+                    try writePins(file)
+                }
+            } catch {
+                failure = error
+            }
+        }
+        do throws(SuggestionStoreError) {
+            try moveBudgets { file in
+                let items = moved(file.budgets)
+                let layouts = moved(file.roomBudgets)
+                file.budgets = items ?? file.budgets
+                file.roomBudgets = layouts ?? file.roomBudgets
+                return items != nil || layouts != nil
+            }
+        } catch {
+            failure = failure ?? error
+        }
+        if let failure { throw failure }
+    }
+
     private func writePins(_ pins: ProductPinsFile) throws(SuggestionStoreError) {
         var file = pins
         file.schemaVersion = ProductPinsFile.currentSchemaVersion

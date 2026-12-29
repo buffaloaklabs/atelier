@@ -346,6 +346,8 @@
                 sendState?.phase = .exportFailed("The layout is no longer open.")
                 return
             }
+            let house = self.house
+            let folder = [VisionExport.exportsURL(of: house).lastPathComponent, state.roomSlug]
             let room = session.room.room
             let layout = session.layout
             await downloadImages(room: room, layout: layout)
@@ -359,11 +361,10 @@
             let generation = sendGeneration
             if quickLookURL == file { quickLookURL = nil }
             let result = await Task.detached(executorPreference: USDWork.executor) {
-                do {
-                    try FileManager.default.createDirectory(
-                        at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                do throws(HouseError) {
+                    try house.createFolder(folder)
                 } catch {
-                    return Result<[String], WriteFailure>.failure(WriteFailure(words: error.localizedDescription))
+                    return Result<[String], WriteFailure>.failure(WriteFailure(words: error.description))
                 }
                 return StudioModel.write(room: room, layout: layout, to: file, options: options)
             }.value

@@ -63,7 +63,7 @@
         /// run or question already up.
         var canJudgeAllStyles: Bool {
             pieceStyleJudge != nil && !pieces.isEmpty && judgeAllStylesQuestion == nil
-                && judgeAllStyles?.isFinished != false
+                && judgeAllStyles?.isFinished != false && !isMovingHouse
         }
 
         /// Each piece's name, by ID, for the summary's words.
@@ -103,6 +103,7 @@
         /// already, as Judge Style's menu does (decision 1069). Each call goes through the judge, which counts it
         /// against the launch's budget and in the ledger.
         func startJudgeAllStyles(modelName: String) {
+            guard !refusesWhileHouseMoves() else { return }
             guard !isStoppingToQuit, let question = judgeAllStylesQuestion, let judge = pieceStyleJudge,
                 judge.modelNames.contains(modelName)
             else { return }

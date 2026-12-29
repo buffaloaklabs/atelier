@@ -264,6 +264,7 @@
         /// The designer's sheets, any of which holds the others (decision 383): AppKit shows one sheet at a time, and a
         /// second asked for while one is up would appear once the first closes.
         private func designerSheetBlock(besides own: DesignerSheetKind?) -> String? {
+            if isMovingHouse { return StudioModel.houseMoving }
             let isUp =
                 (designerSheet != nil && own != .designer) || (critiqueSheet != nil && own != .critique)
                 || showsModelCalls || showsCritiqueResult || sendState != nil || finishSheet != nil

@@ -353,8 +353,12 @@
         @ObservationIgnored var recentHouses: RecentHouses?
         /// What File > Open Recent House lists, read from `recentHouses`.
         var recentHouseEntries: [RecentHouse] = []
-        /// The house on this Mac, `House.standardURL()`, which File > Open Recent House's "This Mac's House" opens and
-        /// the list never holds; `nil` until the app sets it, so a test never opens the owner's.
+        /// What the window that opens over a moved house says first, set as this one lets go (decision 1939).
+        @ObservationIgnored var nextWindowNotice: Notice?
+        /// Why pins or budgets did not follow the house being moved, until the move ends (decision 1937).
+        @ObservationIgnored var choicesNotMoved: String?
+        /// The house on this Mac, `House.standardURL()`, which File > Open Recent House's "The House Kept Only on This
+        /// Mac" opens and the list never holds; `nil` until the app sets it, so a test never opens the owner's.
         @ObservationIgnored var thisMacsHouseURL: URL?
         /// The app's notification observers for this window, removed when the window is let go for another house.
         @ObservationIgnored var launchObservers: [any NSObjectProtocol] = []
@@ -1117,7 +1121,10 @@
         /// (decision 1565).
         @ObservationIgnored var quitsWithoutWaiting = false
         /// The models being copied into the house for a piece.
-        @ObservationIgnored var attachesUnderWay = 0
+        /// Observed, so the menu items it turns off come back on (decision 1935).
+        var attachesUnderWay = 0
+        /// The images being stored for a rug on the plan, up to the piece that takes each.
+        var rugImagesUnderWay = 0
         /// The house is being copied into another folder (`moveHouse(to:)`).
         @ObservationIgnored var isCopyingHouse = false
 
@@ -1790,6 +1797,7 @@
                 return
             }
             await waitForQueuedCommits()
+            guard !refusesWhileHouseMoves() else { return }
             // The person may have opened it meanwhile.
             if activeKey == key {
                 notice = Notice(message: ProjectStoreError.activeVariant(name: name).description)
