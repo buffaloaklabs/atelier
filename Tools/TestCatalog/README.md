@@ -49,7 +49,7 @@ swift run atelier suggestions for living-rect good sofa-1
 swift run atelier plugins remove drawingroom-test-catalog --yes
 ```
 
-`check` makes no request. `install` copies the plugin into `$ATELIER_DATA_DIR/plugins/` and asks before it does, which `--yes` answers. `run` makes one request, for the feed. `index` later downloads each photo it judges, one request each, all to the same host. `index` judges each piece of furniture with the stand-in model and records the judgments under the model name `stand-in`. `suggestions for` needs the fixtures, so run it from the repository.
+`check` makes no request. `install` copies the plugin into `$ATELIER_DATA_DIR/plugins/` and asks before it does, which `--yes` answers. `run` makes one request, for the feed. `index` judges each piece of furniture with the stand-in model, which reads no photo, so it does not make a request, and records the judgments under the model name `stand-in`. With a real judge it downloads each photo it judges, one request each, all to the same host. `suggestions for` needs the fixtures, so run it from the repository.
 
 ## License
 
