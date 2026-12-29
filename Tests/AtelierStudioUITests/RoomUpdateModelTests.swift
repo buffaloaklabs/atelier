@@ -886,6 +886,16 @@
             #expect(model.importReview?.selectedRoom == 0 && model.notice == nil)
             await model.importFile(at: after, updating: "living-rect")
             #expect(model.notice?.message == ImportText.noMatch(model.roomName("living-rect")))
+            // A plan of two rooms opens on its first; the room asked for is its second.
+            let folder = try temporaryDirectory().appending(path: "two-rooms")
+            let rooms = try ["living-rect", "bedroom-rect"].map { try fixtureCatalog.room($0).validated() }
+            try SyntheticMagicPlanExport.row(of: rooms).write(to: folder)
+            await model.importFile(at: folder)
+            #expect(model.importReview?.selectedRoom == 0)
+            await model.addFoundRoom(1, name: "Made-up Bedroom", ceilingHeight: 2.44, roomType: .bedroom)
+            let bedroom = try #require(model.annotation?.slug)
+            await model.importFile(at: folder, updating: bedroom)
+            #expect(model.importReview?.selectedRoom == 1 && model.notice == nil)
         }
 
         @Test func theChecklistLeadsBackToTheImport() async throws {

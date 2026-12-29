@@ -251,7 +251,7 @@ struct OffscreenPageLoaderTests {
             page.selectedControls == [ProductPage.SelectedControl(group: "Configuration", value: "Right-arm chaise")])
     }
 
-    /// A page that sends the browser on while it loads is read where it leads (decision 2026).
+    /// A page that sends the browser on while it loads is read where it leads.
     @Test func aPageThatMovesOnWhileLoadingIsFollowed() async throws {
         let folder = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: folder) }

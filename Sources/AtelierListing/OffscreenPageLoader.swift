@@ -417,15 +417,6 @@
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
-            navigationFailed(error)
-        }
-
-        /// A page that sends the browser on while it loads ends its own navigation as canceled when the next begins, so
-        /// that is no failure: the next page is awaited, and the navigation's limit ends one that never comes
-        /// (decision 2026).
-        private func navigationFailed(_ error: any Error) {
-            let cause = error as NSError
-            if blockedStatus == nil, cause.domain == NSURLErrorDomain, cause.code == NSURLErrorCancelled { return }
             finishNavigation(
                 blockedStatus.map { .blocked(site: site, status: $0) } ?? .unreachable(error.localizedDescription))
         }
@@ -433,7 +424,8 @@
         func webView(
             _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error
         ) {
-            navigationFailed(error)
+            finishNavigation(
+                blockedStatus.map { .blocked(site: site, status: $0) } ?? .unreachable(error.localizedDescription))
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async
