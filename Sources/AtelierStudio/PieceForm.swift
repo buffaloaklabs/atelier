@@ -250,7 +250,10 @@ public struct PieceForm: Sendable, Equatable {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedName.isEmpty { problems[.name] = "Enter a name." }
         for field in [Field.width, .depth, .height] where meters(field) == nil {
-            problems[field] = "Enter a length up to 6 m, such as \(unit == .inches ? "84" : "213") or 7′ 0″."
+            problems[field] =
+                unit == .inches
+                ? "Enter a length up to 19′ 8″, such as 84 or 7′ 0″."
+                : "Enter a length up to 600 cm, such as 213 or 7′ 0″."
         }
         let priceText = price.trimmingCharacters(in: .whitespacesAndNewlines)
         let money = priceText.isEmpty ? nil : ProductPrice.read(priceText, defaultCurrency: "USD")
