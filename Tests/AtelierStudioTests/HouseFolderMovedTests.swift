@@ -130,7 +130,7 @@ final class HouseFolderMovedTests {
             try catalog.attachModel(from: source, to: piece.id)
             _ = try SurfaceImageLibrary(house: place).store(image())
             let imports = ImportLibrary(house: place)
-            let record = try imports.create(from: plan)
+            let record = try imports.create(from: plan, at: Date(timeIntervalSince1970: 1_790_000_000))
             #expect(try imports.record(record.id) == record)
             let runs = DesignRunLibrary(house: place)
             try runs.save(run(runs))
