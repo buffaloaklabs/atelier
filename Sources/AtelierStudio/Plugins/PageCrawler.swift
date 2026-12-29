@@ -22,9 +22,10 @@ struct PageCrawler {
     let sitemapIndexSeen: Bool
     /// When the run began: the crawl shares the run's hour with the feed's own requests.
     let started: Date
-    /// The page addresses the last snapshot had a product from: a page that now answers with no product record is
-    /// not a page that never had one, so the crawl is not complete (decision 947).
-    let previousPages: Set<String>
+    /// The page addresses the last snapshot had a product from, each with that product's item ID: a page that now answers
+    /// with no product record is not a page that never had one, so the crawl is not complete (decision 947), and one whose
+    /// address names a variant keeps its ID (decision 2021).
+    let previousPages: [String: String]
 
     /// What a crawl made of the pages `stubs` lists.
     func crawl(_ stubs: TranslationResult) async -> TranslationResult {
@@ -106,6 +107,8 @@ struct PageCrawler {
         var unreadPages = 0
         var suppressed = 0
         var seen: Set<String> = []
+        /// The item IDs kept from the last snapshot on a page whose record gives another.
+        var kept: Set<String> = []
 
         func canRequest(now: Date) -> Bool {
             requests + robotsRequests < maxPages && now.timeIntervalSince(started) <= PluginCeilings.maxRunSeconds
@@ -227,7 +230,7 @@ struct PageCrawler {
             html: html, pageURL: url, source: manifest.id, fetchedAt: fetchedAt, gate: gate)
         {
         case .none(let why):
-            if previousPages.contains(stub.pageURL) {
+            if previousPages[stub.pageURL] != nil {
                 state.note(
                     "A page that had a product answered with none (\(why)); the product is kept and the crawl is incomplete."
                 )
@@ -237,7 +240,8 @@ struct PageCrawler {
             }
         case .product(let found):
             state.result.rows += 1
-            let product = PageProductReader.merged(feed: stub, page: found)
+            var product = PageProductReader.merged(feed: stub, page: found)
+            if stub.itemID.isEmpty { product.itemID = itemID(of: product, state: &state) }
             if let size = CatalogWriter.lineBytes(of: product), size > CatalogReader.maximumLineBytes {
                 state.note("A page's product is \(size) bytes as a catalog line, over the limit; skipped.")
                 state.result.invalidRows += 1
@@ -249,6 +253,19 @@ struct PageCrawler {
             }
             state.result.products.append(product)
         }
+    }
+
+    /// The item ID of a page's product when the feed maps none. A page whose address names a variant keeps the ID the last
+    /// snapshot gave it, though its record's is another: an earlier build read the page's first record there, and the
+    /// owner's pins, dismissals and page sizes are kept by that ID (decision 2021). A variant whose own ID is kept by
+    /// another's page takes its address, so neither is dropped.
+    private func itemID(of product: CatalogProduct, state: inout State) -> String {
+        guard SelectionReader.queryValue("variant", in: product.pageURL) != nil else { return product.itemID }
+        if let stored = previousPages[product.pageURL], !state.seen.contains(stored) {
+            if stored != product.itemID { state.kept.insert(stored) }
+            return stored
+        }
+        return state.kept.contains(product.itemID) ? product.pageURL : product.itemID
     }
 }
 

@@ -458,6 +458,88 @@ struct PageCrawlerTests {
         #expect(second.problems.contains { $0.contains("had a product") })
     }
 
+    // MARK: Item IDs of variant pages (decision 2021)
+
+    private static func variantPage(_ number: Int) -> String { page("bed?variant=\(number)") }
+
+    /// A page of one record for each of two variants, as each variant's address answers.
+    private static let variantRecords = [201: 499, 202: 1299].sorted { $0.key < $1.key }.map { number, price in
+        """
+        <script type="application/ld+json">{"@type":"Product","name":"Example Bed \(number)","sku":"BED-\(number)",
+        "url":"\(variantPage(number))","offers":{"@type":"Offer","price":\(price),"priceCurrency":"USD"}}</script>
+        """
+    }.joined()
+
+    private static func variantRig(_ numbers: [Int]) throws -> PluginRunnerTests.Rig {
+        let pages = numbers.map { (variantPage($0), StandInTransport.Stub.body(Data(variantRecords.utf8))) }
+        return try PluginRunnerTests.Rig(
+            transport: stubs(Dictionary(uniqueKeysWithValues: pages), urls: numbers.map(variantPage)),
+            manifest: manifest())
+    }
+
+    private static func products(_ summary: PluginRunSummary) throws -> [CatalogProduct] {
+        CatalogReader.read(try Data(contentsOf: summary.file), expectedSource: "example-feed").products
+    }
+
+    /// Rewrites the snapshot as an earlier build wrote it, which read the page's first record at every address.
+    private static func rewrite(_ summary: PluginRunSummary, giving ids: [String: String]) throws {
+        let read = CatalogReader.read(try Data(contentsOf: summary.file), expectedSource: "example-feed")
+        let earlier = read.products.compactMap { product -> CatalogProduct? in
+            guard let id = ids[product.pageURL] else { return nil }
+            var product = product
+            product.itemID = id
+            return product
+        }
+        try CatalogWriter.encode(header: try #require(read.header), products: earlier).write(to: summary.file)
+    }
+
+    @Test func aVariantsPageKeepsTheIDTheLastSnapshotGaveIt() async throws {
+        let rig = try Self.variantRig([202])
+        defer { rig.clean() }
+        let first = try await rig.runner().run("example-feed")
+        #expect(try Self.products(first).map(\.itemID) == ["BED-202"])
+        try Self.rewrite(first, giving: [Self.variantPage(202): "BED-201"])
+        for _ in 0..<2 {
+            rig.clock.advance(60)
+            let next = try await rig.runner().run("example-feed")
+            let product = try #require(try Self.products(next).first)
+            #expect(next.complete && next.products == 1 && next.removed == 0)
+            #expect(product.itemID == "BED-201" && product.name == "Example Bed 202")
+            #expect(product.offers.first?.amount.hasPrefix("1299") == true)
+        }
+    }
+
+    /// The variant whose own ID another's page keeps is listed under its address, in this run and the next.
+    @Test func aVariantWhoseIDIsKeptElsewhereIsNotDropped() async throws {
+        let rig = try Self.variantRig([202, 201])
+        defer { rig.clean() }
+        let first = try await rig.runner().run("example-feed")
+        try Self.rewrite(first, giving: [Self.variantPage(202): "BED-201"])
+        for _ in 0..<2 {
+            rig.clock.advance(60)
+            let next = try await rig.runner().run("example-feed")
+            #expect(next.complete)
+            #expect(try Self.products(next).map(\.itemID) == ["BED-201", Self.variantPage(201)])
+            #expect(try Self.products(next).map(\.name) == ["Example Bed 202", "Example Bed 201"])
+        }
+    }
+
+    /// A crawl that ends early carries the stored ID of the page it did not reach, and the next one keeps it.
+    @Test func aCrawlThatEndsEarlyCarriesTheStoredIDs() async throws {
+        let rig = try Self.variantRig([201, 202])
+        defer { rig.clean() }
+        let first = try await rig.runner().run("example-feed")
+        try Self.rewrite(first, giving: [Self.variantPage(201): "BED-A", Self.variantPage(202): "BED-B"])
+        rig.clock.advance(60)
+        let cut = try await rig.runner().run("example-feed", limit: 1)
+        #expect(!cut.complete && cut.removed == 0)
+        #expect(Set(try Self.products(cut).map(\.itemID)) == ["BED-A", "BED-B"])
+        rig.clock.advance(60)
+        let whole = try await rig.runner().run("example-feed")
+        #expect(whole.complete && whole.removed == 0)
+        #expect(Set(try Self.products(whole).map(\.itemID)) == ["BED-A", "BED-B"])
+    }
+
     @Test func aPageNeverSeenWithNoProductIsJustSkipped() async throws {
         let rig = try PluginRunnerTests.Rig(transport: Self.stubs(), manifest: Self.manifest())
         defer { rig.clean() }

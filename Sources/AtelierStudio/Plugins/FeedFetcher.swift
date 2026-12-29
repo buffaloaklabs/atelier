@@ -19,8 +19,8 @@ struct FeedFetcher {
     let now: @Sendable () -> Date
     let limit: Int?
     let fetchedAt: Date
-    /// The pages the last snapshot had a product from (decision 947).
-    var previousPages: Set<String> = []
+    /// The pages the last snapshot had a product from, each with that product's item ID (decisions 947 and 2021).
+    var previousPages: [String: String] = [:]
 
     /// Where a paginated feed has got to: the offset or page number to ask for next, and the tokens already used.
     private struct Cursor {
