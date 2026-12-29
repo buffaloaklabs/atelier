@@ -372,6 +372,20 @@
             #expect(model.openRoom?.room.room.ceilingHeight == ceiling)
         }
 
+        /// The same answer landing once the table is up, the order the test above cannot promise (decision 1967).
+        @Test func aRoomChangedUnderCompareAllsTableBuildsItAgain() async throws {
+            let model = try await openLivingRect()
+            await model.enterCompareAll()
+            #expect(model.comparison != nil)
+            let room = try #require(model.openRoom?.room.room)
+            let ceiling = room.ceilingHeight + 0.1
+            await model.roomChanged(
+                to: try PreparedRoom(try room.answering(.ceilingHeight(ceiling))), slug: "living-rect")
+            try await wait { model.comparison != nil }
+            #expect(model.mode == .compareAll && model.comparison != nil)
+            #expect(model.openRoom?.room.room.ceilingHeight == ceiling)
+        }
+
         /// Compare All's table takes a layout another Mac changed, the pins as they were (decision 1969).
         @Test func anotherMacsChangeReachesCompareAll() async throws {
             let model = try await openLivingRect()

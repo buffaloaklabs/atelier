@@ -676,27 +676,32 @@
         @Environment(\.studioColors) private var colors
 
         var body: some View {
-            VStack(alignment: .leading, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(RoomUpdateText.addTitle(form.foundName)).font(.headline)
-                    if let target = model.updateTarget(forFoundRoom: form.index) {
-                        Text(RoomUpdateText.addsSecond(target.room.name))
+            FittedSheet {
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(RoomUpdateText.addTitle(form.foundName)).font(.headline)
+                        if let target = model.updateTarget(forFoundRoom: form.index) {
+                            Text(RoomUpdateText.addsSecond(target.room.name))
+                                .font(.callout)
+                                .foregroundStyle(colors.soft)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    fields
+                    // Under the form, not in it: in a scrolling sheet a form does not wrap a long label, and a closet
+                    // with two doors pushed the sheet's left edge out of view (decision 1910).
+                    VStack(alignment: .leading, spacing: 6) { AddRoomClosets(model: model, index: form.index) }
+                    AddRoomFeatures(form: $form, closets: closets)
+                    if let problem {
+                        Text(ProblemText.inFeet(problem))
                             .font(.callout)
-                            .foregroundStyle(colors.soft)
+                            .foregroundStyle(colors.problem)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                fields
-                AddRoomFeatures(form: $form, closets: closets)
-                if let problem {
-                    Text(ProblemText.inFeet(problem))
-                        .font(.callout)
-                        .foregroundStyle(colors.problem)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            } buttons: {
                 buttons
             }
-            .padding(20)
             .frame(width: form.features.proposals.isEmpty && closets.isEmpty ? 380 : 460)
             .task(id: form.ceiling.value) {
                 guard let height = form.ceiling.value else { return }
@@ -728,13 +733,11 @@
                         ).tag(roomType)
                     }
                 }
-                AddRoomClosets(model: model, index: form.index)
             }
         }
 
-        private var buttons: some View {
-            HStack {
-                Spacer()
+        @ViewBuilder private var buttons: some View {
+            Group {
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button("Add New Room") {

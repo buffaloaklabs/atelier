@@ -86,9 +86,11 @@ public enum RoomUpdateText {
     public static func sections(_ review: RoomUpdateReview, layoutsChecked: Bool = true) -> [Section] {
         let plan = review.plan
         var sections: [Section] = []
-        if !plan.issues.isEmpty {
-            sections.append(Section(label: "Problems", parts: plan.issues.map { ProblemText.inFeet($0.description) }))
-        }
+        // A layout lost to the update is named here too, since Layouts is at the end of a long review (decision 1955).
+        let problems =
+            plan.issues.map { ProblemText.inFeet($0.description) }
+            + (layoutsChecked ? layoutsThatWillNotOpen(review) : [])
+        if !problems.isEmpty { sections.append(Section(label: "Problems", parts: problems)) }
         let layouts = Section(
             label: "Layouts",
             parts: layoutsChecked
@@ -650,6 +652,13 @@ public enum RoomUpdateText {
         return layout(outcome, called: titles[outcome.variant] ?? outcome.variant) + stood.joined()
     }
 
+    /// The lines of the Layouts section on the layouts that the update leaves with no copy that opens (decision 1955).
+    public static func layoutsThatWillNotOpen(_ review: RoomUpdateReview) -> [String] {
+        review.layouts.filter { if case .willNotOpen = $0.fate { true } else { false } }.map {
+            layout($0, in: review.plan, titles: review.variantTitles)
+        }
+    }
+
     private static func layout(_ outcome: LayoutOutcome, called title: String) -> String {
         let scores =
             outcome.before.flatMap { before in
@@ -663,10 +672,17 @@ public enum RoomUpdateText {
                 let why = outcome.failures.isEmpty ? "" : " \(outcome.failures.joined(separator: "; "))"
                 return "\(title):\(why) → repaired as \(name)\(scores)"
             }
+            if !outcome.failures.isEmpty {
+                return "\(title): would no longer open, so a copy that does is saved as \(name): "
+                    + "\(list(outcome.changes)); not repaired, it fails \(outcome.failures.joined(separator: "; "))\(scores)"
+            }
             return "\(title): \(list(outcome.changes)) → saved as \(name)\(scores)"
         case .rejected(let reason):
             return "\(title): stays as it is, invalid; repair could not clear it: "
                 + ProblemText.namingRules(reason)
+        case .willNotOpen(let reason):
+            return "\(title): will not open after the update, and no copy of it would: "
+                + ProblemText.inFeet(ProblemText.namingRules(reason))
         case .alreadyUnreadable:
             return "\(title): already unreadable; left alone"
         case .alreadyInvalid:

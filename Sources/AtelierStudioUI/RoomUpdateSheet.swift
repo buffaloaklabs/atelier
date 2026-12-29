@@ -93,6 +93,8 @@
                             ProgressView().controlSize(.small)
                             Text("Checking the layouts…").foregroundStyle(colors.secondaryText)
                         }
+                    case "Layouts":
+                        lines(section.parts, problems: RoomUpdateText.layoutsThatWillNotOpen(review))
                     default:
                         lines(section.parts)
                     }

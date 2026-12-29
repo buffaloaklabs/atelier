@@ -25,39 +25,38 @@
         }
 
         var body: some View {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(proposal.rejection == nil ? "Repair the Layout" : "The Layout Cannot Be Repaired")
-                    .font(.headline)
-                if let rejection = proposal.rejection {
-                    Label(ProblemText.namingRules(rejection.message), systemImage: "xmark.octagon")
-                        .foregroundStyle(colors.hard)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    scores
-                    section("Moves", empty: "Nothing moves.", lines: Self.moves(changes))
-                    section(
-                        "What It Costs", empty: "No soft finding scores lower.",
-                        lines: Self.costs(proposal.softLosses))
+            FittedSheet {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(proposal.rejection == nil ? "Repair the Layout" : "The Layout Cannot Be Repaired")
+                        .font(.headline)
+                    if let rejection = proposal.rejection {
+                        Label(ProblemText.namingRules(rejection.message), systemImage: "xmark.octagon")
+                            .foregroundStyle(colors.hard)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        scores
+                        section("Moves", empty: "Nothing moves.", lines: Self.moves(changes))
+                        section(
+                            "What It Costs", empty: "No soft finding scores lower.",
+                            lines: Self.costs(proposal.softLosses))
+                    }
+                    if model.repairLockedCount > 0 {
+                        Text(
+                            model.repairLockedCount == 1
+                                ? "1 item is locked, and repair leaves it where it is."
+                                : "\(model.repairLockedCount) items are locked, and repair leaves them where they are."
+                        )
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    }
                 }
-                if model.repairLockedCount > 0 {
-                    Text(
-                        model.repairLockedCount == 1
-                            ? "1 item is locked, and repair leaves it where it is."
-                            : "\(model.repairLockedCount) items are locked, and repair leaves them where they are."
-                    )
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                }
-                HStack {
-                    Spacer()
-                    Button("Cancel", role: .cancel) { model.dismissRepair() }
-                        .keyboardShortcut(.cancelAction)
-                    Button("Accept") { Task { await model.acceptRepair() } }
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(proposal.layout == nil)
-                }
+            } buttons: {
+                Button("Cancel", role: .cancel) { model.dismissRepair() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Accept") { Task { await model.acceptRepair() } }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(proposal.layout == nil)
             }
-            .padding(20)
             .frame(width: 460)
         }
 

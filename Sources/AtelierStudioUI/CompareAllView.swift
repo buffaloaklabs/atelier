@@ -38,7 +38,7 @@
                     Text("Compare All")
                         .font(.callout.weight(.semibold))
                     if let count = model.comparison?.columns.count {
-                        Text("\(count) layouts · \(model.pinnedVariants.count) pinned")
+                        Text("\(count) layout\(count == 1 ? "" : "s") · \(model.pinnedVariants.count) pinned")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }

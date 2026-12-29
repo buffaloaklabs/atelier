@@ -51,14 +51,25 @@
 
         var body: some View {
             let problem = form.problem(in: room)
-            HStack(alignment: .top, spacing: 20) {
+            FittedSheet {
                 // The sheet stands over the middle of the plan, where most rooms' closets are (decision 1548).
                 ClosetSheetPlan(room: room, closet: state.preview, door: state.previewDoor)
                     .frame(width: 280)
+            } content: {
                 fields(problem: problem)
-                    .frame(width: 360)
+            } buttons: {
+                Group {
+                    Button("Cancel", role: .cancel) { model.closeClosetSheet() }
+                        .keyboardShortcut(.cancelAction)
+                    Button(state.closetID == nil ? "Add" : "Save", action: save)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(problem != nil || !model.canEditClosets)
+                }
+                .disabled(model.isAnswering)
+            } leading: {
+                removeButton.disabled(model.isAnswering)
             }
-            .padding(20)
+            .frame(width: 700)
             .onChange(of: form, initial: true) {
                 model.closetSheet?.refusal = nil
                 model.previewCloset(form)
@@ -95,16 +106,6 @@
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let closet = changed, state.heldItems > 0 { note(ClosetText.holdsItems(closet, state.heldItems)) }
-                HStack {
-                    removeButton
-                    Spacer()
-                    Button("Cancel", role: .cancel) { model.closeClosetSheet() }
-                        .keyboardShortcut(.cancelAction)
-                    Button(state.closetID == nil ? "Add" : "Save", action: save)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(problem != nil || !model.canEditClosets)
-                }
-                .disabled(model.isAnswering)
             }
         }
 

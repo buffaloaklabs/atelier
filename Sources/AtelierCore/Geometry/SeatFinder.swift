@@ -20,6 +20,10 @@ public enum SeatFinder {
     /// The least share of the cells that must have a surface: an L-shaped sectional is open in front of its short part,
     /// and a bed's slats have gaps between them. Source: interpretation (decision 1879).
     static let leastCovered = 0.35
+    /// How far in from a side an arm may reach, and the part of that it must begin in, as shares of the width. Source:
+    /// interpretation (decision 1920).
+    static let armReach = 0.4
+    static let armStart = 0.25
 
     /// A seat or mattress found in a model, in meters of the item the model fills.
     public struct Seat: Sendable, Equatable {
@@ -28,10 +32,16 @@ public enum SeatFinder {
         /// How deep the back or headboard behind it is, from the item's rear edge; 0 when nothing stands above the seat
         /// there (decision 1880).
         public var backDepth: Double
+        /// How far in from the item's left edge (local −x) and its right one (+x) an arm reaches; 0 where nothing stands
+        /// above the seat (decision 1920).
+        public var leftArm: Double
+        public var rightArm: Double
 
-        public init(height: Double, backDepth: Double) {
+        public init(height: Double, backDepth: Double, leftArm: Double = 0, rightArm: Double = 0) {
             self.height = height
             self.backDepth = backDepth
+            self.leftArm = leftArm
+            self.rightArm = rightArm
         }
     }
 
@@ -62,12 +72,12 @@ public enum SeatFinder {
         }
         guard let fit = ModelFit.fill(size: size, min: low, max: high) else { return nil }
         let extent = high - low
-        /// The highest surface over each cell of the middle of the width, `cells` rows over a part of the depth, the rear
-        /// first; -infinity where there is none.
-        func tops(over depth: ClosedRange<Double>) -> [Double] {
-            let start = (x: low.x + across.lowerBound * extent.x, z: low.z + depth.lowerBound * extent.z)
+        /// The highest surface over each cell of a part of the width, the middle by default, `cells` rows over a part of
+        /// the depth, the rear first; -infinity where there is none.
+        func tops(over depth: ClosedRange<Double>, across width: ClosedRange<Double> = across) -> [Double] {
+            let start = (x: low.x + width.lowerBound * extent.x, z: low.z + depth.lowerBound * extent.z)
             let step = (
-                x: (across.upperBound - across.lowerBound) * extent.x / Double(cells),
+                x: (width.upperBound - width.lowerBound) * extent.x / Double(cells),
                 z: (depth.upperBound - depth.lowerBound) * extent.z / Double(cells)
             )
             var tops = [Double](repeating: -.infinity, count: cells * cells)
@@ -110,7 +120,25 @@ public enum SeatFinder {
             let row = rear[(row * cells)..<((row + 1) * cells)].filter(\.isFinite)
             return row.count { $0 > middle + evenness } * 2 > row.count
         }
-        let backDepth = backRows.map { Double($0 + 1) / Double(cells) * backToFront.lowerBound * size.depth } ?? 0
-        return Seat(height: min(middle, size.height), backDepth: backDepth)
+        let back = backRows.map { Double($0 + 1) / Double(cells) * backToFront.lowerBound } ?? 0
+        /// An arm is the first run of columns, from its side in, most of whose surface in front of the back stands above
+        /// the seat.
+        func arm(onRight: Bool) -> Double {
+            let side = tops(
+                over: back...backToFront.upperBound, across: onRight ? (1 - armReach)...1 : 0...armReach)
+            let isArm = (0..<cells).map { index in
+                let column = onRight ? cells - 1 - index : index
+                let surface = (0..<cells).map { side[$0 * cells + column] }.filter(\.isFinite)
+                return surface.count { $0 > middle + evenness } * 2 > surface.count
+            }
+            guard let first = isArm.firstIndex(of: true), Double(first) * armReach < armStart * Double(cells) else {
+                return 0
+            }
+            let end = isArm[first...].firstIndex(of: false) ?? cells
+            return Double(end) / Double(cells) * armReach * size.width
+        }
+        return Seat(
+            height: min(middle, size.height), backDepth: back * size.depth, leftArm: arm(onRight: false),
+            rightArm: arm(onRight: true))
     }
 }

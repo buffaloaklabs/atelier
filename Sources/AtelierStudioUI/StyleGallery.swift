@@ -63,7 +63,8 @@
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
             }
-            .frame(width: 780, height: 640)
+            .frame(width: 780)
+            .sheetHeight(640)
             .onChange(of: model.session?.layout) { model.prepareGallery() }
         }
 

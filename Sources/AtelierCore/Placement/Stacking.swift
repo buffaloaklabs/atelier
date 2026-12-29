@@ -88,23 +88,12 @@ public enum Stacking {
     /// How deep the back of a seat is, or a bed's or crib's headboard, when no model shows it: 0.2 m and 0.08 m, never
     /// above a quarter of its depth. Source: interpretation (decision 1877).
     public static func defaultBackDepth(of seat: PlacedItem) -> Double {
-        min(seat.kind == .bed || seat.kind == .crib ? 0.08 : 0.2, seat.size.depth / 4)
+        defaultBackDepth(of: seat.kind, depth: seat.size.depth)
     }
 
-    /// Where `rider`, asked to stand on `seat` with its center at `center`, stands clear of the seat's back: moved
-    /// straight forward until its rear edge is `backDepth` in front of the seat's rear. It stays at `center` when it is
-    /// clear already, and when no place on the seat between the back and the front edge is deep enough for it (decision
-    /// 1880).
-    public static func clearOfBack(_ rider: PlacedItem, at center: Vec2, on seat: PlacedItem, backDepth: Double) -> Vec2
-    {
-        let forward = Vec2(x: 0, z: 1).rotated(byDegrees: seat.yawDegrees)
-        var footprint = rider.footprint
-        footprint.center = center
-        let reaches = footprint.corners.map { ($0 - seat.position).dot(forward) }
-        guard let rear = reaches.min(), let front = reaches.max() else { return center }
-        let shift = backDepth - seat.size.depth / 2 - rear
-        guard shift > 1e-9, front + shift <= seat.size.depth / 2 + 1e-9 else { return center }
-        return center + forward * shift
+    /// `defaultBackDepth(of:)` for a seat of `kind`, `depth` deep.
+    public static func defaultBackDepth(of kind: FurnitureKind, depth: Double) -> Double {
+        min(kind == .bed || kind == .crib ? 0.08 : 0.2, depth / 4)
     }
 
     /// Whether `item`, raised by `rise`, would reach more than `containmentTolerance` above the ceiling over it: its

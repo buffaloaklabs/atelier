@@ -37,7 +37,8 @@
                 }
             }
             .padding(18)
-            .frame(width: 620, height: 700)
+            .frame(width: 620)
+            .sheetHeight(700)
             .onAppear { budgetText = state.budgetText }
         }
 

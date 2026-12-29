@@ -32,6 +32,14 @@ struct BuiltInFormTests {
 
     // MARK: One, on a wall
 
+    /// One of each kind has an article that reads as English, "another" for a fixed object of no named kind.
+    @Test func aKindReadsWithItsArticle() {
+        #expect(FeatureProposalGroups.aWords(for: .other) == "another fixed object")
+        #expect(FeatureProposalGroups.aWords(for: .island) == "an island")
+        #expect(FeatureProposalGroups.aWords(for: .baseCabinet) == "a base cabinet")
+        #expect(FeatureProposalGroups.aWords(for: .shelving) == "built-in shelving")
+    }
+
     @Test func aHeightAloneKeepsThePlaceAndTheFinish() throws {
         let stored = try #require(room.fixedFeature("baseCabinet-2"))
         let changed = try feature("baseCabinet-2") { $0.height.text = "3′ 0½″" }
@@ -264,12 +272,16 @@ struct BuiltInFormTests {
         var features = room.fixedFeatures.filter { $0.kind == .baseCabinet }
         #expect(
             BuiltInText.removeNote([features[0]], layoutCount: 1)
-                == "It goes from the room's layout, with its finish, Made-up Navy. You can't undo this.")
+                == "It goes from the room's layout, with its finish, Made-up Navy. Undo brings it back.")
+        #expect(
+            BuiltInText.removeNote([features[0]], layoutCount: 2)
+                == "It goes from both of the room's layouts, with its finish, Made-up Navy. Undo brings it back.")
         features[1].sourceUID = "made-up-uid"
         #expect(
             BuiltInText.removeNote(features, layoutCount: 3)
-                == "They go from all 3 of the room's layouts, with their finish, Made-up Navy. You can't undo this. "
-                + "Find Built-Ins in Its Plan… can bring back what came from MagicPlan, without its finish.")
+                == "They go from all 3 of the room's layouts, with their finish, Made-up Navy. Undo brings them back. "
+                + "After you quit, Find Built-Ins in Its Plan… can bring back what came from MagicPlan, without its finish."
+        )
         var room = room
         room.fixedFeatures[1].sourceUID = "made-up-uid"
         #expect(

@@ -53,6 +53,39 @@ public struct PlacementGhost: Sendable, Equatable {
     public var floorTarget: Vec2?
     /// The active piece's model, while it has no reading or grades far.
     public var model: URL?
+    /// The seat of a sofa, chair or bed with no model that things stand on; nil for any other piece (decision 1923).
+    public var seat: SeatFinder.Seat?
+
+    /// One line of a ghost, in its own frame: its center at zero, its bottom at height 0 and its front toward +z.
+    public struct Edge: Sendable, Equatable {
+        public var from: SIMD3<Double>
+        public var to: SIMD3<Double>
+    }
+
+    /// The lines the ghost is drawn with: a box's twelve, or for a `seat` the eighteen of a seat with a back, the shape
+    /// the viewer draws it in (`PlacedPiece.fallbackBoxes`), each once.
+    public var edges: [Edge] {
+        let boxes = PieceBox.boxes(bottom: 0, height: pose.boxHeight, depth: size.depth, seat: seat)
+        let (front, rear) = (size.depth / 2, -size.depth / 2)
+        // The outline seen from the side, as (z, y): up the front, back along the top and down the rear.
+        var side: [(z: Double, y: Double)] = [(front, 0), (front, boxes[0].height)]
+        if boxes.count == 2 {
+            let face = boxes[1].centerZ + boxes[1].depth / 2
+            side += [(face, boxes[0].height), (face, boxes[1].height)]
+        }
+        side += [(rear, pose.boxHeight), (rear, 0)]
+        func point(_ index: Int, _ x: Double) -> SIMD3<Double> {
+            SIMD3(x, side[index % side.count].y, side[index % side.count].z)
+        }
+        let half = size.width / 2
+        return side.indices.flatMap { index in
+            [
+                Edge(from: point(index, -half), to: point(index + 1, -half)),
+                Edge(from: point(index, half), to: point(index + 1, half)),
+                Edge(from: point(index, -half), to: point(index, half)),
+            ]
+        }
+    }
 
     /// How far from the box its card floats: 0.25 m (about 10″). Source: interpretation.
     static let cardDistance = 0.25
@@ -328,8 +361,9 @@ extension PlacementSession {
     /// sit at its top, clear of the floor it hides. Source: interpretation.
     static let markMaximumHeight = 1.0
 
-    /// Every target's ghost, in the placing order. `modelFiles` holds each item's model file by its ID.
-    public func ghosts(modelFiles: [String: URL]) -> [PlacementGhost] {
+    /// Every target's ghost, in the placing order. `modelFiles` holds each item's model file by its ID, `seatHeights` the
+    /// height of each seat things stand on.
+    public func ghosts(modelFiles: [String: URL], seatHeights: [String: Double] = [:]) -> [PlacementGhost] {
         targets.map { target in
             let itemID = target.itemID
             let isActive = itemID == activeItemID
@@ -347,7 +381,13 @@ extension PlacementSession {
                 color: strength == .placed ? .placed : color(of: itemID), hasFront: target.kind.hasFront,
                 marks: isActive ? marks(on: target) : [],
                 floorTarget: target.placementClass == .ceiling ? target.pose.center : nil,
-                model: showsModel ? modelFiles[itemID] : nil)
+                model: showsModel ? modelFiles[itemID] : nil,
+                seat: modelFiles[itemID] == nil
+                    ? seatHeights[itemID].map {
+                        SeatFinder.Seat(
+                            height: $0,
+                            backDepth: Stacking.defaultBackDepth(of: target.kind, depth: target.size.depth))
+                    } : nil)
         }
     }
 
