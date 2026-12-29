@@ -188,6 +188,18 @@
                 LayoutDeletionText.unusable(0) == nil && LayoutDeletionText.unusable(2)?.hasPrefix("2 more") == true)
         }
 
+        /// `--delete-layout` deletes, so it needs the made-up house (decision 2096).
+        @Test func theLaunchOptionNeedsAFixtureHouse() throws {
+            let shot = ["--delete-layout", "no-lamps@put-back"]
+            let house = ["--fixture-house", "/made-up/house", "--room", "living-rect", "--layout", "good"]
+            let options = try StudioLaunchOptions.parse(["app"] + house + shot)
+            #expect(options.deleteLayout == .init(name: "no-lamps", stop: .putBack))
+            #expect(throws: StudioLaunchOptions.ParseError.self) { try StudioLaunchOptions.parse(["app"] + shot) }
+            #expect(throws: StudioLaunchOptions.ParseError.self) {
+                try StudioLaunchOptions.parse(["app"] + house + ["--delete-layout", "no-lamps@gone"])
+            }
+        }
+
         @Test func theSheetFitsTheSmallestWindow() async throws {
             let layout = try store.layout(variant: "good")
             model.unlistedLayouts = UnlistedLayouts(

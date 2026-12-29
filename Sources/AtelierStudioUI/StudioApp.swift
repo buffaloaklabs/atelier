@@ -589,12 +589,12 @@
                     if options.newLayout { model.openNewLayout() } else { model.openRenameLayout() }
                 }
             }
-            if let shot = options.deleteLayout, let house = options.fixtureHouse {
+            if let shot = options.deleteLayout {
                 let previous = pendingEdit
                 pendingEdit = Task {
                     await previous?.value
                     await model.waitForVariants()
-                    await StudioLaunch.deleteLayout(shot, trash: StudioLaunch.trashFolder(beside: house), model: model)
+                    await StudioLaunch.deleteLayout(shot, model: model)
                 }
             }
             if let rectangle = options.selectRectangle {
@@ -1422,14 +1422,9 @@
             if options.applyUpdate { await model.applyRoomUpdate() }
         }
 
-        /// The folder that stands in for the Trash under `--delete-layout`.
-        static func trashFolder(beside house: URL) -> URL {
-            house.deletingLastPathComponent().appending(path: "\(house.lastPathComponent)-trash")
-        }
-
         /// `--delete-layout` (decision 2096).
         @MainActor static func deleteLayout(
-            _ shot: StudioLaunchOptions.LayoutDeletionShot, trash: URL, model: StudioModel
+            _ shot: StudioLaunchOptions.LayoutDeletionShot, model: StudioModel
         ) async {
             guard shot.stop != .ask else {
                 model.pendingVariantDeletion = shot.name
@@ -1621,9 +1616,11 @@
             // A made-up processor under `--capture-processor`, so the launch runs no photogrammetry (decision 428).
             // Deleted rooms go to the Trash (decision 720); the launch's `--delete-room` only asks.
             model.roomTrash = SystemTrash()
-            // `--delete-layout` deletes, into a folder beside the made-up house (decision 2096).
-            if options.deleteLayout != nil, let house = options.fixtureHouse {
-                model.roomTrash = StandInTrash(folder: StudioLaunch.trashFolder(beside: house))
+            // `--delete-layout` deletes, into a temporary folder of the launch's own (decision 2096).
+            if options.deleteLayout != nil {
+                let folder = FileManager.default.temporaryDirectory.appending(
+                    path: "atelier-trash-\(UUID().uuidString)")
+                model.roomTrash = StandInTrash(folder: folder)
             }
             if let mode = options.captureProcessor {
                 model.captureProcessor = StandInCaptureProcessor(mode)
