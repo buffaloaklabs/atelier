@@ -1,6 +1,7 @@
 #if os(macOS)
     import AtelierCore
     import AtelierStudio
+    import AtelierTestSupport
     import Foundation
     import Synchronization
     import Testing
@@ -61,9 +62,9 @@
             try house.store(forRoom: "living-rect").history()
         }
 
-        /// Waits, without a clock, until the stand-in has been called.
-        private func waitUntilCalled(_ standIn: StandIn) async {
-            while standIn.received.withLock({ $0 }) == nil { await Task.yield() }
+        /// Waits until the stand-in has been called.
+        private func waitUntilCalled(_ standIn: StandIn) async throws {
+            try await Wait.until("Improve to start its search") { standIn.received.withLock { $0 } != nil }
         }
 
         @Test func anAcceptedImprovementIsOneUndoableStep() async throws {
@@ -119,7 +120,7 @@
             standIn.gate.withLock { $0 = false }
             let model = try await open(standIn)
             let improve = Task { await model.proposeImprovement() }
-            await waitUntilCalled(standIn)
+            try await waitUntilCalled(standIn)
             await model.apply(.move(itemID: "plant-1", position: Vec2(x: 3.9, z: 4.4)))
             standIn.gate.withLock { $0 = true }
             await improve.value
@@ -133,7 +134,7 @@
             standIn.gate.withLock { $0 = false }
             let model = try await open(standIn)
             let improve = Task { await model.proposeImprovement() }
-            await waitUntilCalled(standIn)
+            try await waitUntilCalled(standIn)
             model.openNewPiece()
             standIn.gate.withLock { $0 = true }
             await improve.value
@@ -147,7 +148,7 @@
             standIn.gate.withLock { $0 = false }
             let model = try await open(standIn)
             let improve = Task { await model.proposeImprovement() }
-            await waitUntilCalled(standIn)
+            try await waitUntilCalled(standIn)
             #expect(model.isImproving)
             model.selectVariant("good")
             #expect(!model.isImproving)
@@ -163,7 +164,7 @@
             let model = try await open(standIn)
             #expect(model.canRepair && model.canImprove)
             let improve = Task { await model.proposeImprovement() }
-            await waitUntilCalled(standIn)
+            try await waitUntilCalled(standIn)
             #expect(!model.canRepair)
             await model.proposeRepair()
             #expect(model.repairProposal == nil && !model.isRepairing)
