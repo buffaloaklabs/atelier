@@ -8,8 +8,7 @@ public enum BuiltInText {
 
     public static let addTitle = "Add a Built-In…"
     public static let addHelp =
-        "Add a cabinet, an island, shelves or something else built into the room or a closet. This can't be undone, but it can be "
-        + "removed."
+        "Add a cabinet, an island, shelves or something else built into the room or a closet."
     public static let changeHelp = "Change its size or place, or remove it."
 
     /// What VoiceOver calls a row's two buttons: "Change Base cabinets · wall-1 · 4" and "Finish of Island · island-1".
@@ -88,6 +87,16 @@ public enum BuiltInText {
             + "Repair."
     }
 
+    /// Once an undo or a redo changed the built-ins (decision 1911): "The layout “good” now fails a hard rule. Nothing in it
+    /// was moved. Open it and use Repair."
+    static func nowFails(_ layouts: [String]) -> String? {
+        guard !layouts.isEmpty else { return nil }
+        let names = RoomUpdateText.list(layouts.map { "“\($0)”" })
+        return layouts.count == 1
+            ? "The layout \(names) now fails a hard rule. Nothing in it was moved. Open it and use Repair."
+            : "The layouts \(names) now fail a hard rule. Nothing in them was moved. Open each one and use Repair."
+    }
+
     /// The Save button once a layout is named.
     public static let saveAnyway = "Save Anyway"
 
@@ -115,8 +124,8 @@ public enum BuiltInText {
             + "\(closet.map(ClosetText.title) ?? "the room")?"
     }
 
-    /// What goes with them: "It goes from all 3 of the room's layouts, with its finish, Hale Navy. You can't undo this. Find
-    /// Built-Ins in Its Plan… can bring it back, without its finish."
+    /// What goes with them: "It goes from all 3 of the room's layouts, with its finish, Hale Navy. Undo brings it back. After
+    /// you quit, Find Built-Ins in Its Plan… can bring back what came from MagicPlan, without its finish."
     public static func removeNote(_ features: [FixedFeature], layoutCount: Int) -> String {
         let isOne = features.count == 1
         var finishes: [String] = []
@@ -124,18 +133,28 @@ public enum BuiltInText {
             finishes.append(finish)
         }
         var note = isOne ? "It goes from " : "They go from "
-        note += layoutCount == 1 ? "the room's layout" : "all \(layoutCount) of the room's layouts"
+        note += layouts(layoutCount)
         if !finishes.isEmpty {
             note +=
                 ", with \(isOne ? "its" : "their") finish\(finishes.count == 1 ? "" : "es"), "
                 + "\(finishes.joined(separator: "; "))"
         }
-        note += ". You can't undo this."
+        note += ". Undo brings \(isOne ? "it" : "them") back."
         if features.contains(where: { $0.sourceUID != nil }) {
-            note += " Find Built-Ins in Its Plan… can bring back what came from MagicPlan"
+            note += " After you quit, Find Built-Ins in Its Plan… can bring back what came from MagicPlan"
             note += finishes.isEmpty ? "." : ", without its finish."
         }
         return note
+    }
+
+    /// "the room's layout", "both of the room's layouts", "all 3 of the room's layouts" (decision 1912).
+    static func layouts(_ count: Int) -> String {
+        switch count {
+        case 0: "the room"
+        case 1: "the room's layout"
+        case 2: "both of the room's layouts"
+        default: "all \(count) of the room's layouts"
+        }
     }
 
     /// What a removal leaves with nothing under it, since no layout is changed (decision 1845): "lamp-1 in the layout

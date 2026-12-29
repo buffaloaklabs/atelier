@@ -56,14 +56,27 @@
             await model.refreshTally()
             #expect(model.critiqueSheet?.mostCalls == 7)
             layOut(CritiqueSheet(model: model))
-            layOut(CritiqueResultSheet(model: model, summary: Self.summary, savedVariant: "good-critic-20261205-1432"))
             layOut(
                 CritiqueResultSheet(
-                    model: model, summary: CritiqueSummary(calls: 1, stopped: "Made-up stop."), savedVariant: nil))
+                    model: model, summary: Self.summary, savedVariant: "good-critic-20261205-1432",
+                    roomSlug: "living-rect"))
+            layOut(
+                CritiqueResultSheet(
+                    model: model, summary: CritiqueSummary(calls: 1, stopped: "Made-up stop."), savedVariant: nil,
+                    roomSlug: "living-rect"))
+        }
+
+        @Test func aRenamedLayoutIsCalledByItsNewName() {
+            let names = ["good": "Evening", "good-critic-20261205-1432": "Evening, revised"]
+            let lines = CritiqueText.coreLines(
+                Self.summary, saved: "good-critic-20261205-1432", name: { names[$0] ?? $0 })
+            #expect(lines.first == "Chose Evening, saved as Evening, revised")
+            #expect(lines.contains("Evening · Keep · score 0.81"))
+            #expect(!lines.contains { $0.contains("good") })
         }
 
         @Test func noNumberOutsideTheCriticsWordsIsTheModels() {
-            let lines = CritiqueText.coreLines(Self.summary, saved: "good-critic-20261205-1432")
+            let lines = CritiqueText.coreLines(Self.summary, saved: "good-critic-20261205-1432", name: { $0 })
             #expect(lines.contains("good · Keep · score 0.81"))
             #expect(lines.contains("no-lamps · Revise · 1 of 2 applied · score 0.70 → 0.73, kept"))
             // A failed review's line is Core's kind alone; its message, which can quote the critic, is set apart.

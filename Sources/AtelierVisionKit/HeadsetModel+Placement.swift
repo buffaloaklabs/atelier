@@ -43,7 +43,8 @@ extension HeadsetModel {
 
     /// Every piece's ghost, in the room's frame; none when not placing.
     public var placementGhosts: [PlacementGhost] {
-        placement?.ghosts(modelFiles: scene?.modelFiles ?? [:]) ?? []
+        placement?.ghosts(
+            modelFiles: scene?.modelFiles ?? [:], seatHeights: scene?.message.seatHeightsByItem ?? [:]) ?? []
     }
 
     /// The pieces the viewer keeps drawing while placing: none in phase 1.

@@ -227,6 +227,31 @@ struct MeshSimplifierTests {
         withExtendedLifetime(reread) {}
     }
 
+    /// Meshes kept whole that pass the target alone leave the others half the share they would have had, never a few
+    /// triangles each (decision 1945).
+    @Test func largePartsKeptWholeDoNotRuinTheOthers() throws {
+        let folder = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let root = try denseChair(in: folder)
+        let stage = try USDStage.open(root)
+        let paths = stage.allDescendants.filter { $0.isSchema(USDToken("Mesh")) }.map(\.path)
+        #expect(paths.count == 8)
+        // Four of the eight, about 65,700 triangles, are over the target of 50,000 on their own.
+        for path in paths.prefix(4) { try readSecondCoordinates(of: stage.prim(at: path), in: stage) }
+        try stage.save()
+        let result = try MeshSimplifier.simplify(extractedRoot: root, toTriangles: 50_000)
+        #expect(result.keptWhole == 4)
+        #expect(result.after <= result.before / 2 + 12_500)
+        let reread = try USDStage.open(root)
+        for path in paths.dropFirst(4) {
+            let counts: USDArray<Int32> = try #require(
+                reread.prim(at: path).attribute(named: USDToken("faceVertexCounts")).value())
+            // Half of each one's share of 6,250; meshoptimizer may stop a little under it.
+            #expect((2_500...3_125).contains(counts.count), "\(path): \(counts.count)")
+        }
+        withExtendedLifetime(reread) {}
+    }
+
     @Test func aSmallModelIsLeftAlone() throws {
         let folder = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: folder) }

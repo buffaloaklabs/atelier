@@ -44,7 +44,7 @@
                 && !isReadingImport && piecePicker == nil && pieceSheet == nil && !showsStyleGallery
                 && sendState == nil && finishSheet == nil && coveringSheet == nil
                 && closetAttachRequest == nil && closetSheet == nil && builtInSheet == nil
-                && addRoomForm == nil && foundClosetRequest == nil
+                && addRoomForm == nil && foundClosetRequest == nil && !isMovingHouse
         }
 
         var importLibrary: ImportLibrary { ImportLibrary(house: house) }
@@ -145,6 +145,7 @@
             _ index: Int, name: String, ceilingHeight: Double, roomType: RoomType, closets: [Int]? = nil,
             features: Set<String> = []
         ) async -> String? {
+            guard !refusesWhileHouseMoves() else { return StudioModel.houseMoving }
             // A rename's write to `house.json` finishes first (decision 418).
             guard let review = importReview, !isAnswering, !isRenamingHouse else { return nil }
             isAnswering = true
@@ -196,7 +197,7 @@
 
         /// Marks the found room `index` skipped.
         func skipFoundRoom(_ index: Int) {
-            guard let review = importReview else { return }
+            guard let review = importReview, !refusesWhileHouseMoves() else { return }
             do {
                 try importLibrary.skip(index, of: review.record.id)
                 reloadImports()
@@ -211,7 +212,7 @@
 
         /// Fixes a pending found room that does not validate (decision 357) with `answer`; Add to House follows.
         func fixFoundRoom(_ index: Int, with answer: RoomAnswer) async {
-            guard let review = importReview, !isAnswering else { return }
+            guard let review = importReview, !isAnswering, !refusesWhileHouseMoves() else { return }
             isAnswering = true
             defer { isAnswering = false }
             let library = importLibrary
@@ -291,7 +292,7 @@
         /// ceiling, the notice names each layout of the room that now fails a hard rule it did not fail before. An
         /// answer leaves `lastDelta` alone, as a room-type change does.
         func answer(_ answer: RoomAnswer) async {
-            guard let state = annotation, !isAnswering else { return }
+            guard let state = annotation, !isAnswering, !refusesWhileHouseMoves() else { return }
             isAnswering = true
             defer { isAnswering = false }
             let answered: Room
@@ -378,7 +379,7 @@
         /// it; else `ProjectStore.setRoomType(_:expecting:)` with a `RoomTypeChange` line naming the active variant
         /// (decision 290).
         func setRoomType(_ roomType: RoomType, ofRoom slug: String) async {
-            guard let state = annotation, state.slug == slug, !isAnswering else { return }
+            guard let state = annotation, state.slug == slug, !isAnswering, !refusesWhileHouseMoves() else { return }
             isAnswering = true
             defer { isAnswering = false }
             if let target = openTarget(ofRoom: slug) {
@@ -446,7 +447,7 @@
                 if houseChangesWait {
                     // An answer still landing is the window's own: the files are compared once it is in.
                     houseChanged(.room(slug: selectedRoom))
-                } else if openRoomChangedOnDisk {
+                } else if openRoomChangedOnDisk, !openRoomCannotBeRead() {
                     readOpenRoomAgain()
                 }
                 if session == nil, let activeVariant { selectVariant(activeVariant) }

@@ -127,6 +127,20 @@
             #expect(model.notice?.message.contains("Improve") == true, "\(String(describing: model.notice))")
         }
 
+        /// A search that ends under another sheet proposes nothing, and says so (decision 1968).
+        @Test(.timeLimit(.minutes(1))) func anImproveThatEndsUnderASheetIsDropped() async throws {
+            let standIn = StandIn()
+            standIn.gate.withLock { $0 = false }
+            let model = try await open(standIn)
+            let improve = Task { await model.proposeImprovement() }
+            await waitUntilCalled(standIn)
+            model.openNewPiece()
+            standIn.gate.withLock { $0 = true }
+            await improve.value
+            #expect(model.improvementProposal == nil)
+            #expect(model.notice?.message.contains("A sheet was open when Improve finished") == true)
+        }
+
         /// Choosing another layout while the search runs cancels it, and the search stops.
         @Test(.timeLimit(.minutes(1))) func choosingAnotherLayoutCancelsImprove() async throws {
             let standIn = StandIn()

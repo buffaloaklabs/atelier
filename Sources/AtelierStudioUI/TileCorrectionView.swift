@@ -41,67 +41,67 @@
         private var isUnconfirmed: Bool { form.widthSource == .counted || form.heightSource == .counted }
 
         var body: some View {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Mark the Repeat").font(.headline).foregroundStyle(colors.text)
-                Text(instruction)
-                    .font(.callout)
-                    .foregroundStyle(colors.secondaryText)
-                swatch
-                    .frame(width: Self.swatchSize.width, height: Self.swatchSize.height)
-                Form {
-                    LabeledContent("Repeat") {
-                        HStack(spacing: 6) {
-                            TextField("Width", text: side(\.repeatWidth, width: true), prompt: Text("1′ 9″"))
-                                .frame(width: 120)
-                                .accessibilityLabel("Repeat width")
-                            Text(verbatim: "×").foregroundStyle(colors.secondaryText)
-                            TextField("Height", text: side(\.repeatHeight, width: false), prompt: Text("2′ 3″"))
-                                .frame(width: 120)
-                                .accessibilityLabel("Repeat height")
+            FittedSheet {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Mark the Repeat").font(.headline).foregroundStyle(colors.text)
+                    Text(instruction)
+                        .font(.callout)
+                        .foregroundStyle(colors.secondaryText)
+                    swatch
+                        .frame(width: Self.swatchSize.width, height: Self.swatchSize.height)
+                    Form {
+                        LabeledContent("Repeat") {
+                            HStack(spacing: 6) {
+                                TextField("Width", text: side(\.repeatWidth, width: true), prompt: Text("1′ 9″"))
+                                    .frame(width: 120)
+                                    .accessibilityLabel("Repeat width")
+                                Text(verbatim: "×").foregroundStyle(colors.secondaryText)
+                                TextField("Height", text: side(\.repeatHeight, width: false), prompt: Text("2′ 3″"))
+                                    .frame(width: 120)
+                                    .accessibilityLabel("Repeat height")
+                            }
                         }
-                    }
-                    Picker("Match", selection: matchSelection) {
-                        ForEach(Self.matches, id: \.title) { entry in
-                            Text(entry.title).tag(entry.match)
+                        Picker("Match", selection: matchSelection) {
+                            ForEach(Self.matches, id: \.title) { entry in
+                                Text(entry.title).tag(entry.match)
+                            }
                         }
-                    }
-                    .disabled(form.plank != nil)
-                    if let plank = form.plank {
-                        LabeledContent("Planks") {
-                            HStack(spacing: 8) {
-                                Text(TileText.planks(count: plank.count, faceWidth: plank.faceWidth))
-                                    .foregroundStyle(colors.secondaryText)
-                                Button("Not Planks") { form.notPlanks() }
-                                    .controlSize(.small)
+                        .disabled(form.plank != nil)
+                        if let plank = form.plank {
+                            LabeledContent("Planks") {
+                                HStack(spacing: 8) {
+                                    Text(TileText.planks(count: plank.count, faceWidth: plank.faceWidth))
+                                        .foregroundStyle(colors.secondaryText)
+                                    Button("Not Planks") { form.notPlanks() }
+                                        .controlSize(.small)
+                                }
                             }
                         }
                     }
-                }
-                .formStyle(.columns)
-                switch form.tile() {
-                case .success(let tile):
-                    Text(TileText.summary(tile)).font(.callout).foregroundStyle(colors.text)
-                case .failure(let error):
-                    Text(error.description).font(.callout).foregroundStyle(colors.hard)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if isUnconfirmed {
-                    HStack(spacing: 8) {
-                        Text(TileText.unconfirmed).font(.caption).foregroundStyle(colors.soft)
-                        Button("Accept") { form.accept() }
-                            .controlSize(.small)
+                    .formStyle(.columns)
+                    switch form.tile() {
+                    case .success(let tile):
+                        Text(TileText.summary(tile)).font(.callout).foregroundStyle(colors.text)
+                    case .failure(let error):
+                        Text(error.description).font(.callout).foregroundStyle(colors.hard)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if isUnconfirmed {
+                        HStack(spacing: 8) {
+                            Text(TileText.unconfirmed).font(.caption).foregroundStyle(colors.soft)
+                            Button("Accept") { form.accept() }
+                                .controlSize(.small)
+                        }
                     }
                 }
-                HStack {
-                    Spacer()
-                    Button("Cancel", role: .cancel, action: onCancel)
-                        .keyboardShortcut(.cancelAction)
-                    Button("Done") { onDone(form) }
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(!canFinish)
-                }
+            } buttons: {
+                Button("Cancel", role: .cancel, action: onCancel)
+                    .keyboardShortcut(.cancelAction)
+                Button("Done") { onDone(form) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!canFinish)
             }
-            .padding(20)
+            .frame(width: Self.swatchSize.width + 40)
         }
 
         private var instruction: String {

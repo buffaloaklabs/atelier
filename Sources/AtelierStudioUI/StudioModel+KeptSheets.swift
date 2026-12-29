@@ -195,10 +195,10 @@
 
         /// The finish sheet's Save: writes what its forms make, the sheet staying up until that has succeeded; a page sent
         /// from Safari whose tile they hold leaves the waiting list then (decision 1191). Nothing while a form holds a
-        /// mistake or a save runs.
+        /// mistake, an image is being stored for one (decision 1947) or a save runs.
         @discardableResult
         func saveOpenFinishSheet() -> Task<Void, Never>? {
-            guard let state = finishSheet, !state.isSaving, let room = session?.room.room,
+            guard let state = finishSheet, !state.isSaving, !state.isStoringImage, let room = session?.room.room,
                 case .success(let surfaces) = FinishSheet.result(of: state, room: room)
             else { return nil }
             guard state.surface == .builtIns else { return saveFinishSheet(surfaces) }

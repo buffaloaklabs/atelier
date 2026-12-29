@@ -117,6 +117,54 @@
             #expect(model.deletionBlock(ofVariant: "no-lamps") == nil)
         }
 
+        /// Makes `variant` face an opening the room lacks, as a room update could, so it no longer opens.
+        private func breakLayout(_ variant: String) throws {
+            let store = try house.store(forRoom: "living-rect")
+            let file = try #require(try store.manifest().variants.first { $0.name == variant }).file
+            var layout = try store.layout(variant: variant)
+            layout.zones.append(Zone(id: "zone-made-up", purpose: .reading, focalPoint: .opening(id: "window-99")))
+            try ContractCoding.encoder.encode(layout).write(to: store.url.appending(path: file))
+        }
+
+        /// The room opens on another layout, with the reason, and that one is not made the active one until it is
+        /// clicked (decision 1958).
+        @Test func aRoomWhoseActiveLayoutDoesNotOpenShowsAnother() async throws {
+            try breakLayout("good")
+            let model = await open()
+            let shown = try #require(model.activeVariant)
+            #expect(shown != "good" && model.session != nil)
+            let notice = try #require(model.notice)
+            #expect(notice.message.hasPrefix("The layout “good” cannot be opened: "), "\(notice.message)")
+            #expect(notice.message.contains("window-99") && notice.message.contains("does not fit its room"))
+            #expect(notice.message.hasSuffix(" “\(shown)” is shown instead."), "\(notice.message)")
+            #expect(model.unrecordedLayout == nil && model.activeLayoutTimer == nil)
+            #expect(try manifest().activeVariant == "good")
+            model.selectVariant(shown)
+            #expect(model.unrecordedLayout?.variant == shown)
+        }
+
+        /// The layout last shown stopped opening while its room was not: the active one is shown.
+        @Test func aRememberedLayoutThatDoesNotOpenGivesWayToTheActiveOne() async throws {
+            let model = await open("no-lamps")
+            model.recordsActiveLayout = false
+            model.selectRoom("bedroom-rect")
+            await model.waitForActiveLayoutRecord()
+            try house.store(forRoom: "living-rect").setActiveVariant("good")
+            try breakLayout("no-lamps")
+            model.forgetSessions(ofRoom: "living-rect")
+            model.selectRoom("living-rect")
+            #expect(model.activeVariant == "good")
+            #expect(model.notice?.message.contains("“no-lamps” cannot be opened") == true)
+        }
+
+        @Test func aRoomWithNoLayoutThatOpensSaysWhyTheFirstDoesNot() async throws {
+            for variant in try manifest().variants { try breakLayout(variant.name) }
+            let model = await open()
+            #expect(model.activeVariant == nil)
+            #expect(model.notice?.message.hasPrefix("The layout “good” cannot be opened: ") == true)
+            #expect(model.notice?.message.contains("shown instead") == false)
+        }
+
         /// Next Room and Previous Room follow the sidebar's order and wrap around (decision 1646).
         @Test func theRoomsAreChosenInTheSidebarsOrder() async throws {
             let model = await open()

@@ -11,13 +11,18 @@ extension [HistoryStep] {
     /// drop steps from a session's stack, or a line between two steps cannot be read (`afterGap`), nothing before that
     /// point is matched any more.
     ///
-    /// A change of the room's type is on every layout's stack, and says by itself what it reversed.
+    /// A change of the room's type is on every layout's stack, and says by itself what it reversed. So is a change of its
+    /// built-ins (decision 1911), which is matched as an edit is, among those changes alone.
     mutating func matchReversals(afterGap: Set<Int> = []) {
         var undoable: [HistoryStep] = []
         var redoable: [HistoryStep] = []
+        var builtIns: (undoable: [HistoryStep], redoable: [HistoryStep]) = ([], [])
         for index in indices.reversed() {
             let step = self[index]
-            if afterGap.contains(step.id) { (undoable, redoable) = ([], []) }
+            if afterGap.contains(step.id) {
+                (undoable, redoable) = ([], [])
+                builtIns = ([], [])
+            }
             if case .roomType(let change)? = step.changes.first {
                 switch step.reversal {
                 case .undo: self[index].reversed = .edit([.roomType(RoomTypeChange(from: change.to, to: change.from))])
@@ -28,6 +33,25 @@ extension [HistoryStep] {
             }
             guard step.editsLayout else {
                 (undoable, redoable) = ([], [])
+                let ids = step.builtInIDs
+                switch step.reversal {
+                case nil, .restore:
+                    if ids.isEmpty { builtIns = ([], []) } else { builtIns = (builtIns.undoable + [step], []) }
+                case .undo:
+                    guard let original = builtIns.undoable.popLast(), original.builtInIDs == ids else {
+                        builtIns = ([], [])
+                        continue
+                    }
+                    self[index].reversed = original.asReversed
+                    builtIns.redoable.append(original)
+                case .redo:
+                    guard let original = builtIns.redoable.popLast(), original.builtInIDs == ids else {
+                        builtIns = ([], [])
+                        continue
+                    }
+                    self[index].reversed = original.asReversed
+                    builtIns.undoable.append(original)
+                }
                 continue
             }
             switch step.reversal {
@@ -54,6 +78,18 @@ extension [HistoryStep] {
 }
 
 extension HistoryStep {
+    /// The built-ins the step set or took out; empty for any other step.
+    fileprivate var builtInIDs: Set<String> {
+        Set(
+            changes.flatMap { change -> [String] in
+                switch change {
+                case .roomAnswer(.setFixedFeatures(let features, _)): features.map(\.id)
+                case .roomAnswer(.removeFixedFeatures(let ids, _)): ids
+                default: []
+                }
+            })
+    }
+
     fileprivate var asReversed: Reversed { reversal == .restore ? .restore : .edit(changes) }
 
     /// Whether this step changes everything `original` did. It may change more: what stood on a table moves with it, and

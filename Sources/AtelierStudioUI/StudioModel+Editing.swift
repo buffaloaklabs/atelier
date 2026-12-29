@@ -765,15 +765,13 @@
         /// Moves the selection by `offset` meters from where it stands when the commit runs, one step each (the arrow
         /// keys: 1″, or 1′ with Shift). Several items move together as one step, `GroupMove.movers` of them, locked
         /// ones staying put (decision 621). An item nudged off the piece it stands on comes down to the floor, as a drag
-        /// brings it (decision 1833).
+        /// brings it (decision 1833). One on a seat stops at the seat's back and arms (decision 1921).
         func nudgeSelected(by offset: Vec2) async {
+            let (catalog, seats) = (pieceCatalog, seatReadings)
             if let id = selectedItemID {
                 guard session?.layout.item(id) != nil else { return }
                 await apply(computing: { session in
-                    GroupMove.operations(
-                        moving: [id], by: offset, in: session.layout, room: session.room.room,
-                        tolerance: session.room.constants.restingTolerance
-                    ).first
+                    session.nudging([id], by: offset, measuringSeats: { seats.seat(of: $0, in: catalog) }).first
                 })
                 return
             }
@@ -787,12 +785,10 @@
             }
             await apply(computingGroup: { session in
                 let movers = GroupMove.movers(of: ids, in: session.layout, tolerance: tolerance)
-                guard !movers.isEmpty else { return nil }
-                return (
-                    GroupMove.operations(
-                        moving: movers, by: offset, in: session.layout, room: session.room.room, tolerance: tolerance),
-                    GroupMove.stepName("Move", count: movers.count)
-                )
+                let moves = session.nudging(
+                    movers, by: offset, measuringSeats: { seats.seat(of: $0, in: catalog) })
+                guard !moves.isEmpty else { return nil }
+                return (moves, GroupMove.stepName("Move", count: moves.count))
             })
         }
 
@@ -824,23 +820,29 @@
             return selection.itemIDs.contains { layout.item($0) != nil }
         }
 
-        /// Whether any sheet of the window is up, or a dialog or Quick Look over it: those `isAnySheetOpen` counts (a
-        /// listing row's sheet, the address sheet, the capture and piece sheets and a retexture), the style gallery, the piece picker, the repair and improve sheets, the designer's, critique's and
-        /// Model Calls sheets, Send, Rename House, Settings' panes as sheets, a layout's or a room's deletion question,
-        /// Quick Look, Import All's question (decision 1233), See the Room with These's (decision 1891), the finish sheet (decision 767), the covering sheet
-        /// (decision 888), a room update's review (decision 1048), Attach to a Room as a Closet… (decision 1325), the
-        /// closet sheet (decision 1440), Add as New Room… over a found room and Attach as a Closet to…'s built-ins (decision 1815).
-        /// Nothing the Edit menu does then reaches the layout behind it (decision 670).
-        var isPresentingSheet: Bool {
-            isAnySheetOpen || showsStyleGallery || piecePicker != nil
-                || repairProposal != nil || improvementProposal != nil || designerSheet != nil || critiqueSheet != nil
+        /// Whether a sheet of the window or a question over it is up, not counting `own`, which a designer's sheet reads
+        /// with itself up. This is the one list of the window's sheets: a gate that a sheet holds reads it, and
+        /// `everySheetOfTheWindowIsCounted` fails when one the window hosts is missing (decision 1965). `isAnySheetOpen`
+        /// counts a listing row's sheet, the address, capture and piece sheets and a retexture, and `showsLayoutSheet`
+        /// New Layout and Rename Layout.
+        func isSheetUp(besides own: DesignerSheetKind? = nil) -> Bool {
+            isAnySheetOpen || showsStyleGallery || piecePicker != nil || suggestionSheet != nil
+                || repairProposal != nil || improvementProposal != nil
+                || (designerSheet != nil && own != .designer) || (critiqueSheet != nil && own != .critique)
                 || showsCritiqueResult || showsModelCalls || sendState != nil || houseRename != nil
                 || showsGenerationSettings || showsAccountSettings || showsTaste || showsCatalogs
-                || pendingVariantDeletion != nil || pendingRoomDeletion != nil
+                || pendingVariantDeletion != nil || pendingRoomDeletion != nil || pendingPieceDeletion != nil
+                || judgeAllStylesQuestion != nil
                 || products?.importAllAsked != nil || productPreview?.phase == .asking
-                || quickLookURL != nil || finishSheet != nil || coveringSheet != nil || roomUpdate != nil
+                || finishSheet != nil || coveringSheet != nil || roomUpdate != nil
                 || closetAttachRequest != nil || closetSheet != nil || builtInSheet != nil || addRoomForm != nil
                 || foundClosetRequest != nil || showsLayoutSheet
+        }
+
+        /// Whether a sheet or a question is up (`isSheetUp`), or Quick Look over the window. Nothing the Edit menu does
+        /// then reaches the layout behind it (decision 670), and another Mac's changes wait (decision 756).
+        var isPresentingSheet: Bool {
+            isSheetUp() || quickLookURL != nil
         }
 
         /// Whether the Edit menu's Undo, Redo and Delete act on the layout: the studio's window is key (no sheet, not

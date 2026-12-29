@@ -425,7 +425,7 @@
         /// Whether the house in the chosen folder is being downloaded from iCloud before the window opens over it.
         private(set) var isDownloading = false
         /// Why the house folder chosen on this Mac cannot be opened, shown in place of the window with Try Again,
-        /// Choose Folder… and Use This Mac's House; `nil` otherwise (decision 755).
+        /// Choose Folder… and Use the House Kept Only on This Mac; `nil` otherwise (decision 755).
         private(set) var unavailableHouse: String?
         /// This Mac's house-folder setting, read at launch.
         private var houseLocation = HouseLocation(defaults: .standard)
@@ -472,7 +472,7 @@
             await openChosen(url)
         }
 
-        /// Use This Mac's House: forgets the chosen folder and opens `House.standardURL()`.
+        /// Use the House Kept Only on This Mac: forgets the chosen folder and opens `House.standardURL()`.
         func useThisMacsHouse() {
             houseLocation.clear()
             unavailableHouse = nil
@@ -489,12 +489,14 @@
         /// Folder… (decision 755): the old window's model stops watching its folder and is let go.
         private func switchHouse(to house: House, location: HouseLocation) {
             model?.tearDownForSwitch()
+            let opening = model?.nextWindowNotice
             do {
                 var plain = options
                 plain.room = nil
                 plain.layout = nil
                 plain.reference = nil
                 start(try StudioLaunch.open(plain, house: house, settings: settings), location: location)
+                if let opening { model?.notice = opening }
             } catch {
                 model?.notice = .init("The house could not be opened: ", unread: error)
             }
@@ -1873,13 +1875,16 @@
                     ContentUnavailableView {
                         Label("The House Isn't Available", systemImage: "icloud.slash")
                     } description: {
-                        Text(reason)
+                        VStack(spacing: 8) {
+                            Text(reason)
+                            Text(StudioModel.separateHouse(at: House.standardURL()))
+                        }
                     } actions: {
                         Button("Try Again") { Task { await launch.retryChosenHouse() } }
                         Button("Choose Folder…") {
                             if let url = HouseFolderPanel.chooseHouse() { Task { await launch.chooseHouseFolder(url) } }
                         }
-                        Button("Use This Mac's House") { launch.useThisMacsHouse() }
+                        Button("Use the House Kept Only on This Mac") { launch.useThisMacsHouse() }
                     }
                 } else {
                     ContentUnavailableView(

@@ -38,7 +38,8 @@
         /// Records the layout shown, if it is not recorded yet, off the main actor. A failure says nothing: the room
         /// then opens on the layout recorded before.
         func recordActiveLayout() {
-            guard let target = unrecordedLayout else { return }
+            // Nor while the house is copied, which would fail the copy's check (decision 1935).
+            guard !isCopyingHouse, let target = unrecordedLayout else { return }
             forgetUnrecordedLayout()
             let house = house
             let previous = activeLayoutRecord

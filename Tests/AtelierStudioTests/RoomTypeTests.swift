@@ -204,8 +204,8 @@ final class RoomTypeTests {
     // MARK: The room's step in every session (decision 291)
 
     /// The session's room-type event, which must be there.
-    private func taken(_ session: inout EditSession) throws -> RoomTypeEvent {
-        let event = session.takeRoomTypeEvent()
+    private func taken(_ session: inout EditSession) throws -> RoomEvent {
+        let event = session.takeRoomEvent()
         return try #require(event)
     }
 
@@ -215,12 +215,12 @@ final class RoomTypeTests {
         _ = try noLamps.apply(.lock(itemID: "sofa-1"))
         _ = try good.setRoomType(.bedroom)
         let changed = try taken(&good)
-        #expect(good.takeRoomTypeEvent() == nil)
+        #expect(good.takeRoomEvent() == nil)
         noLamps.adopt(changed)
         #expect(noLamps.room.room.roomType == .bedroom)
         // The change is the newest step in `no-lamps` too, above its own lock.
         #expect(noLamps.undoName == "Change Room Type")
-        #expect(noLamps.roomTypeSteps.count == 1)
+        #expect(noLamps.roomSteps.count == 1)
 
         #expect(try noLamps.undo())
         #expect(noLamps.droppedStepNotice == nil)
@@ -255,7 +255,7 @@ final class RoomTypeTests {
         #expect(try store().room().roomType == .bedroom)
         noLamps.adopt(try taken(&good))
         #expect(noLamps.room.room.roomType == .bedroom)
-        #expect(noLamps.roomTypeSteps.count == 1)
+        #expect(noLamps.roomSteps.count == 1)
         #expect(try good.undo())
         #expect(try store().room().roomType == .livingRoom)
         noLamps.adopt(try taken(&good))
@@ -294,14 +294,14 @@ final class RoomTypeTests {
         _ = try good.setRoomType(.bedroom)
         _ = try good.apply(.lock(itemID: "sofa-1"))
         var later = try open("no-lamps")
-        later.seedRoomTypeSteps(good.roomTypeSteps)
+        later.seedRoomSteps(good.roomSteps)
         #expect(later.undoName == "Change Room Type")
         #expect(try later.undo())
         #expect(try store().room().roomType == .livingRoom)
         // A session with steps of its own is not seeded.
         var busy = try open("walkway-20-inches")
         _ = try busy.apply(.lock(itemID: "sofa-1"))
-        busy.seedRoomTypeSteps(good.roomTypeSteps)
+        busy.seedRoomSteps(good.roomSteps)
         #expect(busy.undoName == "Lock sofa-1")
     }
 

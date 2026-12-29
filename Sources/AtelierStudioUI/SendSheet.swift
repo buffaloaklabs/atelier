@@ -18,45 +18,52 @@
         @State private var typedCode = ""
 
         var body: some View {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Send to Vision Pro").font(.title2.weight(.semibold))
-                Text("\(state.roomSlug) · \(model.layoutName(state.variant, inRoom: state.roomSlug))").foregroundStyle(
-                    .secondary)
-                destinationChoice
-                if case .confirmingInvalid(let summary) = state.phase {
-                    question(summary)
-                } else {
-                    if let banner = state.invalidBanner {
-                        Label(banner, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(colors.hard)
-                    }
-                    outcome
-                    if state.destination == .applesViewer {
-                        if let file = state.file { fileRow(file) }
-                        toggles
-                        if !state.notes.isEmpty { notes }
-                    }
-                    HStack {
-                        Spacer()
-                        if case .anchored = state.phase {
-                            Button("Stop") { Task { await model.stopAnchoredSession() } }
+            FittedSheet {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Send to Vision Pro").font(.title2.weight(.semibold))
+                    Text("\(state.roomSlug) · \(model.layoutName(state.variant, inRoom: state.roomSlug))")
+                        .foregroundStyle(
+                            .secondary)
+                    destinationChoice
+                    if case .confirmingInvalid(let summary) = state.phase {
+                        question(summary)
+                    } else {
+                        if let banner = state.invalidBanner {
+                            Label(banner, systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(colors.hard)
                         }
-                        if state.phase == .sending || state.phase == .connecting {
-                            // The send can always be ended (decision 397).
-                            Button("Cancel", role: .cancel) { model.cancelSend() }
-                                .keyboardShortcut(.cancelAction)
-                        } else {
-                            if model.canSendAgain {
-                                Button("Try Again") { Task { await model.sendAgain() } }
-                            }
-                            Button("Done") { model.dismissSend() }
-                                .keyboardShortcut(.defaultAction)
-                                .disabled(state.isBusy)
+                        outcome
+                        if state.destination == .applesViewer {
+                            if let file = state.file { fileRow(file) }
+                            toggles
+                            if !state.notes.isEmpty { notes }
                         }
                     }
                 }
+            } buttons: {
+                if case .confirmingInvalid = state.phase {
+                    Button("Cancel", role: .cancel) { model.dismissSend() }
+                        .keyboardShortcut(.cancelAction)
+                    Button("Send Anyway") { Task { await model.sendAnyway() } }
+                        .keyboardShortcut(.defaultAction)
+                } else {
+                    if case .anchored = state.phase {
+                        Button("Stop") { Task { await model.stopAnchoredSession() } }
+                    }
+                    if state.phase == .sending || state.phase == .connecting {
+                        // The send can always be ended (decision 397).
+                        Button("Cancel", role: .cancel) { model.cancelSend() }
+                            .keyboardShortcut(.cancelAction)
+                    } else {
+                        if model.canSendAgain {
+                            Button("Try Again") { Task { await model.sendAgain() } }
+                        }
+                        Button("Done") { model.dismissSend() }
+                            .keyboardShortcut(.defaultAction)
+                            .disabled(state.isBusy)
+                    }
+                }
             }
-            .padding(20)
             .frame(width: 520, alignment: .leading)
             // Only with the live sender, so tests and screenshots never host the system's picker (decision 393). The
             // picker draws its device list where it is placed, with no background of its own, so it gets a sheet of its
@@ -74,13 +81,6 @@
                 Text("It is not finished until every hard rule passes; seeing it at full size can help show why.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    Spacer()
-                    Button("Cancel", role: .cancel) { model.dismissSend() }
-                        .keyboardShortcut(.cancelAction)
-                    Button("Send Anyway") { Task { await model.sendAnyway() } }
-                        .keyboardShortcut(.defaultAction)
-                }
             }
         }
 

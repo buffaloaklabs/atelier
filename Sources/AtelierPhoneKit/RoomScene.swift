@@ -30,10 +30,16 @@ public struct RoomScene: Sendable, Equatable {
         var looked = open.layout
         looked.items.removeAll { $0.pieceID.map(arrivingIDs.contains) == true }
         // The pieces as the room was opened with: reading a catalog that has not arrived would wait for iCloud.
-        let (models, modelNotes) =
+        let noPieces =
             open.hasCatalog
-            ? VisionExport.pieceModels(for: looked, pieces: open.pieces, in: PieceCatalog(house: house))
-            : ([:], ["The house's pieces have not arrived from iCloud, so every piece is drawn as a box."])
+            ? open.catalogProblem : "The house's pieces have not arrived from iCloud, so every piece is drawn as a box."
+        var (models, modelNotes): ([String: URL], [String]) = ([:], [])
+        if let noPieces {
+            modelNotes = [noPieces]
+        } else {
+            (models, modelNotes) = VisionExport.pieceModels(
+                for: looked, pieces: open.pieces, in: PieceCatalog(house: house))
+        }
         let images = VisionExport.surfaceImages(
             room: open.room, layout: open.layout, pieces: open.pieces, library: SurfaceImageLibrary(house: house))
         // An image iCloud has not delivered may still be listed, and reading it would block until it arrives.

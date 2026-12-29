@@ -63,7 +63,7 @@ struct PageCrawler {
             }
             guard state.canRequest(now: now()) else {
                 complete = false
-                state.note("The crawl reached its limit with \(queue.count - index + 1) pages unread.")
+                state.note("The crawl reached its limit with \(Self.pages(queue.count - index + 1)) unread.")
                 break
             }
             guard let url = URL(string: stub.pageURL), gate.verdict(forFetching: url).isAllowed else {
@@ -77,7 +77,7 @@ struct PageCrawler {
             // A robots.txt request counts; the page may now be over the limit.
             guard state.canRequest(now: now()) else {
                 complete = false
-                state.note("The crawl reached its limit with \(queue.count - index + 1) pages unread.")
+                state.note("The crawl reached its limit with \(Self.pages(queue.count - index + 1)) unread.")
                 break
             }
             if !allowed {
@@ -250,6 +250,8 @@ struct PageCrawler {
             state.result.products.append(product)
         }
     }
+
+    private static func pages(_ count: Int) -> String { "\(count) page\(count == 1 ? "" : "s")" }
 }
 
 /// Builds the accumulator that reads a nested sitemap.

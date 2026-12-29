@@ -207,6 +207,42 @@ final class StackingEditsTests {
         #expect(together == intoTheBack)
     }
 
+    /// From a menu, which names no place, each cushion goes clear of the last; dropped at a point, it stays there
+    /// (decision 1922). A typed place is exact (1921).
+    @Test func cushionsFromTheMenuStandClearOfEachOther() throws {
+        var session = try openGood()
+        let cushion = box(ItemSize(width: 0.45, depth: 0.2, height: 0.4))
+        func add(at point: Vec2? = nil) throws -> PlacedItem {
+            let item = try PiecePlacing.standing(
+                cushion, on: "sofa-1", at: point, in: session.layout, room: session.room
+            )
+            .get()
+            let edits = PiecePlacing.adding(item, on: "sofa-1", in: session.layout, keepingPlace: point != nil)
+            _ = try session.apply(edits, named: "Add", measuringSeats: { _ in nil })
+            return try #require(session.layout.item(item.id))
+        }
+        let sofa = try #require(session.layout.item("sofa-1"))
+        let first = try add()
+        #expect(first.position == sofa.position)
+        let second = try add()
+        let third = try add()
+        #expect(abs(second.position.distance(to: first.position) - 0.45) < 1e-9)
+        #expect(abs(third.position.distance(to: second.position) - 0.9) < 1e-9)
+        #expect(supports(session.layout).filter { $0.value == "sofa-1" }.count == 3)
+        #expect(session.report.isValid)
+        #expect(try add(at: sofa.position).position == sofa.position)
+        // One already in the room, stood there from its own menu.
+        _ = try session.apply(
+            [.stand(itemID: "plant-1", on: "sofa-1")], named: "Stand", measuringSeats: { _ in nil })
+        let plant = try #require(session.layout.item("plant-1")).footprint.shape
+        for item in session.layout.items where supports(session.layout)[item.id] == "sofa-1" && item.id != "plant-1" {
+            #expect((plant.minimumTranslation(awayFrom: item.footprint.shape)?.length ?? 0) < 1e-6)
+        }
+        let typed = sofa.position + Vec2(x: 0, z: 0.4)
+        try apply(.move(itemID: first.id, position: typed), to: &session)
+        #expect(session.layout.item(first.id)?.position == typed)
+    }
+
     // MARK: A piece from the sidebar
 
     private func box(_ size: ItemSize, kind: FurnitureKind = .other) -> Piece {

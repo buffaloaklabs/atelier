@@ -44,14 +44,7 @@ public struct PlacedPiece: Sendable, Equatable {
     /// 1884).
     public var fallbackBoxes: [PieceBox] {
         let (bottom, height) = fallbackBox
-        guard let seat, seat.height < height - 0.05 else {
-            return [PieceBox(bottom: bottom, height: height, depth: size.depth, centerZ: 0)]
-        }
-        let back = seat.backDepth
-        return [
-            PieceBox(bottom: bottom, height: seat.height, depth: size.depth - back, centerZ: back / 2),
-            PieceBox(bottom: bottom, height: height, depth: back, centerZ: (back - size.depth) / 2),
-        ]
+        return PieceBox.boxes(bottom: bottom, height: height, depth: size.depth, seat: seat)
     }
 }
 
@@ -68,6 +61,25 @@ public struct PieceBox: Sendable, Equatable {
         self.depth = depth
         self.centerZ = centerZ
     }
+
+    /// A piece `depth` deep as one box, or, with a `seat` clearly below its top, as the seat and then the back behind it.
+    static func boxes(bottom: Double, height: Double, depth: Double, seat: SeatFinder.Seat?) -> [PieceBox] {
+        guard let seat, seat.height < height - 0.05 else {
+            return [PieceBox(bottom: bottom, height: height, depth: depth, centerZ: 0)]
+        }
+        let back = seat.backDepth
+        return [
+            PieceBox(bottom: bottom, height: seat.height, depth: depth - back, centerZ: back / 2),
+            PieceBox(bottom: bottom, height: height, depth: back, centerZ: (back - depth) / 2),
+        ]
+    }
+}
+
+extension SceneMessage {
+    /// Each seat height the scene carries, by its item's ID.
+    var seatHeightsByItem: [String: Double] {
+        Dictionary((seatHeights ?? []).map { ($0.itemID, $0.height) }, uniquingKeysWith: { first, _ in first })
+    }
 }
 
 /// A scene's items placed through Core's `ItemPose`, the same pose the USDZ exporter uses (decision 522).
@@ -83,8 +95,7 @@ public enum ScenePlacement {
             if paintedRugs.contains(rug.id) { return ScenePaint.rugLift }
             return modelFiles[rug.id] == nil ? ItemPose.rugHeight : rug.size.height
         }
-        let seats = Dictionary(
-            (scene.seatHeights ?? []).map { ($0.itemID, $0.height) }, uniquingKeysWith: { first, _ in first })
+        let seats = scene.seatHeightsByItem
         return scene.layout.items.map { item in
             var pose = ItemPose(item: item)
             var lift = lifts[item.id] ?? 0

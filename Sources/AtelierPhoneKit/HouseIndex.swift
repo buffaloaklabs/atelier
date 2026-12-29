@@ -96,6 +96,23 @@ struct NotArrived: Error, CustomStringConvertible {
     var description: String { "\(what) is still arriving from iCloud. It opens here once it has." }
 }
 
+/// A file of the house written by a newer Drawing Room than this one, which no later read gets past, unlike a file read
+/// between two of iCloud's writes (decision 1987).
+enum NewerDrawingRoom {
+    static let update = "Update the app on \(ThisDevice.name)"
+    static let house = "This house was changed by a newer Drawing Room, so this list may be out of date. \(update)."
+    static let room = "This room was changed by a newer Drawing Room. \(update) to see it as it is now."
+
+    static func wrote(_ error: any Error) -> Bool {
+        switch error {
+        case ProjectStoreError.newerSchemaVersion, HouseError.store(.newerSchemaVersion),
+            PieceCatalogError.newerSchemaVersion:
+            true
+        default: false
+        }
+    }
+}
+
 /// One layout of one room, with everything the plan and the 3D view draw.
 public struct OpenRoom: Sendable, Equatable {
     public var house: URL
@@ -116,6 +133,8 @@ public struct OpenRoom: Sendable, Equatable {
     /// Whether the catalog had arrived when the room was read, or the layout names no piece; without it `pieces` is
     /// empty.
     public var hasCatalog = true
+    /// Why the catalog that is here gave no pieces, in words; `nil` when it was read or not needed (decision 1988).
+    var catalogProblem: String?
 
     /// What to call the layout `variant`.
     public func layoutName(_ variant: String) -> String { titles[variant] ?? variant }
@@ -137,13 +156,24 @@ public struct OpenRoom: Sendable, Equatable {
         }
         let layout = try store.layout(variant: shown)
         let named = Set(layout.items.compactMap(\.pieceID))
-        // A catalog that cannot be read costs the pieces' looks, not the plan.
+        // A catalog that cannot be read costs the pieces' looks, not the plan; the 3D view says why.
         let hasCatalog = named.isEmpty || hasArrived(url.appending(path: "pieces/catalog.json"), absent: absent)
-        let pieces = named.isEmpty || !hasCatalog ? [] : ((try? PieceCatalog(house: house).pieces()) ?? [])
+        var pieces: [Piece] = []
+        var catalogProblem: String?
+        if !named.isEmpty, hasCatalog {
+            do throws(PieceCatalogError) {
+                pieces = try PieceCatalog(house: house).pieces()
+            } catch {
+                catalogProblem = "The house's pieces cannot be read, so every piece is drawn as a box."
+                if NewerDrawingRoom.wrote(error) {
+                    catalogProblem? += " They were saved by a newer Drawing Room. \(NewerDrawingRoom.update)."
+                }
+            }
+        }
         return OpenRoom(
             house: url, slug: slug, name: manifest.name, variant: shown, variants: variants, titles: manifest.titles,
             activeVariant: manifest.activeVariant, room: try store.room(), layout: layout,
-            pieces: pieces.filter { named.contains($0.id) }, hasCatalog: hasCatalog)
+            pieces: pieces.filter { named.contains($0.id) }, hasCatalog: hasCatalog, catalogProblem: catalogProblem)
     }
 
     /// The house, room and layout, so a change to a layout keeps the 3D view's camera and another room does not.

@@ -887,7 +887,9 @@ extension HistoryEntry: SchemaDescribed {
                     "variant": .text,
                     "roomAnswer": RoomAnswer.reference,
                     "actor": .cases(of: Actor.self),
+                    "reversal": .cases(of: Reversal.self),
                 ],
+                optional: ["reversal"],
                 description: "One line of history.jsonl in a <Name>.atelier project package: a person's answer to one "
                     + "of the room's annotation gaps, or a corrected ceiling, made while the variant named was active."),
             .record(

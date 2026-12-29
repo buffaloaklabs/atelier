@@ -41,7 +41,12 @@ public enum PieceStyleText {
             return "No piece of yours is placed in this layout, so no style is marked as closest to your pieces."
         }
         if blend.withReading == 0 {
-            let count = blend.placed == 1 ? "The placed piece has" : "None of the \(blend.placed) placed pieces has"
+            let count =
+                switch blend.placed {
+                case 1: "The placed piece has not"
+                case 2: "Neither of the placed pieces has"
+                default: "None of the \(blend.placed) placed pieces has"
+                }
             return "\(count) a style reading yet; choose or judge its style in the piece sheet."
         }
         if blend.scores.contains(where: { $0.score > 1e-9 }) {

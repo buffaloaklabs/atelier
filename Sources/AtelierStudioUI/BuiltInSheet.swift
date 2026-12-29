@@ -36,16 +36,20 @@
 
         var body: some View {
             let answer = draft?.answer(in: room)
-            HStack(alignment: .top, spacing: 20) {
+            FittedSheet {
                 BuiltInSheetPlan(
                     room: room, changing: state.featureIDs, features: draft?.features(in: room) ?? [],
                     wallIDs: BuiltInSheet.wallIDs(of: draft), closetID: draft?.closetID
                 )
                 .frame(width: 300)
+            } content: {
                 fields(answer: answer)
-                    .frame(width: 370)
+            } buttons: {
+                buttons(answer: answer)
+            } leading: {
+                removeButton
             }
-            .padding(20)
+            .frame(width: 730)
             .onChange(of: draft) { model.builtInSheet?.refusal = nil }
             .onChange(of: state.featureIDs) {
                 draft = state.draft
@@ -76,10 +80,15 @@
             }
         }
 
+        private func isChecked(_ answer: RoomAnswer?) -> Bool { answer == nil || state.checked == answer }
+
+        /// The layouts that would newly fail a hard rule, once `answer` is checked.
+        private func failing(_ answer: RoomAnswer?) -> [String] {
+            answer != nil && isChecked(answer) ? state.failing : []
+        }
+
         private func fields(answer: RoomAnswer?) -> some View {
-            let isChecked = answer == nil || state.checked == answer
-            let failing = isChecked && answer != nil ? state.failing : []
-            return VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 12) {
                 Text(BuiltInText.sheetTitle(changing: state.featureIDs))
                     .font(.headline)
                     .foregroundStyle(colors.text)
@@ -92,10 +101,10 @@
                 case nil: callout(BuiltInText.closetUnreadable)
                 }
                 ForEach(draft?.notes(in: room) ?? [], id: \.self) { note($0) }
-                if let reason = draft?.problem(in: room) ?? BuiltInText.fails(failing) { callout(reason) }
+                if let reason = draft?.problem(in: room) ?? BuiltInText.fails(failing(answer)) { callout(reason) }
                 if let refusal = state.refusal { callout(refusal) }
-                if !isChecked { note(BuiltInText.checking) }
-                buttons(answer: answer, isChecked: isChecked, isFailing: !failing.isEmpty)
+                if !isChecked(answer) { note(BuiltInText.checking) }
+                if let faced = BuiltInText.faced(by: state.facing) { note(faced) }
             }
         }
 
@@ -244,39 +253,43 @@
 
         // MARK: Buttons
 
-        @ViewBuilder private func buttons(answer: RoomAnswer?, isChecked: Bool, isFailing: Bool) -> some View {
-            let faced = BuiltInText.faced(by: state.facing)
-            if let faced { note(faced) }
-            HStack {
-                if !state.featureIDs.isEmpty {
-                    Button(BuiltInText.removeTitle(state.featureIDs.count), role: .destructive) { isRemoving = true }
-                        .disabled(faced != nil || state.layouts == nil || !model.canEditBuiltIns)
-                        .confirmationDialog(
-                            BuiltInText.removeQuestion(state.featureIDs, closet: closet), isPresented: $isRemoving
-                        ) {
-                            Button("Remove", role: .destructive) {
-                                save(BuiltInChanges.removal(of: state.featureIDs, in: room))
-                            }
-                            Button("Cancel", role: .cancel) {}
-                        } message: {
-                            let note = BuiltInText.removeNote(
-                                state.featureIDs.compactMap(room.placedFeature),
-                                layoutCount: state.layouts?.count ?? 0)
-                            let strands = BuiltInText.strands(
-                                BuiltInChanges.standing(
-                                    on: state.featureIDs, in: room, layouts: state.layouts ?? []),
-                                count: state.featureIDs.count)
-                            Text([strands, note].compactMap(\.self).joined(separator: " "))
+        @ViewBuilder private var removeButton: some View {
+            if !state.featureIDs.isEmpty {
+                Button(BuiltInText.removeTitle(state.featureIDs.count), role: .destructive) { isRemoving = true }
+                    .disabled(
+                        !state.facing.isEmpty || state.layouts == nil || !model.canEditBuiltIns || model.isAnswering
+                    )
+                    .confirmationDialog(
+                        BuiltInText.removeQuestion(state.featureIDs, closet: closet), isPresented: $isRemoving
+                    ) {
+                        Button("Remove", role: .destructive) {
+                            save(BuiltInChanges.removal(of: state.featureIDs, in: room))
                         }
-                }
-                Spacer()
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        let note = BuiltInText.removeNote(
+                            state.featureIDs.compactMap(room.placedFeature),
+                            layoutCount: state.layouts?.count ?? 0)
+                        let strands = BuiltInText.strands(
+                            BuiltInChanges.standing(
+                                on: state.featureIDs, in: room, layouts: state.layouts ?? []),
+                            count: state.featureIDs.count)
+                        Text([strands, note].compactMap(\.self).joined(separator: " "))
+                    }
+            }
+        }
+
+        private func buttons(answer: RoomAnswer?) -> some View {
+            Group {
                 Button("Cancel", role: .cancel) { model.closeBuiltInSheet() }
                     .keyboardShortcut(.cancelAction)
-                Button(isFailing ? BuiltInText.saveAnyway : state.featureIDs.isEmpty ? "Add" : "Save") {
+                Button(
+                    !failing(answer).isEmpty ? BuiltInText.saveAnyway : state.featureIDs.isEmpty ? "Add" : "Save"
+                ) {
                     if let answer { save(answer) }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(answer == nil || !isChecked || !model.canEditBuiltIns)
+                .disabled(answer == nil || !isChecked(answer) || !model.canEditBuiltIns)
             }
             .disabled(model.isAnswering)
         }

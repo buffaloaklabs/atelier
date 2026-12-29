@@ -49,22 +49,24 @@
         @State private var isTargeted = false
 
         var body: some View {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Add from Product Page").font(.title2.weight(.semibold))
-                Text(state.url.absoluteString).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                    .truncationMode(.middle)
-                content
-                ForEach(state.notes, id: \.self) { note in
-                    Label(note, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+            FittedSheet {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Add from Product Page").font(.title2.weight(.semibold))
+                    Text(state.url.absoluteString).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        .truncationMode(.middle)
+                    content
+                    ForEach(state.notes, id: \.self) { note in
+                        Label(note, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let problem = state.problem {
+                        Text(problem).font(.callout).foregroundStyle(colors.hard).fixedSize(
+                            horizontal: false, vertical: true)
+                    }
                 }
-                if let problem = state.problem {
-                    Text(problem).font(.callout).foregroundStyle(colors.hard).fixedSize(
-                        horizontal: false, vertical: true)
-                }
+            } buttons: {
                 buttons
             }
-            .padding(20)
             .frame(width: 560, alignment: .leading)
             .onDrop(of: [.fileURL], isTargeted: $isTargeted) { providers in
                 ListingSheet.loadFiles(providers) { urls in model.dropListingPhotos(urls) }
@@ -196,8 +198,7 @@
         }
 
         @ViewBuilder private var buttons: some View {
-            HStack {
-                Spacer()
+            Group {
                 switch state.phase {
                 case .waitingToRead, .reading, .findingModel, .waitingToGenerate, .waitingForOther, .retextured,
                     .placing:

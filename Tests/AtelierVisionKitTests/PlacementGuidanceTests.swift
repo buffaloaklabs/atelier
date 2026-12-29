@@ -578,6 +578,47 @@ struct PlacementGuidanceTests {
         #expect(try ghost(session, "bookshelf-1").marks.allSatisfy { $0.y == 1 })
     }
 
+    /// A sofa with no model that things stand on is outlined as it is drawn, a seat with a back (decision 1923); one with
+    /// a model, or with nothing on it, as its box.
+    @Test func aSeatsGhostHasTheShapeItIsDrawnIn() throws {
+        let session = try session([sofa])
+        let height = try ghost(session, "sofa-1").pose.boxHeight
+        func outlined(seat: Double?, model: Bool = false) throws -> PlacementGhost {
+            let models = model ? ["sofa-1": URL(fileURLWithPath: "/made-up/model.usdz")] : [:]
+            return try #require(
+                session.ghosts(modelFiles: models, seatHeights: seat.map { ["sofa-1": $0] } ?? [:]).first)
+        }
+        func isBoxCorner(_ point: SIMD3<Double>) -> Bool {
+            let across: Double = abs(abs(point.x) - 1)
+            let along: Double = abs(abs(point.z) - 0.45)
+            return across < 1e-9 && along < 1e-9 && (point.y == 0 || point.y == height)
+        }
+        func isBox(_ ghost: PlacementGhost) -> Bool {
+            ghost.edges.count == 12 && ghost.edges.allSatisfy { isBoxCorner($0.from) && isBoxCorner($0.to) }
+        }
+        #expect(isBox(try outlined(seat: nil)))
+        #expect(isBox(try outlined(seat: 0.45, model: true)))
+        #expect(isBox(try outlined(seat: height)))
+
+        let seated = try outlined(seat: 0.45)
+        #expect(seated.edges.count == 18)
+        // Every corner of the boxes the viewer draws is on the outline, but those inside it, and no line is drawn twice.
+        let piece = PlacedPiece(
+            itemID: "sofa-1", kind: .sofa, size: seated.size, pose: seated.pose, model: nil,
+            seat: try #require(seated.seat))
+        let (front, back) = (piece.fallbackBoxes[0], piece.fallbackBoxes[1])
+        let face = back.centerZ + back.depth / 2
+        let ends: [SIMD3<Double>] = seated.edges.flatMap { [$0.from, $0.to] }
+        let corners: Set<[Double]> = Set(ends.filter { $0.x > 0 }.map { [$0.z, $0.y] })
+        let expected: Set<[Double]> = [
+            [0.45, 0], [0.45, front.height], [face, front.height], [face, back.height], [-0.45, back.height],
+            [-0.45, 0],
+        ]
+        #expect(corners == expected)
+        let lines = Set(seated.edges.map { Set([$0.from, $0.to]) })
+        #expect(lines.count == 18)
+    }
+
     @Test func aWallGhostMarksItsTopLeftThenItsBottomRight() throws {
         let marks = try ghost(try session([art()]), "art-1").marks
         #expect(marks.count == 2)

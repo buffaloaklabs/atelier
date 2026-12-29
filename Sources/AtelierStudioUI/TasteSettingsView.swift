@@ -35,7 +35,9 @@
             }
             .formStyle(.grouped)
             .defaultScrollAnchor(options.tastePaneSection == nil ? nil : .bottom)
-            .frame(width: 560, height: 620)
+            .frame(width: 560)
+            // The sheet's Done row stands under it; Settings' own window sets no `sheetRoom`.
+            .sheetHeight(620, others: 38)
             .environment(\.studioColors, colors)
             .environment(\.studioAppearance, appearance)
             .task { await model.refresh() }

@@ -34,12 +34,12 @@ import Foundation
 ///   compare-and-swap); a step the room has moved past is dropped with `droppedStepNotice`, writing nothing.
 /// - A room-type step belongs to the room, not the variant (decision 291): every open session of the room holds it on
 ///   its undo stack, in the order the person made it among that session's own steps, so Undo in any variant reaches
-///   it. The session that changes, undoes, redoes or drops the step reports it as a `RoomTypeEvent`
-///   (`takeRoomTypeEvent()`), and the caller hands it to the room's other sessions (`adopt(_:)`): a change or redo
+///   it. The session that changes, undoes, redoes or drops the step reports it as a `RoomEvent`
+///   (`takeRoomEvent()`), and the caller hands it to the room's other sessions (`adopt(_:)`): a change or redo
 ///   puts the step on their undo stacks, an undo or a drop takes it off. Only the session that undid a step can redo
 ///   it, and the caller may hand that redo to the session of the variant that made the step (`handOverRedo(of:)`,
 ///   `takeRedo(_:)`; decision 330). A session opened later takes the steps of one already open
-///   (`seedRoomTypeSteps(_:)`).
+///   (`seedRoomSteps(_:)`).
 /// - A session made with `init(layout:variant:room:profiles:)` has no store and saves nothing.
 ///
 /// Evaluating the full report costs tens of milliseconds in a large room, so a caller on the main actor runs commits
@@ -71,13 +71,13 @@ public struct EditSession: Sendable {
     /// `maximumUndoSteps`, smaller in tests.
     var undoLimit = EditSession.maximumUndoSteps
 
-    /// One undoable change: the layouts on either side of it, or a change of the room's type.
+    /// One undoable change: the layouts on either side of it, or a change of the room itself.
     private enum Step: Sendable {
         case layout(name: String, before: Layout, after: Layout)
-        case roomType(RoomTypeStep)
+        case room(RoomStep)
 
-        var roomTypeStep: RoomTypeStep? {
-            if case .roomType(let step) = self { step } else { nil }
+        var roomStep: RoomStep? {
+            if case .room(let step) = self { step } else { nil }
         }
 
         /// The layout an undo (or, with `undoing` false, a redo) of the step restores; `nil` for a room-type step.
@@ -89,7 +89,7 @@ public struct EditSession: Sendable {
         var name: String {
             switch self {
             case .layout(let name, _, _): name
-            case .roomType: EditSession.roomTypeStepName
+            case .room(let step): step.name
             }
         }
     }
@@ -104,9 +104,9 @@ public struct EditSession: Sendable {
     public var undoName: String? { undoSteps.last?.name }
     public var redoName: String? { redoSteps.last?.name }
     /// The room-type step Undo would take back next; `nil` when the next undo is a layout step or there is none.
-    public var nextUndoRoomTypeStep: RoomTypeStep? { undoSteps.last?.roomTypeStep }
+    public var nextUndoRoomStep: RoomStep? { undoSteps.last?.roomStep }
     /// The room-type step Redo would write again next; `nil` when the next redo is a layout step or there is none.
-    public var nextRedoRoomTypeStep: RoomTypeStep? { redoSteps.last?.roomTypeStep }
+    public var nextRedoRoomStep: RoomStep? { redoSteps.last?.roomStep }
 
     /// Reads the variant from `store` (validated) and evaluates it.
     public static func open(
@@ -235,12 +235,17 @@ public struct EditSession: Sendable {
     /// undo or redo.
     public private(set) var droppedStepNotice: String?
 
+    /// Set by an undo or redo of a change to the room's built-ins after which a layout newly fails a hard rule, naming it
+    /// (decision 1911); `nil` after any other.
+    public private(set) var roomStepNotice: String?
+
     /// The notice of an undo that dropped a stale room-type step.
     public static let staleUndoNotice = "The room's type has changed since; nothing to undo."
     /// The notice of a redo that dropped a stale room-type step.
     public static let staleRedoNotice = "The room's type has changed since; nothing to redo."
 
-    /// The notice of an undo that dropped a step whose layout the room no longer allows (decision 1562).
+    /// The notice of an undo that dropped a step whose layout the room no longer allows (decision 1562), or a change of its
+    /// built-ins it has moved past (decision 1911).
     public static let unfitUndoNotice = "The room has changed since, so that step can't be undone. It was skipped."
     /// The notice of a redo that dropped such a step.
     public static let unfitRedoNotice = "The room has changed since, so that step can't be redone. It was skipped."
@@ -276,20 +281,19 @@ public struct EditSession: Sendable {
     @discardableResult
     public mutating func undo(at date: Date = Date()) throws(EditSessionError) -> Bool {
         droppedStepNotice = nil
+        roomStepNotice = nil
         guard let step = undoSteps.last else { return false }
         if dropUnfitSteps(undoing: true) { return true }
         switch step {
         case .layout(_, let before, _):
             _ = try commit(
                 before, operations: LayoutDiff.operations(from: layout, to: before), at: date, reversal: .undo)
-        case .roomType(let change):
-            guard try swapRoomType(to: change.before, expecting: change.after, at: date, reversal: .undo) else {
+        case .room(let change):
+            guard try swap(change, undoing: true, at: date) else {
                 undoSteps.removeLast()
-                droppedStepNotice = EditSession.staleUndoNotice
-                roomTypeEvent = .dropped(change, now: room.room.roomType)
                 return true
             }
-            roomTypeEvent = .undone(change)
+            roomEvent = .undone(change)
         }
         undoSteps.removeLast()
         redoSteps.append(step)
@@ -302,20 +306,19 @@ public struct EditSession: Sendable {
     @discardableResult
     public mutating func redo(at date: Date = Date()) throws(EditSessionError) -> Bool {
         droppedStepNotice = nil
+        roomStepNotice = nil
         guard let step = redoSteps.last else { return false }
         if dropUnfitSteps(undoing: false) { return true }
         switch step {
         case .layout(_, _, let after):
             _ = try commit(
                 after, operations: LayoutDiff.operations(from: layout, to: after), at: date, reversal: .redo)
-        case .roomType(let change):
-            guard try swapRoomType(to: change.after, expecting: change.before, at: date, reversal: .redo) else {
+        case .room(let change):
+            guard try swap(change, undoing: false, at: date) else {
                 redoSteps.removeLast()
-                droppedStepNotice = EditSession.staleRedoNotice
-                roomTypeEvent = .dropped(change, now: room.room.roomType)
                 return true
             }
-            roomTypeEvent = .changed(change)
+            roomEvent = .changed(change)
         }
         redoSteps.removeLast()
         undoSteps.append(step)
@@ -362,41 +365,41 @@ public struct EditSession: Sendable {
         let before = room.room.roomType
         guard roomType != before else { return nil }
         let change = try commitRoomType(roomType, expecting: before, at: date)
-        let step = RoomTypeStep(before: before, after: roomType, variant: variant)
-        push(.roomType(step))
-        roomTypeEvent = .changed(step)
+        let step = RoomStep(change: .type(before: before, after: roomType), variant: variant)
+        push(.room(step))
+        roomEvent = .changed(step)
         return .applied(change)
     }
 
     /// What the last change, undo, redo or drop of a room-type step did, until taken; for the room's other sessions.
-    private var roomTypeEvent: RoomTypeEvent?
+    private var roomEvent: RoomEvent?
 
     /// The room-type event of the calls since the last take, and clears it: the caller hands it to every other open
     /// session of the room through `adopt(_:)`.
-    public mutating func takeRoomTypeEvent() -> RoomTypeEvent? {
-        defer { roomTypeEvent = nil }
-        return roomTypeEvent
+    public mutating func takeRoomEvent() -> RoomEvent? {
+        defer { roomEvent = nil }
+        return roomEvent
     }
 
     /// Takes a room-type event of another session of the same room: the room gets the type it left, and the step goes
     /// on this session's undo stack (a change or a redo, clearing any room-type step waiting to be redone here, which
     /// it supersedes) or comes off it (an undo or a drop). Layout steps are untouched, nothing is saved, and the layout
     /// is rescored when the type changes.
-    public mutating func adopt(_ event: RoomTypeEvent) {
+    public mutating func adopt(_ event: RoomEvent) {
         switch event {
         case .changed(let step):
-            adoptRoomType(step.after)
-            undoSteps.removeAll { $0.roomTypeStep?.id == step.id }
-            redoSteps.removeAll { $0.roomTypeStep != nil }
-            undoSteps.append(.roomType(step))
+            if case .type(_, let after) = step.change { adoptRoomType(after) }
+            undoSteps.removeAll { $0.roomStep?.id == step.id }
+            redoSteps.removeAll { $0.roomStep?.changesType == step.changesType }
+            undoSteps.append(.room(step))
             trimUndo()
         case .undone(let step):
-            adoptRoomType(step.before)
-            undoSteps.removeAll { $0.roomTypeStep?.id == step.id }
+            if case .type(let before, _) = step.change { adoptRoomType(before) }
+            undoSteps.removeAll { $0.roomStep?.id == step.id }
         case .dropped(let step, let roomType):
-            adoptRoomType(roomType)
-            undoSteps.removeAll { $0.roomTypeStep?.id == step.id }
-            redoSteps.removeAll { $0.roomTypeStep?.id == step.id }
+            if step.changesType { adoptRoomType(roomType) }
+            undoSteps.removeAll { $0.roomStep?.id == step.id }
+            redoSteps.removeAll { $0.roomStep?.id == step.id }
         }
     }
 
@@ -404,28 +407,28 @@ public struct EditSession: Sendable {
     /// variant that made it can take it (`takeRedo(_:)`; decision 330). `false`, and nothing changed, when it is not
     /// the step on top of the redo stack.
     @discardableResult
-    public mutating func handOverRedo(of step: RoomTypeStep) -> Bool {
-        guard redoSteps.last?.roomTypeStep?.id == step.id else { return false }
+    public mutating func handOverRedo(of step: RoomStep) -> Bool {
+        guard redoSteps.last?.roomStep?.id == step.id else { return false }
         redoSteps.removeLast()
         return true
     }
 
     /// Puts the room-type step `step`, undone in another session of the room, on this session's redo stack, so Redo
     /// here writes it again (decision 330). The room already holds its `before`, which the undo's event gave here.
-    public mutating func takeRedo(_ step: RoomTypeStep) {
-        redoSteps.append(.roomType(step))
+    public mutating func takeRedo(_ step: RoomStep) {
+        redoSteps.append(.room(step))
     }
 
     /// The room-type steps on the undo stack, oldest first, for a session of the room opened later.
-    public var roomTypeSteps: [RoomTypeStep] {
-        undoSteps.compactMap(\.roomTypeStep)
+    public var roomSteps: [RoomStep] {
+        undoSteps.compactMap(\.roomStep)
     }
 
-    /// Gives a session just opened the room's undoable room-type steps (`roomTypeSteps` of a session already open), so
+    /// Gives a session just opened the room's undoable steps of its own, its type and its built-ins (`roomSteps` of a session already open), so
     /// Undo reaches them here too. Nothing once the session has steps of its own.
-    public mutating func seedRoomTypeSteps(_ steps: [RoomTypeStep]) {
+    public mutating func seedRoomSteps(_ steps: [RoomStep]) {
         guard undoSteps.isEmpty, redoSteps.isEmpty else { return }
-        undoSteps = steps.map { .roomType($0) }
+        undoSteps = steps.map { .room($0) }
         trimUndo()
     }
 
@@ -458,6 +461,73 @@ public struct EditSession: Sendable {
         guard nextProfile != profile else { return }
         profile = nextProfile
         report = RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: .full, profile: profile)
+    }
+
+    /// Writes the room as it was before `step`, or with `undoing` false as it was after it. `false`, writing nothing, when
+    /// the room is no longer as the step left it: `droppedStepNotice` and `roomEvent` then say the step was dropped.
+    private mutating func swap(_ step: RoomStep, undoing: Bool, at date: Date) throws(EditSessionError) -> Bool {
+        let reversal: HistoryEntry.Reversal = undoing ? .undo : .redo
+        let swapped: Bool
+        switch step.change {
+        case .type(let before, let after):
+            swapped = try swapRoomType(
+                to: undoing ? before : after, expecting: undoing ? after : before, at: date, reversal: reversal)
+            if !swapped { droppedStepNotice = undoing ? EditSession.staleUndoNotice : EditSession.staleRedoNotice }
+        case .builtIns(let change):
+            swapped = try swapBuiltIns(change, undoing: undoing, at: date, reversal: reversal)
+            if !swapped { droppedStepNotice = undoing ? EditSession.unfitUndoNotice : EditSession.unfitRedoNotice }
+        }
+        if !swapped { roomEvent = .dropped(step, now: room.room.roomType) }
+        return swapped
+    }
+
+    /// A compare-and-swap of the built-ins `change` names, over the room as the file holds it now, so what else changed in
+    /// it stays (decision 1911). `false`, writing nothing, when one of them is no longer as the change left it, when what
+    /// it stood against has another shape, or when a layout would no longer validate, such as one that has since taken its
+    /// focal point there.
+    private mutating func swapBuiltIns(
+        _ change: BuiltInStep, undoing: Bool, at date: Date, reversal: HistoryEntry.Reversal
+    ) throws(EditSessionError) -> Bool {
+        let current: Room
+        do throws(ProjectStoreError) {
+            current = try store?.room() ?? room.room
+        } catch {
+            throw .store(error)
+        }
+        guard let next = try? change.applied(to: current, undoing: undoing)?.validated(),
+            (try? layout.validated(in: next)) != nil, var prepared = try? PreparedRoom(next)
+        else { return false }
+        var failing: [String] = []
+        if let store {
+            failing = BuiltInChanges.newlyFailing(
+                from: current, to: next, layouts: BuiltInChanges.layouts(in: store)
+            ).map(store.displayName(ofVariant:))
+            do throws(ProjectStoreError) {
+                try store.replaceRoom(
+                    with: next, expecting: current,
+                    recording: change.answers(undoing: undoing).map {
+                        HistoryEntry(
+                            timestamp: date, variant: variant, roomAnswer: $0, actor: .user, reversal: reversal)
+                    })
+            } catch .layoutInvalidated {
+                return false
+            } catch .unconfirmedSave(let failure) {
+                throw .unconfirmedSave(failure)
+            } catch {
+                throw .store(error)
+            }
+            if let stored = try? store.room(), let read = try? PreparedRoom(stored) { prepared = read }
+        }
+        room = prepared
+        report = RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: .full, profile: profile)
+        roomStepNotice = BuiltInText.nowFails(failing)
+        return true
+    }
+
+    /// Puts a change of the room's built-ins, already written and taken by this session (`adoptRoom(_:)`), on its undo
+    /// stack as its newest step (decision 1911).
+    public mutating func pushRoomStep(_ step: RoomStep) {
+        push(.room(step))
     }
 
     /// A compare-and-swap of the room's type for undo and redo: writes `roomType` when the room holds `expected` and
@@ -622,41 +692,6 @@ public struct EditSession: Sendable {
     /// A zone purpose as a step's name shows it: "Reading", "Media".
     static func purposeName(_ purpose: ZonePurpose) -> String {
         purpose.rawValue.prefix(1).uppercased() + purpose.rawValue.dropFirst()
-    }
-}
-
-/// A change of the room's type as an undo step, which every open session of the room holds (decision 291).
-public struct RoomTypeStep: Sendable, Equatable {
-    /// Tells the step apart from another change between the same two types.
-    public let id: UUID
-    public let before: RoomType
-    public let after: RoomType
-    /// The variant whose session made the change, which an undo or redo elsewhere shows (decision 330); `nil` when
-    /// unknown.
-    public let variant: String?
-
-    public init(id: UUID = UUID(), before: RoomType, after: RoomType, variant: String? = nil) {
-        self.id = id
-        self.before = before
-        self.after = after
-        self.variant = variant
-    }
-}
-
-/// What a session did to a room-type step, for the room's other sessions to take (`EditSession.adopt(_:)`).
-public enum RoomTypeEvent: Sendable, Equatable {
-    /// The step was made or redone: the room holds its `after`.
-    case changed(RoomTypeStep)
-    /// The step was undone: the room holds its `before`.
-    case undone(RoomTypeStep)
-    /// The step was dropped as stale, writing nothing: the room holds `now`.
-    case dropped(RoomTypeStep, now: RoomType)
-
-    /// The step the event is about.
-    public var step: RoomTypeStep {
-        switch self {
-        case .changed(let step), .undone(let step), .dropped(let step, _): step
-        }
     }
 }
 
