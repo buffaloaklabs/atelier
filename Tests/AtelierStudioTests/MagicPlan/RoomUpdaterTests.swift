@@ -127,7 +127,7 @@ struct RoomUpdaterTests {
         let text = Dictionary(uniqueKeysWithValues: sections.map { ($0.label, $0.parts.joined(separator: " · ")) })
         #expect(text["Walls"]?.contains("split into") == true && text["Walls"]?.contains("moved") == true)
         #expect(text["Ceiling"]?.contains("→") == true)
-        #expect(text["Openings"]?.contains("door-2 added (needs its swing)") == true)
+        #expect(text["Openings"]?.contains(/door-2, on the [a-z ]+ wall: added \(needs its swing\)/) == true)
         #expect(text["Openings"]?.contains("removed") == true)
         #expect(text["Closets"] == "none")
         #expect(text["Fixed objects"]?.contains("+ Fireplace as fireplace-1 against wall-") == true)

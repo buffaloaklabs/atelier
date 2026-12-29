@@ -272,9 +272,10 @@ struct RoomUpdatePlanTests {
         #expect(plan.issues.isEmpty, "\(plan.issues)")
         #expect(plan.conflicts.isEmpty && plan.room.ceilingHeight == 2.39)
         #expect(abs(try #require(plan.room.opening("passage-1")).height - 2.39) < 1e-9)
+        let name = RoomUpdateText.named(opening: "passage-1", in: plan.room)
         #expect(
             RoomUpdateText.openings(plan) == [
-                "passage-1 added", "passage-1 is 7′ 10″ tall: MagicPlan's 8′ 0″ is cut to fit under the ceiling",
+                "\(name): added", "\(name): 7′ 10″ tall, since MagicPlan's 8′ 0″ is cut to fit under the ceiling",
             ])
     }
 
@@ -296,7 +297,8 @@ struct RoomUpdatePlanTests {
         // One the owner's ceiling holds is as MagicPlan has it.
         let low = try addedOpening(.passage, height: 2.1)
         #expect(low.room.opening("passage-1")?.height == 2.1)
-        #expect(RoomUpdateText.openings(low) == ["passage-1 added"])
+        #expect(
+            RoomUpdateText.openings(low) == ["\(RoomUpdateText.named(opening: "passage-1", in: low.room)): added"])
     }
 
     /// The same two ceilings, and an opening of the room, `was`, that the newer plan draws up to its ceiling as `now`,
@@ -334,7 +336,8 @@ struct RoomUpdatePlanTests {
         #expect(passage.kind == .passage && abs(passage.height - 2.39) < 1e-9)
         #expect(
             RoomUpdateText.openings(plan).contains(
-                "door-1 is 7′ 10″ tall: MagicPlan's 8′ 0″ is cut to fit under the ceiling"))
+                "\(RoomUpdateText.named(opening: "door-1", in: plan.room)): 7′ 10″ tall, since MagicPlan's 8′ 0″ is cut to fit under the ceiling"
+            ))
     }
 
     /// The owner's own height stands uncut when they keep it; MagicPlan's is cut when that is the one taken.

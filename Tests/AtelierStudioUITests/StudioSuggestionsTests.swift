@@ -341,7 +341,7 @@
                 piece, target: SuggestionTarget(roomSlug: "living-rect", variant: "no-lamps", itemID: "sofa-1"))
             let saved = try #require(model.savedSuggestions.first)
             #expect(!model.canUseSaved(saved))
-            #expect(model.useSavedHelp(saved) == "Open living-rect / no-lamps to use it")
+            #expect(model.useSavedHelp(saved) == "Open \(model.roomName("living-rect")) / no-lamps to use it")
             model.forgetSaved(saved.id)
             #expect(model.savedSuggestions.isEmpty)
         }

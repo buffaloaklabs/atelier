@@ -216,7 +216,8 @@
                         ["for", "living-rect", "good", "sofa-1", "--max-price", "1"], console: captured.console)
                 }
             }
-            #expect(captured.outputText.contains("No sofa suggestions: of 10 in the index"), "\(captured.outputText)")
+            #expect(
+                captured.outputText.contains("No sofa suggestions: of 10 in your catalogs"), "\(captured.outputText)")
         }
     }
 #endif

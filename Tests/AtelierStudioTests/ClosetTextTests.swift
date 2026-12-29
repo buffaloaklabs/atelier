@@ -736,7 +736,8 @@ struct ClosetTextTests {
         #expect(ClosetText.leftNote == "Seen from inside the room, facing the closet.")
         #expect(
             ClosetText.addHelp
-                == "Draw a closet behind one of the room's walls. This can't be undone, but the closet can be removed.")
+                == "Draw a closet behind one of the room's walls. This can't be undone, but Change… can remove "
+                + "the closet.")
         #expect(
             ClosetText.notARectangle
                 == "This closet isn't a rectangle square to its wall, so its shape can't be changed here. You can rename "

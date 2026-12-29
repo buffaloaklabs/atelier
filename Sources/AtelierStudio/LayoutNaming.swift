@@ -5,6 +5,9 @@ public enum LayoutNaming {
     /// The longest name: a layout file's stem.
     public static let maximumLength = 80
 
+    /// Under Delete Layout…'s question (decision 2068).
+    public static let deletionNote = "This can't be undone. To keep a copy, cancel and choose Duplicate Layout… first."
+
     /// A free name for a copy of the layout `source`, "good copy", or for an empty one, "new layout", then with 2, 3, …
     /// A copy of a copy counts on from it rather than reading "good copy copy".
     public static func suggestion(copying source: String?, taken: [String]) -> String {

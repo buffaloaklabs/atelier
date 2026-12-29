@@ -173,8 +173,8 @@ struct ClosetFormTests {
         #expect(form.newDoor(in: room)?.height == min(RoomAnswer.standardDoorHeight, wallHeight))
         #expect(
             form.newDoorNote(in: room)
-                == "The new door is \(tall) tall. It stays in the room if the closet is removed later. Say how it opens on "
-                + "the room's checklist.")
+                == "The new door is \(tall) tall. It stays in the room if the closet is removed later. Say how it opens "
+                + "with Fill In… in the inspector.")
         let answer = try #require(form.answer(in: room))
         #expect(try room.answering(answer).openings.last?.height == min(RoomAnswer.standardDoorHeight, wallHeight))
         // The note keeps to the wall while a length is being typed, and the ceiling is still checked.

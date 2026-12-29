@@ -257,5 +257,25 @@
             #expect(throws: StudioLaunchOptions.ParseError.self) { try StudioLaunchOptions.parse(cushion) }
             #expect(try StudioLaunchOptions.parse(cushion + ["--fixture-house", "/tmp/house"]).addCushion == "sofa-1")
         }
+
+        // MARK: The hint that Option stands a cushion (decision 2067)
+
+        @Test func aCushionDraggedOverASofaSaysHoldOption() async throws {
+            let model = try await openGood()
+            let start = Vec2(x: 3.4, z: 1.4)
+            var cushion = ItemFactory.item(kind: .other, at: start, in: try #require(model.session?.layout))
+            cushion.size = ItemSize(width: 0.45, depth: 0.2, height: 0.4)
+            await model.apply(.place(item: cushion))
+            model.beginDrag(itemID: cushion.id, at: start)
+            model.drag(to: Vec2(x: 1.8, z: 4.4))
+            #expect(model.standingHover == .init(supportID: nil, message: StandingHint.words("sofa-1")))
+            #expect(model.displayedLayout?.item(cushion.id)?.mount == .floor)
+            model.setDragStanding(true)
+            #expect(model.standingHover?.supportID == "sofa-1")
+            model.setDragStanding(false)
+            model.drag(to: start)
+            #expect(model.standingHover == nil)
+            model.cancelDrag()
+        }
     }
 #endif

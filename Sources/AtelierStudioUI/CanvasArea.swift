@@ -657,7 +657,7 @@
 
     /// What a dragged piece would do, drawn over the plan: the item of its kind it would go on, outlined in the
     /// accent; the new item's footprint at the drop, filled faintly and dashed, its front edge solid, with Option held over
-    /// the piece it stands on; or why a drop there does nothing, in a pill at the top.
+    /// the piece it stands on; or why a drop there does nothing, or what Option would do, in a pill at the top.
     struct PieceDropOverlay: View {
         let hover: StudioModel.PieceDropHover
         let mapping: PlanMapping
@@ -677,6 +677,7 @@
                     // The front edge solid and heavier, so the way the new item faces reads.
                     .overlay(front(footprint).stroke(colors.accent, lineWidth: 4))
                     .allowsHitTesting(false)
+                if let hint = hover.hint { pill(hint) }
             case .standing(let supportID, let support, let footprint):
                 StandingOverlay(support: support, message: "Stands on \(supportID)", mapping: mapping)
                 outline(footprint)
@@ -684,16 +685,19 @@
                     .overlay(outline(footprint).stroke(colors.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4])))
                     .overlay(front(footprint).stroke(colors.accent, lineWidth: 4))
                     .allowsHitTesting(false)
-            case .refused(let message):
-                VStack {
-                    CanvasPill {
-                        Text(message).font(.callout)
-                    }
-                    .padding(.top, 14)
-                    Spacer()
-                }
-                .allowsHitTesting(false)
+            case .refused(let message): pill(hover.hint ?? message)
             }
+        }
+
+        private func pill(_ message: String) -> some View {
+            VStack {
+                CanvasPill {
+                    Text(message).font(.callout)
+                }
+                .padding(.top, 14)
+                Spacer()
+            }
+            .allowsHitTesting(false)
         }
 
         /// The footprint's front edge: its first two corners (`OrientedBox.corners`).

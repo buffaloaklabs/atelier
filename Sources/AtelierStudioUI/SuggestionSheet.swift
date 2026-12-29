@@ -24,12 +24,13 @@
                 sizeUnknownSection
                 Divider()
                 HStack {
-                    Text(
-                        SuggestionSheetText.footer(
-                            sources: state.sourceNames, credits: state.footerCredits, uncredited: state.uncredited)
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    if let footer = SuggestionSheetText.footer(
+                        sources: state.sourceNames, credits: state.footerCredits, uncredited: state.uncredited)
+                    {
+                        Text(footer)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     Spacer()
                     Button("Close") { model.closeSuggestions() }
                         .keyboardShortcut(.cancelAction)
@@ -90,7 +91,7 @@
             if let problem = state.problem {
                 Text(problem).foregroundStyle(colors.hard).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if state.isLoading {
-                Text("Reading the index…").foregroundStyle(.secondary)
+                Text(SuggestionSheetText.loading).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if state.candidates.isEmpty, finding == nil {
                 Text(SuggestionText.empty(state.hidden, kind: state.item.kind, includingSizeUnknown: false))
@@ -137,7 +138,7 @@
                         .help(
                             model.listingServices == nil
                                 ? "Not available in this build"
-                                : "Import its page, then use the piece for \(state.item.id)")
+                                : SuggestionSheetText.importHelp(for: state.item.id))
                 }
                 .controlSize(.small)
             }

@@ -105,7 +105,7 @@
                                 ? "Not available in this build"
                                 : isImporting
                                     ? "Its import is under way, in the sidebar"
-                                    : waiting ?? "Import its page, then use the piece for \(itemNames)")
+                                    : waiting ?? SuggestionSheetText.importHelp(for: itemNames))
                     pin
                     DismissProductButton(model: model, state: state, productID: product.id)
                     OpenProductPageButton(product: product)
@@ -317,14 +317,14 @@
         }
     }
 
-    /// Dismiss: the product hidden under the layout's profile, as Suggest…'s Not Interested hides it.
+    /// Not Interested: the product hidden under the layout's profile, as Suggest…'s Not Interested hides it.
     private struct DismissProductButton: View {
         let model: StudioModel
         let state: StudioModel.ProductsState
         let productID: String
 
         var body: some View {
-            Button("Dismiss") { model.dismissProduct(productID) }
+            Button("Not Interested") { model.dismissProduct(productID) }
                 .disabled(state.awaitsPlan)
                 .help(
                     state.awaitsPlan

@@ -3,8 +3,8 @@
     import SwiftUI
 
     /// A piece saved from a suggestion's import (decision 873): the product's thumbnail as Suggest… showed it (decision
-    /// 1032), its name, "Saved for sofa-1", and Use for sofa-1, which puts it on the item as one undoable step, and
-    /// Done, which leaves it in the catalog alone.
+    /// 1032), its name, that it is not on the item yet, and Use for sofa-1, which puts it there as one undoable step, and
+    /// Don't Use, which leaves it in the catalog alone.
     struct SavedSuggestionRow: View {
         let model: StudioModel
         let saved: StudioModel.SavedSuggestion
@@ -33,7 +33,9 @@
                             .lineLimit(1)
                             .truncationMode(.tail)
                         Text(
-                            "Saved for \(saved.target.itemID) in \(saved.target.roomSlug) / \(model.layoutName(saved.target.variant, inRoom: saved.target.roomSlug))"
+                            SuggestionSheetText.saved(
+                                for: saved.target.itemID, room: model.roomName(saved.target.roomSlug),
+                                layout: model.layoutName(saved.target.variant, inRoom: saved.target.roomSlug))
                         )
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -53,8 +55,8 @@
                     Button(model.useSavedTitle(saved)) { Task { await model.useSaved(saved.id) } }
                         .disabled(!model.canUseSaved(saved))
                         .help(model.useSavedHelp(saved))
-                    Button("Done") { model.forgetSaved(saved.id) }
-                        .help("Keep the piece in the catalog without using it")
+                    Button(SuggestionSheetText.dontUse) { model.forgetSaved(saved.id) }
+                        .help(SuggestionSheetText.dontUseHelp(saved.target.itemID))
                 }
                 .controlSize(.small)
                 .padding(.top, 6)

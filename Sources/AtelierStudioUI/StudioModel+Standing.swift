@@ -9,7 +9,8 @@
     extension StudioModel {
         /// What the drag with Option held shows over the plan.
         struct StandingHover: Equatable, Sendable {
-            /// The piece the item would stand on; `nil` when it would stand on none, and `message` says why.
+            /// The piece the item would stand on; `nil` when it would stand on none, and `message` says why, or that Option
+            /// would stand it there (decision 2067).
             var supportID: String?
             var message: String
         }

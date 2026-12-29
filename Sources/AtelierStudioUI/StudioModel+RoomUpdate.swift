@@ -20,6 +20,8 @@
             var choices: RoomUpdateChoices
             /// `nil` until the first review is read.
             var review: RoomUpdateReview?
+            /// The updated room's plan, shown behind the sheet in the import mode (decision 2062).
+            var scene: PlanScene?
             /// Whether a review, with its layouts, is being read.
             var isChecking: Bool
             /// Why the review could not be made or applied, shown in the sheet.
@@ -240,6 +242,7 @@
                 switch result {
                 case .success(let review):
                     self.roomUpdate?.review = review
+                    if !review.isRereading { self.roomUpdate?.scene = UpdatedRoomPlan.scene(of: review.plan) }
                     self.roomUpdate?.problem = nil
                 case .failure(let error):
                     self.roomUpdate?.problem = error.description

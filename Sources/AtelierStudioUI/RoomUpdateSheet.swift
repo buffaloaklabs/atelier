@@ -251,7 +251,7 @@
 
         private var footer: some View {
             HStack {
-                Text("The earlier room is kept in the room's folder; repaired layouts are saved beside the old ones.")
+                Text(RoomUpdateText.keeps)
                     .font(.caption)
                     .foregroundStyle(colors.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
