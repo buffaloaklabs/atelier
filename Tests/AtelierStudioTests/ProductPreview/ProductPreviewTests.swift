@@ -145,7 +145,42 @@ struct ProductPreviewTests {
         #expect(made.layout.item("sofa-1")?.size.width == 9)
     }
 
+    /// A product that breaks a hard rule a small move clears is made room for, and the panel names what moved (decision
+    /// 1894).
+    @Test func makingRoomNamesWhatMoved() throws {
+        let (room, layout) = try Self.good()
+        let sofa = try #require(layout.item("sofa-1"))
+        let made = try #require(
+            (1...20).lazy.map { step in
+                var size = sofa.size
+                size.depth += Double(step) * 0.05
+                let item = try? Self.item(["sofa-1"], in: layout, size: size)
+                return ProductPreviewRoom.make(placing: item.map { [$0] } ?? [], in: layout, room: room, profile: nil)
+            }.first { $0.problems.isEmpty && Self.stands($0.layout, apartFrom: layout) })
+        let moved = layout.items.map(\.id).filter { id in
+            made.layout.item(id)?.position != layout.item(id)?.position
+        }
+        #expect(!moved.isEmpty && Set(moved).isSubset(of: made.movedItemIDs))
+        let preview = ProductPreview(
+            roomSlug: "living-rect", variant: "good", items: [try Self.item(["sofa-1"], in: layout)])
+        let notes = ProductPreviewText.notes(preview, room: made) { "Made-Up \($0)" }
+        #expect(notes.contains { note in moved.allSatisfy { note.contains("Made-Up \($0)") } })
+    }
+
+    /// Whether any item but the sofa stands elsewhere in `layout` than in `other`.
+    private static func stands(_ layout: Layout, apartFrom other: Layout) -> Bool {
+        other.items.contains { $0.id != "sofa-1" && layout.item($0.id)?.position != $0.position }
+    }
+
     // MARK: Pictures
+
+    /// A rug's picture may be up to 35% from its size's shape, and no more (decision 1893).
+    @Test func aRugsPictureIsStretchedAThirdAtMost() {
+        let inside = Self.photographed(width: 2010, height: 1000, whole: nil)
+        let outside = Self.photographed(width: 2055, height: 1000, whole: nil)
+        #expect(ProductPreviewPicture.choose([inside], kind: .rug, width: 3, height: 2)?.quarterTurns == 0)
+        #expect(ProductPreviewPicture.choose([outside], kind: .rug, width: 3, height: 2) == nil)
+    }
 
     private static func photographed(
         width: Int, height: Int, whole: ArtworkFinding.Whole?
