@@ -18,6 +18,8 @@
         @State private var photoProblem: String?
         @State private var isTargeted = false
         @Environment(\.studioColors) private var colors
+        /// How tall the sheet may be.
+        @Environment(\.sheetRoom) private var sheetRoom
 
         /// The fields as they stand, in the sheet's state so a save that does not land keeps them (decision 1848); a sheet
         /// closed since takes nothing.
@@ -97,6 +99,8 @@
             }
             .padding(20)
             .frame(width: 440, alignment: .topLeading)
+            // In a short window the fields give up height, never the buttons (decision 2085).
+            .frame(maxHeight: sheetRoom)
             .interactiveDismissDisabled(state.isSaving)
         }
 
