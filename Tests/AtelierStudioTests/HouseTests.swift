@@ -107,8 +107,9 @@ struct HouseTests {
         #expect {
             try House.open(at: house.url)
         } throws: { error in
-            guard case HouseError.invalid(let file, let reason) = error else { return false }
-            return file == "house.json" && reason.contains("newer")
+            guard case HouseError.store(.newerSchemaVersion(let file, _, _)) = error else { return false }
+            // It is not a file to put back from a backup (decision 1987).
+            return file == "house.json" && HouseFileProblem(error).words.contains("Update Drawing Room")
         }
     }
 

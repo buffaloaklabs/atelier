@@ -32,6 +32,14 @@ struct BuiltInFormTests {
 
     // MARK: One, on a wall
 
+    /// One of each kind has an article that reads as English, "another" for a fixed object of no named kind.
+    @Test func aKindReadsWithItsArticle() {
+        #expect(FeatureProposalGroups.aWords(for: .other) == "another fixed object")
+        #expect(FeatureProposalGroups.aWords(for: .island) == "an island")
+        #expect(FeatureProposalGroups.aWords(for: .baseCabinet) == "a base cabinet")
+        #expect(FeatureProposalGroups.aWords(for: .shelving) == "built-in shelving")
+    }
+
     @Test func aHeightAloneKeepsThePlaceAndTheFinish() throws {
         let stored = try #require(room.fixedFeature("baseCabinet-2"))
         let changed = try feature("baseCabinet-2") { $0.height.text = "3′ 0½″" }

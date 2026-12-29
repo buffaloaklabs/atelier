@@ -26,17 +26,49 @@ public struct PieceCatalog: Sendable {
     /// What every write of `catalog.json` and of a model runs inside: the house's, so a house shared through iCloud
     /// Drive never uploads half a file (decision 757); `UncoordinatedFiles` for a folder given directly.
     public let coordinator: any FileCoordinating
+    /// The house the folder is in, which must still be where it was opened for anything to be written (decision 1936);
+    /// `nil` for a folder given directly.
+    private let house: House?
+
+    static let folderName = "pieces"
 
     /// The catalog of `house`: its `pieces/` folder, written through the house's coordinator.
     public init(house: House) {
-        url = house.url.appending(path: "pieces")
+        self.house = house
+        url = house.url.appending(path: PieceCatalog.folderName)
         coordinator = house.coordinator
     }
 
     /// A `pieces/` folder given directly, as `atelier export usdz --pieces` gives it.
     public init(url: URL, coordinator: any FileCoordinating = UncoordinatedFiles()) {
+        house = nil
         self.url = url
         self.coordinator = coordinator
+    }
+
+    /// Refuses when the house's folder was moved or renamed since it was opened (decision 1936). Its catalog then reads
+    /// as an empty one, so this comes before a piece is looked up to be changed.
+    public func checkHouse() throws(PieceCatalogError) {
+        guard let house else { return }
+        do throws(HouseError) { try house.checkFolder() } catch { throw .house(error) }
+    }
+
+    /// Creates `pieces/`, or the folder `name` inside it, where missing: in a house, never the house's own folder.
+    private func createFolder(_ name: String? = nil) throws(PieceCatalogError) {
+        if let house {
+            do throws(HouseError) {
+                try house.createFolder([PieceCatalog.folderName] + (name.map { [$0] } ?? []))
+            } catch {
+                throw .house(error)
+            }
+            return
+        }
+        let folder = name.map { url.appending(path: $0) } ?? url
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        } catch {
+            throw .unwritable(path: folder.path, reason: error.localizedDescription)
+        }
     }
 
     /// Runs `body`, a write of `target`, inside the coordinator; a refusal is `unwritable` with its reason.
@@ -205,6 +237,7 @@ public struct PieceCatalog: Sendable {
     /// `fullModelFile`; refused when the piece has no working model (decision 421).
     @discardableResult
     public func attachFullModel(from source: URL, to id: String) throws(PieceCatalogError) -> Piece {
+        try checkHouse()
         guard let piece = try piece(id) else { throw .unknownPiece(id) }
         guard piece.modelFile != nil else {
             throw .notAModel(path: source.path, reason: "the piece has no working model to keep it beside")
@@ -232,10 +265,12 @@ public struct PieceCatalog: Sendable {
     }
 
     private func copyModel(from source: URL, to id: String, full: Bool) throws(PieceCatalogError) -> Piece {
+        try checkHouse()
         guard try piece(id) != nil else { throw .unknownPiece(id) }
         try PieceCatalog.checkModelSource(source)
         let resolved = source.resolvingSymlinksInPath()
         try prepareModelsFolder()
+        removeAbandonedCopies()
         let name = full ? Piece.fullModelFileName(for: id) : Piece.modelFileName(for: id)
         let target = modelsURL.appending(path: name)
         let temporary = modelsURL.appending(path: ".\(name).\(UUID().uuidString).tmp")
@@ -246,23 +281,30 @@ public struct PieceCatalog: Sendable {
             throw .unwritable(path: target.path, reason: error.localizedDescription)
         }
         do throws(PieceCatalogError) {
-            try coordinated(target) { () throws(PieceCatalogError) in
-                guard rename(temporary.path, target.path) == 0 else {
-                    throw .unwritable(path: target.path, reason: String(cString: strerror(errno)))
-                }
+            // Read again after the copy, which can take seconds, so a piece saved meanwhile is kept (the review's M2);
+            // the read and the write hold the catalog's lock (decision 579).
+            return try withLock { () throws(PieceCatalogError) -> Piece in
+                try placeModel(temporary, as: name, of: id, full: full)
             }
         } catch {
             try? FileManager.default.removeItem(at: temporary)
             throw error
         }
-        // Read again after the copy, which can take seconds, so a piece saved meanwhile is kept (the review's M2); the
-        // read and the write hold the catalog's lock (decision 579).
-        return try withLock { () throws(PieceCatalogError) -> Piece in try recordModel(name, of: id, full: full) }
     }
 
-    private func recordModel(_ name: String, of id: String, full: Bool) throws(PieceCatalogError) -> Piece {
-        var list = try list()
-        guard let index = list.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
+    /// Moves the copy `temporary` to `models/<name>` and records it, so that a failure, or a crash part way, leaves the
+    /// piece with the model it had (decision 1938). A model that replaces another goes in only once the catalog is
+    /// written, and the catalog is put back when it cannot; the first model of a piece goes in before the catalog names
+    /// it, and comes out again when the catalog cannot be written.
+    private func placeModel(
+        _ temporary: URL, as name: String, of id: String, full: Bool
+    ) throws(PieceCatalogError) -> Piece {
+        let earlier = try list()
+        guard let index = earlier.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
+        let target = modelsURL.appending(path: name)
+        let named = full ? earlier.pieces[index].fullModelFile : earlier.pieces[index].modelFile
+        let replaces = named == name && PieceCatalog.FileKind.of(target) != .missing
+        var list = earlier
         var hadFullModel = false
         if full {
             list.pieces[index].fullModelFile = name
@@ -273,10 +315,54 @@ public struct PieceCatalog: Sendable {
             list.pieces[index].fullModelFile = nil
             list.pieces[index].planOutline = nil
         }
-        try write(list)
+        if replaces {
+            try write(list)
+            do throws(PieceCatalogError) {
+                try moveIntoPlace(temporary, target)
+            } catch {
+                try? write(earlier)
+                throw error
+            }
+        } else {
+            try moveIntoPlace(temporary, target)
+            do throws(PieceCatalogError) {
+                try write(list)
+            } catch {
+                removeModelFile(name)
+                throw error
+            }
+        }
         // The file goes once the catalog has stopped naming it (decision 1567).
         if hadFullModel { removeModelFile(Piece.fullModelFileName(for: id)) }
         return list.pieces[index]
+    }
+
+    private func moveIntoPlace(_ temporary: URL, _ target: URL) throws(PieceCatalogError) {
+        try coordinated(target) { () throws(PieceCatalogError) in
+            guard rename(temporary.path, target.path) == 0 else {
+                throw .unwritable(path: target.path, reason: String(cString: strerror(errno)))
+            }
+        }
+    }
+
+    /// How long a model's hidden copy may take before it is taken for one a crash left.
+    static let abandonedCopyAge: TimeInterval = 10 * 60
+
+    /// Removes the hidden copies in `models/` that a crash left there: `copyModel`'s own names, last changed more than
+    /// `abandonedCopyAge` before `now`, so a copy another writer is making is kept (decision 1938). Judged by when the
+    /// file itself changed, since a copy keeps the modification date of what it was copied from.
+    public func removeAbandonedCopies(now: Date = Date()) {
+        guard PieceCatalog.FileKind.of(modelsURL) == .directory,
+            let names = try? FileManager.default.contentsOfDirectory(atPath: modelsURL.path)
+        else { return }
+        for name in names where name.hasPrefix(".") && name.contains(".usdz.") && name.hasSuffix(".tmp") {
+            let file = modelsURL.appending(path: name)
+            var status = stat()
+            guard lstat(file.path, &status) == 0, (status.st_mode & S_IFMT) == S_IFREG,
+                now.timeIntervalSince1970 - TimeInterval(status.st_ctimespec.tv_sec) > PieceCatalog.abandonedCopyAge
+            else { continue }
+            try? FileManager.default.removeItem(at: file)
+        }
     }
 
     /// Removes `models/<name>` when it is a file or a link, never a folder put there.
@@ -366,14 +452,10 @@ public struct PieceCatalog: Sendable {
     /// never lose each other's change (decision 579). `flock` locks an open file description, so two writers in one
     /// process exclude each other as two processes do. A plain read takes no lock, since the write is an atomic rename.
     func withLock<Result>(_ body: () throws(PieceCatalogError) -> Result) throws(PieceCatalogError) -> Result {
+        try checkHouse()
         switch FileKind.of(url) {
         case .directory: break
-        case .missing:
-            do {
-                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-            } catch {
-                throw .unwritable(path: url.path, reason: error.localizedDescription)
-            }
+        case .missing: try createFolder()
         case .regular, .other: throw .unwritable(path: url.path, reason: "pieces/ is not a real folder")
         }
         let lockPath = url.appending(path: PieceCatalog.lockFile).path
@@ -416,11 +498,7 @@ public struct PieceCatalog: Sendable {
                 path: catalogURL.path,
                 reason: "it would be \(data.count) bytes, more than the 4 MiB the catalog reads; nothing was changed")
         }
-        do {
-            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        } catch {
-            throw .unwritable(path: catalogURL.path, reason: error.localizedDescription)
-        }
+        try createFolder()
         try coordinated(catalogURL) { () throws(PieceCatalogError) in
             do {
                 try data.write(to: catalogURL, options: [.atomic])
@@ -434,12 +512,7 @@ public struct PieceCatalog: Sendable {
     private func prepareModelsFolder() throws(PieceCatalogError) {
         switch FileKind.of(modelsURL) {
         case .directory: return
-        case .missing:
-            do {
-                try FileManager.default.createDirectory(at: modelsURL, withIntermediateDirectories: true)
-            } catch {
-                throw .unwritable(path: modelsURL.path, reason: error.localizedDescription)
-            }
+        case .missing: try createFolder(PieceCatalog.modelsFolder)
         default:
             throw .unwritable(path: modelsURL.path, reason: PieceModelProblem.modelsFolderIsALink.description)
         }
@@ -568,9 +641,13 @@ public enum PieceCatalogError: Error, Sendable, Equatable, CustomStringConvertib
     /// The dropped file is not a model the catalog takes.
     case notAModel(path: String, reason: String)
     case unwritable(path: String, reason: String)
+    /// The house's folder was moved or renamed since it was opened (decision 1936).
+    case house(HouseError)
 
     public var description: String {
         switch self {
+        case .house(let error):
+            error.description
         case .unreadable(let reason):
             "The pieces catalog could not be read: \(reason)"
         case .newerSchemaVersion(let found, let supported):

@@ -189,6 +189,53 @@ struct RoomCorrespondenceTests {
         #expect(match.matchedOpenings == [window.id])
     }
 
+    /// The room moved 20 cm on its floor: the walls across the slide are out of reach by the floor's frame, and the
+    /// openings bring every one back (decision 1956).
+    @Test(arguments: [0.2, -0.2, 0.29])
+    func aRoomMovedALittleOnItsFloorKeepsEveryWall(slide: Double) throws {
+        let (before, _) = try pair()
+        var after = before
+        var matrix = try #require(after.provenance.worldFromRoom)
+        matrix[12] += slide
+        after.provenance.worldFromRoom = matrix
+        let match = RoomCorrespondence.make(old: before, new: after)
+        #expect(match.alignment == .openings && match.shift.length < 1e-9)
+        #expect(match.aligned.walls.map(\.id) == before.walls.map(\.id))
+        #expect(before.walls.allSatisfy { match.isOneToOne($0.id) })
+    }
+
+    /// The west wall really moved 20 cm out, its window with it: a wall gone and a wall new, whether the other walls'
+    /// openings say that the room stayed or none does (decision 1956).
+    @Test(arguments: [true, false])
+    func aWallThatReallyMovedIsNotTheRoomMoved(othersNamed: Bool) throws {
+        let (before, _) = try pair()
+        let west = try #require(wallAlong(before, x: 0).first)
+        var old = before
+        if !othersNamed {
+            for index in old.openings.indices where old.openings[index].wallID != west.id {
+                old.openings[index].sourceUID = nil
+            }
+        }
+        #expect(old.openings.contains { $0.wallID == west.id && $0.sourceUID != nil })
+        func moved(_ point: Vec2) -> Vec2 { abs(point.x) < 1e-6 ? Vec2(x: point.x - 0.2, z: point.z) : point }
+        var new = old
+        new.outline = new.outline.map(moved)
+        for index in new.walls.indices {
+            let wall = new.walls[index]
+            new.walls[index].start = moved(wall.start)
+            new.walls[index].end = moved(wall.end)
+            guard wall.id != west.id, abs(wall.start.x) < 1e-6 else { continue }
+            for opening in new.openings.indices where new.openings[opening].wallID == wall.id {
+                new.openings[opening].offset += 0.2
+            }
+        }
+        let match = RoomCorrespondence.make(old: old, new: try new.validated())
+        #expect(match.alignment == .floor && match.shift == .zero)
+        #expect(match.wallSources[west.id] == nil)
+        #expect(!match.aligned.walls.contains { $0.id == west.id })
+        #expect(old.walls.filter { $0.id != west.id }.allSatisfy { match.isOneToOne($0.id) })
+    }
+
     /// The two faces of a thin partition are as near each other as a wall and itself moved (decision 1575).
     @Test func eachFaceOfAThinPartitionPairsWithItselfAlone() throws {
         let room = try PartitionSample.room()

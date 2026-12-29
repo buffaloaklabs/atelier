@@ -197,6 +197,27 @@ struct RoomUpdaterTests {
                 == "blocked-corner: already invalid before the update; left as it is")
     }
 
+    /// The active layout failed a rule before and faces the window that goes: the room is left with a copy that opens,
+    /// and active (decision 1955).
+    @Test func anActiveLayoutThatWouldNotOpenLeavesOneThatDoes() throws {
+        let fixture = try UpdateTestHouse.make()
+        defer { fixture.remove() }
+        let store = try fixture.store
+        let removed = try #require(try review(fixture).plan.correspondence.removedOpenings.first)
+        var layout = try store.layout(variant: "blocked-corner")
+        layout.zones = [Zone(id: "zone-1", purpose: .reading, focalPoint: .opening(id: removed))]
+        let index = try #require(layout.items.firstIndex { $0.id == "armchair-1" })
+        layout.items[index].position.x += 0.5
+        try store.save(layout: layout, variant: "blocked-corner")
+        try store.setActiveVariant("blocked-corner")
+        let review = try review(fixture)
+        #expect(review.newActiveVariant == "blocked-corner-updated")
+        _ = try RoomUpdater.apply(review, house: fixture.house)
+        #expect(throws: ProjectStoreError.self) { try store.layout(variant: "blocked-corner") }
+        #expect(try store.manifest().activeVariant == "blocked-corner-updated")
+        #expect(try store.layout(variant: "blocked-corner-updated").items == layout.items)
+    }
+
     @Test func idsAnEarlierRoomOrAVariantUsedAreNotReused() throws {
         let fixture = try UpdateTestHouse.make(layouts: false)
         defer { fixture.remove() }

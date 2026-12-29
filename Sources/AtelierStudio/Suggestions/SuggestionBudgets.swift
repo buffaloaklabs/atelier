@@ -128,9 +128,23 @@ extension SuggestionStore {
         if let budget, budget.currency != "USD" || budget.amount <= 0 {
             throw .unwritable(path: budgetsFile.path, reason: "a budget is a positive amount in US dollars")
         }
+        try rewriteBudgets { file in
+            change(&file)
+            return true
+        }
+    }
+
+    /// `moveChoices`'s change of `budgets.json`, when there is one.
+    func moveBudgets(_ change: (inout SuggestionBudgetsFile) -> Bool) throws(SuggestionStoreError) {
+        guard FileManager.default.fileExists(atPath: budgetsFile.path) else { return }
+        try rewriteBudgets(change)
+    }
+
+    /// Reads the file, changes it and, when `change` says it did, writes it whole, under the store's lock.
+    private func rewriteBudgets(_ change: (inout SuggestionBudgetsFile) -> Bool) throws(SuggestionStoreError) {
         try withLock { () throws(SuggestionStoreError) in
             var file = try readBudgets()
-            change(&file)
+            guard change(&file) else { return }
             do {
                 try (ContractCoding.encoder.encode(file) + Data("\n".utf8)).write(to: budgetsFile, options: .atomic)
             } catch {

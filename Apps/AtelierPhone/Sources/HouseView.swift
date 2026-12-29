@@ -31,6 +31,9 @@ private struct RoomList: View {
     var body: some View {
         List(selection: Binding(get: { model.selectedRoom }, set: { model.select(room: $0) })) {
             if model.phase == .ready, let house = model.house {
+                if let problem = model.houseProblem {
+                    Text(problem).font(.callout).foregroundStyle(.secondary)
+                }
                 ForEach(house.floors) { floor in
                     Section {
                         ForEach(floor.rooms) { room in

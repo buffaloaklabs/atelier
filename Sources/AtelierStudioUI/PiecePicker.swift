@@ -150,7 +150,7 @@
         static func color(_ verdict: PieceFitCell.Verdict, colors: StudioColors) -> Color {
             switch verdict {
             case .fits, .fitsAfterMoving: colors.done
-            case .doesNotFit: colors.hard
+            case .doesNotFit, .tooTall: colors.hard
             case .notCheckedFully, .layoutAlreadyFails, .noItem, .itemLocked, .cannotPlace: .secondary
             }
         }

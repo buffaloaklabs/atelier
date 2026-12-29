@@ -147,8 +147,8 @@ public struct ImportLibrary: Sendable {
         }
         let id = newID(at: date)
         let folder = url.appending(path: id)
+        try createFolder(of: id)
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             for file in result.files {
                 try file.data.write(to: folder.appending(path: file.name), options: [.withoutOverwriting])
             }
@@ -495,13 +495,21 @@ public struct ImportLibrary: Sendable {
         try write(record)
     }
 
+    /// Creates `imports/<id>/` where missing, never the house's own folder (decision 1936).
+    private func createFolder(of id: String) throws(ImportLibraryError) {
+        do throws(HouseError) {
+            try house.createFolder([url.lastPathComponent, id])
+        } catch {
+            throw .house(error)
+        }
+    }
+
     private func write(_ record: ImportRecord) throws(ImportLibraryError) {
         var record = record
         record.schemaVersion = ImportRecord.schemaVersion(for: record.rooms)
         let file = url.appending(path: record.id).appending(path: Self.recordFile)
+        try createFolder(of: record.id)
         do {
-            try FileManager.default.createDirectory(
-                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             let data = try ContractCoding.encoder.encode(record) + Data("\n".utf8)
             try data.write(to: file, options: [.atomic])
         } catch {

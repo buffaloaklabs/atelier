@@ -319,7 +319,7 @@
 
         /// Marks the ceiling of the closet `closetID` of the room `slug` measured as it is.
         func confirmClosetCeiling(_ closetID: String, ofRoom slug: String) {
-            guard !isAnswering else { return }
+            guard !isAnswering, !refusesWhileHouseMoves() else { return }
             do {
                 try importLibrary.confirm(.closetCeiling(closetID: closetID), forRoom: slug)
                 notice = nil
