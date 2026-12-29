@@ -12,7 +12,7 @@ house in Drawing Room, ideally with one piece that has a model.
 
 ## Things to watch throughout
 
-Four parts of the app could not be tested off the device. Note anything odd about them in any step:
+Seven parts of the app could not be tested off the device. Note anything odd about them in any step:
 
 - **Walls from plane meshes.** The headset finds walls by projecting each wall plane's mesh points onto the floor. If
   the fit never finds walls you are looking at, or finds walls where there are none, note which walls and what was
@@ -116,7 +116,7 @@ lost, being confirmed or waiting for its two corners, and after 10 seconds of lo
     the only check of how the headset stands a model up (decision 522): a Z-up model lying on its back is the thing to
     look for.
     - Pass: the model stands upright, at its item's place and size, facing the way the plan's front marker points.
-      Items without a model are translucent boxes with a darker front strip.
+      Items without a model are solid boxes with a darker front strip (translucent only while you confirm the alignment), and a sofa, chair or bed that something stands on is drawn as a seat with a back.
     - On a failure: say which model, how it was wrong (lying down, the wrong size, the wrong place or facing), and
       where the model came from.
 

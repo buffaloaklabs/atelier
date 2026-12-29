@@ -44,7 +44,7 @@ Drawing Room can send a layout to the headset itself. This replaces steps 1 and 
 > **Not yet tried on a device.** The send has been checked against the headset's software, but nobody has yet worn the headset during one. Whether the room shows at true scale, and whether it stays after Drawing Room closes the session, is what your first run finds out.
 
 1. In Drawing Room, select the room in the sidebar and the layout in the strip.
-2. Click **Send to Vision Pro** in the toolbar (or choose Layout > Send to Vision Pro). If the layout fails a hard rule, Drawing Room asks first; choose Send Anyway to see it all the same. The sheet writes the file and sends it straight away.
+2. Choose Layout > Send to Vision Pro, or press **3D** in the toolbar and click **Send to Vision Pro** in the view's top-right corner. If the layout fails a hard rule, Drawing Room asks first; choose Send Anyway to see it all the same. The sheet writes the file and sends it straight away. If the sheet's destination is **Anchored in the room**, choose **In Apple's viewer**; Drawing Room remembers the last one you used.
 3. For this checkpoint, turn off **Ceiling** before you put the headset on, so you can see into the room from above. Drawing Room writes the file again and sends it again. Wait until the sheet says **Sent to your Vision Pro** after the change; the first send, with the ceiling, may already have arrived.
 4. Put on the headset.
    - If you have chosen the headset before, or Mac Virtual Display is running, the sheet says **Sent to your Vision Pro**. Look for the room in the headset.
