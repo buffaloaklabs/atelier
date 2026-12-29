@@ -1,6 +1,7 @@
 #if os(macOS)
     import AtelierCore
     import AtelierPluginTestSupport
+    import AtelierTestSupport
     import CoreGraphics
     import Foundation
     import ImageIO
@@ -202,7 +203,7 @@
 
         // MARK: The cache
 
-        @Test func atMostFourLoadAtOnceAndTheRestWaitInOrder() async {
+        @Test func atMostFourLoadAtOnceAndTheRestWaitInOrder() async throws {
             let cache = SuggestionThumbnailCache()
             cache.setLoader(Self.hanging())
             for index in 1...6 { cache.want(Self.request("MU-\(index)")) }
@@ -211,7 +212,7 @@
             // A row scrolled away gives up its load; its slot is free once the load has ended, never sooner.
             cache.release(Self.request("MU-2"))
             #expect(cache.inFlight == 4 && cache.queued == 2)
-            while cache.queued == 2 { await Task.yield() }
+            try await Wait.until("a queued photo to start or leave the line") { cache.queued != 2 }
             #expect(cache.inFlight == 4 && cache.queued == 1)
             cache.release(Self.request("MU-6"))
             #expect(cache.inFlight == 4 && cache.queued == 0)
@@ -368,10 +369,10 @@
             cache.setLoader(Hanging(calls: calls, photo: photo))
             cache.want(Self.request("MU-1"))
             for round in 1...2 {
-                while calls.value < round { await Task.yield() }
+                try await Wait.until("photo \(round) to be asked for") { calls.value >= round }
                 cache.release(Self.request("MU-1"))
                 cache.want(Self.request("MU-1"))
-                while cache.inFlight == 1 && calls.value == round { await Task.yield() }
+                try await Wait.until("photo \(round) to be let go of") { cache.inFlight != 1 || calls.value != round }
             }
             await cache.waitForLoads()
             #expect(calls.value == 3)
