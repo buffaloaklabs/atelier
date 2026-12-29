@@ -35,6 +35,56 @@ struct BlueprintLabelTests {
         }
     }
 
+    // MARK: The labels in a closet (decision 2089)
+
+    /// The boxes of the lines of `subject`'s text, each as tall as its letters.
+    private static func textLines(_ scene: PlanScene, _ subject: String) -> [PlanScene.Rect] {
+        texts(scene, subject).flatMap { element -> [PlanScene.Rect] in
+            switch element.shape {
+            case .text(let lines, let position, let anchor, let size, _):
+                let box = PlanScene.textBox(
+                    lines: lines, at: position, anchor: anchor, fontSize: size, monospaced: true)
+                return lines.indices.map { index in
+                    let middle = box.minY + (Double(index) + 0.5) * PlanScene.lineHeight * size
+                    return PlanScene.Rect(
+                        minX: box.minX, minY: middle - size * 0.4, maxX: box.maxX, maxY: middle + size * 0.4)
+                }
+            case .verticalText(let lines, let position, let anchor, let size, _):
+                return [
+                    PlanScene.verticalTextBox(
+                        lines: lines, at: position, anchor: anchor, fontSize: size, monospaced: true)
+                ]
+            default: return []
+            }
+        }
+    }
+
+    private static func edges(_ box: OrientedBox, in scene: PlanScene) throws -> [Segment] {
+        let frame = try #require(scene.frame)
+        let corners = box.corners.map { frame.scenePoint($0) }.map { Vec2(x: $0.x, z: $0.y) }
+        return corners.indices.map { Segment(a: corners[$0], b: corners[($0 + 1) % corners.count]) }
+    }
+
+    /// The text scales the studio's panes draw plans at, from a wide window's to a narrow pane's.
+    static let paneScales = Array(stride(from: 0.8, through: 2.0, by: 0.1))
+
+    /// Neither the closet's label nor its door's, which may stand in the closet, lies on the dashed front of the shelf
+    /// that hangs there.
+    @Test(arguments: paneScales, ["closet-1", "closetDoor-1"])
+    func aClosetsLabelIsNotStruckThrough(_ textScale: Double, _ subject: String) throws {
+        let room = try fixtureCatalog.room("bedroom-closet-shelves")
+        let scene = try Self.scene(
+            "bedroom-closet-shelves", "good", options: PlanTextScaleTests.options(textScale: textScale))
+        let lines = Self.textLines(scene, subject)
+        #expect(!lines.isEmpty)
+        let hanging = (room.closets ?? []).flatMap { $0.fixedFeatures ?? [] }.filter(\.hangs)
+        #expect(!hanging.isEmpty)
+        for feature in hanging {
+            let edges = try Self.edges(feature.footprint, in: scene)
+            #expect(!lines.contains { line in edges.contains { LabelPlacer.crosses($0, line) } }, "\(feature.id)")
+        }
+    }
+
     @Test func blueprintTextIsMeasuredMonospaced() {
         let box = PlanScene.textBox(
             lines: ["coffee-table-1"], at: PlanScene.Point(x: 0, y: 0), anchor: .start, fontSize: 10.5,
