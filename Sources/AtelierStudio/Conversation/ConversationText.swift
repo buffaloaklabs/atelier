@@ -514,10 +514,15 @@ public enum ConversationText {
             switch (checked, matched - checked) {
             case (0, _): "No suggestion of the right size, style and price was left to check."
             case (1, 0): "The one suggestion that matches does not fit here either."
+            case (2, 0): "Neither of the two suggestions that match fits here either."
             case (_, 0): "None of the \(checked) suggestions that match fits here either."
-            case (_, 1): "None of the \(checked) closest suggestions fits here either; 1 more was not checked."
             case (_, let more):
-                "None of the \(checked) closest suggestions fits here either; \(more) more were not checked."
+                (checked == 1
+                    ? "The closest suggestion does not fit here either"
+                    : checked == 2
+                        ? "Neither of the two closest suggestions fits here either"
+                        : "None of the \(checked) closest suggestions fits here either")
+                    + (more == 1 ? "; 1 more was not checked." : "; \(more) more were not checked.")
             }
         guard sizeUnknown > 0 else { return words }
         return words

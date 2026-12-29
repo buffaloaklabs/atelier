@@ -76,7 +76,11 @@ public enum ProductPlanText {
         case .itemLocked:
             return "\(row.id) is locked. Unlock it to see products that fit."
         case .noneFits(let checked):
-            return "None of the \(checked) closest products fits this layout."
+            return switch checked {
+            case 1: "The closest product does not fit this layout."
+            case 2: "Neither of the two closest products fits this layout."
+            default: "None of the \(checked) closest products fits this layout."
+            }
         case .takenByOthers(let count):
             return count == 1
                 ? "The product of this size is proposed for another item."
