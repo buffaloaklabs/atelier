@@ -182,6 +182,33 @@ public enum SyntheticMagicPlanUpdate {
         )
     }
 
+    /// The names of `severalRooms(of:)`'s rooms, in the plans' order.
+    public static let severalNames = ["Made-up Living", "Made-up Den", "Made-up Office", "Made-up Studio"]
+
+    /// The before and after plans of a floor of four rooms, each laid out as `room` is, for a turn through a plan's
+    /// updates (decision 2090): three change as `pair(of:)`'s does and the third, "Made-up Office", stays as it is. The
+    /// uids are made up, one set a room, and the same in both plans.
+    public static func severalRooms(of room: Room) throws(PairError) -> (
+        before: SyntheticMagicPlanExport, after: SyntheticMagicPlanExport
+    ) {
+        let one = try pair(of: room)
+        func spec(_ index: Int, of plan: SyntheticMagicPlanExport) -> SyntheticMagicPlanExport.RoomSpec {
+            var spec = plan.floors[0].rooms[0]
+            func own(_ uid: String?) -> String? { uid.map { "a\(index + 2)" + $0.dropFirst(2) } }
+            spec.label = severalNames[index]
+            spec.origin.x += Double(index) * 12
+            spec.uid = own(spec.uid)
+            for item in spec.items.indices { spec.items[item].uid = own(spec.items[item].uid) }
+            for piece in spec.furniture.indices { spec.furniture[piece].uid = own(spec.furniture[piece].uid) }
+            return spec
+        }
+        var before = one.before
+        var after = one.after
+        before.floors[0].rooms = severalNames.indices.map { spec($0, of: one.before) }
+        after.floors[0].rooms = severalNames.indices.map { spec($0, of: $0 == 2 ? one.before : one.after) }
+        return (before, after)
+    }
+
     /// Three made-up layouts for the house room imported from the before plan, `room`: `good`, a floor lamp and a plant
     /// clear of every change, which passes in both rooms; `reading-corner`, an armchair where the added door swings,
     /// which repair moves; and `blocked-corner`, the same armchair locked, which repair cannot move.

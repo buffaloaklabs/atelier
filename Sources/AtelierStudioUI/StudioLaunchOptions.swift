@@ -205,6 +205,12 @@
         var updateFrom: URL?
         /// `--apply-update`: with `--update-from`, press Update Room once the review is read, showing the checklist after.
         var applyUpdate = false
+        /// `--update-rooms <offered|first|second|done>`: with `--update-from`, a plan of several rooms (decision 2092).
+        /// `offered` stops at the import with its Update button; `first` opens the first room's review; `second` updates
+        /// it and shows the next one's; `done` then skips that one and stops at the one after, with the notice.
+        var updateRooms: UpdateRoomsStop?
+
+        enum UpdateRoomsStop: String, Sendable { case offered, first, second, done }
         /// `--find-built-ins <slug>`: open Find Built-Ins in Its Plan…'s review of a room `--add-found` added (decision
         /// 1378).
         var findBuiltIns: String?
@@ -618,6 +624,11 @@
             if updateFrom != nil && attachRoom != nil { throw .conflicting("--update-from", "--attach-room") }
             if updateFrom != nil && answerRow != nil { throw .conflicting("--update-from", "--answer-row") }
             if applyUpdate && updateFrom == nil { throw .conflicting("--apply-update", "without --update-from") }
+            if updateRooms != nil {
+                if updateFrom == nil { throw .conflicting("--update-rooms", "without --update-from") }
+                if applyUpdate { throw .conflicting("--update-rooms", "--apply-update") }
+                if !checkFeatures.isEmpty { throw .conflicting("--update-rooms", "--check-feature") }
+            }
         }
 
         /// The fixed objects' options (decision 1378). `--accept-features` and `--find-built-ins` go with `--add-found`,
@@ -1101,6 +1112,10 @@
                 case "--annotate": options.annotate = try value(for: argument)
                 case "--update-from": options.updateFrom = try fileURL(for: argument)
                 case "--apply-update": options.applyUpdate = true
+                case "--update-rooms":
+                    let text = try value(for: argument)
+                    guard let stop = UpdateRoomsStop(rawValue: text) else { throw .invalidValue(argument, text) }
+                    options.updateRooms = stop
                 case "--select-furniture": options.selectFurniture = true
                 case "--add-furniture": options.addFurniture = true
                 case "--answer-row": options.answerRow = try value(for: argument)

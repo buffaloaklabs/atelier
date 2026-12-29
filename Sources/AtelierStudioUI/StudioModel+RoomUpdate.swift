@@ -26,6 +26,9 @@
             var isChecking: Bool
             /// Why the review could not be made or applied, shown in the sheet.
             var problem: String?
+            /// The turn through the plan's rooms this review belongs to; `nil` for a room updated on its own (decision
+            /// 2090).
+            var turn: RoomUpdateTurn?
 
             /// The room's name when its own plan is read again for its built-ins; `nil` for an update.
             var builtInsRoom: String? {
@@ -244,6 +247,11 @@
                     self.roomUpdate?.review = review
                     if !review.isRereading { self.roomUpdate?.scene = UpdatedRoomPlan.scene(of: review.plan) }
                     self.roomUpdate?.problem = nil
+                    // Only on the room's first reading: one the owner has seen is not taken from under them.
+                    if state.turn != nil, state.review == nil, state.problem == nil, review.changesNothing {
+                        self.settleRoomUpdate(.unchanged)
+                        return
+                    }
                 case .failure(let error):
                     self.roomUpdate?.problem = error.description
                 }
@@ -259,7 +267,9 @@
             }
         }
 
+        /// Closes the review; in a turn, Stop.
         func cancelRoomUpdate() {
+            guard roomUpdate?.turn == nil else { return stopRoomUpdates() }
             roomUpdateTask?.cancel()
             roomUpdateTask = nil
             roomUpdate = nil
@@ -286,8 +296,23 @@
             }.value
             switch result {
             case .success(let outcome):
-                roomUpdate = nil
+                var words: [String] = []
+                if !outcome.addedVariants.isEmpty {
+                    words.append("Saved \(outcome.addedVariants.joined(separator: ", ")) beside the earlier layouts.")
+                }
+                if outcome.piecesAdded > 0 {
+                    words.append(
+                        "Added \(outcome.piecesAdded) piece\(outcome.piecesAdded == 1 ? "" : "s") to the catalog.")
+                }
+                words += outcome.warnings
                 forgetSessions(ofRoom: outcome.slug)
+                guard roomUpdate?.turn == nil else {
+                    reloadPieces()
+                    if !words.isEmpty { roomUpdate?.turn?.note(words.joined(separator: " ")) }
+                    settleRoomUpdate(.updated)
+                    return
+                }
+                roomUpdate = nil
                 reloadRooms()
                 reloadImports()
                 reloadPieces()
@@ -298,15 +323,7 @@
                     message =
                         "Brought \(count) built-in\(count == 1 ? "" : "s") into \(review.plan.before.name) from its plan."
                 }
-                if !outcome.addedVariants.isEmpty {
-                    message += " Saved \(outcome.addedVariants.joined(separator: ", ")) beside the earlier layouts."
-                }
-                if outcome.piecesAdded > 0 {
-                    message +=
-                        " Added \(outcome.piecesAdded) piece\(outcome.piecesAdded == 1 ? "" : "s") to the catalog."
-                }
-                message += outcome.warnings.map { " \($0)" }.joined()
-                notice = Notice(message: message)
+                notice = Notice(message: ([message] + words).joined(separator: " "))
             case .failure(let error):
                 switch error {
                 case .store(.roomChanged), .store(.variantsChanged):
@@ -316,6 +333,8 @@
                     // The files may have changed: the room's sessions and the room list are read again (decision 1051).
                     forgetSessions(ofRoom: review.slug)
                     reloadRooms()
+                    // The files may need the owner, so the turn's end says it again.
+                    roomUpdate?.turn?.note(error.description)
                 default:
                     break
                 }

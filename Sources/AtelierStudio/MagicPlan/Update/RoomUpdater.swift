@@ -28,6 +28,8 @@ public struct RoomUpdateReview: Sendable {
     /// The items standing in each closet of the room before the update, by the closet's ID and the variant, when the
     /// review was made; the update refuses when furniture has entered a closet it takes out or reshapes (decision 1462).
     var closetContents: ClosetContents = [:]
+    /// The room's own values still to measure before the update (`changesNothing`).
+    var unmeasuredBefore: Set<UnconfirmedValue> = []
 
     public var slug: String { plan.match.slug }
 
@@ -190,6 +192,7 @@ public enum RoomUpdater {
         review.facing = facing
         review.unread = unread
         review.closetContents = contents
+        review.unmeasuredBefore = RoomUpdateReview.ownValues(pending.unconfirmed)
         return review
     }
 

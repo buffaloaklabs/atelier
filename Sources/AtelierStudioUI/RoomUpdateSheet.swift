@@ -33,6 +33,8 @@
                     .scrollBounceBehavior(.basedOnSize)
                     .frame(maxHeight: max(160, room - Self.chrome))
                     .fixedSize(horizontal: false, vertical: true)
+                    // The next room of a turn starts at its top.
+                    .id(state.id)
                     // Where the review ends, or is cut off to scroll (decision 2079).
                     Divider()
                 } else if state.isChecking {
@@ -57,10 +59,19 @@
 
         private var header: some View {
             VStack(alignment: .leading, spacing: 2) {
-                SectionHeading(isRereading ? "Find built-ins" : "Update from MagicPlan")
+                HStack {
+                    SectionHeading(isRereading ? "Find built-ins" : "Update from MagicPlan")
+                    if let turn = state.turn {
+                        Spacer()
+                        Text(turn.position)
+                            .font(.callout.weight(.medium).monospacedDigit())
+                            .foregroundStyle(colors.secondaryText)
+                    }
+                }
                 Text(
                     state.review.map(RoomUpdateText.title)
-                        ?? state.builtInsRoom.map(RoomUpdateText.builtInsTitle) ?? "Update \(state.slug)"
+                        ?? state.builtInsRoom.map(RoomUpdateText.builtInsTitle)
+                        ?? "Update \(state.turn?.current?.name ?? state.slug)"
                 )
                 .font(.headline)
                 .foregroundStyle(colors.text)
@@ -266,12 +277,33 @@
                     .foregroundStyle(colors.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()
-                Button("Cancel", role: .cancel) { model.cancelRoomUpdate() }
-                    .keyboardShortcut(.cancelAction)
-                Button(isRereading ? "Add Built-Ins" : "Update Room") { Task { await model.applyRoomUpdate() } }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(state.review?.canApply != true || state.isChecking || model.isAnswering)
+                if state.turn != nil { turnButtons } else { buttons }
             }
+        }
+
+        /// A turn's (decision 2090). Update Room has no Return key here: held down, it would go on to rooms the owner has
+        /// not looked at.
+        @ViewBuilder
+        private var turnButtons: some View {
+            Button("Stop", role: .cancel) { model.stopRoomUpdates() }
+                .keyboardShortcut(.cancelAction)
+                .disabled(model.isAnswering)
+                .help("Leave the rest of the plan's rooms as they are")
+            Button("Skip") { model.skipRoomUpdate() }
+                .disabled(model.isAnswering)
+                .help("Leave this room as it is and review the next")
+            Button("Update Room") { Task { await model.applyRoomUpdate() } }
+                .buttonStyle(.borderedProminent)
+                .disabled(state.review?.canApply != true || state.isChecking || model.isAnswering)
+        }
+
+        @ViewBuilder
+        private var buttons: some View {
+            Button("Cancel", role: .cancel) { model.cancelRoomUpdate() }
+                .keyboardShortcut(.cancelAction)
+            Button(isRereading ? "Add Built-Ins" : "Update Room") { Task { await model.applyRoomUpdate() } }
+                .keyboardShortcut(.defaultAction)
+                .disabled(state.review?.canApply != true || state.isChecking || model.isAnswering)
         }
     }
 #endif

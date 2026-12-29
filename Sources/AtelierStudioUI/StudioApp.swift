@@ -1402,6 +1402,7 @@
                 _ = try? store.addVariant(named: name, layout: layout)
             }
             await model.importFile(at: after)
+            if let stop = options.updateRooms { return await updateRooms(to: stop, model: model) }
             guard let match = model.updateMatches.first else {
                 model.notice = .init(message: "The newer plan matches no room of the house.")
                 return
@@ -1411,6 +1412,22 @@
             await model.waitForRoomUpdate()
             await checkFeatures(options, model: model)
             if options.applyUpdate { await model.applyRoomUpdate() }
+        }
+
+        /// `--update-rooms` (decision 2092).
+        @MainActor private static func updateRooms(
+            to stop: StudioLaunchOptions.UpdateRoomsStop, model: StudioModel
+        ) async {
+            guard stop != .offered else { return }
+            model.openRoomUpdates()
+            await model.waitForRoomUpdate()
+            guard stop != .first else { return }
+            await model.applyRoomUpdate()
+            await model.waitForRoomUpdate()
+            guard stop != .second else { return }
+            model.skipRoomUpdate()
+            await model.waitForRoomUpdate()
+            model.stopRoomUpdates()
         }
 
         /// `--answer-row` and `--preview-swing`: the row selected, and a swing drawn in place of the editor's.
