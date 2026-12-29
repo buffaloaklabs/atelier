@@ -4,10 +4,11 @@ These are the owner's steps for keeping the house in an iCloud Drive folder shar
 
 ## On the owner's Mac
 
-1. In Drawing Room, choose **File > Move House to Folder…**. With iCloud Drive on, the panel opens in **iCloud Drive > Drawing Room** (the folder with the app's icon), inside a new, empty folder named `House`. Choose **Move House** to use it, or pick or make another empty folder inside iCloud Drive > Drawing Room. With iCloud Drive off, the panel opens where it always did; any empty folder still works, in iCloud Drive or not. The house is copied there, checked file by file, and the window switches to it. Drawing Room remembers the folder on this Mac. A `House` folder the panel made and you did not choose is removed when the panel closes.
+1. In Drawing Room, choose **File > Move House to Folder…**. With iCloud Drive on, the panel opens in **iCloud Drive > Drawing Room** (the folder with the app's icon), inside a new, empty folder named `House`. Choose **Move House** to use it, or pick or make another empty folder inside iCloud Drive > Drawing Room. With iCloud Drive off, the panel opens where it always did; any empty folder still works, in iCloud Drive or not. The house is copied there, checked file by file, and the window switches to it and says where the house is now. Pinned products and budgets are kept with it on this Mac. Drawing Room remembers the folder on this Mac. A `House` folder the panel made and you did not choose is removed when the panel closes.
 2. In Finder, open iCloud Drive > Drawing Room, right-click the house's folder and choose **Keep Downloaded**, so its files are always on this Mac.
-3. The old folder (`~/Library/Application Support/Atelier/house` unless `ATELIER_DATA_DIR` says otherwise) is left as it was. Delete it once the house opens from the new folder.
-4. In Finder, right-click the house's folder (not the Drawing Room folder itself), choose **Share > Share Folder…** (or **Collaborate**), and invite the partner with permission to make changes.
+3. Catalogs, saved product models, ratings, style photos and the Tripo key stay on this Mac. The pieces in the house keep their models.
+4. The old folder (`~/Library/Application Support/Atelier/house` unless `ATELIER_DATA_DIR` says otherwise) is left as it was. Delete it once the house opens from the new folder.
+5. In Finder, right-click the house's folder (not the Drawing Room folder itself), choose **Share > Share Folder…** (or **Collaborate**), and invite the partner with permission to make changes.
 
 The first launch of a build with this container can take a moment before iCloud Drive shows the Drawing Room folder, and iCloud Drive picks up its name and icon only from a build whose build number changed.
 
@@ -20,11 +21,11 @@ The first launch of a build with this container can take a moment before iCloud 
 
 ## Switching houses
 
-- **File > Open Recent House** lists the house folders opened on this Mac, most recent first, by the house's name; hover over one to see its folder. Choosing one opens it as Open House Folder… does. **This Mac's House** opens the house kept in `~/Library/Application Support/Atelier/house` and makes it the one Drawing Room opens at launch. A folder that can't be found stays in the menu, dimmed, until **Clear Menu**, which empties the list and leaves the house that is open (decision 812).
+- **File > Open Recent House** lists the house folders opened on this Mac, most recent first, by the house's name; hover over one to see its folder. Choosing one opens it as Open House Folder… does. **The House Kept Only on This Mac** opens the house kept in `~/Library/Application Support/Atelier/house` and makes it the one Drawing Room opens at launch. It is a separate house: after Move House it is the old copy, or an empty house if you deleted that, and the other Mac never sees what you change in it. A folder that can't be found stays in the menu, dimmed, until **Clear Menu**, which empties the list and leaves the house that is open (decision 812).
 
 ## How the two Macs work together
 
-- When the shared folder can't be found or opened, for example with iCloud Drive off, Drawing Room says "The House Isn't Available" and offers Try Again, Choose Folder… and Use This Mac's House. It never opens another house in its place without asking.
+- When the shared folder can't be found or opened, for example with iCloud Drive off, Drawing Room says "The House Isn't Available" and offers Try Again, Choose Folder… and Use the House Kept Only on This Mac, which opens that separate house. It never opens another house in its place without asking.
 
 - A change made on one Mac shows on the other once iCloud has synced it, without relaunching. The window says "Updated from another Mac." when it reads a room or layout again.
 - The window never reads the other Mac's change while something is being dragged or saved. It waits until the edit lands, then reads the change.

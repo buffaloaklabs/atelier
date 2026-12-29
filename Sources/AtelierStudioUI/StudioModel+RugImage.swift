@@ -44,6 +44,8 @@
             guard canSetRugImage, let item = selectedRug, let variant = activeVariant, let room = selectedRoom else {
                 return
             }
+            rugImagesUnderWay += 1
+            defer { rugImagesUnderWay -= 1 }
             let image: SurfaceImage
             switch await storeSurfaceImage(from: source) {
             case .success(let stored): image = stored
@@ -94,6 +96,7 @@
         }
 
         private func setRugPieceImage(_ image: SurfaceImage?, of id: String) {
+            guard !refusesWhileHouseMoves() else { return }
             do {
                 try pieceCatalog.setSurfaceImage(image, of: id)
                 rugImageProblem = nil

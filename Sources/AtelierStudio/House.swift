@@ -226,7 +226,12 @@ public struct House: Sendable {
     func withManifestLock<Result>(_ body: () throws(HouseError) -> Result) throws(HouseError) -> Result {
         let lockPath = lockURL.path
         let descriptor = Darwin.open(lockPath, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o644)
-        guard descriptor >= 0 else { throw .unwritable(path: lockPath, reason: String(cString: strerror(errno))) }
+        guard descriptor >= 0 else {
+            let code = errno
+            // The lock is created when missing, so only the folder can be what is gone (decision 1936).
+            if code == ENOENT { throw .folderMoved(path: url.path) }
+            throw .unwritable(path: lockPath, reason: String(cString: strerror(code)))
+        }
         defer { close(descriptor) }
         while flock(descriptor, LOCK_EX) != 0 {
             let code = errno
@@ -234,6 +239,30 @@ public struct House: Sendable {
         }
         defer { flock(descriptor, LOCK_UN) }
         return try body()
+    }
+
+    /// Refuses with `folderMoved` when the house is no longer at `url`: its folder was moved or renamed, in Finder say,
+    /// while it was open. Everything that writes into the house beside `house.json` asks this first, so nothing is put
+    /// in a new folder at the old place, where the house does not see it (decision 1936).
+    public func checkFolder() throws(HouseError) {
+        guard FileManager.default.fileExists(atPath: manifestURL.path) else { throw .folderMoved(path: url.path) }
+    }
+
+    /// Creates the folder `names` lead to inside the house, each within the one before, where missing. The house's own
+    /// folder is never created: a house moved away, even between the check and the first folder, is `folderMoved`.
+    public func createFolder(_ names: [String]) throws(HouseError) {
+        try checkFolder()
+        var folder = url
+        for name in names {
+            folder.append(path: name)
+            guard mkdir(folder.path, 0o755) != 0 else { continue }
+            let code = errno
+            if code == ENOENT { throw .folderMoved(path: url.path) }
+            var isDirectory: ObjCBool = false
+            guard code == EEXIST, FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory),
+                isDirectory.boolValue
+            else { throw .unwritable(path: folder.path, reason: String(cString: strerror(code))) }
+        }
     }
 
     func packageURL(_ slug: String) -> URL {
@@ -280,6 +309,8 @@ public struct HouseRoom: Sendable, Equatable {
 public enum HouseError: Error, Sendable, Equatable, CustomStringConvertible {
     /// The directory holds no `house.json`.
     case notAHouse(path: String)
+    /// The house was open and its folder is no longer at `path`: it was moved or renamed meanwhile (decision 1936).
+    case folderMoved(path: String)
     case unreadable(file: String, reason: String)
     case unwritable(path: String, reason: String)
     /// `house.json` decodes but fails validation, or has a newer schema version.
@@ -302,6 +333,9 @@ public enum HouseError: Error, Sendable, Equatable, CustomStringConvertible {
         switch self {
         case .notAHouse(let path):
             "\(path) is not a house: it has no \(House.manifestFile)."
+        case .folderMoved(let path):
+            "The house is no longer at \(path): its folder was moved or renamed, so nothing was saved. Choose File > Open "
+                + "House Folder… and open it where it is now."
         case .emptyName:
             "A house needs a name."
         case .notDownloaded(let error):

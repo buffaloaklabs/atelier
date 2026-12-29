@@ -129,7 +129,7 @@
         var canImportCapture: Bool {
             // Not while the piece sheet's Save stores a crop, which a sheet set aside would leave unnamed (decision 1198).
             captureSheet == nil && captureTask == nil && sendState == nil && piecePicker == nil && designerSheet == nil
-                && critiqueSheet == nil && !showsStyleGallery && pieceSheet?.isSaving != true
+                && critiqueSheet == nil && !showsStyleGallery && pieceSheet?.isSaving != true && !isMovingHouse
         }
 
         /// Opens the capture sheet over `url`, from the piece sheet when one is up (whose form it returns to), else for
@@ -469,6 +469,7 @@
         /// Try Again: attaches the model a capture left for `id` once more, fitted to the piece as it is now (decision
         /// 1852). Nothing while another model is being attached.
         func retryAttach(of id: String) {
+            guard !refusesWhileHouseMoves() else { return }
             guard attachesUnderWay == 0, let piece = pieces.first(where: { $0.id == id }),
                 let kept = attachRetries.removeValue(forKey: id)
             else { return }

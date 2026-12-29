@@ -16,6 +16,11 @@ public enum HouseMove {
     static func move(
         _ house: House, to destination: URL, moveItem: (_ from: URL, _ to: URL) throws -> Void
     ) throws(HouseMoveError) -> House {
+        do throws(HouseError) {
+            try house.checkFolder()
+        } catch {
+            throw .copyFailed(path: destination.path, reason: error.description)
+        }
         let manager = FileManager.default
         let source = house.url.standardizedFileURL.resolvingSymlinksInPath()
         let target = resolved(destination)

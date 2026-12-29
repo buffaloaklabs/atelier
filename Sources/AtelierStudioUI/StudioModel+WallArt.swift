@@ -146,7 +146,7 @@
         /// says so as `savePiece()` does.
         func savePieceSheet() async {
             guard var state = pieceSheet, !state.isAttaching, !state.isSaving else { return }
-            guard let art = state.art else {
+            guard !isMovingHouse, let art = state.art else {
                 await savePieceForm()
                 return
             }

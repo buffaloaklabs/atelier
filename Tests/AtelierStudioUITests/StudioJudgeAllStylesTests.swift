@@ -89,6 +89,32 @@
             #expect(model.judgeAllStyles == nil)
         }
 
+        /// The house neither moves nor is switched while styles are judged, since each reading is written into its
+        /// pieces, and no judging starts while it moves (decision 1935).
+        @Test func theHouseStaysPutWhileStylesAreJudged() async throws {
+            try giveModels(["grand-sofa"])
+            let gate = StepGate()
+            let judge = StandInPieceStyleJudge(modelNames: ["stand-in"]) { _, profiles in
+                await gate.wait()
+                return StandInPieceStyleJudge.judgment(typical: ["japandi"], profiles: profiles)
+            }
+            let model = try await open(judge: judge)
+            #expect(model.canSwitchHouse)
+            model.isMovingHouse = true
+            #expect(!model.canJudgeAllStyles)
+            model.judgePieceStyle("grand-sofa")
+            #expect(!model.isJudgingStyles)
+            model.isMovingHouse = false
+
+            await model.requestJudgeAllStyles()
+            model.startJudgeAllStyles(modelName: "stand-in")
+            #expect(!model.canSwitchHouse)
+            gate.open()
+            await model.waitForJudgeAllStyles()
+            #expect(model.canSwitchHouse)
+            #expect(piece(model, "grand-sofa")?.style?.judged != nil)
+        }
+
         @Test func theCommandIsOffWithoutAJudge() async throws {
             let model = StudioModel(house: house, playbook: playbook)
             model.selectRoom("living-rect")

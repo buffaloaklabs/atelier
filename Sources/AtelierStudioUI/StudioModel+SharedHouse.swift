@@ -17,6 +17,9 @@
         func watchHouse(with watcher: any HouseChangeWatching) {
             houseWatcher?.stop()
             houseWatcher = watcher
+            // Hidden copies of models that a crash left in the house (decision 1938).
+            let catalog = pieceCatalog
+            Task.detached(priority: .utility) { catalog.removeAbandonedCopies() }
             watcher.start { [weak self] change in
                 Task { @MainActor in self?.houseChanged(change) }
             }
@@ -247,9 +250,14 @@
     /// Moving the house to another folder, or opening a house folder another Mac shares (decision 755).
     extension StudioModel {
         /// Whether File > Move House to Folder… and Open House Folder… are on: as Rename House is, with no edit or
-        /// drag's release still landing, no designer or critique run and no request being read.
+        /// drag's release still landing, no designer or critique run and no request being read, and nothing being
+        /// written into the house's pieces: a model being attached, a rug's image being stored, a piece being deleted or
+        /// styles being judged, whose results would stay in the folder left (decision 1935). What a sheet holds, such as
+        /// a capture not placed yet, would be lost with the window.
         var canSwitchHouse: Bool {
             canRenameHouse && queuedCommitCount == 0 && pendingReleases.isEmpty && runTask == nil
+                && attachesUnderWay == 0 && rugImagesUnderWay == 0 && !isDeletingPiece && !isJudgingStyles
+                && !isAnySheetOpen
                 && askTask == nil && captureTask == nil && anchoredSession == nil && generationLine.running.isEmpty
                 && productPreview == nil && previewTasks.isEmpty
                 && listingRows.allSatisfy {
@@ -281,7 +289,6 @@
                 return
             }
             isMovingHouse = true
-            isCopyingHouse = true
             defer {
                 isMovingHouse = false
                 isCopyingHouse = false
@@ -289,6 +296,7 @@
             // The copy opens on the layout shown here (decision 1641).
             recordActiveLayout()
             await waitForActiveLayoutRecord()
+            isCopyingHouse = true
             let watcher = houseWatcher
             stopWatchingHouse()
             let house = house
@@ -297,11 +305,46 @@
             }.value
             switch result {
             case .success(let moved):
+                let problem = await moveProductChoices(to: moved)
+                nextWindowNotice = Notice(
+                    message: [Self.houseMoved(to: moved.url), problem].compactMap { $0 }.joined(separator: " "))
                 switchTo(moved, watcher: watcher)
             case .failure(let error):
                 notice = Notice(message: error.description)
                 if let watcher { watchHouse(with: watcher) }
             }
+        }
+
+        /// What the window over the moved house says: what to do on another Mac, and what is not in the house
+        /// (decision 1939).
+        static func houseMoved(to url: URL) -> String {
+            "The house is now in \(shortPath(url)). On another Mac, choose File > Open House Folder…. Catalogs, saved "
+                + "product models, ratings, style photos and the Tripo key stay on this Mac."
+        }
+
+        /// Keeps the pins and budgets chosen in this house under the folder name it has at `moved`, after every choice
+        /// asked for before (decision 1937). The choices are in this Mac's own files, not in the house, so one that
+        /// cannot be written does not undo the move: the old folder, opened again, still has it. Returns why, for the
+        /// next window to say.
+        private func moveProductChoices(to moved: House) async -> String? {
+            let old = house.url.lastPathComponent
+            let new = moved.url.lastPathComponent
+            guard old != new, let store = suggestionStore, let rooms = try? moved.manifest().rooms else {
+                return nil
+            }
+            // A catalog being indexed holds the files for as long as it takes.
+            notice = Notice(
+                message: "The house is in its new folder. Keeping your pinned products and budgets with it…")
+            await writeChoice(.other, in: store) { store throws(SuggestionStoreError) in
+                try store.moveChoices(fromHouse: old, to: new, rooms: rooms)
+            } then: { model, result in
+                guard case .failure(let error) = result else { return }
+                model.choicesNotMoved =
+                    "Some pinned products and budgets couldn't be kept with it: \(error.description)"
+            }.value
+            notice = nil
+            defer { choicesNotMoved = nil }
+            return choicesNotMoved
         }
 
         /// Opens the house in `url`, once iCloud has downloaded it, then remembers the folder on this Mac and opens
@@ -331,6 +374,16 @@
             await HouseFolderPanelStart.resolve(appCloudContainer)
         }
 
+        /// Why nothing that writes into the house starts while it is moved, or another is opened: it would land in the
+        /// folder being left (decision 1935).
+        static let houseMoving = "Wait until the house has been moved or opened, then try again."
+
+        /// Whether a write into the house must not start because the house is being moved, said in a notice when so.
+        func refusesWhileHouseMoves() -> Bool {
+            if isMovingHouse { notice = Notice(message: StudioModel.houseMoving) }
+            return isMovingHouse
+        }
+
         static let houseBusy = "The house is being changed. Let it finish, then try again."
         static let downloadingFromICloud = "Downloading from iCloud…"
 
@@ -342,6 +395,7 @@
                     notice = Notice(
                         message: "The house is in \(next.url.path), but this Mac couldn't remember it: "
                             + error.localizedDescription)
+                    nextWindowNotice = notice
                 }
             } else {
                 houseLocation?.clear()
@@ -391,7 +445,27 @@
             await openHouseFolder(url)
         }
 
-        /// "This Mac's House": the house on this Mac opened, made on first use as a plain launch makes it, and the
+        /// The menu's name for the house on this Mac. Not "This Mac's House", which reads as the shared house as this Mac
+        /// has it (decision 1939).
+        static let thisMacsHouseTitle = "The House Kept Only on This Mac"
+
+        /// What opening the house at `url`, the house on this Mac, leads to while the owner's is in a folder.
+        static func separateHouse(at url: URL) -> String {
+            "The house kept only on this Mac is a separate one, in \(shortPath(url)). After Move House, it is the old copy, "
+                + "or an empty house if you deleted that. Your house stays where you moved it."
+        }
+
+        /// The tooltip of `thisMacsHouseTitle`: only where it is while the window shows it.
+        var thisMacsHouseHelp: String {
+            guard let thisMacsHouseURL else { return "" }
+            return showsThisMacsHouse
+                ? Self.shortPath(thisMacsHouseURL) : Self.separateHouse(at: thisMacsHouseURL)
+        }
+
+        /// `url`'s path with the home folder as `~`.
+        static func shortPath(_ url: URL) -> String { (url.path as NSString).abbreviatingWithTildeInPath }
+
+        /// `thisMacsHouseTitle`: the house on this Mac opened, made on first use as a plain launch makes it, and the
         /// chosen folder forgotten, so a launch opens it again.
         func openThisMacsHouse() async {
             guard let url = thisMacsHouseURL else { return }

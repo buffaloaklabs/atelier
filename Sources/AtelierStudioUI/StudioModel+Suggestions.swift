@@ -322,6 +322,10 @@
         /// (decision 1761).
         func setSuggestionBudget(_ text: String) {
             guard var state = suggestionSheet, let store = suggestionStore else { return }
+            guard !isMovingHouse else {
+                suggestionSheet?.budgetProblem = StudioModel.houseMoving
+                return
+            }
             state.budgetText = text
             let trimmed = text.trimmingCharacters(in: .whitespaces)
             let budget: Money?

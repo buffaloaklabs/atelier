@@ -292,7 +292,8 @@
 
     /// File > Open Recent House (decision 812): each house folder opened on this Mac by its house's name, most recent
     /// first, the path in its tooltip, the house shown checked; one that can't be opened now is off, its tooltip saying
-    /// why. Then "This Mac's House", then Clear Menu, which empties the list and keeps the house shown.
+    /// why. Then "The House Kept Only on This Mac", its tooltip saying it is a separate house (decision 1939), then
+    /// Clear Menu, which empties the list and keeps the house shown.
     struct RecentHouseMenu: View {
         @Bindable var model: StudioModel
 
@@ -304,8 +305,12 @@
                     .help(entry.unavailableReason.map { "\(entry.path)\n\($0)" } ?? entry.path)
             }
             if !model.recentHouseEntries.isEmpty { Divider() }
-            Toggle("This Mac's House", isOn: chosen(model.showsThisMacsHouse) { await model.openThisMacsHouse() })
-                .disabled(model.showsThisMacsHouse || model.thisMacsHouseURL == nil || !model.canSwitchHouse)
+            Toggle(
+                StudioModel.thisMacsHouseTitle,
+                isOn: chosen(model.showsThisMacsHouse) { await model.openThisMacsHouse() }
+            )
+            .disabled(model.showsThisMacsHouse || model.thisMacsHouseURL == nil || !model.canSwitchHouse)
+            .help(model.thisMacsHouseHelp)
             Divider()
             Button("Clear Menu") { model.clearRecentHouses() }
                 .disabled(model.recentHouseEntries.isEmpty)

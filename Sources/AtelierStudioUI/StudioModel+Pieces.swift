@@ -11,6 +11,8 @@
         case kindChanged
         /// A field the form changed was changed on another Mac too (decision 1564).
         case changedMeanwhile
+        /// The house is being moved (decision 1935).
+        case houseMoving
     }
 
     extension StudioModel {
@@ -216,7 +218,7 @@
         /// sheet (decisions 398, 767, 888 and 1440).
         var canOpenNewPiece: Bool {
             pieceSheet == nil && sendState == nil && finishSheet == nil && coveringSheet == nil && closetSheet == nil
-                && builtInSheet == nil
+                && builtInSheet == nil && !isMovingHouse
         }
 
         func openNewPiece() {
@@ -384,6 +386,10 @@
         /// `savePieceSheet()` reads them off the main actor (decision 1539).
         func savePiece(placements: [PiecePlacement]? = nil) throws {
             guard var state = pieceSheet, !state.isAttaching else { return }
+            guard !isMovingHouse else {
+                pieceSheet?.saveProblem = StudioModel.houseMoving
+                throw PieceSheetSaveRefusal.houseMoving
+            }
             var draft: PieceDraft
             switch state.form.validated() {
             case .success(let valid): draft = valid
@@ -419,6 +425,7 @@
             var stored: Piece?
             if let id = state.pieceID {
                 do {
+                    try pieceCatalog.checkHouse()
                     stored = try pieceCatalog.piece(id)
                 } catch {
                     state.saveProblem = Notice.words(saving: error)
@@ -514,6 +521,7 @@
         }
 
         func setStatus(_ status: Piece.Status, of id: String) throws {
+            guard !refusesWhileHouseMoves() else { return }
             try pieceCatalog.setStatus(status, of: id)
             closePiecePicker()
             reloadPieces(readingPlacements: false)
@@ -526,6 +534,7 @@
                 notice = Notice(message: "The piece is being saved; drop the model again in a moment.")
                 return
             }
+            guard !refusesWhileHouseMoves() else { return }
             let catalog = pieceCatalog
             attachesUnderWay += 1
             defer { attachesUnderWay -= 1 }
@@ -665,6 +674,7 @@
         }
 
         func detachModel(from id: String) throws {
+            guard !refusesWhileHouseMoves() else { return }
             try pieceCatalog.detachModel(from: id)
             if pieceSheet?.pieceID == id {
                 pieceSheet?.modelCheck = nil
