@@ -387,10 +387,12 @@ public actor ListingJob {
 
     /// Finds the product's model in order; `progress` says what it is doing, and `generationProgress` how the download
     /// of a generation paid for earlier goes (decision 613). With `pastSamePage`, an entry from the same page the owner
-    /// passed over is not offered again. A search for a product whose model another job is making
+    /// passed over is not offered again. `passing` names entries tried and found wanting, such as a model of another
+    /// shape than the size asked for: none is found again, nor a page's model an entry of them came from, so the search
+    /// goes on to the next model or the offer (decision 1903). A search for a product whose model another job is making
     /// waits for it (decision 1900).
     public func findModel(
-        pastSamePage: Bool = false,
+        pastSamePage: Bool = false, passing: Set<String> = [],
         progress: @escaping @Sendable (String) -> Void = { _ in },
         generationProgress: @escaping @Sendable (GenerationProgress) -> Void = { _ in }
     ) async -> ModelSearch {
@@ -403,9 +405,15 @@ public actor ListingJob {
                 return ModelSearch(result: .none(reason: ListingFailure.canceled.description), notes: notes)
             }
         }
-        entriesKnown = productEntries()
+        entriesKnown = productEntries().union(passing)
         // 1. The catalog.
-        if !identifiers.isEmpty {
+        if !passing.isEmpty {
+            let found = services.catalog.savedEntries(matching: identifiers).first { !passing.contains($0.id) }
+            if let found { return ModelSearch(result: .inCatalog(found), notes: notes) }
+            let near = services.catalog.savedEntries(matching: identifiers, samePage: true)
+                .first { !passing.contains($0.id) }
+            if let near { return ModelSearch(result: .samePageEntry(near), notes: notes) }
+        } else if !identifiers.isEmpty {
             do {
                 if let entry = try services.catalog.entry(matching: identifiers) {
                     let updated =
@@ -431,7 +439,7 @@ public actor ListingJob {
             // Another job took it since this search began: wait for that one and look again.
             guard let claim = services.generations.claim(identifiers) else {
                 return await findModel(
-                    pastSamePage: pastSamePage, progress: progress,
+                    pastSamePage: pastSamePage, passing: passing, progress: progress,
                     generationProgress: generationProgress)
             }
             defer { services.generations.release(claim) }
@@ -468,7 +476,16 @@ public actor ListingJob {
             case .none(let reason): notes.append(reason)
             }
         }
-        if !links.isEmpty {
+        let tried = passing.isEmpty ? [] : ((try? services.catalog.entries()) ?? []).filter { passing.contains($0.id) }
+        let passedModels = Set(
+            tried.compactMap { entry -> String? in
+                if case .pageModel(let url) = entry.provenance { return url }
+                return nil
+            })
+        if links.contains(where: { passedModels.contains($0.url) }) {
+            // Tried already: fetching it again would only catalog it again.
+            pageModelLinks = links
+        } else if !links.isEmpty {
             pageModelLinks = links
             switch await fetchPageModel(progress: progress) {
             case .found(let entry, let found):

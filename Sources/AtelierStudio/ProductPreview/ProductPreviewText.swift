@@ -72,13 +72,18 @@ public enum ProductPreviewText {
         case .waiting: return "Waiting to look"
         case .reading: return "Reading its page…"
         case .offered(let offer):
-            if !item.isChecked, offer.isSure { return "Shown as a plain box unless checked" }
-            return offer.isSure
-                ? "Model from this photo, \(offer.price.words)"
-                : "No photo shows it alone, so a model may come out wrong. \(offer.price.words)"
+            let words =
+                !item.isChecked && offer.isSure
+                ? "Shown as a plain box unless checked"
+                : offer.isSure
+                    ? "Model from this photo, \(offer.price.words)"
+                    : "No photo shows it alone, so a model may come out wrong. \(offer.price.words)"
+            return item.misfit.map { "\($0) \(words)" } ?? words
         case .madeElsewhere: return "Its model is being made already, nothing more to pay"
         case .inLine: return "Waiting to be made"
-        case .generating(let progress): return "Making its model, \(Int((progress.fraction * 100).rounded()))%"
+        case .generating(let progress):
+            let percent = "\(Int((progress.fraction * 100).rounded()))%"
+            return progress.status == "Downloading" ? "Downloading its model…" : "Making its model, \(percent)"
         case .ready(.box(let reason)): return reason ?? "Plain box"
         case .ready(.model(_, let source, _, _)):
             switch source {
@@ -97,8 +102,7 @@ public enum ProductPreviewText {
     public static let noPage = "Plain box: it has no page to read."
     public static let noFlatPicture = "Plain box: none of its photos shows it flat."
     public static let noPhotos = "Plain box: its photos could not be downloaded."
-    public static let paidEarlier =
-        "Plain box: a model paid for earlier has not downloaded. Import the product to try again for free."
+    public static let paidEarlier = "Plain box: a model paid for earlier has not downloaded. Trying again is free."
     /// After why a model paid for earlier cannot be downloaded: only an import can give it up.
     public static let discardByImporting = "Import the product to discard it and make another."
     public static let importToDownload = "Import the product to download its model without paying again."
@@ -111,9 +115,33 @@ public enum ProductPreviewText {
     /// The same of a model paid for.
     public static let paidAnotherShape = anotherShape + " The model is saved."
 
+    /// Before the offer that a free model of another shape led to (decision 1903).
+    public static func misfit(_ source: ProductPreview.Source) -> String {
+        switch source {
+        case .page: "The store's own model is another shape than this size."
+        case .saved, .samePage, .generated: "The saved model is another shape than this size."
+        }
+    }
     public static func box(_ reason: String) -> String { "Plain box: \(reason)" }
 
+    /// The button on a box that can be tried again, with what it costs (decision 1904): "Try Again for $0.30", "Try
+    /// Again, Free".
+    public static func retryButton(_ retry: ProductPreview.Retry) -> String {
+        switch retry {
+        case .make(let offer): "Try Again for \(offer.price.words)"
+        case .download: "Try Again, Free"
+        }
+    }
+
+    public static func retryHelp(_ retry: ProductPreview.Retry) -> String {
+        switch retry {
+        case .make(let offer): "Make its model from the same photo. \(offer.price.words) is charged once it is made."
+        case .download: "Download the model already paid for. Nothing more is charged."
+        }
+    }
+
     // The panel over the room.
+    public static let selectHelp = "Select what this product is on"
     public static let panelTitle = "Products in this room"
     public static let keepHelp = "Save these products as pieces and put them on the layout, as one step you can undo"
     public static let keepWaits = "Keep waits for the models being made"

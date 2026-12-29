@@ -65,13 +65,16 @@
             var catalog: LocalProductCatalog
         }
 
+        /// The studio on `living-rect`'s Products over stand-ins. Only with `drawing` is the room written for the 3D view:
+        /// a test that ended while USD still wrote one took the test process down as it exited.
         private func open(
-            pageModels: Bool = false, onePage: Bool = false,
+            pageModels: Bool = false, onePage: Bool = false, drawing: Bool = false,
             mode: ((URL) -> StandInGenerator.Mode)? = nil, spent: Decimal = 1.2
         ) async throws -> Opened {
             let model = StudioModel(house: house, playbook: nil)
             model.room3DFolder = directory.appending(path: "3d", directoryHint: .isDirectory)
-            model.room3DDebounce = .milliseconds(20)
+            model.room3DDebounce = drawing ? .milliseconds(20) : .seconds(600)
+            if !drawing { model.room3DWriter = { _, _, _, _ in .success([]) } }
             let store = SuggestionStore(dataDirectory: directory.appending(path: "data"))
             try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
                 .install(into: store, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
@@ -125,7 +128,7 @@
         }
 
         @Test func theAnswerMakesOnlyTheModelsCheckedAndShowsTheRoom() async throws {
-            let opened = try await open()
+            let opened = try await open(drawing: true)
             let model = opened.model
             let layout = try #require(model.session?.layout)
             let asked = try await ask(model)
@@ -597,6 +600,178 @@
             await model.waitForProductPlan()
             #expect(try await keep() == first)
             #expect(model.pieces.count { $0.modelFile != nil } == count)
+        }
+
+        // MARK: Try Again, shapes and selection (decisions 1903 to 1905)
+
+        /// A generator whose first task, and the first wait for it, go as `first`, and the rest as `then`.
+        private final class SwitchingGenerator: ModelGenerating {
+            let first: StandInGenerator
+            let then: StandInGenerator
+            private let calls = Mutex((submits: 0, waits: 0))
+            var submits: Int { calls.withLock { $0.submits } }
+
+            init(_ first: StandInGenerator.Mode, then: StandInGenerator.Mode) {
+                self.first = StandInGenerator(first)
+                self.then = StandInGenerator(then)
+            }
+
+            var service: String { then.service }
+            func estimate(_ options: GenerationOptions) -> Money { then.estimate(options) }
+            func submit(photo: URL, options: GenerationOptions) async throws(GenerationError) -> SubmittedGeneration {
+                let isFirst = calls.withLock { calls in
+                    calls.submits += 1
+                    return calls.submits == 1
+                }
+                do {
+                    return try await (isFirst ? first : then).submit(photo: photo, options: options)
+                } catch {
+                    // Refused, so the first wait is for a later task.
+                    if isFirst { calls.withLock { $0.waits = 1 } }
+                    throw error
+                }
+            }
+            func wait(
+                for task: SubmittedGeneration, into folder: URL,
+                progress: @escaping @Sendable (GenerationProgress) -> Void
+            ) async throws(GenerationError) -> GeneratedModel {
+                let isFirst = calls.withLock { calls in
+                    calls.waits += 1
+                    return calls.waits == 1
+                }
+                return try await (isFirst ? first : then).wait(for: task, into: folder, progress: progress)
+            }
+        }
+
+        /// Shows the room with one chair's model asked for alone, so the first generation is that chair's.
+        private func showOne(
+            _ opened: Opened, first: StandInGenerator.Mode
+        ) async throws -> (row: String, generator: SwitchingGenerator) {
+            let model = opened.model
+            guard case .done = opened.generator.mode else { throw ListingFailure.canceled }
+            let generator = SwitchingGenerator(first, then: opened.generator.mode)
+            model.listingServices?.generator = generator
+            let asked = try await ask(model)
+            let row = try #require(asked.checked.first { $0.rowID.contains("chair") }?.rowID)
+            for item in asked.checked where item.rowID != row { model.setPreviewChecked(false, row: item.rowID) }
+            await model.showProductPreview()
+            await model.waitForProductPreview()
+            return (row, generator)
+        }
+
+        /// A product refused at no charge has Try Again at its price; two presses pay once.
+        @Test(arguments: [StandInGenerator.Mode.busy, .rejecting, .failing])
+        func aRefusedProductIsTriedAgainAtItsPrice(first: StandInGenerator.Mode) async throws {
+            let opened = try await open()
+            let model = opened.model
+            let (row, generator) = try await showOne(opened, first: first)
+            let item = try #require(model.productPreview?.item(row))
+            guard case .make(let offer)? = item.retry else {
+                Issue.record("No priced Try Again: \(item.state)")
+                return
+            }
+            #expect(ProductPreviewText.retryButton(.make(offer)) == "Try Again for $0.30")
+            #expect(generator.submits == 1)
+            var pressed = try #require(model.productPreview)
+            #expect(pressed.takeRetry(of: row) == .make(offer))
+            #expect(pressed.takeRetry(of: row) == nil)
+            async let one: Void = model.retryPreviewModel(row: row)
+            async let two: Void = model.retryPreviewModel(row: row)
+            _ = await (one, two)
+            await model.waitForProductPreview()
+            #expect(generator.submits == 2)
+            #expect(model.productPreview?.item(row)?.retry == nil)
+            guard case .model? = model.productPreview?.item(row)?.look else {
+                Issue.record("The product has no model")
+                return
+            }
+        }
+
+        /// A paid model that was not downloaded is fetched by Try Again with no new charge.
+        @Test func anUndownloadedModelIsTriedAgainForFree() async throws {
+            let opened = try await open()
+            let model = opened.model
+            let (row, generator) = try await showOne(opened, first: .timingOut)
+            let retry = try #require(model.productPreview?.item(row)?.retry)
+            guard case .download = retry else {
+                Issue.record("Not a free download: \(retry)")
+                return
+            }
+            #expect(ProductPreviewText.retryButton(retry) == "Try Again, Free")
+            await model.retryPreviewModel(row: row)
+            await model.waitForProductPreview()
+            #expect(generator.submits == 1)
+            guard case .model? = model.productPreview?.item(row)?.look else {
+                Issue.record("The product has no model")
+                return
+            }
+        }
+
+        /// A closed preview's Try Again does nothing.
+        @Test func tryAgainAfterDiscardPaysNothing() async throws {
+            let opened = try await open()
+            let model = opened.model
+            let (row, generator) = try await showOne(opened, first: .busy)
+            model.discardProductPreview()
+            await model.retryPreviewModel(row: row)
+            #expect(generator.submits == 1 && model.previewGenerations.isEmpty)
+        }
+
+        /// A page's own model of another shape leads to the offer, with why, and is cataloged once however often the
+        /// question is asked.
+        @Test func aModelOfAnotherShapeLeadsToTheOffer() async throws {
+            let opened = try await open(pageModels: true)
+            let model = opened.model
+            let asked = try await ask(model)
+            let misfits = asked.items.filter { $0.misfit != nil }
+            try #require(!misfits.isEmpty)
+            for item in misfits {
+                #expect(item.offer != nil)
+                #expect(
+                    ProductPreviewText.status(item)
+                        .hasPrefix("The store's own model is another shape than this size."))
+            }
+            let entries = try opened.catalog.entries().count
+            model.endProductPreview()
+            let again = try await ask(model)
+            #expect(again.items.filter { $0.misfit != nil }.map(\.rowID) == misfits.map(\.rowID))
+            #expect(try opened.catalog.entries().count == entries)
+        }
+
+        /// A paid model of another shape stays a box when the question is asked again, and is never offered again.
+        @Test func aPaidModelOfAnotherShapeIsNotPaidForAgain() async throws {
+            let opened = try await open()
+            let model = opened.model
+            _ = try await ask(model)
+            await model.showProductPreview()
+            await model.waitForProductPreview()
+            let boxes = try #require(model.productPreview).items.filter {
+                $0.state == .ready(.box(ProductPreviewText.box(ProductPreviewText.paidAnotherShape)))
+            }
+            try #require(!boxes.isEmpty)
+            #expect(boxes.allSatisfy { $0.retry == nil })
+            model.discardProductPreview()
+            await model.waitForProductPlan()
+            let again = try await ask(model)
+            #expect(boxes.allSatisfy { again.item($0.rowID)?.offer == nil })
+        }
+
+        /// A click on a product selects its items, and a selected item marks its product.
+        @Test func productsAndItemsAreSelectedTogether() async throws {
+            let opened = try await open()
+            let model = opened.model
+            _ = try await ask(model)
+            await model.showProductPreview()
+            await model.waitForProductPreview()
+            let items = try #require(model.productPreview?.items)
+            try #require(items.count >= 2)
+            model.selectPreviewProduct(row: items[1].rowID)
+            #expect(model.selection.itemIDs == items[1].itemIDs)
+            #expect(model.selectedPreviewRows == [items[1].rowID])
+            model.selection = ItemSelection([items[0].itemIDs[0]])
+            #expect(model.selectedPreviewRows == [items[0].rowID])
+            model.selection = ItemSelection()
+            #expect(model.selectedPreviewRows.isEmpty)
         }
     }
 #endif

@@ -90,6 +90,14 @@ public struct ProductPreview: Sendable, Equatable, Identifiable {
         case ready(Look)
     }
 
+    /// What Try Again does for a product shown as a box (decision 1904).
+    public enum Retry: Sendable, Equatable {
+        /// Nothing was charged: the model is made from the offer's photo at its price, asked for by that press.
+        case make(Offer)
+        /// It is paid for and was not downloaded: it is downloaded, for nothing.
+        case download(PendingGeneration)
+    }
+
     /// One product and the items it goes on.
     public struct Item: Sendable, Equatable, Identifiable {
         public var rowID: String
@@ -98,6 +106,19 @@ public struct ProductPreview: Sendable, Equatable, Identifiable {
         /// The product as the piece it would be, at its size, never saved (`SuggestionMatcher.transientPiece`).
         public var piece: Piece
         public var state = State.waiting
+        /// Whether it stays as it is until the owner or another job acts, for a picture: its model shown, its box, its
+        /// generation begun, or being made elsewhere.
+        public var isSettled: Bool {
+            switch state {
+            case .ready, .madeElsewhere: true
+            case .generating(let progress): progress.fraction > 0
+            case .waiting, .reading, .offered, .inLine: false
+            }
+        }
+        /// What Try Again does while it is a box; `nil` when nothing can be tried.
+        public var retry: Retry?
+        /// Why a free model found for it is not used, said beside the offer it led to (decision 1903).
+        public var misfit: String?
         /// In the question, whether to pay for its model; it changes nothing for a product that has a look.
         public var isChecked = false
         /// In the 3D view, whether the product is in the room and Keep keeps it.
@@ -174,13 +195,15 @@ public struct ProductPreview: Sendable, Equatable, Identifiable {
     }
 
     /// Takes an offer: checked when one of its photos shows the product alone (decision 1892). Once the room is shown
-    /// the question is over, so the product is a box, and nothing is asked.
-    public mutating func offer(_ offer: Offer, for rowID: String, month: Month) {
+    /// the question is over, so the product is a box whose Try Again asks for that price (decision 1904).
+    public mutating func offer(_ offer: Offer, for rowID: String, month: Month, misfit: String? = nil) {
         self.month = month
         let isAsking = phase == .asking
         update(rowID) {
+            $0.misfit = misfit
             guard isAsking else {
                 $0.state = .ready(.box(ProductPreviewText.notMade))
+                $0.retry = .make(offer)
                 return
             }
             $0.state = .offered(offer)
@@ -260,6 +283,20 @@ public struct ProductPreview: Sendable, Equatable, Identifiable {
 
     // MARK: The room
 
+    /// Takes the row's Try Again, so a second press finds nothing to do; `nil` when it has none now. A product to make
+    /// waits in line, and one to download starts at once.
+    public mutating func takeRetry(of rowID: String) -> Retry? {
+        guard phase == .showing, let retry = item(rowID)?.retry else { return nil }
+        update(rowID) {
+            $0.retry = nil
+            switch retry {
+            case .make: $0.state = .inLine
+            case .download: $0.state = .generating(GenerationProgress(fraction: 0, status: "Downloading"))
+            }
+        }
+        return retry
+    }
+
     /// The products whose models are being made or wait to be, those another job makes included.
     public var makingCount: Int {
         items.count {
@@ -273,6 +310,12 @@ public struct ProductPreview: Sendable, Equatable, Identifiable {
     /// Whether Keep may be pressed: the room is shown, nothing is being made or looked up, and a product is in it.
     public var canKeep: Bool {
         phase == .showing && makingCount == 0 && !isFinding && items.contains(where: \.isIncluded)
+    }
+
+    /// The rows whose items are among `selected`, for the panel to mark (decision 1905).
+    public func rows(selected: [String]) -> Set<String> {
+        let selected = Set(selected)
+        return Set(items.filter { !selected.isDisjoint(with: $0.itemIDs) }.map(\.rowID))
     }
 }
 

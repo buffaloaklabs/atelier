@@ -173,17 +173,34 @@
             ProductPreviewText.notes(preview, room: model.previewRoom) { model.itemNames[$0] }
         }
 
+        /// A product: a click on its name selects its items, and it is ringed while one of them is selected (decision
+        /// 1905). Its buttons stand beside the name, not in it, so each is a button of its own to VoiceOver.
         private func row(_ item: ProductPreview.Item) -> some View {
-            HStack(alignment: .top, spacing: 10) {
+            let isMarked = model.selectedPreviewRows.contains(item.rowID)
+            return HStack(alignment: .top, spacing: 10) {
                 PreviewThumbnail(model: model, item: item)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.itemIDs.count > 1 ? "\(item.name) × \(item.itemIDs.count)" : item.name)
-                        .font(.callout)
-                        .lineLimit(2)
-                    Text(ProductPreviewText.status(item))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.itemIDs.count > 1 ? "\(item.name) × \(item.itemIDs.count)" : item.name)
+                            .font(.callout)
+                            .lineLimit(2)
+                        Text(ProductPreviewText.status(item))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .rowButton(isSelected: isMarked) { model.selectPreviewProduct(row: item.rowID) }
+                    .help(ProductPreviewText.selectHelp)
+                    if let retry = item.retry {
+                        Button(ProductPreviewText.retryButton(retry)) {
+                            Task { await model.retryPreviewModel(row: item.rowID) }
+                        }
+                        .controlSize(.small)
+                        .disabled(preview.phase != .showing)
+                        .help(ProductPreviewText.retryHelp(retry))
+                        .accessibilityLabel("\(ProductPreviewText.retryButton(retry)), \(item.name)")
+                    }
                     if case .model? = item.look {
                         Button("Turn") { Task { await model.turnPreviewModel(row: item.rowID) } }
                             .controlSize(.small)
@@ -192,7 +209,6 @@
                             .accessibilityLabel("Turn \(item.name)")
                     }
                 }
-                Spacer(minLength: 4)
                 Toggle(
                     "Show \(item.name)",
                     isOn: Binding(
@@ -202,6 +218,12 @@
                 .toggleStyle(.checkbox)
                 .disabled(preview.phase != .showing)
                 .help("In the room, and kept by Keep")
+            }
+            .padding(6)
+            .overlay {
+                if isMarked {
+                    RoundedRectangle(cornerRadius: 9).strokeBorder(colors.accent, lineWidth: 2)
+                }
             }
         }
     }
