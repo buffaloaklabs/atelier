@@ -517,12 +517,28 @@ public struct RoomUpdatePlan: Sendable {
             }
             if previous.origin != .inferred { opening.origin = previous.origin ?? opening.origin }
             let magicPlans = (sill: opening.sillHeight, height: opening.height)
-            opening.sillHeight = settle(
-                .sill(openingID: id), old: previous.sillHeight, new: opening.sillHeight, was: earlier?.sillHeight)
-            opening.height = settle(
-                .height(openingID: id), old: previous.height, new: opening.height, was: earlier?.height)
+            if sameClass {
+                opening.sillHeight = settle(
+                    .sill(openingID: id), old: previous.sillHeight, new: opening.sillHeight, was: earlier?.sillHeight)
+                opening.height = settle(
+                    .height(openingID: id), old: previous.height, new: opening.height, was: earlier?.height)
+            } else {
+                // A window's sill is no door's, so MagicPlan's stand, and what the owner measured is named (decision 1957).
+                func drop(_ value: UnconfirmedValue, old oldValue: Double, new newValue: Double, was: Double?) {
+                    let isMagicPlans = was.map { abs(oldValue - $0) <= sameValue } ?? false
+                    guard !isMagicPlans, !oldUnmeasured.contains(value), abs(oldValue - newValue) > sameValue else {
+                        return
+                    }
+                    dropped.append(
+                        DroppedAnswer(
+                            what: RoomUpdateText.value(value), why: "MagicPlan made it a \(noun(opening.kind))"))
+                }
+                drop(
+                    .sill(openingID: id), old: previous.sillHeight, new: opening.sillHeight, was: earlier?.sillHeight)
+                drop(.height(openingID: id), old: previous.height, new: opening.height, was: earlier?.height)
+            }
             // Never a height of the owner's that stands.
-            if opening.height == magicPlans.height, abs(previous.height - magicPlans.height) > sameValue {
+            if opening.height == magicPlans.height, !sameClass || abs(previous.height - magicPlans.height) > sameValue {
                 cutToCeiling(&opening, magicPlansSill: magicPlans.sill)
             }
             if let before = previous.segment(in: old), let after = opening.segment(in: room) {

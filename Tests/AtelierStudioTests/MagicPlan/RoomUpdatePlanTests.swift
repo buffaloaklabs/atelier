@@ -548,6 +548,39 @@ struct RoomUpdatePlanTests {
             RoomUpdateLayouts.check([("good", .success(layout))], taken: ["good"], plan: plan).map(\.fate) == [.kept])
     }
 
+    /// A window's measured sill does not become the sill of the door MagicPlan made of it, nor a door's a window's; what
+    /// the owner measured is named (decision 1957).
+    @Test func aWindowMadeADoorTakesMagicPlansSillAndHeight() throws {
+        let window = opening(.window, "window-1", sill: 0.9, height: 1.2)
+        let door = opening(.door, "door-9", height: 2.03)
+        for imported in [opening(.window, "window-1", sill: 0.8, height: 1.2), nil] {
+            let plan = try redrawn(window, as: door, imported: imported)
+            #expect(plan.issues.isEmpty && plan.conflicts.isEmpty, "\(plan.issues) \(plan.conflicts)")
+            let made = try #require(plan.room.opening("window-1"))
+            #expect(made.kind == .door && made.sillHeight == 0 && made.height == 2.03)
+            // Without `imported` the value is MagicPlan's own, which nobody measured.
+            let named = plan.dropped.contains(
+                DroppedAnswer(what: "window-1's sill", why: "MagicPlan made it a door"))
+            #expect(named == (imported != nil), "\(plan.dropped)")
+        }
+        let measured = opening(.door, "door-1", height: 2.1)
+        let plan = try redrawn(
+            measured, as: opening(.window, "window-9", sill: 0.8, height: 1.3),
+            imported: opening(.door, "door-1", height: 2.03))
+        #expect(plan.issues.isEmpty && plan.conflicts.isEmpty, "\(plan.issues) \(plan.conflicts)")
+        let made = try #require(plan.room.opening("door-1"))
+        #expect(made.kind == .window && made.sillHeight == 0.8 && made.height == 1.3)
+        #expect(plan.dropped.contains(DroppedAnswer(what: "door-1's height", why: "MagicPlan made it a window")))
+    }
+
+    /// A window made a full-height door is cut under the owner's lower ceiling (decisions 1577 and 1957).
+    @Test func aWindowMadeAFullHeightDoorIsCutToTheCeiling() throws {
+        let plan = try redrawn(
+            opening(.window, "window-1", sill: 0.05, height: 2.3), as: opening(.door, "door-9", height: 2.44))
+        #expect(plan.issues.isEmpty, "\(plan.issues)")
+        #expect(abs(try #require(plan.room.opening("window-1")).height - 2.39) < 1e-9)
+    }
+
     @Test func aDoorMagicPlanMadeAPassageIsNamed() throws {
         var setup = try setUp()
         let previous = PreviousImport(room: setup.old, sharesIDs: true)
