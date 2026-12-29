@@ -139,6 +139,12 @@ struct ProductPreviewTests {
         room = try PreparedRoom(fixtureCatalog.room("living-rect"))
         let made = ProductPreviewRoom.make(placing: items, in: layout, room: room, profile: nil)
         #expect(made.layout == layout && made.placedRows.isEmpty)
+        // A change in the headset replaces a piece that is there; a locked item still stays (decision 2109).
+        let replaced = ProductPreviewRoom.make(
+            placing: items, in: layout, room: room, profile: nil, replacing: true)
+        #expect(replaced.placedRows == ["coffee-table-1"])
+        #expect(replaced.layout.item("coffee-table-1")?.pieceID == items[2].piece.id)
+        #expect(replaced.layout.item("armchair-1") == layout.item("armchair-1"))
     }
 
     @Test func aRoomThatCannotHoldAProductSaysWhichRuleFails() throws {

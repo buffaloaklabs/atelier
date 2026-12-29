@@ -89,111 +89,51 @@
             productPreview?.update(rowID, change)
         }
 
-        /// Whether the product's own page may be loaded on the owner's click: its store allows some automated access
-        /// (a store read only through pages the owner sends never does), and the address is a web page's.
-        private func previewPage(of product: SuggestionProduct) -> Result<URL, PreviewRefusal> {
-            guard let url = URL(string: product.pageURL), url.scheme == "https" || url.scheme == "http" else {
-                return .failure(PreviewRefusal(reason: ProductPreviewText.noPage))
+        /// What finds a product's look for the preview, over this launch's services.
+        func productLookFinder(_ services: ListingServices) -> ProductLookFinder {
+            ProductLookFinder(
+                services: services, placer: USDProductModelPlacer(),
+                pictures: ArtImageReader(preparer: surfaceImagePreparer, coder: swatchCoder)
+            ) { [weak self] product in
+                let terms = await self?.sourceTerms(of: product)
+                return ProductLookFinder.page(of: product, terms: terms)
             }
-            if let source = product.shownEntry?.source,
-                let terms = sourceRegistry().source(id: source)?.terms, terms.automatedAccess == .none
-            {
-                return .failure(PreviewRefusal(reason: ProductPreviewText.pagesNotRead))
-            }
-            return .success(url)
         }
 
-        struct PreviewRefusal: Error {
-            var reason: String
+        /// The terms of the source whose entry is shown for `product`.
+        private func sourceTerms(of product: SuggestionProduct) -> SuggestionSourceTerms? {
+            product.shownEntry.flatMap { sourceRegistry().source(id: $0.source)?.terms }
         }
 
-        /// Looks for row `rowID`'s look, free ways first: a model saved on this Mac, a picture for a rug or wall art,
-        /// the page's own model, and last a generation, only offered.
+        /// Looks for row `rowID`'s look (`ProductLookFinder`).
         private func findPreviewLook(_ rowID: String, of id: UUID) async {
             guard !Task.isCancelled, productPreview?.id == id, let item = productPreview?.item(rowID),
                 let services = previewServices, let folder = previewFolder
             else { return }
-            func box(_ reason: String?) { updatePreview(rowID, of: id) { $0.state = .ready(.box(reason)) } }
-            let product = item.candidate.product
-            var identifiers = product.identifiers
-            identifiers += ProductIdentifier.canonicalURL(product.pageURL).map { [$0] } ?? []
-            if services.generations.isUnderWay(identifiers) {
-                return waitForPreviewModel(identifiers, in: rowID, of: id)
+            let found = await productLookFinder(services).find(
+                item.candidate, as: item.piece, name: rowID, in: folder
+            ) { [weak self] in
+                await self?.updatePreview(rowID, of: id) { $0.state = .reading }
             }
-            let catalog = services.catalog
-            let saved = await Task.detached { [identifiers] in catalog.savedEntries(matching: identifiers) }.value
-            var passing: Set<String> = []
-            for entry in saved {
-                guard await !placePreviewModel(entry, source: .saved, in: rowID, of: id) else { return }
-                passing.insert(entry.id)
-            }
-            // A model paid for is never paid for again unasked, whatever its shape (decision 1903).
-            if saved.contains(where: \.isPaidFor) {
-                return box(ProductPreviewText.box(ProductPreviewText.paidAnotherShape))
-            }
-            var misfit = saved.isEmpty ? nil : ProductPreviewText.misfit(.saved)
-
-            let url: URL
-            switch previewPage(of: product) {
-            case .success(let page): url = page
-            case .failure(let refusal): return box(refusal.reason)
-            }
-            updatePreview(rowID, of: id) { $0.state = .reading }
-            let work = folder.appending(path: "page-\(rowID)", directoryHint: .isDirectory)
-            try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-            let job = ListingJob(url: url, services: services, workFolder: work)
-            do throws(ListingFailure) {
-                _ = try await job.read(extractionModel: nil)
-            } catch {
-                return box(ProductPreviewText.box(error.description))
-            }
-            guard !Task.isCancelled, productPreview?.id == id else { return }
-            if item.isFlat { return await findPreviewPicture(item, job: job, folder: folder, of: id) }
-            // The page may name the product better than its listing does.
-            let named = await job.identifiers
-            if services.generations.isUnderWay(named) { return waitForPreviewModel(named, in: rowID, of: id) }
-            while true {
-                let search = await job.findModel(passing: passing)
-                guard !Task.isCancelled, productPreview?.id == id else { return }
-                let found: (entry: CatalogEntry, source: ProductPreview.Source)
-                switch search.result {
-                case .inCatalog(let entry), .generatedEarlier(let entry), .generated(let entry): found = (entry, .saved)
-                case .samePageEntry(let entry): found = (entry, .samePage)
-                case .fromPage(let entry): found = (entry, .page)
-                case .offerGeneration(let offer):
-                    guard !offer.photos.isEmpty else { return box(ProductPreviewText.noPhotos) }
-                    previewJobs[rowID] = job
-                    productPreview?.offer(
-                        ProductPreview.Offer(
-                            photos: offer.photos, photo: offer.preselected ?? 0, price: offer.estimate,
-                            isSure: offer.preselected != nil),
-                        for: rowID, month: ProductPreview.Month(spent: offer.monthToDate, cap: offer.cap),
-                        misfit: misfit)
-                    return
-                case .libraryMatch: return box(ProductPreviewText.inLibrary)
-                case .pendingGeneration(let pending, let reason):
-                    guard pending.canRetry else {
-                        return box(
-                            ProductPreviewText.box("\(reason) \(ProductPreviewText.discardByImporting)"))
-                    }
-                    previewJobs[rowID] = job
-                    return updatePreview(rowID, of: id) {
-                        $0.state = .ready(.box(ProductPreviewText.paidEarlier))
-                        $0.retry = .download(pending)
-                    }
-                case .wallArt: return box(ProductPreviewText.noFlatPicture)
-                case .none(let reason):
-                    return box(ProductPreviewText.box(misfit == nil ? reason : ProductPreviewText.anotherShape))
+            guard let found, productPreview?.id == id else { return }
+            switch found {
+            case .model(let entry, let source, let placed):
+                showPreviewModel(entry, source: source, placed, in: rowID, of: id)
+            case .picture(let picture, let quarterTurns, let file):
+                updatePreview(rowID, of: id) {
+                    $0.state = .ready(.picture(picture, quarterTurns: quarterTurns, file: file))
                 }
-                if await placePreviewModel(found.entry, source: found.source, in: rowID, of: id) { return }
-                if found.entry.isPaidFor {
-                    return box(ProductPreviewText.box(ProductPreviewText.paidAnotherShape))
+            case .none(let reason): updatePreview(rowID, of: id) { $0.state = .ready(.box(reason)) }
+            case .offered(let offer, let month, let misfit, let job):
+                previewJobs[rowID] = job
+                productPreview?.offer(offer, for: rowID, month: month, misfit: misfit)
+            case .paidEarlier(let pending, let job):
+                previewJobs[rowID] = job
+                updatePreview(rowID, of: id) {
+                    $0.state = .ready(.box(ProductPreviewText.paidEarlier))
+                    $0.retry = .download(pending)
                 }
-                // The same entry again would be found for good.
-                guard passing.insert(found.entry.id).inserted else {
-                    return box(ProductPreviewText.box(ProductPreviewText.anotherShape))
-                }
-                if misfit == nil || found.source == .page { misfit = ProductPreviewText.misfit(found.source) }
+            case .madeElsewhere(let identifiers): waitForPreviewModel(identifiers, in: rowID, of: id)
             }
         }
 
@@ -210,34 +150,6 @@
                 await self.findPreviewLook(rowID, of: id)
                 self.refreshPreviewRoom()
             }
-        }
-
-        /// A rug's or wall art's picture from its page's photos (decision 1893), kept in the preview's folder.
-        private func findPreviewPicture(
-            _ item: ProductPreview.Item, job: ListingJob, folder: URL, of id: UUID
-        ) async {
-            func box(_ reason: String) { updatePreview(item.rowID, of: id) { $0.state = .ready(.box(reason)) } }
-            guard case .wallArt(let photos) = await job.findArtPhotos().result else {
-                return box(ProductPreviewText.noPhotos)
-            }
-            let size = item.piece.size
-            let height = item.piece.kind == .rug ? size.depth : size.height
-            let kind = item.piece.kind
-            let reader = ArtImageReader(preparer: surfaceImagePreparer, coder: swatchCoder)
-            let look = await Task.detached(priority: .userInitiated) { () -> ProductPreview.Look? in
-                let candidates = await reader.candidates(files: photos, width: size.width, height: height)
-                guard
-                    let chosen = ProductPreviewPicture.choose(
-                        candidates, kind: kind, width: size.width, height: height),
-                    case .success(let picture) = reader.cropped(chosen.candidate, to: chosen.candidate.finding.crop)
-                else { return nil }
-                let name = "\(SHA256Digest.hex(of: picture.bytes)).\(picture.fileExtension.rawValue)"
-                let file = folder.appending(path: name)
-                guard (try? picture.bytes.write(to: file, options: .atomic)) != nil else { return nil }
-                return .picture(picture, quarterTurns: chosen.quarterTurns, file: file)
-            }.value
-            guard let look else { return box(ProductPreviewText.noFlatPicture) }
-            updatePreview(item.rowID, of: id) { $0.state = .ready(look) }
         }
 
         /// Uses the offer's next photo, on the owner's click.
@@ -411,53 +323,30 @@
             refreshPreviewRoom()
         }
 
-        /// Writes `entry`'s model at the product's size into the preview's folder and draws it. A model whose shape
-        /// cannot be that size at its turn is tried a quarter turn round, since a store's model may lie either way.
-        /// `false` when it cannot be drawn at that size, which leaves the row as it was; `true` too once the preview is
-        /// closed, when nothing more is to be tried.
+        /// Writes `entry`'s model at the product's size into the preview's folder and draws it. `false` when it cannot be
+        /// drawn at that size, which leaves the row as it was; `true` too once the preview is closed, when nothing more is
+        /// to be tried.
         private func placePreviewModel(
             _ entry: CatalogEntry, source: ProductPreview.Source, in rowID: String, of id: UUID
         ) async -> Bool {
-            guard productPreview?.id == id, let item = productPreview?.item(rowID), let folder = previewFolder else {
-                return true
-            }
-            guard let model = previewServices?.catalog.modelURL(for: entry) else { return false }
-            let turn = Self.startingYaw(for: entry)
-            let size = item.piece.size
-            let written = await Task.detached(executorPreference: USDWork.executor, priority: .userInitiated) {
-                Self.writePreviewModel(model, turn: turn, trying: [0, 90], size: size, row: rowID, in: folder)
-            }.value
+            guard productPreview?.id == id, let item = productPreview?.item(rowID), let folder = previewFolder,
+                let services = previewServices
+            else { return true }
+            let placed = await productLookFinder(services).place(
+                entry, size: item.piece.size, name: rowID, in: folder)
             guard productPreview?.id == id else { return true }
-            guard case .success(let written) = written else { return false }
-            previewEntries[entry.id] = entry
-            previewItemEnded(
-                rowID, of: id, .model(entryID: entry.id, source: source, turn: written.turn, file: written.file))
+            guard let placed else { return false }
+            showPreviewModel(entry, source: source, placed, in: rowID, of: id)
             return true
         }
 
-        /// `source` turned by `turn` (squared up to its walls with `nil`) plus the first of `steps` at which it can be
-        /// `size` without being stretched out of shape, written into `folder` under a name of its own.
-        nonisolated static func writePreviewModel(
-            _ source: URL, turn: Double?, trying steps: [Double], size: ItemSize, row: String, in folder: URL
-        ) -> Result<(file: URL, turn: Double), PreviewRefusal> {
-            var start = turn ?? 0
-            if turn == nil, let shape = try? PieceModelCheck.shape(modelAt: source) {
-                start = shape.footprint.startingTurn()
-            }
-            var reason = "its model could not be read."
-            for step in steps {
-                let turn = Angle.normalized(start + step)
-                let file = folder.appending(path: "model-\(row)-\(UUID().uuidString).usdz")
-                do throws(PieceModelNormalizeError) {
-                    _ = try PieceModelNormalizer.write(modelAt: source, turnedBy: turn, scaledTo: size, to: file)
-                    return .success((file, turn))
-                } catch {
-                    reason = error.description
-                    guard case .distorted = error else { break }
-                    reason = ProductPreviewText.anotherShape
-                }
-            }
-            return .failure(PreviewRefusal(reason: reason))
+        private func showPreviewModel(
+            _ entry: CatalogEntry, source: ProductPreview.Source, _ placed: PlacedProductModel, in rowID: String,
+            of id: UUID
+        ) {
+            previewEntries[entry.id] = entry
+            previewItemEnded(
+                rowID, of: id, .model(entryID: entry.id, source: source, turn: placed.turn, file: placed.file))
         }
 
         /// Turn in the panel: the model a quarter turn further, or the next turn its shape allows. The turn is saved
@@ -473,8 +362,8 @@
             defer { turningPreviewRow = nil }
             let size = item.piece.size
             let written = await Task.detached(executorPreference: USDWork.executor, priority: .userInitiated) {
-                let written = Self.writePreviewModel(
-                    model, turn: turn, trying: [90, 180, 270], size: size, row: rowID, in: folder)
+                let written = USDProductModelPlacer.write(
+                    model, turn: turn, trying: [90, 180, 270], size: size, name: rowID, in: folder)
                 if case .success(let written) = written, let shape = try? PieceModelCheck.shape(modelAt: model) {
                     let turned = shape.triangles.map {
                         (
@@ -727,7 +616,7 @@
         /// written removes those written before it.
         nonisolated private static func saveKept(
             _ products: [KeptProduct], in catalog: PieceCatalog, images: SurfaceImageLibrary
-        ) -> Result<KeptPieces, PreviewRefusal> {
+        ) -> Result<KeptPieces, ProductLookRefusal> {
             var kept = KeptPieces()
             for product in products {
                 if let id = product.existingID {
@@ -766,7 +655,7 @@
                 } catch {
                     for id in kept.added { _ = try? catalog.remove(id) }
                     return .failure(
-                        PreviewRefusal(
+                        ProductLookRefusal(
                             reason: "\(product.draft.name) could not be saved, so nothing was kept. "
                                 + HouseFileProblem(saving: error).words))
                 }

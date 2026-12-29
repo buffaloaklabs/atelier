@@ -208,16 +208,17 @@ public struct EditSession: Sendable {
 
     /// Replaces the layout with `layout` (validated), such as a repair's result, as one undoable step named `name`;
     /// history records `LayoutDiff.operations(from:to:)`, one entry each, with `actor`. A layout equal to the current
-    /// one changes nothing and pushes no step.
+    /// one changes nothing and pushes no step. A `request` is carried on every line, as `apply` does.
     public mutating func replace(
-        with layout: Layout, named name: String, actor: HistoryEntry.Actor, at date: Date = Date()
+        with layout: Layout, named name: String, actor: HistoryEntry.Actor, at date: Date = Date(),
+        request: EditRequestRecord? = nil
     ) throws(EditSessionError) -> EditOutcome {
-        try replace(with: layout, named: name, actor: actor, at: date, reversal: nil)
+        try replace(with: layout, named: name, actor: actor, at: date, request: request, reversal: nil)
     }
 
     private mutating func replace(
         with layout: Layout, named name: String, actor: HistoryEntry.Actor, at date: Date,
-        reversal: HistoryEntry.Reversal?
+        request: EditRequestRecord? = nil, reversal: HistoryEntry.Reversal?
     ) throws(EditSessionError) -> EditOutcome {
         let valid: Layout
         do {
@@ -227,7 +228,8 @@ public struct EditSession: Sendable {
         }
         guard valid != self.layout else { return .applied(ReportDelta(before: report, after: report)) }
         let operations = LayoutDiff.operations(from: self.layout, to: valid)
-        let commit = try commit(valid, operations: operations, actor: actor, at: date, reversal: reversal)
+        let commit = try commit(
+            valid, operations: operations, actor: actor, at: date, request: request, reversal: reversal)
         push(.layout(name: name, before: commit.previous, after: commit.committed))
         return .applied(commit.change)
     }
