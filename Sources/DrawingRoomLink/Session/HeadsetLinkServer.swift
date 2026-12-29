@@ -21,6 +21,8 @@ public enum HeadsetLinkEvent: Sendable, Equatable {
     case sceneUnreadable
     /// The Mac ended the session; the scene stays.
     case stopped
+    /// The Mac says where a change stands, or what may be spent (decision 2107).
+    case change(MacChange)
 }
 
 /// A scene the headset can show: the message, each item's model file in the cache, by item ID, and each image file
@@ -85,6 +87,7 @@ public actor HeadsetLinkServer {
     /// The pairing exchange under way, at most one.
     private var pairingTask: (id: UUID, task: Task<Void, Never>)?
     private var session: ActiveSession?
+    private let takesChanges: Bool
     private let restartDelays: [Duration]
     /// Whether `start()` ran and `stop()` has not since.
     private var running = false
@@ -102,8 +105,9 @@ public actor HeadsetLinkServer {
         identity: ServiceAdvert, sessionListener: any LinkListening, pairingListener: any LinkListening,
         keys: any LinkKeyStore, cache: ModelCache, imageCache: ModelCache, workFolder: URL,
         random: @escaping @Sendable () -> UInt64,
-        restartDelays: [Duration] = HeadsetLinkServer.standardRestartDelays
+        takesChanges: Bool = false, restartDelays: [Duration] = HeadsetLinkServer.standardRestartDelays
     ) {
+        self.takesChanges = takesChanges
         self.restartDelays = restartDelays.isEmpty ? HeadsetLinkServer.standardRestartDelays : restartDelays
         // `random` makes the six-digit codes alone, so tests can seed them; keys come from the system.
         self.identity = identity
@@ -118,6 +122,17 @@ public actor HeadsetLinkServer {
     }
 
     public var pairingState: PairingGate { gate }
+
+    /// Tells the Mac of a change (decision 2107); throws `.closed` with no Mac connected.
+    public func say(_ change: HeadsetChange) async throws(LinkError) {
+        guard let session else { throw .closed }
+        try await session.channel.send(change.message)
+    }
+
+    /// When the connected Mac was last heard from, in the middle of a model too; nil with none connected.
+    public func lastHeard() async -> ContinuousClock.Instant? {
+        await session?.channel.lastHeard
+    }
 
     /// Models never dropped from the cache besides the shown scene's: the saved last scene's (Task 4.3).
     public func pin(_ digests: Set<String>) async {
@@ -567,6 +582,10 @@ public actor HeadsetLinkServer {
                 continuation.yield(.sceneUnreadable)
                 let refusal = LinkMessage.refused(sendID: message.sendID, reason: Self.newerBuildWords)
                 guard (try? await channel.send(refusal)) != nil else { return }
+            case .message(.changeState(let state)):
+                continuation.yield(.change(.state(state)))
+            case .message(.changeTerms(let terms)):
+                continuation.yield(.change(.terms(terms)))
             case .message(.stop):
                 if session?.id == id {
                     session = nil
@@ -612,7 +631,7 @@ public actor HeadsetLinkServer {
         let complete = CompleteScene(message: scene, modelFiles: files, imageFiles: images, imageProblems: problems)
         lastComplete = complete
         continuation.yield(.scene(complete))
-        try? await channel.send(.shown(sendID: scene.sendID, finishes: true))
+        try? await channel.send(.shown(sendID: scene.sendID, finishes: true, changes: takesChanges))
         return true
     }
 

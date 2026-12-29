@@ -227,6 +227,9 @@ public final class HeadsetModel {
             statusLine = pairedMacName == nil ? Self.unpairedLine : Self.waitingLine
         case .sceneUnreadable:
             statusLine = Self.unreadableSceneLine
+        case .change:
+            // This build never says it takes changes (decision 2107), so no Mac sends one.
+            break
         case .scene(let complete):
             try? sceneStore.save(complete.message)
             apply(complete)

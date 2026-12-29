@@ -3,7 +3,8 @@ import Foundation
 /// The Mac's session with its paired headset (decision 523): one scene at a time, the models the headset lacks sent
 /// when it asks. There is no automatic reconnect: when the link ends, `ended` says so, and the owner sends again.
 /// One send runs at a time; it honors its task's cancellation, and each wait for the headset's answer is bounded
-/// (decision 530).
+/// (decision 530). What the headset says of changes comes on `changes`, during a send and between sends, and is never
+/// taken for an answer to one (decision 2107).
 public actor AnchoredLinkSession {
     /// How long a send waits for each answer from the headset.
     public static let answerDeadline: Duration = .seconds(30)
@@ -21,6 +22,8 @@ public actor AnchoredLinkSession {
     private var waiter: (id: UInt64, continuation: CheckedContinuation<Wait, Never>)?
     private var waits: UInt64 = 0
     private var sending = false
+    /// How many `say(_:)`s are being written.
+    private var saying = 0
     /// Whether a send waits for the headset's first answer to its scene.
     private var awaitingFirstAnswer = false
     private var endError: LinkError?
@@ -29,20 +32,30 @@ public actor AnchoredLinkSession {
     private let endedContinuation: AsyncStream<LinkError?>.Continuation
     /// Yields once when the link ends: nil after `stop()`, else why.
     public nonisolated let ended: AsyncStream<LinkError?>
+    /// What the headset says of changes, in order, the newest `changeBacklog` when nobody reads; it ends with the link.
+    public nonisolated let changes: AsyncStream<HeadsetChange>
+    private let changesContinuation: AsyncStream<HeadsetChange>.Continuation
+    static let changeBacklog = 64
 
     init(channel: LinkChannel, answerDeadline: Duration = AnchoredLinkSession.answerDeadline) {
         self.channel = channel
         self.answerDeadline = answerDeadline
         (ended, endedContinuation) = AsyncStream.makeStream(of: LinkError?.self, bufferingPolicy: .bufferingNewest(1))
+        (changes, changesContinuation) = AsyncStream.makeStream(
+            of: HeadsetChange.self, bufferingPolicy: .bufferingNewest(Self.changeBacklog))
     }
 
     /// Starts reading what the headset sends.
     func begin() {
-        Task { [channel] in
+        Task { [channel, changesContinuation] in
             while true {
                 do {
                     let incoming = try await channel.receive()
                     switch incoming {
+                    case .message(.change(let request)):
+                        changesContinuation.yield(.request(request))
+                    case .message(.changeAction(let action)):
+                        changesContinuation.yield(.action(action))
                     case .message(let message):
                         self.deliver(message)
                     case .model(_, let file), .image(_, let file):
@@ -116,8 +129,8 @@ public actor AnchoredLinkSession {
                     let header = ImageHeader(digest: digest, fileExtension: listed.fileExtension, byteCount: size)
                     try await channel.sendImage(header, from: file)
                 }
-            case .shown(let sendID, let finishes) where sendID == scene.sendID:
-                return ShownAnswer(finishes: finishes)
+            case .shown(let sendID, let finishes, let changes) where sendID == scene.sendID:
+                return ShownAnswer(finishes: finishes, changes: changes)
             case .refused(let sendID, let reason) where sendID == nil || sendID == scene.sendID:
                 throw .refused(reason)
             default:
@@ -126,12 +139,20 @@ public actor AnchoredLinkSession {
         }
     }
 
-    /// Sends `stop` and closes; the headset keeps the scene. While a send is under way its write may be stalled, so the
+    /// Tells the headset of a change, after whatever is being written; nothing waits for an answer.
+    public func say(_ change: MacChange) async throws(LinkError) {
+        if isOver { throw endError ?? .closed }
+        saying += 1
+        defer { saying -= 1 }
+        try await channel.send(change.message)
+    }
+
+    /// Sends `stop` and closes; the headset keeps the scene. While anything is being sent its write may be stalled, so the
     /// link is closed without `stop`, which the headset takes the same way (decision 532).
     public func stop() async {
         guard !isOver else { return }
         stopped = true
-        if !sending { try? await channel.send(.stop) }
+        if !sending, saying == 0 { try? await channel.send(.stop) }
         await channel.close()
         end(nil)
     }
@@ -184,6 +205,7 @@ public actor AnchoredLinkSession {
         endError = stopped ? nil : error
         endedContinuation.yield(endError)
         endedContinuation.finish()
+        changesContinuation.finish()
         waiter?.continuation.resume(returning: .ended)
         waiter = nil
     }
@@ -193,9 +215,12 @@ public actor AnchoredLinkSession {
 public struct ShownAnswer: Sendable, Equatable {
     /// Whether the headset draws finishes; false from a build older than decision 843.
     public var finishes: Bool
+    /// Whether its owner may ask for changes to the pieces (decision 2107).
+    public var changes: Bool
 
-    public init(finishes: Bool) {
+    public init(finishes: Bool, changes: Bool = false) {
         self.finishes = finishes
+        self.changes = changes
     }
 }
 

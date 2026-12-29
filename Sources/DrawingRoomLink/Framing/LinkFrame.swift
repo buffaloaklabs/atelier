@@ -184,6 +184,18 @@ public enum LinkFrame {
             guard digests.allSatisfy(isDigest) else { throw .malformed("a needed model's digest is not valid") }
             guard images.allSatisfy(isDigest) else { throw .malformed("a needed image's digest is not valid") }
             return message
+        case .change(let request):
+            try request.check()
+            return message
+        case .changeAction(let action):
+            try action.check()
+            return message
+        case .changeState(let state):
+            try state.check()
+            return message
+        case .changeTerms(let terms):
+            try terms.check()
+            return message
         default:
             return message
         }
