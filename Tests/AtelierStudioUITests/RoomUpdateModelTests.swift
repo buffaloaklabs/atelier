@@ -296,9 +296,14 @@
             #expect(abs(try #require(plan.room.opening("passage-1")).height - (magicPlans - 0.05)) < 1e-6)
             #expect(plan.proposals.isEmpty && RoomUpdateText.hasFeatureChoices(plan))
             #expect(RoomUpdateText.removals(plan).map(\.isRemoved) == [true])
-            let host = NSHostingView(rootView: RoomUpdateSheet(model: model, state: try #require(model.roomUpdate)))
-            host.frame = CGRect(x: 0, y: 0, width: 560, height: 700)
-            host.layoutSubtreeIfNeeded()
+            // As tall as its sections, and no taller than a short window (decision 2079).
+            let sheet = RoomUpdateSheet(model: model, state: try #require(model.roomUpdate))
+            func height(_ room: CGFloat) -> CGFloat {
+                NSHostingView(rootView: sheet.environment(\.sheetRoom, room)).fittingSize.height
+            }
+            let whole = height(2000)
+            #expect(whole == height(3000) && whole > 380, "\(whole)")
+            #expect(height(380) <= 380)
             model.setRoomUpdateRemoval("baseCabinet-1", removed: false)
             await model.waitForRoomUpdate()
             plan = try self.plan(model)

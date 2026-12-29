@@ -27,17 +27,21 @@
         private static var chrome: CGFloat { 113 }
         /// The least the content is given, however short the window.
         private static var leastContent: CGFloat { 160 }
+        /// What the scrolling area reaches past the content on each side, so a field at its edge keeps its border and its
+        /// focus ring (decision 2078).
+        private static var edge: CGFloat { 4 }
 
         var body: some View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 20) {
                     beside
                     ScrollView {
-                        content.frame(maxWidth: .infinity, alignment: .leading)
+                        content.frame(maxWidth: .infinity, alignment: .leading).padding(Self.edge)
                     }
                     .scrollBounceBehavior(.basedOnSize)
-                    .frame(maxHeight: max(Self.leastContent, room - Self.chrome))
+                    .frame(maxHeight: max(Self.leastContent, room - Self.chrome) + 2 * Self.edge)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(-Self.edge)
                 }
                 // Where the content ends, or is cut off to scroll.
                 Divider()

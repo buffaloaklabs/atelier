@@ -11,6 +11,10 @@
         @Environment(\.studioColors) private var colors
         @Bindable var model: StudioModel
         let state: StudioModel.RoomUpdateSheetState
+        @Environment(\.sheetRoom) private var room
+
+        /// What the title, the line, the buttons and the padding take of the sheet's height, with a problem's two lines.
+        private static var chrome: CGFloat { 220 }
 
         private var isRereading: Bool { state.builtInsRoom != nil }
 
@@ -26,7 +30,11 @@
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(minHeight: 280, maxHeight: 520)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: max(160, room - Self.chrome))
+                    .fixedSize(horizontal: false, vertical: true)
+                    // Where the review ends, or is cut off to scroll (decision 2079).
+                    Divider()
                 } else if state.isChecking {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
