@@ -1887,7 +1887,7 @@
             // Another session of the room, never the one this replaces.
             let key = StudioModel.key(room.slug, variant)
             if let peer = sessions.first(where: { $0.key != key && $0.key.hasPrefix("\(room.slug)/") })?.value {
-                session.seedRoomTypeSteps(peer.roomTypeSteps)
+                session.seedRoomSteps(peer.roomSteps)
             }
             return session
         }
@@ -2192,7 +2192,7 @@
 
         /// What an undo or redo of a room-type step made in another layout does to the view (decision 330).
         struct RoomStepPlan {
-            var step: RoomTypeStep
+            var step: RoomStep
             /// The open layout whose session made the step.
             var origin: String
             /// Whether that layout was shown; otherwise a notice names it.
@@ -2206,7 +2206,7 @@
         /// `nil` for a layout step, a step made in `target`, or one whose layout is not open.
         private func planRoomStep(undo: Bool, at target: CommitTarget) -> RoomStepPlan? {
             guard let session = sessions[StudioModel.key(target.room, target.variant)],
-                let step = undo ? session.nextUndoRoomTypeStep : session.nextRedoRoomTypeStep,
+                let step = undo ? session.nextUndoRoomStep : session.nextRedoRoomStep,
                 let origin = step.variant, origin != target.variant,
                 sessions[StudioModel.key(target.room, origin)] != nil
             else { return nil }
@@ -2226,12 +2226,13 @@
         }
 
         /// The notice of an undo or redo of a room-type step made in the layout `origin`, which was not shown.
-        static func roomStepNotice(_ event: RoomTypeEvent, origin: String) -> String? {
-            switch event {
-            case .undone(let step):
-                "Undid the room type change made in “\(origin)”: the room is \(RoomTypeText.name(step.before)) again."
-            case .changed(let step):
-                "Redid the room type change made in “\(origin)”: the room is \(RoomTypeText.name(step.after)) again."
+        static func roomStepNotice(_ event: RoomEvent, origin: String) -> String? {
+            guard case .type(let before, let after) = event.step.change else { return nil }
+            return switch event {
+            case .undone:
+                "Undid the room type change made in “\(origin)”: the room is \(RoomTypeText.name(before)) again."
+            case .changed:
+                "Redid the room type change made in “\(origin)”: the room is \(RoomTypeText.name(after)) again."
             case .dropped: nil
             }
         }
@@ -2449,7 +2450,7 @@
                     var copy = session
                     do throws(EditSessionError) {
                         let outcome = try work(&copy)
-                        let event = copy.takeRoomTypeEvent()
+                        let event = copy.takeRoomEvent()
                         return (copy, Result<EditOutcome?, EditSessionError>.success(outcome), event)
                     } catch {
                         return (copy, .failure(error), nil)
@@ -2476,6 +2477,12 @@
                 // the step on its undo (decision 291).
                 if let event {
                     self.roomTypeChanged(event, to: updated.room.room.roomType, slug: selectedRoom, committedBy: key)
+                    // Built-ins put back or taken out again are every layout's too, and what was drawn of the room is
+                    // drawn again (decision 1911). This is the queue's own turn, so the room is taken here.
+                    if case .builtIns = event.step.change, session.room.room != updated.room.room {
+                        self.openRoomTakes(updated.room, slug: selectedRoom)
+                        await self.adoptRoom(updated.room, slug: selectedRoom)
+                    }
                 }
                 // A drag begun while this edit was queued moves on the layout that includes it (decision 262).
                 self.rebaseDrag(for: key, session: updated)
@@ -2488,8 +2495,11 @@
                     plan?.reveals == true && self.selectedRoom == selectedRoom && self.activeVariant == plan?.origin
                 if committerShown || originShown {
                     self.finish(result, before: session, after: updated, target: target, keeping: held)
-                    if showsDroppedStep, let message = updated.droppedStepNotice {
+                    if showsDroppedStep, let message = updated.droppedStepNotice ?? updated.roomStepNotice {
                         self.notice = Notice(message: message)
+                    } else if showsDroppedStep, let event, case .builtIns = event.step.change {
+                        // The layouts named after the last one may pass again.
+                        self.notice = nil
                     }
                 }
                 if let plan, let event, event.step.id == plan.step.id {
@@ -2535,18 +2545,24 @@
         /// The sessions take the room in the commit queue, after every edit asked for before this call and before every
         /// one asked for after it, so neither is lost to the other (decision 1563). A caller may wait for the queue
         /// before the call, but must not call this from work the queue runs, which would wait for itself.
-        func roomChanged(to room: PreparedRoom, slug: String) async {
+        ///
+        /// `step`, a change of its built-ins, goes on every session's undo with the room (decision 1911).
+        func roomChanged(to room: PreparedRoom, slug: String, step: RoomStep? = nil) async {
             // At once, so a layout opened from here on opens in the new room.
-            if openRoom?.slug == slug { openRoom?.room = room }
+            openRoomTakes(room, slug: slug)
             let previous = commits
             queuedCommitCount += 1
             let adoption = Task { [weak self] in
                 await previous?.value
-                await self?.adoptRoom(room, slug: slug)
+                await self?.adoptRoom(room, slug: slug, step: step)
                 self?.queuedCommitCount -= 1
             }
             commits = adoption
             await adoption.value
+        }
+
+        private func openRoomTakes(_ room: PreparedRoom, slug: String) {
+            if openRoom?.slug == slug { openRoom?.room = room }
         }
 
         /// `room` with the type `room.json` holds now, when a change of type landed after `room` was read from it.
@@ -2559,9 +2575,9 @@
         }
 
         /// `roomChanged(to:slug:)`'s turn in the commit queue.
-        private func adoptRoom(_ read: PreparedRoom, slug: String) async {
+        private func adoptRoom(_ read: PreparedRoom, slug: String, step: RoomStep? = nil) async {
             let room = withLatestType(read, slug: slug)
-            if openRoom?.slug == slug { openRoom?.room = room }
+            openRoomTakes(room, slug: slug)
             let keys = sessions.keys.filter { $0.hasPrefix("\(slug)/") }
             for key in keys {
                 guard let session = sessions[key] else { continue }
@@ -2580,6 +2596,9 @@
                 // The playbook may have been read again meanwhile, and the copy still have the profiles before it
                 // (decision 1250).
                 adopted?.adoptProfiles(StudioModel.profiles(in: playbook))
+                if let step {
+                    if key == activeKey { adopted?.pushRoomStep(step) } else { adopted?.adopt(.changed(step)) }
+                }
                 if let adopted {
                     sessions[key] = adopted
                     if adopted.profile != session.profile, key == activeKey { lastDelta = nil }
@@ -2632,7 +2651,7 @@
         /// and the step on or off its undo), and the open room the type `roomType`, and reads the sidebar's rooms again
         /// for its type and gap count.
         private func roomTypeChanged(
-            _ event: RoomTypeEvent, to roomType: RoomType, slug: String, committedBy key: String
+            _ event: RoomEvent, to roomType: RoomType, slug: String, committedBy key: String
         ) {
             if let current = openRoom, current.slug == slug { openRoom?.room = current.room.withRoomType(roomType) }
             for (other, var session) in sessions where other != key && other.hasPrefix("\(slug)/") {

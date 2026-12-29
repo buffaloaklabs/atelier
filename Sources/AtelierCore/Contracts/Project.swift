@@ -264,13 +264,15 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         timestamp: Date,
         variant: String,
         roomAnswer: RoomAnswer,
-        actor: Actor
+        actor: Actor,
+        reversal: Reversal? = nil
     ) {
         self.schemaVersion = schemaVersion ?? HistoryEntry.schemaVersion(for: roomAnswer)
         self.timestamp = timestamp
         self.variant = variant
         self.change = .roomAnswer(roomAnswer)
         self.actor = actor
+        self.reversal = reversal
     }
 
     /// The lowest version that holds `answer`: `closetFeaturesSchemaVersion` for a `setFixedFeatures` that names a closet

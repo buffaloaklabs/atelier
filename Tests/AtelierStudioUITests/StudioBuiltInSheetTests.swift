@@ -222,6 +222,98 @@
             #expect(model.builtInSheet == nil)
         }
 
+        // MARK: Undo (decision 1911)
+
+        @Test func aRemovalIsUndoneAndRedone() async throws {
+            let store = try store()
+            let layout = try store.layout(variant: "good")
+            try store.addVariant(named: "second", layout: layout)
+            let model = await open()
+            // Another layout of the room is open too, and takes the step.
+            model.selectVariant("second")
+            await model.waitForVariants()
+            let before = try store.room()
+            model.openBuiltInSheet(changing: ["baseCabinet-2"])
+            #expect(await model.saveBuiltIns(BuiltInChanges.removal(of: ["baseCabinet-2"], in: before)))
+            let without = try store.room()
+            #expect(model.session?.undoName == "Remove baseCabinet-2")
+            model.selectVariant("good")
+            #expect(model.session?.undoName == "Remove baseCabinet-2")
+
+            await model.undo()
+            #expect(model.notice == nil)
+            #expect(try store.room() == before)
+            #expect(model.openRoom?.room.room == before)
+            #expect(model.sessions.values.allSatisfy { $0.room.room == before && !$0.canUndo })
+            #expect(!model.openRoomChangedOnDisk)
+            var last = try #require(try store.history().last)
+            #expect(last.reversal == .undo && last.schemaVersion == HistoryEntry.fixedFeatureEditsSchemaVersion)
+            #expect(last.roomAnswer == .setFixedFeatures([try #require(before.fixedFeature("baseCabinet-2"))]))
+
+            #expect(model.session?.redoName == "Remove baseCabinet-2")
+            await model.redo()
+            #expect(try store.room() == without)
+            #expect(model.sessions.values.allSatisfy { $0.room.room == without && $0.canUndo })
+            last = try #require(try store.history().last)
+            #expect(last.reversal == .redo)
+            #expect(try store.layout(variant: "good") == layout)
+            let steps = try LayoutHistory.read(variant: "good", in: store).steps
+            #expect(
+                steps.prefix(3).map { HistoryText.lines($0) } == [
+                    ["Redid: Removed baseCabinet-2"], ["Undid: Removed baseCabinet-2"], ["Removed baseCabinet-2"],
+                ])
+        }
+
+        /// Undone in the order made, among the layout's own steps.
+        @Test func anAddedIslandIsUndoneAfterTheEditMadeSince() async throws {
+            let store = try store()
+            let model = await open()
+            let before = try store.room()
+            model.openBuiltInSheet(adding: .island)
+            let answer = try answer(model)
+            await model.checkBuiltIns(answer)
+            #expect(await model.saveBuiltIns(answer))
+            let itemID = try #require(model.session?.layout.items.first { !$0.locked }?.id)
+            _ = await model.apply(computing: { _ in .lock(itemID: itemID) })
+            #expect(model.session?.undoName == "Lock \(itemID)")
+            await model.undo()
+            #expect(try store.room().fixedFeature("island-2") != nil)
+            #expect(model.session?.undoName == "Add island-2")
+            await model.undo()
+            #expect(try store.room() == before)
+            // Back again, it stands in the layout's way, which is said and not hidden.
+            await model.redo()
+            #expect(try store.room().fixedFeature("island-2") != nil)
+            #expect(model.notice?.message == BuiltInText.nowFails(["good"]))
+            await model.undo()
+            #expect(model.notice == nil)
+        }
+
+        /// One the room has moved past is skipped, writing nothing, and the step under it is still reached.
+        @Test func aStaleStepIsSkipped() async throws {
+            let store = try store()
+            let model = await open()
+            let start = try store.room()
+            model.openBuiltInSheet(changing: ["tallCabinet-1"])
+            #expect(await model.saveBuiltIns(BuiltInChanges.removal(of: ["tallCabinet-1"], in: start)))
+            model.openBuiltInSheet(adding: .island)
+            let answer = try answer(model)
+            await model.checkBuiltIns(answer)
+            #expect(await model.saveBuiltIns(answer))
+            // A layout comes to face the new island, so it can no longer go.
+            var layout = try store.layout(variant: "good")
+            layout.zones[0].focalPoint = .feature(id: "island-2")
+            try store.addVariant(named: "facing", layout: layout)
+            let (room, lines) = (try store.room(), try store.history().count)
+            await model.undo()
+            #expect(model.notice?.message == EditSession.unfitUndoNotice)
+            #expect(try store.room() == room)
+            #expect(try store.history().count == lines)
+            await model.undo()
+            #expect(try store.room().fixedFeature("tallCabinet-1") == start.fixedFeature("tallCabinet-1"))
+            #expect(try store.room().fixedFeature("island-2") != nil)
+        }
+
         @Test func aRoomChangedElsewhereIsTakenAndNothingIsWritten() async throws {
             let model = await open()
             let store = try store()

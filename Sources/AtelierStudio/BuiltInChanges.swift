@@ -23,8 +23,14 @@ public enum BuiltInChanges {
     /// The layouts that would fail a hard rule after `answer` that they do not fail now. None is changed; Repair can
     /// move their furniture. Empty when the room refuses the answer.
     public static func newlyFailing(_ answer: RoomAnswer, in room: Room, layouts: [NamedLayout]) -> [String] {
-        guard !layouts.isEmpty, let answered = try? room.answering(answer), answered != room,
-            let before = try? PreparedRoom(room), let after = try? PreparedRoom(answered)
+        guard !layouts.isEmpty, let answered = try? room.answering(answer) else { return [] }
+        return newlyFailing(from: room, to: answered, layouts: layouts)
+    }
+
+    /// The layouts that would fail a hard rule in `answered` that they do not fail in `room`.
+    static func newlyFailing(from room: Room, to answered: Room, layouts: [NamedLayout]) -> [String] {
+        guard !layouts.isEmpty, answered != room, let before = try? PreparedRoom(room),
+            let after = try? PreparedRoom(answered)
         else { return [] }
         return layouts.filter { !failures($0.layout, in: after).subtracting(failures($0.layout, in: before)).isEmpty }
             .map(\.name)

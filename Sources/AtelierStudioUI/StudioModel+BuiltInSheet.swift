@@ -4,8 +4,8 @@
     import Foundation
 
     /// The built-in sheet's state, and the one path by which it writes (decision 1733): Add a Built-In…, and Change… on a
-    /// row of the inspector's Built-ins group, over the open room. A built-in is an answer about the room, which no undo
-    /// step holds.
+    /// row of the inspector's Built-ins group, over the open room. A built-in is an answer about the room, and its
+    /// change is a step of every open layout's undo (decision 1911).
     extension StudioModel {
         struct BuiltInSheetState: Identifiable, Equatable {
             let id: UUID
@@ -146,9 +146,10 @@
                 StudioModel.writeBuiltIns(answer, expecting: expected, variant: variant, named: named, in: store)
             }.value
             switch result {
-            case .written(let prepared, let note):
+            case .written(let prepared, let step, let note):
                 notice = note.map { Notice(message: $0) }
-                await roomChanged(to: prepared, slug: slug)
+                await roomChanged(
+                    to: prepared, slug: slug, step: step.map { RoomStep(change: .builtIns($0)) })
                 if builtInSheet?.id == state.id { closeBuiltInSheet() }
                 return true
             case .unchanged:
@@ -191,8 +192,9 @@
 
         /// What a built-in answer's write came to.
         private enum BuiltInWrite: Sendable {
-            /// With a note for the person, when its history line may be missing.
-            case written(PreparedRoom, note: String?)
+            /// With what an undo takes back, and with a note for the person, and no undo, when its history line may be
+            /// missing.
+            case written(PreparedRoom, BuiltInStep?, note: String?)
             case unchanged
             /// Layouts that would newly fail, which the person has not been told of for this answer.
             case unnamedFailures([BuiltInChanges.NamedLayout], failing: [String])
@@ -224,7 +226,8 @@
                 try store.replaceRoom(
                     with: answered, expecting: stored,
                     recording: HistoryEntry(timestamp: Date(), variant: variant, roomAnswer: answer, actor: .user))
-                return .written(try preparedRoom(in: store), note: nil)
+                let prepared = try preparedRoom(in: store)
+                return .written(prepared, BuiltInStep(answer, from: stored, to: prepared.room), note: nil)
             } catch .roomChanged {
                 return .changedElsewhere(try? preparedRoom(in: store))
             } catch .layoutInvalidated(let variant, _) {
@@ -234,7 +237,7 @@
                 guard let prepared = try? preparedRoom(in: store) else {
                     return .refused(BuiltInText.savedWithoutHistory)
                 }
-                return .written(prepared, note: BuiltInText.savedWithoutHistory)
+                return .written(prepared, nil, note: BuiltInText.savedWithoutHistory)
             } catch {
                 // The store's words name a file, or a path in it with meters.
                 return .refused(BuiltInText.cannotReachRoom)

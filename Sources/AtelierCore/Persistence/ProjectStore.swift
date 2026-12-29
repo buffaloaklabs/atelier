@@ -286,6 +286,14 @@ public struct ProjectStore: Sendable {
     public func replaceRoom(with room: Room, expecting expected: Room, recording entry: HistoryEntry)
         throws(ProjectStoreError)
     {
+        try replaceRoom(with: room, expecting: expected, recording: [entry])
+    }
+
+    /// `replaceRoom(with:expecting:recording:)` for a change that takes several lines, written whole or not at all, as an
+    /// undo that puts built-ins back into the room and its closets does (decision 1911).
+    public func replaceRoom(with room: Room, expecting expected: Room, recording entries: [HistoryEntry])
+        throws(ProjectStoreError)
+    {
         try withManifestLock { () throws(ProjectStoreError) in
             let current = try self.room()
             let expectedRoom = try? expected.validated()
@@ -320,7 +328,7 @@ public struct ProjectStore: Sendable {
             }
             try write(next, to: ProjectStore.roomFile)
             do throws(ProjectStoreError) {
-                try append(entry)
+                try append(entries)
             } catch {
                 let failure = error
                 do throws(ProjectStoreError) {
