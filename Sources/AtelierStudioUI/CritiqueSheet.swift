@@ -129,6 +129,11 @@
         let model: StudioModel
         let summary: CritiqueSummary
         let savedVariant: String?
+        /// The room whose layouts were critiqued.
+        let roomSlug: String
+
+        /// What the window calls a layout of that room (decision 1998).
+        private func name(_ variant: String) -> String { model.layoutName(variant, inRoom: roomSlug) }
 
         var body: some View {
             VStack(alignment: .leading, spacing: 12) {
@@ -140,7 +145,7 @@
                             VStack(alignment: .leading, spacing: 8) {
                                 SectionHeading("ROUND \(round.number)")
                                 ForEach(round.reviews.indices, id: \.self) { index in
-                                    ReviewView(review: round.reviews[index])
+                                    ReviewView(review: round.reviews[index], name: name)
                                 }
                             }
                         }
@@ -170,7 +175,7 @@
         @ViewBuilder
         private var choice: some View {
             VStack(alignment: .leading, spacing: 4) {
-                Text(CritiqueText.choice(summary, saved: savedVariant)).font(.callout.weight(.semibold))
+                Text(CritiqueText.choice(summary, saved: savedVariant, name: name)).font(.callout.weight(.semibold))
                 if let rationale = summary.rationale {
                     CriticsWords(text: rationale)
                 }
@@ -183,10 +188,11 @@
     private struct ReviewView: View {
         @Environment(\.studioColors) private var colors
         let review: CritiqueSummary.Review
+        let name: (String) -> String
 
         var body: some View {
             VStack(alignment: .leading, spacing: 3) {
-                Text(CritiqueText.reviewLine(review)).font(.callout)
+                Text(CritiqueText.reviewLine(review, name: name)).font(.callout)
                 ForEach(review.refused.indices, id: \.self) { index in
                     Text("Refused: \(review.refused[index])")
                         .font(.caption)
@@ -234,7 +240,8 @@
         }
     }
 
-    /// The critique result's words, every number Core's (decision 375).
+    /// The critique result's words, every number Core's (decision 375). `name` gives what the window calls a layout, which
+    /// may have been renamed (decision 1998).
     enum CritiqueText {
         static let criticsWordsLabel = "The critic's words"
         /// The label of a failed review's message, which can quote the critic's answer.
@@ -247,17 +254,17 @@
         static let footnote = "The critic's words are its own; any figure in them was not measured."
 
         /// "Chose style-japandi, saved as style-japandi-critic-20261205-1432", or "Chose nothing: <why>".
-        static func choice(_ summary: CritiqueSummary, saved: String?) -> String {
+        static func choice(_ summary: CritiqueSummary, saved: String?, name: (String) -> String) -> String {
             guard let chosen = summary.chosen else {
                 return "Chose nothing: \(summary.refusal ?? summary.stopped ?? "no reason was given.")"
             }
-            guard let saved else { return "Chose \(chosen); it could not be saved." }
-            return "Chose \(chosen), saved as \(saved)"
+            guard let saved else { return "Chose \(name(chosen)); it could not be saved." }
+            return "Chose \(name(chosen)), saved as \(name(saved))"
         }
 
         /// "good · Keep · score 0.80", or "no-lamps · Revise · 1 of 2 applied · score 0.70 → 0.72, kept".
-        static func reviewLine(_ review: CritiqueSummary.Review) -> String {
-            var parts = [review.candidate, review.keep ? "Keep" : "Revise"]
+        static func reviewLine(_ review: CritiqueSummary.Review, name: (String) -> String) -> String {
+            var parts = [name(review.candidate), review.keep ? "Keep" : "Revise"]
             if review.proposed > 0 { parts.append("\(review.applied) of \(review.proposed) applied") }
             var score = "score \(InspectorText.score(review.plainScoreBefore))"
             if let after = review.plainScoreAfter {
@@ -274,12 +281,12 @@
         }
 
         /// Every line the result sheet shows outside the critic's words, for the test that no model number is shown.
-        static func coreLines(_ summary: CritiqueSummary, saved: String?) -> [String] {
-            var lines = [choice(summary, saved: saved), footnote]
+        static func coreLines(_ summary: CritiqueSummary, saved: String?, name: (String) -> String) -> [String] {
+            var lines = [choice(summary, saved: saved, name: name), footnote]
             for round in summary.rounds {
                 lines.append("ROUND \(round.number)")
                 for review in round.reviews {
-                    lines.append(reviewLine(review))
+                    lines.append(reviewLine(review, name: name))
                     lines += review.refused.map { "Refused: \($0)" }
                     lines += notApplied(review)
                     if let failure = review.failure { lines.append(failureLine(failure)) }

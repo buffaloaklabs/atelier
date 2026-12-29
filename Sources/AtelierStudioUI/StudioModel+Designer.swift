@@ -83,10 +83,14 @@
         var path: DesignPath = .intent
         /// Whether the active layout's locked pieces go into every brief.
         var keepsLockedPieces: Bool
-        /// The active layout's locked items that stand in the room, and its name.
+        /// The active layout's locked items that stand in the room, and the pieces they stand on, which are kept as
+        /// locked ones are (decision 1996).
         var lockedItems: [PlacedItem]
+        /// How many of `lockedItems` are kept only because a locked one stands on them.
+        var supportCount = 0
         /// The active layout's items in the room's closets, locked or not, which every run keeps (decision 1325).
         var closetItems: [PlacedItem] = []
+        /// What the window calls the active layout.
         var layoutName: String
         var attachPlanImage = true
         /// Whether the designer asks the model to propose window coverings (decision 894).
@@ -274,7 +278,8 @@
         }
 
         /// Opens the Designer sheet with its defaults: the active layout's style checked, else No style; the first
-        /// model; the intent path; the active layout's locked pieces kept when it has any; the plan shown to the model;
+        /// model; the intent path; the active layout's locked pieces, and what they stand on, kept when it has any; the
+        /// plan shown to the model;
         /// window coverings suggested; the room's appearance considered as the last run was, and no finishes suggested
         /// (decision 1272). Reads the tally again.
         func openDesigner() {
@@ -287,16 +292,24 @@
             }
             styles.append(.init(profileID: nil, title: "No style", isChecked: checkedID == nil))
             let split = ClosetRegions.split(session.layout, in: session.room.room)
-            let locked = split.room.items.filter(\.locked).map { item in
+            // A locked lamp without its table would hang in the air in every result (decision 1996).
+            let lockedIDs = Set(split.room.items.filter(\.locked).map(\.id))
+            let tolerance = session.room.constants.restingTolerance
+            let locked = split.room.items.filter { item in
+                item.locked
+                    || !lockedIDs.isDisjoint(with: Resting.riders(of: item.id, in: split.room, tolerance: tolerance))
+            }.map { item in
                 var kept = item
                 kept.placedBy = .user
+                kept.locked = true
                 return kept
             }
             designerSheet = DesignerSheetState(
                 roomSlug: openRoomSlug, brief: designBriefs[openRoomSlug] ?? "", styles: styles,
                 modelName: modelChoices.first?.name ?? "",
                 keepsLockedPieces: !locked.isEmpty,
-                lockedItems: locked, closetItems: split.closets.flatMap(\.items), layoutName: activeVariant,
+                lockedItems: locked, supportCount: locked.count - lockedIDs.count,
+                closetItems: split.closets.flatMap(\.items), layoutName: layoutName(activeVariant),
                 considerAppearance: considersAppearance)
             Task { await refreshTally() }
         }

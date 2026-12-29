@@ -451,6 +451,55 @@ struct SolverProfileTests {
         }
     }
 
+    /// What rests on a seat turns with it (decision 2000): a cushion keeps its place in the chair's frame, and a cushion
+    /// that is locked holds the chair still.
+    @Test func aReaimedSeatTakesWhatRestsOnItAlong() throws {
+        let (room, chair, zones, placed) = try SolverProfileFixtures.chairFacingATV()
+        let angled = ProfileTestSupport.profile(allowsAngledFurniture: true)
+        let intent = SolverFixtures.intent(
+            [SolverFixtures.item("tv-1", .tv, mount: .wall), chair], [], zones: zones)
+        let search = SolverSearch(
+            intent: intent, kept: [], room: room, options: S.small, workers: 1,
+            provenance: LayoutProvenance(path: .intent, createdAt: S.date), profile: angled)
+        let zone = zones.first.map { Zone(id: $0.id, purpose: $0.purpose, focalPoint: $0.focalPoint) }
+        var seat = RelationFixtures.item(
+            "armchair-1", .armchair, width: 0.8, depth: 0.8, height: 0.9, x: 2.6, z: 3.1, zone: "zone")
+        var layout = RelationFixtures.layout(room.room, placed + [seat], zones: zone.map { [$0] } ?? [])
+        seat.yawDegrees = try #require(ProfileYaws.focalYaw(for: seat, zone: zone, in: room, layout: layout))
+        // Faced from there, then dragged 0.3 m with its cushion, neither turned.
+        seat.position = seat.position + Vec2(x: 0.3, z: 0)
+        seat.seatHeight = Stacking.seatHeight
+        layout.items[1] = seat
+        let inFrame = Vec2(x: 0.05, z: -0.12)
+        var cushion = RelationFixtures.item(
+            "cushion-1", .other, width: 0.45, depth: 0.15, height: 0.4, x: 0, z: 0, yaw: seat.yawDegrees,
+            mount: .surface, elevation: Stacking.seatHeight)
+        cushion.position = seat.position + inFrame.rotated(byDegrees: seat.yawDegrees)
+        cushion.placedBy = .user
+        layout.items.append(cushion)
+        let supports = Resting.supports(of: layout.items, tolerance: room.constants.restingTolerance)
+        #expect(supports == ["cushion-1": "armchair-1"])
+        #expect(!search.yawIsAllowed(seat, in: layout))
+
+        let climber = HillClimb(search: search)
+        let move = HillClimb.Move.translate("tv-1", Vec2(x: 0, z: 0.1))
+        let (moved, changed, reaimed) = try #require(climber.applyCounting(move, to: layout, supports: supports))
+        let chairAfter = try #require(moved.item("armchair-1"))
+        let after = try #require(moved.item("cushion-1"))
+        #expect(RoomDirections.difference(chairAfter.yawDegrees, seat.yawDegrees, period: 360) > 1)
+        let frame = (after.position - chairAfter.position).rotated(byDegrees: -chairAfter.yawDegrees)
+        #expect((frame - inFrame).length < 1e-9)
+        #expect(RoomDirections.difference(after.yawDegrees, chairAfter.yawDegrees, period: 360) < 1e-9)
+        #expect((0..<360).contains(after.yawDegrees))
+        #expect(changed.contains("cushion-1") && reaimed == 2)
+        #expect(Resting.supports(of: moved.items, tolerance: room.constants.restingTolerance) == supports)
+
+        layout.items[2].locked = true
+        let (held, _, none) = try #require(climber.applyCounting(move, to: layout, supports: supports))
+        #expect(held.item("armchair-1") == seat && held.item("cushion-1") == layout.items[2])
+        #expect(none == 0)
+    }
+
     /// `returnable` drops a layout whose seat stands on a yaw that faced its focal point from elsewhere, and says why.
     @Test func returnableDropsALayoutOnAStaleYaw() throws {
         let (room, chair, zones, placed) = try SolverProfileFixtures.chairFacingATV()

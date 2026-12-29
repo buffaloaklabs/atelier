@@ -268,12 +268,15 @@ enum SwapResolution {
             suggestion: candidate)
     }
 
-    /// How many of `words` are whole words of `name`, case ignored.
+    /// How many of `words` are in `name`, case ignored: an entry of several words, such as "mid-century", counts once
+    /// when every one of them is a whole word of the name (decision 1997).
     static func nameMatches(_ name: String, _ words: [String]) -> Int {
         guard !words.isEmpty else { return 0 }
-        let nameWords = Set(
-            name.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init))
-        return Set(words.map { $0.lowercased() }).filter { nameWords.contains($0) }.count
+        func wholeWords(_ text: String) -> Set<String> {
+            Set(text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init))
+        }
+        let nameWords = wholeWords(name)
+        return Set(words.map(wholeWords)).filter { !$0.isEmpty && $0.isSubset(of: nameWords) }.count
     }
 
     /// `items` with more name matches first, stably.
