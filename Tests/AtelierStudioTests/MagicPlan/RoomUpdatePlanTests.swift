@@ -532,6 +532,22 @@ struct RoomUpdatePlanTests {
         #expect(refused.issues.first?.path == "/update")
     }
 
+    /// Moved 20 cm, the room is said to have moved, no wall is replaced and a layout stays as it is (decision 1956).
+    @Test func aRoomMovedALittleOnItsFloorIsSaidToHaveMoved() throws {
+        var setup = try setUp()
+        setup.found.room = setup.old
+        var matrix = try #require(setup.found.room.provenance.worldFromRoom)
+        matrix[12] += 0.2
+        setup.found.room.provenance.worldFromRoom = matrix
+        let plan = plan(setup)
+        #expect(plan.correspondence.alignment == .openings && plan.issues.isEmpty, "\(plan.issues)")
+        #expect(RoomUpdateText.walls(plan).first == "aligned by its openings: the room moved on its floor in MagicPlan")
+        #expect(plan.room.walls == setup.old.walls)
+        let layout = SyntheticMagicPlanUpdate.sampleLayouts(for: setup.old)[0].layout
+        #expect(
+            RoomUpdateLayouts.check([("good", .success(layout))], taken: ["good"], plan: plan).map(\.fate) == [.kept])
+    }
+
     @Test func aDoorMagicPlanMadeAPassageIsNamed() throws {
         var setup = try setUp()
         let previous = PreviousImport(room: setup.old, sharesIDs: true)
