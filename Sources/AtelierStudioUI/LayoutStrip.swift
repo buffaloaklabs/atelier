@@ -76,7 +76,7 @@
                 Button("Delete", role: .destructive) { Task { await model.deleteVariant(name) } }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
-                Text("The layout's file is removed from the room. Its history stays.")
+                Text(LayoutNaming.deletionNote)
             }
         }
 

@@ -21,7 +21,7 @@
                     .buttonStyle(.borderless)
                     .foregroundStyle(colors.accent)
                     .disabled(!model.canImport)
-                    .help("Import a MagicPlan plan.xml, its folder, or a capture file.")
+                    .help(ImportText.addHelp)
                     .accessibilityLabel("Import…")
                 }
                 .padding(.horizontal, 8)
@@ -85,19 +85,19 @@
     }
 
     /// The open panel for File > Import… and the IMPORTS section's +: a `plan.xml`, a folder holding one, or a capture
-    /// `.json`.
+    /// `.json`. Also a room's Update from a Newer Plan…, which takes no capture (decision 2060).
     enum ImportPanel {
-        @MainActor static func run(_ model: StudioModel) {
+        @MainActor static func run(_ model: StudioModel, updating slug: String? = nil) {
             guard model.canImport else { return }
             let panel = NSOpenPanel()
             panel.title = "Import"
-            panel.message = "Choose a MagicPlan plan.xml, the folder holding it, or a capture file."
+            panel.message = slug.map { ImportText.updatePanel(model.roomName($0)) } ?? ImportText.panel
             panel.canChooseFiles = true
             panel.canChooseDirectories = true
             panel.allowsMultipleSelection = false
-            panel.allowedContentTypes = [.xml, .json, .folder]
+            panel.allowedContentTypes = slug == nil ? [.xml, .json, .folder] : [.xml, .folder]
             guard panel.runModal() == .OK, let url = panel.url else { return }
-            Task { await model.importFile(at: url) }
+            Task { await model.importFile(at: url, updating: slug) }
         }
     }
 

@@ -877,5 +877,45 @@
                 }
             }
         }
+
+        // MARK: Finding an update, and the way back (decisions 2060 to 2062)
+
+        @Test func updatingARoomFromItsMenuSelectsItsFoundRoom() async throws {
+            let (model, slug) = try await importing()
+            await model.importFile(at: after, updating: slug)
+            #expect(model.importReview?.selectedRoom == 0 && model.notice == nil)
+            await model.importFile(at: after, updating: "living-rect")
+            #expect(model.notice?.message == ImportText.noMatch(model.roomName("living-rect")))
+        }
+
+        @Test func theChecklistLeadsBackToTheImport() async throws {
+            let (model, slug) = try await importing()
+            let record = try #require(model.importReview?.record.id)
+            model.annotateRoom(slug)
+            #expect(model.importReview == nil && model.importReturn?.id == record)
+            // The room shown is not one more to update.
+            #expect(model.importReturn?.updatable == 0)
+            // Another room's list, opened from this one, still leads back.
+            model.annotateRoom("living-rect")
+            #expect(model.importReturn?.id == record)
+            model.returnToImport()
+            #expect(model.annotation == nil && model.importReview?.record.id == record)
+            model.endImport()
+            #expect(model.importReturn == nil)
+            model.annotateRoom("living-rect")
+            #expect(model.importReturn == nil)
+        }
+
+        @Test func theUpdatedRoomIsDrawnBehindTheReview() async throws {
+            let (model, slug) = try await importing()
+            model.openRoomUpdate(foundRoom: 0, slug: slug, how: .sourceUID)
+            await model.waitForRoomUpdate()
+            let plan = try #require(model.roomUpdate?.review?.plan)
+            #expect(model.roomUpdate?.scene != nil)
+            let changed = RoomUpdateText.changedOnPlan(plan)
+            #expect(!changed.isEmpty)
+            #expect(changed.allSatisfy { plan.room.wall($0) != nil || plan.room.opening($0) != nil })
+            #expect(UpdatedRoomPlan.changes(in: plan).count == changed.count)
+        }
     }
 #endif

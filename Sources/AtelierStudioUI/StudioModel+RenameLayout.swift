@@ -23,6 +23,9 @@
         /// What to call the layout `id` of the room `room`: its own name unless that room is open.
         func layoutName(_ id: String, inRoom room: String) -> String { room == openRoom?.slug ? layoutName(id) : id }
 
+        /// What the sidebar calls the room `slug`: its name, or its folder's when it is not listed (decision 2073).
+        func roomName(_ slug: String) -> String { rooms.first { $0.id == slug }?.name ?? slug }
+
         /// What the open room's layouts are called.
         var layoutNames: [String] { variants.map { layoutName($0.id) } }
 

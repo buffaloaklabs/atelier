@@ -19,4 +19,10 @@ struct LayoutNamingTests {
         #expect(LayoutNaming.problem(with: String(repeating: "a", count: 81), taken: []) != nil)
         #expect(LayoutNaming.problem(with: "reading corner", taken: ["good"]) == nil)
     }
+
+    /// Deleting a layout has no undo, and says how to keep one (decision 2068).
+    @Test func deletingSaysItCannotBeUndone() {
+        #expect(LayoutNaming.deletionNote.hasPrefix("This can't be undone."))
+        #expect(LayoutNaming.deletionNote.contains("Duplicate Layout…"))
+    }
 }

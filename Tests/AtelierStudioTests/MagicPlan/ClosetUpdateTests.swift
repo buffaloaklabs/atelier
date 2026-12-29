@@ -758,7 +758,8 @@ struct ClosetUpdateTests {
         #expect(blocked.closets == [.blocked(closetID: "closet-1", why: "\(door.id) is no longer in the room")])
         #expect(!canApply(blocked) && blocked.room.closets == nil)
         #expect(
-            RoomUpdateText.openings(blocked).contains("\(door.id) removed (its wall, wall-2, is gone)"),
+            RoomUpdateText.openings(blocked).contains(
+                "\(door.id), on the right wall: removed (its wall, wall-2, is gone)"),
             "\(RoomUpdateText.openings(blocked))")
         let removed = plan(
             old, from: new, previous: previous, choices: RoomUpdateChoices(closetRemovals: ["closet-1": true]))
@@ -809,7 +810,10 @@ struct ClosetUpdateTests {
         #expect(
             plan.openings.contains(
                 .removed(openingID: "passage-1", kind: .passage, why: "window-1 is there now")))
-        #expect(RoomUpdateText.openings(plan).contains("passage-1 removed (window-1 is there now)"))
+        #expect(
+            RoomUpdateText.openings(plan).contains {
+                $0.hasPrefix("passage-1, on the ") && $0.hasSuffix(" wall: removed (window-1 is there now)")
+            })
         #expect(plan.openingAgreement.removed == 1)
     }
 
@@ -985,7 +989,8 @@ struct ClosetUpdateTests {
         #expect(added.openings == kinds)
         #expect(
             RoomUpdateText.openings(added) == [
-                "door-6 is now a closet door, not a door", "door-7 is now a closet door, not a door",
+                "door-6, on the right wall: now a closet door, not a door",
+                "door-7, on the right wall: now a closet door, not a door",
             ])
         // A door that moved as well keeps that line.
         let moved = plan(try found(), from: try withDoorMoved(), reading: offering())
@@ -1009,7 +1014,7 @@ struct ClosetUpdateTests {
             try house(shape: before), from: try found(), reading: reading(closet: closet(), previous: before))
         #expect(plan.room.closets?.first?.openingIDs == ["door-6", "door-7"])
         #expect(plan.openings == [.kindChanged(openingID: "door-7", from: .door, to: .closetDoor)])
-        #expect(RoomUpdateText.openings(plan) == ["door-7 is now a closet door, not a door"])
+        #expect(RoomUpdateText.openings(plan) == ["door-7, on the right wall: now a closet door, not a door"])
         #expect(lines(plan).last == "closet-1: door-7 now leads into it")
         #expect(lines(plan).count == 2 && !lines(plan).contains { $0.contains("unchanged") }, "\(lines(plan))")
     }

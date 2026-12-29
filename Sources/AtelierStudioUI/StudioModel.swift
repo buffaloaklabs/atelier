@@ -620,6 +620,8 @@
         var importProblems: [HouseFileProblem] = []
         /// The record shown in the import mode, with its selected room; `nil` when a house room is annotated.
         var importReview: ImportReview?
+        /// The import the FILL IN list shown was reached from, which Back to Import opens again (decision 2061).
+        var importReturn: ImportReturn?
         /// The furniture of the MagicPlan import shown, as owned pieces (decision 577).
         var importFurniture: ImportFurniture?
         /// The furniture read `openImport` started (decision 582).

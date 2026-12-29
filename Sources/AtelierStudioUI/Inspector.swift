@@ -989,7 +989,8 @@
                             .help(
                                 model.suggestionStore == nil
                                     ? "Not available in this build"
-                                    : "Products from the suggestion index that fit this item")
+                                    : model.mode == .products
+                                        ? SuggestionSheetText.closeProductsFirst : SuggestionSheetText.openHelp)
                     }
                     if item.pieceID != nil {
                         Button("Clear") { Task { await model.clearPiece() } }

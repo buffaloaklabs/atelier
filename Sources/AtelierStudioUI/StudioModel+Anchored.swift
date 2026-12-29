@@ -216,7 +216,7 @@
                 room: session.room.room, layout: session.layout, pieces: pieces, library: surfaceImageLibrary)
             let payload = AnchoredPayload(
                 room: session.room.room, layout: session.layout,
-                name: "\(info.roomSlug) – \(layoutName(info.variant, inRoom: info.roomSlug))",
+                name: "\(roomName(info.roomSlug)) – \(layoutName(info.variant, inRoom: info.roomSlug))",
                 invalidSummary: VisionExport.invalidSummary(session.report),
                 pieceModels: VisionExport.pieceModels(for: session.layout, in: PieceCatalog(house: house)).models,
                 imageFiles: images.files, rugImages: images.rugImages)

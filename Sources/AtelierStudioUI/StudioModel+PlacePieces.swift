@@ -12,6 +12,8 @@
             /// The room point under the pointer, in meters.
             var point: Vec2
             var preview: PiecePlacing.Preview
+            /// That Option would stand the piece on what is under it (decision 2067).
+            var hint: String?
         }
 
         /// Add to Room's search: the piece and the room and layout searched.
@@ -60,9 +62,12 @@
                 if pieceDropHover != nil { pieceDropHover = nil }
                 return
             }
+            let preview = PiecePlacing.preview(piece, at: point, standing: standing, in: layout, room: session.room)
+            let hint =
+                standing
+                ? nil : StandingHint.hint(for: piece, doing: preview, at: point, in: layout, room: session.room)
             let hover = PieceDropHover(
-                pieceID: pieceID, point: point,
-                preview: PiecePlacing.preview(piece, at: point, standing: standing, in: layout, room: session.room))
+                pieceID: pieceID, point: point, preview: preview, hint: hint.map(itemNames.naming))
             if hover != pieceDropHover { pieceDropHover = hover }
         }
 

@@ -70,6 +70,8 @@ public enum ClosetText {
             : "\(title(closet)) holds \(count) items. Move them into the room before removing it."
     }
 
+    public static let removeButton = "Remove…"
+
     /// "Remove closet-1 from the room?"
     public static func removeQuestion(_ closet: Closet) -> String {
         "Remove \(title(closet)) from the room?"
@@ -290,12 +292,13 @@ public enum ClosetText {
     }
 
     public static let addHelp =
-        "Draw a closet behind one of the room's walls. This can't be undone, but the closet can be removed."
+        "Draw a closet behind one of the room's walls. This can't be undone, but "
+        + "Change… can remove the closet."
     public static let leftNote = "Seen from inside the room, facing the closet."
     /// Under a new door's fields: "The new door is 6′ 8″ tall. It stays in the room if the closet is removed later. …"
     static func newDoorNote(height: Double) -> String {
         "The new door is \(Length.feetAndInches(height)) tall. It stays in the room if the closet is removed later. Say "
-            + "how it opens on the room's checklist."
+            + "how it opens with Fill In… in the inspector."
     }
 
     /// Under a new door's fields: "baseCabinet-3 and wallCabinet-3 would stand in front of the new door."

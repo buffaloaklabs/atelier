@@ -114,6 +114,22 @@ struct SuggestionUseTests {
         #expect(SuggestionSheetText.budget(Money(amount: 2000, currency: "USD")) == "2,000")
     }
 
+    /// With no product shown there is nothing to credit (decision 2070).
+    @Test func noProductsHaveNoFooter() {
+        #expect(SuggestionSheetText.footer(sources: []) == nil)
+    }
+
+    /// An imported piece is not on the item until the owner puts it there (decision 2064).
+    @Test func aSavedPieceSaysItIsNotOnTheItemYet() {
+        #expect(
+            SuggestionSheetText.saved(for: "sofa-1", room: "Living Room", layout: "good")
+                == "Saved in Pieces, not on sofa-1 yet (Living Room / good)")
+        #expect(
+            SuggestionSheetText.importHelp(for: "sofa-1")
+                == "Import its page as a piece. You then choose whether to use it for sofa-1.")
+        #expect(SuggestionSheetText.dontUseHelp("sofa-1") == "Keep the piece in Pieces and leave sofa-1 as it is")
+    }
+
     @Test func footerNamesTheMadeUpFeed() {
         #expect(
             SuggestionSheetText.footer(sources: ["a made-up feed"])

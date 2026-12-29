@@ -141,21 +141,23 @@ public enum SuggestionText {
         return reasons.joined(separator: ", ")
     }
 
-    /// Why a list is empty, from what was hidden: "The index has no sofa yet.", or the filters that hid them. Without
+    /// Why a list is empty, from what was hidden: "Your catalogs have no sofas. Add a catalog in …", or the filters that hid them. Without
     /// `includingSizeUnknown`, for a list that shows those apart, they are left out: "No sofa of a known size: of 12
-    /// in the index, 2 in another size." or, with nothing else hidden, "No sofa of a known size."
+    /// in your catalogs, 2 in another size." or, with nothing else hidden, "No sofa of a known size."
     public static func empty(
         _ hidden: SuggestionHiddenCounts, kind: FurnitureKind, includingSizeUnknown: Bool = true
     ) -> String {
         let words = ItemFactory.words(kind).lowercased()
-        guard hidden.ofKind > 0 else { return "The index has no \(words) yet." }
+        guard hidden.ofKind > 0 else {
+            return "Your catalogs have no \(plural(words)). Add a catalog in \(ProductPlanText.catalogsHint)."
+        }
         let reasons = self.hidden(hidden, includingSizeUnknown: includingSizeUnknown)
         if !includingSizeUnknown, hidden.sizeUnknown > 0 {
             return reasons.isEmpty
                 ? "No \(words) of a known size."
-                : "No \(words) of a known size: of \(hidden.ofKind) in the index, \(reasons)."
+                : "No \(words) of a known size: of \(hidden.ofKind) in your catalogs, \(reasons)."
         }
-        return "No \(words) suggestions: of \(hidden.ofKind) in the index, \(reasons)."
+        return "No \(words) suggestions: of \(hidden.ofKind) in your catalogs, \(reasons)."
     }
 
     // MARK: Sizes read from pages (decisions 980 to 984)

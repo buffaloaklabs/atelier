@@ -86,11 +86,15 @@
             .contextMenu {
                 Button("Fill In Room Details…") { model.annotateRoom(room.id) }
                     .disabled(room.problem != nil)
+                // The import that updates a room, found where the room is (decision 2060).
+                if room.isMagicPlan {
+                    Button(ImportText.updateItem) { ImportPanel.run(model, updating: room.id) }
+                        .disabled(room.problem != nil || !model.canImport)
+                }
                 // Shown for every room, off with why for one with no stored plan (decision 1376).
                 Button("Find Built-Ins in Its Plan…") { model.findBuiltIns(inRoom: room.id) }
                     .disabled(!model.canFindBuiltIns(inRoom: room.id))
-                    .help(
-                        model.builtInsProblems[room.id] ?? "Look for cabinets and other built-ins in the room's plan.")
+                    .help(model.builtInsProblems[room.id] ?? ImportText.findBuiltInsHelp)
                 Divider()
                 if room.isMagicPlan {
                     Button("Attach to a Room as a Closet…") {

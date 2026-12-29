@@ -525,7 +525,7 @@
         func useSavedHelp(_ saved: SavedSuggestion) -> String {
             if openRoom?.slug != saved.target.roomSlug || activeVariant != saved.target.variant {
                 return
-                    "Open \(saved.target.roomSlug) / \(layoutName(saved.target.variant, inRoom: saved.target.roomSlug)) to use it"
+                    "Open \(roomName(saved.target.roomSlug)) / \(layoutName(saved.target.variant, inRoom: saved.target.roomSlug)) to use it"
             }
             let usable = usableItems(saved)
             if usable.isEmpty {
@@ -556,7 +556,7 @@
             if let selectedRoom { refreshPlacements(ofRoom: selectedRoom) }
         }
 
-        /// Done: the saved piece stays in the catalog and leaves the list.
+        /// Don't Use: the saved piece stays in the catalog and leaves the list.
         func forgetSaved(_ id: UUID) {
             savedSuggestions.removeAll { $0.id == id }
             releaseSavedThumbnailsIfDone()

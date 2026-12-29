@@ -96,13 +96,15 @@ struct SuggestionTextTests {
 
     @Test func emptyListSaysWhy() {
         var hidden = SuggestionHiddenCounts()
-        #expect(SuggestionText.empty(hidden, kind: .sofa) == "The index has no sofa yet.")
+        #expect(
+            SuggestionText.empty(hidden, kind: .sofa)
+                == "Your catalogs have no sofas. Add a catalog in \(ProductPlanText.catalogsHint).")
         hidden.ofKind = 5
         hidden.sizeMismatch = 3
         hidden.overBudget = 2
         #expect(
             SuggestionText.empty(hidden, kind: .sofa)
-                == "No sofa suggestions: of 5 in the index, 3 in another size, 2 over budget.")
+                == "No sofa suggestions: of 5 in your catalogs, 3 in another size, 2 over budget.")
     }
 
     /// A rug too thin to have a height in half inches reads as its width and depth.
