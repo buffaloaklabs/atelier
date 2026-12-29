@@ -182,7 +182,8 @@ public enum FeedTranslator {
                 result.rows += 1
                 guard row.fields.count == header.fields.count else {
                     problem(
-                        "Line \(row.line): \(row.fields.count) fields where the header has \(header.fields.count); skipped."
+                        "Line \(row.line): \(row.fields.count) \(row.fields.count == 1 ? "field" : "fields") where "
+                            + "the header has \(header.fields.count); skipped."
                     )
                     result.invalidRows += 1
                     continue

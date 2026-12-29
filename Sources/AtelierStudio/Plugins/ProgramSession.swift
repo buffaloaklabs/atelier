@@ -287,10 +287,13 @@ public struct ProgramSession: Sendable {
                     }
                     sawDone = true
                     if count != outcome.rows {
-                        outcome.note("The program counted \(count) records; the host read \(outcome.rows).")
+                        outcome.note(
+                            "The program counted \(count) \(count == 1 ? "record" : "records"); the host read \(outcome.rows)."
+                        )
                     } else if fetches != outcome.fetches {
                         outcome.note(
-                            "The program counted \(fetches) responses; the host sent \(outcome.fetches).")
+                            "The program counted \(fetches) \(fetches == 1 ? "response" : "responses"); the host sent "
+                                + "\(outcome.fetches).")
                     } else {
                         doneComplete = complete
                     }
