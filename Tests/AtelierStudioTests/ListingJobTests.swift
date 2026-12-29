@@ -637,7 +637,7 @@ final class ListingJobTests {
         setup.services.generator = generator
         let first = try await offered(setup)
         let making = Task { try await first.job.generate(first.consent) }
-        while generator.base.waitCount == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try await Wait.until("the generation to be waited for") { generator.base.waitCount > 0 }
         let other = job(setup)
         _ = try await other.read(extractionModel: nil)
         let searching = Task { await other.findModel() }

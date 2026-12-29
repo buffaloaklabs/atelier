@@ -1,5 +1,6 @@
 import AtelierCore
 import AtelierPluginTestSupport
+import AtelierTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -301,7 +302,7 @@ struct SuggestionThumbnailsTests {
         #expect(await loader.load(Self.request(addresses[0])) == .loaded(Self.png))
         clock.shut()
         let flicked = addresses.dropFirst().map { url in Task { await loader.load(Self.request(url)) } }
-        while clock.waitingCount < flicked.count { await Task.yield() }
+        try await Wait.until("every flicked photo to wait its turn") { clock.waitingCount >= flicked.count }
         #expect(clock.sleeps.max() == .seconds(6))
         for task in flicked { task.cancel() }
         for task in flicked { #expect(await task.value == .notTried) }
