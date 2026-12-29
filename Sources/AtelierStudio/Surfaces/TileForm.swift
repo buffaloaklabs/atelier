@@ -93,8 +93,10 @@ public struct TileForm: Sendable, Equatable {
     ///   straight unit, straight, the page's one tile counted once for each row in it; so are a wallpaper's strips
     ///   dropped by a third or a quarter either way, its width counted once for each strip (decision 1680). The repeat's
     ///   size is the page's (`page`), the horizontal one falling back to a wallpaper's roll width and a tile's to its
-    ///   face size; a side the page lacks follows from the crop's shape, `counted`. A page's shape more than
-    ///   `aspectTolerance` from the crop's is said, and the page's size kept.
+    ///   face size; a side the page lacks follows from the crop's shape, `counted`. A roll width that, with the
+    ///   page's vertical repeat, is more than `aspectTolerance` from the crop's shape holds several repeats, so it is not
+    ///   used and the width is counted (decision 1946). A repeat the page states that far from the crop's shape is
+    ///   said, and the page's size kept.
     /// - No lattice, or too few repeats: the whole swatch, straight, its size asked of the owner with the page's
     ///   numbers as a hint.
     public static func proposed(
@@ -196,6 +198,12 @@ public struct TileForm: Sendable, Equatable {
         }
         width = width.map { $0 * across }
         height = height.map { $0 * down }
+        // A roll holds one repeat across or several: beside a vertical repeat, the swatch says which (decision 1946).
+        if isWallpaper, reading.repeatWidth == nil, let roll = width, let tall = height,
+            abs((roll / tall) / pixelAspect - 1) > Self.aspectTolerance
+        {
+            width = nil
+        }
         switch (width, height) {
         case (let width?, let height?):
             repeatWidth = LengthEntry(width)

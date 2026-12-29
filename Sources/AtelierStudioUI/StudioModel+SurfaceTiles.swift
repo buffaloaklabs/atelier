@@ -210,6 +210,17 @@
             }.value
         }
 
+        /// Stores the form's unit as `work` and gives the image to `enter`; `nil` when the row did not take it, or its form
+        /// is gone, had its image removed or has a newer one begun, which stands however the two end (decision 1947).
+        func storeTile(
+            _ form: TileForm, original: SwatchImage, as work: FinishSheetState.ImageWork,
+            enter: (SurfaceImage) -> Bool
+        ) async -> Result<SurfaceImage?, TiledImageError> {
+            let stored = await storeTiledImage(form, original: original)
+            guard finishSheet?.takes(work) == true else { return .success(nil) }
+            return stored.map { enter($0) ? $0 : nil }
+        }
+
         /// The stored original's pixels, for marking the repeat again; `.missing` when it is not on this Mac yet.
         func originalPixels(of tile: SurfaceTile) async -> Result<SwatchImage, SurfaceImageProblem> {
             let library = surfaceImageLibrary
