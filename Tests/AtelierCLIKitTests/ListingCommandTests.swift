@@ -134,24 +134,27 @@ struct ListingCommandTests {
             #expect(captured.errorText.contains("--yes"))
         }
 
-        /// With no key saved, the live generator is refused before the price is asked about (decision 447).
+        /// With no key saved, a generation is refused before the price is asked about (decision 447).
         @Test func refusesWithoutAKey() async throws {
             let setup = try GenerateSetup()
             defer { try? FileManager.default.removeItem(at: setup.folder) }
+            let generator = StandInGenerator(.done(model: setup.model))
             let spending = StandInSpending()
             let captured = CapturedConsole()
             await #expect(throws: ExitCode(2)) {
                 try await CommandEnvironment.$current.withValue(setup.environment) {
                     try await ListingCommand.$secrets.withValue(InMemorySecretStore()) {
-                        try await ListingCommand.$spending.withValue(spending) {
-                            try await ListingCommand.Generate.parse([
-                                setup.photo.path, "--output", setup.folder.appending(path: "out").path, "--yes",
-                            ]).execute(console: captured.console)
+                        try await ListingCommand.$generator.withValue(generator) {
+                            try await ListingCommand.$spending.withValue(spending) {
+                                try await ListingCommand.Generate.parse([
+                                    setup.photo.path, "--output", setup.folder.appending(path: "out").path, "--yes",
+                                ]).execute(console: captured.console)
+                            }
                         }
                     }
                 }
             }
-            #expect(spending.reservations == 0)
+            #expect(spending.reservations == 0 && generator.submitCount == 0)
             #expect(captured.errorText.contains("No Tripo API key is saved. Enter one in Drawing Room's Settings."))
             #expect(!captured.outputText.contains("costs"))
         }

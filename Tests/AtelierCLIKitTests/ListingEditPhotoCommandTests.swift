@@ -251,15 +251,17 @@
             #expect(try await spending.monthToDate().words == "$0.05")
         }
 
-        /// With no key saved, the live editor is refused before the price is shown (decision 447).
+        /// With no key saved, an edit is refused before the price is shown (decision 447).
         @Test func anEditWithoutAKeyIsRefused() async throws {
             let spending = StandInSpending()
             let console = CapturedConsole()
             await #expect(throws: ExitCode(2)) {
                 try await CommandEnvironment.$current.withValue(environment) {
                     try await ListingCommand.$secrets.withValue(InMemorySecretStore()) {
-                        try await ListingCommand.$spending.withValue(spending) {
-                            try await ListingCommand.EditPhoto.parse(arguments()).execute(console: console.console)
+                        try await ListingCommand.$editor.withValue({ _ in StandInPhotoEditor(.refuses) }) {
+                            try await ListingCommand.$spending.withValue(spending) {
+                                try await ListingCommand.EditPhoto.parse(arguments()).execute(console: console.console)
+                            }
                         }
                     }
                 }

@@ -16,6 +16,12 @@
     struct CLILanguageModelTests {
         private let scratch = URL(filePath: "/tmp/atelier-test-scratch")
 
+        /// Models whose arguments are read and which never run.
+        private let idleClaude = ClaudeCodeLanguageModel(
+            model: "claude-sonnet-5", runner: FakeSubprocess(stdout: Data()), environment: [:])
+        private let idleCodex = CodexLanguageModel(
+            model: "gpt-6-astra", runner: FakeSubprocess(stdout: Data()), environment: [:])
+
         private func cliRequest(
             schema: String? = #"{"type":"object","properties":{"color":{"type":"string"}}}"#,
             reasoning: ContextOptions.ReasoningLevel? = .moderate
@@ -29,7 +35,7 @@
 
         @Test func claudeArgumentsDisableToolsSettingsAndMCP() throws {
             let request = cliRequest()
-            let arguments = ClaudeCodeLanguageModel(model: "claude-sonnet-5").arguments(for: request, scratch: scratch)
+            let arguments = idleClaude.arguments(for: request, scratch: scratch)
             #expect(arguments.value(after: "--model") == "claude-sonnet-5")
             #expect(arguments.value(after: "--system-prompt") == "You name colors.")
             #expect(arguments.value(after: "--tools") == "")
@@ -44,8 +50,8 @@
             #expect(arguments.value(after: "--effort") == "medium")
             #expect(arguments.allSatisfy { !$0.hasPrefix("-") || $0.hasPrefix("--") })
 
-            let plain = ClaudeCodeLanguageModel(model: "claude-sonnet-5")
-                .arguments(for: cliRequest(schema: nil, reasoning: nil), scratch: scratch)
+            let plain = idleClaude.arguments(
+                for: cliRequest(schema: nil, reasoning: nil), scratch: scratch)
             #expect(!plain.contains("--json-schema"))
             #expect(!plain.contains("--effort"))
         }
@@ -214,7 +220,7 @@
                     data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 0,
                     space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
             request.images = [try #require(context.makeImage()), try #require(context.makeImage())]
-            let arguments = CodexLanguageModel(model: "gpt-6-astra").arguments(for: request, scratch: scratch)
+            let arguments = idleCodex.arguments(for: request, scratch: scratch)
             #expect(
                 arguments.values(after: "--image") == [
                     scratch.appending(path: "image-1.png").path(), scratch.appending(path: "image-2.png").path(),

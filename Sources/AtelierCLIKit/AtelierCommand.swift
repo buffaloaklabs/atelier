@@ -35,6 +35,22 @@ public struct AtelierCommand: AsyncParsableCommand {
 
     public init() {}
 
+    /// Runs `body` with everything live bound: the process's environment and models, the network, pages, Tripo, the
+    /// Keychain, Vision, Object Capture, git and the plugins' sandbox. Only an executable's entry point calls it; a
+    /// command run without it refuses each of them, so a test that forgets a stand-in fails and reaches nothing
+    /// (decision 2050).
+    public static func withLiveParts<Result: Sendable>(_ body: @Sendable () async -> Result) async -> Result {
+        await CommandEnvironment.$current.withValue(.live) {
+            await ListingCommand.withLiveParts {
+                await SuggestionsCommand.$transport.withValue(ListingCommand.liveTransport) {
+                    await PiecesCommand.$processor.withValue(PiecesCommand.liveProcessor) {
+                        await PluginsCommand.withLiveParts(body)
+                    }
+                }
+            }
+        }
+    }
+
     /// Runs the command line (the process's arguments when `arguments` is nil), like `ParsableCommand.main()`, awaiting
     /// an async subcommand, except that a usage error exits 2 rather than ArgumentParser's 64, so every command exits 2
     /// on a usage or load error.

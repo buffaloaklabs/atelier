@@ -1,4 +1,5 @@
 import AtelierCore
+import AtelierTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -230,7 +231,7 @@ final class RetextureJobTests {
             entry, .done(model: try fakeModel("tripo.glb")), spending: spending, preparer: preparer)
         let offer = try await job.offer()
         let running = Task { try await job.run(offer) }
-        while !preparer.hasStarted { try await Task.sleep(for: .milliseconds(5)) }
+        try await Wait.until("the model's preparation to start") { preparer.hasStarted }
         running.cancel()
         preparer.release()
         await #expect(throws: ListingFailure.canceledAfterCharge) { _ = try await running.value }

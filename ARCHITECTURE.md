@@ -59,6 +59,7 @@ Sources/AtelierStudioModels/  macOS only: the studio's designer, critic, parser 
 Sources/AtelierObjectCapture/  macOS only: Object Capture behind `CaptureProcessing`
 Sources/AtelierPluginHost/  macOS only: the one target that starts a plugin's program, in its sandbox
 Sources/AtelierPluginTestSupport/  A made-up catalog plugin the tests share
+Sources/AtelierTestSupport/  What the tests share: a wait with a limit, and Swift files read as text by the guards
 Sources/DrawingRoomLink/ The link between the Mac and the headset: messages, frames, pairing, sessions, the model cache;
                          `Live/` alone imports Network (and its Keychain store, Security)
 Sources/AtelierVisionKit/ The headset's logic without ARKit or RealityKit: `HeadsetModel`, `AlignmentSession`, the

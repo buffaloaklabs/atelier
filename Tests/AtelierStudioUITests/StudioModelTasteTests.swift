@@ -1,5 +1,6 @@
 #if os(macOS)
     import AtelierCore
+    import AtelierTestSupport
     import Foundation
     import SwiftUI
     import Synchronization
@@ -212,7 +213,7 @@
                     return nil
                 }
             }
-            while model.queuedCommitCount == 0 { await Task.yield() }
+            try await Wait.until("the edit to be queued") { model.queuedCommitCount > 0 }
             await model.sweepKeptResults()
             #expect(log.appended.isEmpty)
             gate.open()
@@ -1146,7 +1147,7 @@
                 })
             model.setPieceStyleChoice(typical: ["japandi"], compatible: [], of: "harbor-sofa")
             let deletion = Task { await tab.deleteHistory(includingLearned: false) }
-            while !asked { await Task.yield() }
+            try await Wait.until("the deletion to ask for its turn") { asked }
             model.setPieceStyleChoice(typical: ["mid-century-modern"], compatible: [], of: "harbor-sofa")
             gate.open()
             await deletion.value

@@ -1,4 +1,5 @@
 import AtelierCore
+import AtelierTestSupport
 import Foundation
 import Testing
 
@@ -273,15 +274,29 @@ struct LinkRobustnessTests {
         let peer = LinkPeer(
             id: advert.id, name: advert.name, offersPairing: false, service: advert.instanceName,
             pairingService: nil)
+        let headsetFolder = try temporaryFolder()
+        // The headset's end: it reads the first scene, never answers, and stays open.
+        let headset = Task { () -> LinkChannel? in
+            for await connection in listener.connections {
+                guard case .accepted(let stream, _) = connection else { continue }
+                let channel = LinkChannel(stream: stream, workFolder: headsetFolder)
+                guard case .message(.scene)? = try? await channel.receive() else { return nil }
+                return channel
+            }
+            return nil
+        }
+        defer { headset.cancel() }
         let session = AnchoredLinkSession(
             channel: LinkChannel(
                 stream: try await network.connect(to: peer, key: key), workFolder: try temporaryFolder()))
         await session.begin()
         let scene = try sampleScene()
         let first = Task { try await session.send(scene, files: [:]) }
-        try await Task.sleep(for: .milliseconds(20))
+        // With the first scene read and unanswered, the first send is under way.
+        let farEnd = try #require(try await Wait.value(of: headset, "the headset to read the first scene"))
         await #expect(throws: LinkError.canceled) { try await session.send(scene, files: [:]) }
         await session.stop()
-        await #expect(throws: LinkError.self) { try await first.value }
+        await #expect(throws: LinkError.self) { try await Wait.value(of: first, "the stopped send to end") }
+        await farEnd.close()
     }
 }

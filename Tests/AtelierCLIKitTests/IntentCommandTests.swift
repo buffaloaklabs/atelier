@@ -3,6 +3,7 @@ import AtelierCore
 import AtelierDesigner
 import AtelierDesignerTestSupport
 import AtelierEvals
+import AtelierTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -175,7 +176,7 @@ struct IntentCommandTests {
         // The model cancels the command's task while answering the first call, as Ctrl-C does through `Interrupt`.
         let command = Mutex<Task<Void, any Error>?>(nil)
         let model = ScriptedLanguageModel { _ in
-            while command.withLock({ $0 == nil }) { await Task.yield() }
+            try? await Wait.until("the command's task") { command.withLock { $0 != nil } }
             command.withLock { $0?.cancel() }
             return .text(ScriptedProposals.livingRect)
         }
