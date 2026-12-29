@@ -48,22 +48,26 @@ public struct RoomCorrespondence: Sendable, Equatable {
     /// Meters: when the openings both rooms name by uid sit this far from where the floor's frame puts them on average,
     /// the room moved on its floor in MagicPlan, and the openings align it (decision 1055).
     public static let roomMoved = 0.30
+    /// How far each opening's own offset may be from their mean, as a share of the mean, for less than `roomMoved` to be
+    /// the room's: an interpretation. Where one opening stayed and another moved with its wall, neither is near the
+    /// mean (decision 1956).
+    public static let slideAgreement = 0.5
 
     /// How the frames were brought together.
     public enum Alignment: String, Sendable, Equatable {
         /// By the two rooms' `worldFromRoom` translations.
         case floor
-        /// By the openings both rooms name by uid, because no wall matched by the floor's frame: the room moved on its
-        /// floor in MagicPlan (decision 1055).
+        /// By the openings both rooms name by uid, which pair more walls than the floor's frame does: the room moved on
+        /// its floor in MagicPlan (decisions 1055, 1059 and 1956).
         case openings
         /// No wall matched and no opening could align them; the update is refused.
         case none
     }
 
     /// The correspondence of `old`, a validated house room, and `new`, a validated room the importer found for it. New
-    /// walls and openings are numbered above every number the old room and `usedIDs` hold (decision 1054). When no wall
-    /// matches by the floor's frame, the rooms are aligned by the mean offset of the openings both name by uid, and
-    /// `alignment` says which held.
+    /// walls and openings are numbered above every number the old room and `usedIDs` hold (decision 1054). When the
+    /// floor's frame leaves walls unmatched, the rooms may be aligned by the mean offset of the openings both name by uid
+    /// instead, and `alignment` says which held.
     public static func make(old: Room, new: Room, usedIDs: Set<String> = []) -> RoomCorrespondence {
         let byFloor = translation(of: new).flatMap { newT in translation(of: old).map { newT - $0 } } ?? .zero
         var result = make(old: old, new: new, usedIDs: usedIDs, shift: byFloor)
@@ -77,10 +81,17 @@ public struct RoomCorrespondence: Sendable, Equatable {
             offsets.append(a.midpoint - b.midpoint)
         }
         let mean = offsets.isEmpty ? nil : offsets.reduce(Vec2.zero, +) * (1 / Double(offsets.count))
-        // The floor's frame holds unless its walls match nothing, or the openings both rooms name by uid sit, on
-        // average, more than `roomMoved` from where it puts them and their own frame pairs strictly more walls: an
-        // opening moved along its wall is not a room moved on its floor (decision 1059, amending 1055).
-        let moved = mean.map { $0.distance(to: byFloor) > roomMoved } ?? false
+        // The floor's frame holds unless its walls match nothing, or the openings both rooms name by uid sit elsewhere
+        // than it puts them and their own frame pairs strictly more walls: an opening moved along its wall is not a room
+        // moved on its floor (decision 1059, amending 1055). They sit elsewhere when they are on average more than
+        // `roomMoved` away, or when an old wall is unmatched and all of them moved alike (decision 1956).
+        let moved =
+            mean.map { mean in
+                let slide = mean.distance(to: byFloor)
+                return slide > roomMoved
+                    || result.wallSources.count < old.walls.count
+                        && offsets.allSatisfy { $0.distance(to: mean) <= slideAgreement * slide }
+            } ?? false
         guard result.wallTargets.isEmpty || moved else { return result }
         guard let mean else {
             result.alignment = .none

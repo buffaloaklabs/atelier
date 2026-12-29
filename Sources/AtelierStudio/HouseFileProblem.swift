@@ -59,6 +59,8 @@ public struct HouseFileProblem: Sendable, Equatable {
 
     private static func words(_ error: ProjectStoreError) -> String? {
         switch error {
+        // A layout that reads and does not fit its room (decision 1958).
+        case .invalid(let file, let reason) where file.hasPrefix("designs/"): misfit(file, reason)
         case .unreadable(let file, _), .invalid(let file, _): unreadable(file)
         case .missingFile(let file, _): missing(file)
         case .newerSchemaVersion(let file, _, _): newer(file)
@@ -87,6 +89,11 @@ public struct HouseFileProblem: Sendable, Equatable {
         + "not help, put an earlier copy of the file back from a backup."
 
     static func unreadable(_ file: String) -> String { "\(file) could not be read. \(wayOn)" }
+    static func misfit(_ file: String, _ reason: String) -> String {
+        let why = reason.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+            .joined(separator: " ")
+        return "\(file) does not fit its room as the room is now (\(ProblemText.inFeet(why))). \(wayOn)"
+    }
     static func missing(_ file: String) -> String { "\(file) is missing. \(wayOn)" }
     static func newer(_ file: String) -> String {
         "\(file) was written by a newer version of Drawing Room. Update Drawing Room on this Mac to open it."

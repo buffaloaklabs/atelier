@@ -1358,9 +1358,33 @@
             let names = manifest.variants.map(\.name)
             let remembered = lastVariant[slug].flatMap { names.contains($0) ? $0 : nil }
             selectVariant(remembered ?? manifest.activeVariant)
-            if activeVariant == manifest.activeVariant { forgetUnrecordedLayout() }
+            if activeVariant == nil {
+                openAnotherLayout(than: remembered ?? manifest.activeVariant, of: manifest)
+            } else if activeVariant == manifest.activeVariant {
+                forgetUnrecordedLayout()
+            }
             evaluateVariants(names, store: store, room: prepared, slug: slug)
             if comparing { Task { await enterCompareAll() } }
+        }
+
+        /// Shows the room's first layout that opens, its active one before the rest, in place of `name`, which does not,
+        /// and says so after why (decision 1958). It was not chosen, so it is not recorded as the room's active layout
+        /// unless it is then clicked, and the room next opens on its active one. With none that opens, the room shows none,
+        /// and why `name` does not open.
+        private func openAnotherLayout(than name: String, of manifest: ProjectManifest) {
+            guard let openRoom else { return }
+            let why = notice
+            let others = [manifest.activeVariant] + manifest.variants.map(\.name)
+            for other in others where other != name {
+                selectVariant(other)
+                if activeVariant != nil { break }
+            }
+            notice = why
+            guard let shown = activeVariant else { return }
+            notice?.message += " “\(layoutName(shown))” is shown instead."
+            lastVariant[openRoom.slug] = nil
+            forgetUnrecordedLayout()
+            chosenLayout = nil
         }
 
         /// Shows no room, as an empty house does: after the last room is deleted (decision 723).
