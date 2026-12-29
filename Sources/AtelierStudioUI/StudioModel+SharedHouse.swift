@@ -73,6 +73,7 @@
             pendingHouseChanges = []
             let refused = notice?.offersReload == true
             var updated = false
+            var comparesOldLayout = false
             for change in changes {
                 switch change {
                 case .roomList:
@@ -85,12 +86,24 @@
                     if roomFilesChanged(slug) { updated = true }
                 case .variant(let slug, let variant):
                     if variantChanged(slug, variant) { updated = true }
+                    if comparisonDiffers(slug, variant) { comparesOldLayout = true }
                 case .history(let slug):
                     // iCloud may bring the lines after the layout they are of (decision 1527).
                     if slug == selectedRoom { refreshHistory() }
                 }
             }
-            if updated { showUpdatedNotice(afterRefusal: refused) }
+            // Why the open room can't be read stays said over a layout of it that was.
+            if updated, openRoomReadError == nil { showUpdatedNotice(afterRefusal: refused) }
+            if comparesOldLayout { Task { await rebuildComparison() } }
+        }
+
+        /// Whether Compare All shows `variant` of the room `slug` as something other than its file holds, or is still
+        /// building a table that may (decision 1969). A file that cannot be read leaves the table as it is.
+        private func comparisonDiffers(_ slug: String, _ variant: String) -> Bool {
+            guard mode == .compareAll, slug == selectedRoom, let openRoom,
+                let onDisk = try? openRoom.store.layout(variant: variant)
+            else { return false }
+            return comparison == nil || comparisonLayouts[variant] != onDisk
         }
 
         private func roomListChanged() {
@@ -122,10 +135,16 @@
         /// The room's own files changed. The selected room is read again when its room or its list of layouts differs
         /// from what the window holds; the window's own saves change neither, only `modifiedAt`. In another room, or in
         /// the import mode, only the sessions that differ from their files are dropped, to be read again when opened or
-        /// when the import mode ends (decisions 1560 and 1561). Returns whether the room shown was read again.
+        /// when the import mode ends (decisions 1560 and 1561). An open room whose files cannot be read is kept as it is,
+        /// with its sessions and their undo, and the reason said (decision 1966). Returns whether the room shown was read
+        /// again.
         private func roomFilesChanged(_ slug: String) -> Bool {
             refreshConflictCopies(of: slug)
             settleProposalsOfDeletedLayouts(inRoom: slug)
+            if slug == selectedRoom, openRoomCannotBeRead() {
+                reloadRooms()
+                return false
+            }
             guard slug == selectedRoom, openRoom != nil, mode != .importing else {
                 forgetChangedSessions(ofRoom: slug)
                 reloadRooms()
@@ -133,9 +152,39 @@
             }
             // Another Mac's new name for a layout changes nothing else (decision 1865).
             if let titles = try? openRoom?.store.manifest().titles, titles != layoutTitles { layoutTitles = titles }
-            guard openRoomChangedOnDisk else { return false }
+            guard openRoomChangedOnDisk else {
+                // Readable again, and what the window holds: its row and the notice stop saying otherwise.
+                if rooms.first(where: { $0.id == slug })?.problem != nil { reloadRooms() }
+                if notice?.message.hasPrefix(StudioModel.unreadRoomOpening(slug)) == true { notice = nil }
+                return false
+            }
             readOpenRoomAgain()
             reloadRooms()
+            return true
+        }
+
+        /// Why the open room or its list of layouts cannot be read from its files now; `nil` when both can.
+        private var openRoomReadError: (any Error)? {
+            guard let openRoom else { return nil }
+            do {
+                _ = try openRoom.store.room()
+                _ = try openRoom.store.manifest()
+                return nil
+            } catch {
+                return error
+            }
+        }
+
+        /// How the notice about an open room whose files cannot be read begins.
+        nonisolated static func unreadRoomOpening(_ slug: String) -> String {
+            "The files of room '\(slug)' cannot be read, so it is shown as it was: "
+        }
+
+        /// Whether the open room's files cannot be read now, which a notice then says; the window keeps what it holds
+        /// (decision 1966).
+        func openRoomCannotBeRead() -> Bool {
+            guard let slug = openRoom?.slug, let error = openRoomReadError else { return false }
+            notice = Notice(StudioModel.unreadRoomOpening(slug), unread: error)
             return true
         }
 
@@ -257,7 +306,7 @@
         var canSwitchHouse: Bool {
             canRenameHouse && queuedCommitCount == 0 && pendingReleases.isEmpty && runTask == nil
                 && attachesUnderWay == 0 && rugImagesUnderWay == 0 && !isDeletingPiece && !isJudgingStyles
-                && !isAnySheetOpen
+                && !isSheetUp()
                 && askTask == nil && captureTask == nil && anchoredSession == nil && generationLine.running.isEmpty
                 && productPreview == nil && previewTasks.isEmpty
                 && listingRows.allSatisfy {

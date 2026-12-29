@@ -58,6 +58,16 @@
             #expect(model.anchoredSession?.headsetName == StandInAnchoredViewer.deviceWords)
         }
 
+        /// Unpair Vision Pro with nothing paired says so, and an unpairing that worked does not (decision 1970).
+        @Test func unpairingWithNothingPairedSaysSo() async {
+            let (model, _) = await open(viewer: .unpaired)
+            model.unpairVisionPro()
+            #expect(model.notice?.message == "No Vision Pro is paired.")
+            let (paired, viewer) = await open(viewer: .paired)
+            paired.unpairVisionPro()
+            #expect(paired.notice == nil && viewer.pairedName == nil)
+        }
+
         @Test func aWrongCodeSaysSoAndKeepsAsking() async {
             let (model, _) = await open(viewer: .unpaired)
             await model.sendToVisionPro()

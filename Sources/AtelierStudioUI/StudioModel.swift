@@ -1464,13 +1464,9 @@
 
         /// Edits the layout `offset` places after the active one in the strip's order, wrapping around: the Layout
         /// menu's Next Layout (1) and Previous Layout (-1). Nothing while the room's layouts are being evaluated, with
-        /// fewer than two, during a drag, in Compare All, or while the style gallery, the finish sheet or a
-        /// closet's sheet is up.
+        /// fewer than two, or while the layouts may not be chosen (`canChooseLayout`).
         func selectAdjacentVariant(_ offset: Int) {
-            guard variants.count > 1, !isDragging, mode == .edit, !showsStyleGallery, finishSheet == nil,
-                coveringSheet == nil, closetAttachRequest == nil, foundClosetRequest == nil, closetSheet == nil,
-                builtInSheet == nil
-            else { return }
+            guard variants.count > 1, canChooseLayout else { return }
             let names = variants.map(\.id)
             guard let active = activeVariant, let index = names.firstIndex(of: active) else {
                 selectVariant(names[0])
@@ -2251,14 +2247,11 @@
         /// keeps a repair to two cores, and shows the result. A result that arrives after the variant or its layout
         /// changed is dropped.
         /// Whether Repair may start: a layout is open, no repair or Improve is running or proposed, no drag is under
-        /// way, the window is not in Compare All and the style gallery is not up (decision 289). Repair and Improve
-        /// never run together (decision 271).
+        /// way, the window is not in Compare All and no sheet is up (decisions 289 and 1965). Repair and Improve never
+        /// run together (decision 271).
         var canRepair: Bool {
-            session != nil && !isRepairing && repairProposal == nil && !isImproving && improvementProposal == nil
-                && !isDragging && mode == .edit && !showsStyleGallery && sendState == nil && !isFindingRoom
-                && finishSheet == nil && coveringSheet == nil && closetAttachRequest == nil && foundClosetRequest == nil
-                && closetSheet == nil
-                && builtInSheet == nil
+            session != nil && !isRepairing && !isImproving && !isDragging && mode == .edit && !isFindingRoom
+                && !isSheetUp()
         }
 
         /// Whether Improve may start, on the same terms as `canRepair`.
@@ -2280,7 +2273,15 @@
                 await repairer(room, layout, profile, options)
             }.value
             isRepairing = false
-            guard StudioModel.key(self.selectedRoom ?? "", self.activeVariant ?? "") == key else { return }
+            // Compare All, Products and the import mode show no proposal (decision 1968).
+            guard StudioModel.key(self.selectedRoom ?? "", self.activeVariant ?? "") == key, mode == .edit else {
+                return
+            }
+            guard !isSheetUp() else {
+                notice = Notice(
+                    message: "A sheet was open when repair finished, so its result was dropped; repair it again.")
+                return
+            }
             guard self.session?.layout == layout, self.session?.profile == profile else {
                 let changed = self.session?.layout == layout ? "Your taste targets" : "The layout"
                 notice = Notice(
@@ -2349,7 +2350,12 @@
             guard improveTask == task else { return }
             improveTask = nil
             isImproving = false
-            guard !task.isCancelled, StudioModel.key(self.selectedRoom ?? "", self.activeVariant ?? "") == key else {
+            guard !task.isCancelled, StudioModel.key(self.selectedRoom ?? "", self.activeVariant ?? "") == key,
+                mode == .edit
+            else { return }
+            guard !isSheetUp() else {
+                notice = Notice(
+                    message: "A sheet was open when Improve finished, so its result was dropped; improve it again.")
                 return
             }
             guard self.session?.layout == layout, self.session?.profile == profile else {
@@ -2606,7 +2612,13 @@
             }
             fitCache = nil
             galleryFits = nil
-            comparison = nil
+            // An answer still being written when Compare All opened: its table is built again in the new room, once this
+            // turn of the queue is over (decision 1967).
+            if mode == .compareAll {
+                Task { await rebuildComparison() }
+            } else {
+                comparison = nil
+            }
             dismissRepair()
             dismissImprovement()
             cardLayoutChanged(room: slug)
@@ -2714,8 +2726,24 @@
             await enterCompareAll(prebuilt: nil)
         }
 
+        /// Whether Compare All may open: a room is selected, no drag is under way, and the window is not in the import
+        /// mode, which only Done leaves, since it settles what changed in the open room meanwhile (decision 1967).
+        var canCompareAll: Bool {
+            selectedRoom != nil && !isDragging && mode != .importing
+        }
+
+        /// Builds Compare All's table again, for a layout, the room or the targets changed under it, keeping the pins
+        /// of a table that was up. Nothing outside Compare All.
+        func rebuildComparison() async {
+            guard mode == .compareAll else { return }
+            let pinned = comparison == nil ? nil : pinnedVariants
+            await enterCompareAll()
+            guard mode == .compareAll, let pinned, let columns = comparison?.columns.map(\.id) else { return }
+            pinnedVariants = pinned.filter(columns.contains)
+        }
+
         func enterCompareAll(prebuilt: (table: ComparisonTable, layouts: [String: Layout])?) async {
-            guard let openRoom else { return }
+            guard let openRoom, mode != .importing else { return }
             closePiecePicker()
             cancelDrag()
             cancelAdding()

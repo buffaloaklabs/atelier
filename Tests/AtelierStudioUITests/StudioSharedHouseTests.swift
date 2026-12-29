@@ -285,6 +285,109 @@
             #expect(model.variants.contains { $0.id == "from-other-mac" })
         }
 
+        /// Writes `room.json` of `living-rect` as a newer build would, at a version this one refuses, and returns the file
+        /// and what it held.
+        private func otherMacWritesANewerRoom() throws -> (file: URL, before: Data) {
+            let file = try otherMac().url.appending(path: "room.json")
+            let before = try Data(contentsOf: file)
+            var object = try #require(try JSONSerialization.jsonObject(with: before) as? [String: Any])
+            object["schemaVersion"] = 99
+            try JSONSerialization.data(withJSONObject: object).write(to: file)
+            return (file, before)
+        }
+
+        /// A room file this Mac cannot read leaves the open room, its layout and its undo as they were, and the notice
+        /// says why (decision 1966).
+        @Test func aRoomThatCannotBeReadKeepsTheOpenOne() async throws {
+            let model = try await openLivingRect()
+            try await moveArmchair(in: model)
+            let shown = try #require(model.session?.layout)
+            let (file, before) = try otherMacWritesANewerRoom()
+            await post(.room(slug: "living-rect"), to: model)
+            #expect(model.session?.layout == shown)
+            #expect(model.session?.canUndo == true)
+            let notice = try #require(model.notice)
+            #expect(notice.message.hasPrefix(StudioModel.unreadRoomOpening("living-rect")))
+            #expect(notice.message.contains("Update Drawing Room"))
+            #expect(model.rooms.first { $0.id == "living-rect" }?.problem != nil)
+            // Readable again, and unchanged: nothing says otherwise any more.
+            try before.write(to: file)
+            await post(.room(slug: "living-rect"), to: model)
+            #expect(model.session?.canUndo == true)
+            #expect(model.notice == nil)
+            #expect(model.rooms.first { $0.id == "living-rect" }?.problem == nil)
+        }
+
+        /// So does Done, when the file changed while the room's checklist was up.
+        @Test func aRoomThatCannotBeReadDuringTheChecklistKeepsTheOpenOne() async throws {
+            let model = try await openLivingRect()
+            try await moveArmchair(in: model)
+            model.annotateRoom("living-rect")
+            _ = try otherMacWritesANewerRoom()
+            await post(.room(slug: "living-rect"), to: model)
+            model.endImport()
+            #expect(model.mode == .edit && model.activeVariant == "good")
+            #expect(model.session?.canUndo == true)
+            #expect(model.notice?.message.hasPrefix(StudioModel.unreadRoomOpening("living-rect")) == true)
+        }
+
+        /// Only Done leaves the import mode: Compare All would show the room from before another Mac's change, and
+        /// leave no layout open (decision 1967).
+        @Test func compareAllWaitsForTheImportToEnd() async throws {
+            let model = try await openLivingRect()
+            #expect(model.canCompareAll)
+            model.annotateRoom("living-rect")
+            #expect(!model.canCompareAll)
+            let saved = try otherMacRemovesThePlant()
+            await post(
+                .room(slug: "living-rect"), .variant(slug: "living-rect", variant: "good"), to: model)
+            await model.enterCompareAll()
+            #expect(model.mode == .importing && model.comparison == nil)
+            model.endImport()
+            #expect(model.canCompareAll)
+            #expect(model.session?.layout == saved)
+        }
+
+        /// Returns once `condition` holds, or after 10 s.
+        private func wait(until condition: () -> Bool) async throws {
+            for _ in 0..<1000 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+        }
+
+        /// An answer still being written when Compare All opens left it at "Checking every layout…" (decision 1967).
+        @Test func anAnswerLandingInCompareAllBuildsTheTableAgain() async throws {
+            let model = try await openLivingRect()
+            let ceiling = try #require(model.session?.room.room.ceilingHeight) + 0.1
+            let store = try house.store(forRoom: "living-rect")
+            model.annotateRoom("living-rect")
+            await model.waitForQueuedCommits()
+            let answer = Task.immediate { await model.answer(.ceilingHeight(ceiling)) }
+            // The main actor is held here, so the window cannot take the answer before Done and Compare All.
+            for _ in 0..<2000 where (try? store.room().ceilingHeight) != ceiling { usleep(5000) }
+            model.endImport()
+            await model.enterCompareAll()
+            await answer.value
+            await model.waitForHouseChanges()
+            try await wait { model.comparison != nil }
+            #expect(model.mode == .compareAll && model.comparison != nil)
+            #expect(model.openRoom?.room.room.ceilingHeight == ceiling)
+        }
+
+        /// Compare All's table takes a layout another Mac changed, the pins as they were (decision 1969).
+        @Test func anotherMacsChangeReachesCompareAll() async throws {
+            let model = try await openLivingRect()
+            await model.enterCompareAll()
+            let kept = try #require(model.comparison?.columns.map(\.id).last { $0 != "good" })
+            model.pinnedVariants = [kept, "good"]
+            let saved = try otherMacRemovesThePlant()
+            #expect(model.comparisonLayouts["good"] != saved)
+            await post(.variant(slug: "living-rect", variant: "good"), to: model)
+            try await wait { model.comparison != nil && model.comparisonLayouts["good"] == saved }
+            #expect(model.comparisonLayouts["good"] == saved)
+            try await wait { model.pinnedVariants == [kept, "good"] }
+            #expect(model.pinnedVariants == [kept, "good"])
+            #expect(model.mode == .compareAll && model.session?.layout == saved)
+        }
+
         /// The save of a room left meanwhile comes back from the watcher as the window's own (decision 1561).
         @Test func leavingARoomSoonAfterAnEditKeepsItsUndo() async throws {
             let model = try await openLivingRect()
