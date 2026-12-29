@@ -351,6 +351,28 @@
             .interactiveDismissDisabled(state.phase == .applying)
         }
 
+        /// The button that accepts the update. Its role alone colors it only in an alert, not in a sheet, so a destructive
+        /// one's words are red (decision 2088).
+        struct ConfirmButton: View {
+            let words: String
+            let isDestructive: Bool
+            let isBlocked: Bool
+            let action: () -> Void
+            @Environment(\.studioColors) private var colors
+
+            var body: some View {
+                Button(role: isDestructive ? .destructive : nil, action: action) {
+                    if isDestructive, !isBlocked {
+                        Text(words).foregroundStyle(colors.hard)
+                    } else {
+                        Text(words)
+                    }
+                }
+                .disabled(isBlocked)
+                .help("Accept what changed")
+            }
+        }
+
         private var title: String {
             switch state.phase {
             case .preparing, .asking: "Update \(state.name)?"
@@ -384,9 +406,9 @@
                 }
                 buttons {
                     Button("Cancel") { model.cancelUpdate() }.keyboardShortcut(.cancelAction)
-                    Button(confirm, role: destructive ? .destructive : nil) { model.confirmUpdate() }
-                        .disabled(blocked)
-                        .help("Accept what changed")
+                    ConfirmButton(words: confirm, isDestructive: destructive, isBlocked: blocked) {
+                        model.confirmUpdate()
+                    }
                 }
             case .applying:
                 HStack {

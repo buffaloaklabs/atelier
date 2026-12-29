@@ -42,5 +42,33 @@
                 #expect(PieceSheet.modelBackdrop(isDrawn: true, colors) == Color(white: 0.93))
             }
         }
+
+        /// The button of an update that deletes stored data is red, and that of one that does not is not.
+        @Test func aDestructiveUpdateIsRed() throws {
+            let red = try redPixels(destructive: true)
+            guard !NSScreen.screens.isEmpty else { return }
+            #expect(red > 40, "red pixels: \(red)")
+            #expect(try redPixels(destructive: false) == 0)
+        }
+
+        private func redPixels(destructive: Bool) throws -> Int {
+            let button = PluginUpdateSheet.ConfirmButton(
+                words: "Delete and Update", isDestructive: destructive, isBlocked: false
+            ) {}
+            let window = window(
+                button.padding(20).environment(\.studioColors, Self.light), size: CGSize(width: 240, height: 80))
+            let bitmap = NSBitmapImageRep(cgImage: try WindowSnapshot.picture(of: window, scale: 2))
+            var count = 0
+            // The title bar's close button is red too.
+            for y in (bitmap.pixelsHigh - 160)..<bitmap.pixelsHigh {
+                for x in 0..<bitmap.pixelsWide {
+                    guard let color = bitmap.colorAt(x: x, y: y) else { continue }
+                    if color.redComponent > color.greenComponent + 0.3, color.redComponent > color.blueComponent + 0.3 {
+                        count += 1
+                    }
+                }
+            }
+            return count
+        }
     }
 #endif
