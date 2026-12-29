@@ -112,7 +112,8 @@ public enum FeatureProposalGroups {
         let word = words(for: kind, count: 1)
         return switch kind {
         case .shelving: word
-        case .island, .outlet, .other: "an \(word)"
+        case .island, .outlet: "an \(word)"
+        case .other: "an\(word)"
         default: "a \(word)"
         }
     }
