@@ -26,10 +26,14 @@
         /// A page of its own for every address, so no two products read as one, and a count of the pages loaded.
         final class PageForEach: ProductPageLoading {
             let template: String
-            private let count = Mutex(0)
-            var loads: Int { count.withLock { $0 } }
+            /// Whether every address shows the template's one product, as two listings of it do.
+            let isOnePage: Bool
+            private let asked = Mutex<[URL]>([])
+            /// The addresses loaded, in order.
+            var addresses: [URL] { asked.withLock { $0 } }
 
-            init(withoutModels: Bool) throws {
+            init(withoutModels: Bool, isOnePage: Bool = false) throws {
+                self.isOnePage = isOnePage
                 var text = try String(
                     contentsOf: repoRoot.appending(path: "Fixtures/listings/pages/jsonld-product-3dmodel.page.json"),
                     encoding: .utf8)
@@ -40,8 +44,8 @@
             func load(_ url: URL, progress: @escaping @Sendable (PageLoadProgress) -> Void) async throws(PageLoadError)
                 -> ProductPage
             {
-                count.withLock { $0 += 1 }
-                let slug = url.lastPathComponent
+                asked.withLock { $0.append(url) }
+                let slug = isOnePage ? "made-up-lounge-chair" : url.lastPathComponent
                 let text =
                     template
                     .replacingOccurrences(of: "/p/made-up-lounge-chair", with: "/p/\(slug)")
@@ -62,7 +66,8 @@
         }
 
         private func open(
-            pageModels: Bool = false, mode: ((URL) -> StandInGenerator.Mode)? = nil, spent: Decimal = 1.2
+            pageModels: Bool = false, onePage: Bool = false,
+            mode: ((URL) -> StandInGenerator.Mode)? = nil, spent: Decimal = 1.2
         ) async throws -> Opened {
             let model = StudioModel(house: house, playbook: nil)
             model.room3DFolder = directory.appending(path: "3d", directoryHint: .isDirectory)
@@ -80,7 +85,7 @@
                     generator: .done, photoStats: [clean], spentUSD: spent, capUSD: 10),
                 fixtures: try FixtureCatalog(), assets: assets, catalogURL: directory.appending(path: "catalog"))
             var services = scripted.services
-            let loader = try PageForEach(withoutModels: !pageModels)
+            let loader = try PageForEach(withoutModels: !pageModels, isOnePage: onePage)
             services.pageLoader = loader
             let generator = StandInGenerator(mode?(assets.generatedModel) ?? .done(model: assets.generatedModel))
             services.generator = generator
@@ -160,6 +165,7 @@
             await model.showProductPreview()
             await model.waitForProductPreview()
             let room = try #require(model.previewRoom)
+            let shown = try #require(model.productPreview)
             await model.keepProductPreview()
             #expect(model.productPreview == nil)
             let kept = try #require(model.session?.layout)
@@ -168,7 +174,20 @@
                 let id = try #require(kept.item(row)?.pieceID)
                 let piece = try #require(model.pieces.first { $0.id == id })
                 #expect(piece.suggestedFrom != nil && piece.size == kept.item(row)?.size)
+                let item = try #require(shown.item(row))
+                #expect(piece.productURL == item.candidate.product.pageURL)
+                #expect(piece.price == item.candidate.product.latestPrice?.price)
+                switch item.look {
+                case .model?:
+                    guard case .success = PieceCatalog(house: house).modelURL(for: piece) else {
+                        Issue.record("\(row) was kept without its model")
+                        continue
+                    }
+                case .picture?: #expect(piece.surfaceImage != nil)
+                default: #expect(piece.modelFile == nil && piece.surfaceImage == nil)
+                }
             }
+            #expect(shown.items.contains { if case .model? = $0.look { true } else { false } })
             #expect(kept.items.allSatisfy { $0.pieceID?.hasPrefix("preview-") != true })
             await model.undo()
             #expect(model.session?.layout == layout)
@@ -264,6 +283,320 @@
             }
             #expect(turned != turn && next != file)
             #expect(try opened.catalog.entry(id: entryID).frontTurnDegrees == turned)
+        }
+
+        // MARK: One payment, and no model lost (decision 1900)
+
+        private func waitUntil(_ what: String, _ condition: () -> Bool) async throws {
+            for _ in 0..<500 {
+                if condition() { return }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            Issue.record("Waited too long for \(what)")
+        }
+
+        /// Two products whose pages name one product are paid for once, and each shows what was made.
+        @Test func productsOfOnePageArePaidForOnce() async throws {
+            let opened = try await open(onePage: true)
+            let model = opened.model
+            let asked = try await ask(model)
+            try #require(asked.checked.count >= 2)
+            await model.showProductPreview()
+            await model.waitForProductPreview()
+            #expect(opened.generator.submitCount == 1)
+            #expect(try opened.catalog.entries().count == 1)
+            #expect(model.productPreview?.makingCount == 0)
+        }
+
+        /// A preview opened again while the first one's models are being made neither waits for them to ask, nor asks
+        /// to pay for them again.
+        @Test func aPreviewOpenedAgainDoesNotOfferWhatIsBeingMade() async throws {
+            let opened = try await open(mode: { _ in .running })
+            let model = opened.model
+            _ = try await ask(model)
+            await model.showProductPreview()
+            let made = Set(model.previewGenerations.values.map(\.rowID))
+            try await waitUntil("the submissions") { opened.generator.waitCount == made.count }
+            model.discardProductPreview()
+            await model.waitForProductPlan()
+            model.startProductPreview()
+            try await waitUntil("the question") { model.productPreview?.isFinding == false }
+            #expect(model.productPreview?.items.allSatisfy { !made.contains($0.rowID) || $0.offer == nil } == true)
+            #expect(opened.generator.waitCount == made.count)
+            model.endProductPreview()
+            for task in model.previewTasks.values { task.cancel() }
+            await model.waitForProductPreview()
+        }
+
+        /// A saved model whose file is gone is looked past; it used to leave the question reading for good.
+        @Test func aSavedModelWhoseFileIsGoneDoesNotHoldTheQuestion() async throws {
+            let opened = try await open(pageModels: true)
+            let model = opened.model
+            _ = try await ask(model)
+            model.endProductPreview()
+            for entry in try opened.catalog.entries() {
+                let file = try #require(opened.catalog.modelURL(for: entry))
+                try FileManager.default.removeItem(at: file)
+            }
+            let asked = try await ask(model)
+            #expect(!asked.isFinding && asked.canShow)
+        }
+
+        /// A payment whose answer was lost cannot be downloaded, and is not said to be.
+        @Test func aLostAnswerIsNotSaidToDownload() async throws {
+            let opened = try await open(mode: { _ in .losingAnswer })
+            let model = opened.model
+            let row = try #require(try await ask(model).checked.first?.rowID)
+            await model.showProductPreview()
+            await model.waitForProductPreview()
+            guard case .ready(.box(let reason?)) = model.productPreview?.item(row)?.state else {
+                Issue.record("The product is not a box with a reason")
+                return
+            }
+            #expect(reason.contains("counted as charged"))
+            #expect(!reason.contains("without paying again"))
+        }
+
+        /// A generator whose submissions wait until `open()`, as a photo still uploading does.
+        private final class HoldingGenerator: ModelGenerating {
+            let base: StandInGenerator
+            private let isOpen = Mutex(false)
+            private let asked = Mutex(0)
+            var askedCount: Int { asked.withLock { $0 } }
+
+            init(_ base: StandInGenerator) { self.base = base }
+
+            var service: String { base.service }
+            func open() { isOpen.withLock { $0 = true } }
+            func estimate(_ options: GenerationOptions) -> Money { base.estimate(options) }
+            func submit(photo: URL, options: GenerationOptions) async throws(GenerationError) -> SubmittedGeneration {
+                asked.withLock { $0 += 1 }
+                while !isOpen.withLock({ $0 }) {
+                    if Task.isCancelled { throw .canceled }
+                    try? await Task.sleep(for: .milliseconds(10))
+                }
+                return try await base.submit(photo: photo, options: options)
+            }
+            func wait(
+                for task: SubmittedGeneration, into folder: URL,
+                progress: @escaping @Sendable (GenerationProgress) -> Void
+            ) async throws(GenerationError) -> GeneratedModel {
+                try await base.wait(for: task, into: folder, progress: progress)
+            }
+        }
+
+        /// The page of the first product checked in the question.
+        private func firstPage(_ preview: ProductPreview) throws -> URL {
+            let first = try #require(preview.checked.first)
+            return try #require(URL(string: first.candidate.product.pageURL))
+        }
+
+        /// A product imported while the preview sends its photo waits for that model; the import used to say Tripo's
+        /// answer was lost, and its Discard led to a second payment.
+        @Test func anImportWaitsForThePreviewsModel() async throws {
+            let opened = try await open()
+            let model = opened.model
+            let holding = HoldingGenerator(opened.generator)
+            model.listingServices?.generator = holding
+            let page = try firstPage(try await ask(model))
+            await model.showProductPreview()
+            let making = model.previewGenerations.count
+            try await waitUntil("the uploads") { holding.askedCount == making }
+            model.discardProductPreview()
+            let id = try #require(model.startListing(url: page))
+            await model.waitForListing()
+            #expect(model.listingRow(id)?.phase == .waitingForOther)
+            holding.open()
+            try await waitUntil("the import") { model.listingRow(id)?.entry != nil }
+            await model.waitForProductPreview()
+            await model.waitForListing()
+            #expect(opened.generator.submitCount == making)
+            #expect(try opened.catalog.entries().count == making)
+        }
+
+        /// An import left at its offer finds the model a preview paid for since, and pays nothing.
+        @Test func anImportsOfferFindsThePreviewsModel() async throws {
+            let opened = try await open()
+            let model = opened.model
+            let page = try firstPage(try await ask(model))
+            model.endProductPreview()
+            let id = try #require(model.startListing(url: page))
+            await model.waitForListing()
+            guard case .offer? = model.listingRow(id)?.phase else {
+                Issue.record("The import is not at its offer")
+                return
+            }
+            _ = try await ask(model)
+            await model.showProductPreview()
+            await model.waitForProductPreview()
+            let paid = opened.generator.submitCount
+            model.discardProductPreview()
+            model.openListingRow(id)
+            model.confirmGeneration()
+            await model.waitForListing()
+            #expect(opened.generator.submitCount == paid)
+            #expect(model.listingRow(id)?.entry != nil)
+        }
+
+        // MARK: What a preview must never do (the bug hunt of 2026-12-28)
+
+        /// A generator whose tasks finish once `open()` is called, at a price that may change.
+        private final class GatedGenerator: ModelGenerating {
+            let base: StandInGenerator
+            private let isOpen = Mutex(false)
+            private let price = Mutex(Decimal(string: "0.30")!)
+
+            init(_ base: StandInGenerator) { self.base = base }
+
+            var service: String { base.service }
+            func open() { isOpen.withLock { $0 = true } }
+            func setPrice(_ amount: String) { price.withLock { $0 = Decimal(string: amount)! } }
+            func estimate(_ options: GenerationOptions) -> Money {
+                Money(amount: price.withLock { $0 }, currency: "USD")
+            }
+            func submit(photo: URL, options: GenerationOptions) async throws(GenerationError) -> SubmittedGeneration {
+                try await base.submit(photo: photo, options: options)
+            }
+            func wait(
+                for task: SubmittedGeneration, into folder: URL,
+                progress: @escaping @Sendable (GenerationProgress) -> Void
+            ) async throws(GenerationError) -> GeneratedModel {
+                let made = try await base.wait(for: task, into: folder, progress: progress)
+                while !isOpen.withLock({ $0 }) {
+                    if Task.isCancelled { throw .canceled }
+                    try? await Task.sleep(for: .milliseconds(10))
+                }
+                return made
+            }
+        }
+
+        /// Closing the preview leaves the models being made to finish and be saved, in the folder they work in, which
+        /// goes with the last of them (decision 1895).
+        @Test func modelsBeingMadeWhenThePreviewClosesAreSaved() async throws {
+            let opened = try await open()
+            let model = opened.model
+            let gated = GatedGenerator(opened.generator)
+            model.listingServices?.generator = gated
+            model.generationLine = GenerationLine(limit: 3)
+            let asked = try await ask(model)
+            try #require(asked.checked.count > 3)
+            await model.showProductPreview()
+            try await waitUntil("three models under way") { opened.generator.waitCount == 3 }
+            let folder = try #require(model.previewFolder)
+            let tasks = Array(model.previewTasks.values)
+            model.hideRoom3D()
+            #expect(tasks.count == 3 && tasks.allSatisfy { !$0.isCancelled })
+            #expect(FileManager.default.fileExists(atPath: folder.path))
+            gated.open()
+            await model.waitForProductPreview()
+            #expect(opened.generator.submitCount == 3)
+            let entries = try opened.catalog.entries()
+            #expect(entries.count == 3 && entries.allSatisfy { opened.catalog.modelURL(for: $0) != nil })
+            #expect(opened.catalog.pendingGenerations(now: Date()).isEmpty)
+            #expect(!FileManager.default.fileExists(atPath: folder.path))
+        }
+
+        /// A price that rose since the question is not paid (decision 1895).
+        @Test func aPriceThatRoseIsNotPaid() async throws {
+            let opened = try await open()
+            let model = opened.model
+            let gated = GatedGenerator(opened.generator)
+            gated.open()
+            model.listingServices?.generator = gated
+            let asked = try await ask(model)
+            try #require(!asked.checked.isEmpty)
+            gated.setPrice("0.40")
+            await model.showProductPreview()
+            await model.waitForProductPreview()
+            #expect(opened.generator.submitCount == 0)
+            #expect(model.previewGenerations.isEmpty)
+            for item in asked.checked {
+                guard case .ready(.box(let reason?)) = model.productPreview?.item(item.rowID)?.state else {
+                    Issue.record("\(item.rowID) is not a box with a reason")
+                    continue
+                }
+                #expect(reason.contains("its price changed"))
+            }
+        }
+
+        /// A store whose terms allow no automated access never has its page loaded (decision 1892).
+        @Test func aStoreThatAllowsNoAccessIsNeverLoaded() async throws {
+            let opened = try await open()
+            let model = opened.model
+            let store = try #require(model.suggestionStore)
+            let folder = store.sourceFolder("example-closed")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let header =
+                #"{"type":"header","formatVersion":1,"source":"example-closed","termsVersion":"2026-12-01","#
+                + #""complete":true,"terms":{"mayStoreProducts":true,"mayKeepPhotos":true,"mayKeepModels":false,"#
+                + #""mayShowInApp":true,"automatedAccess":"none","attribution":"Data from Example Closed"}}"#
+            try Data((header + "\n").utf8).write(to: folder.appending(path: "2026-12-01.catalog.jsonl"))
+            try store.updateProducts { products in
+                products.map { product in
+                    var product = product
+                    if product.kind == .sofa {
+                        product.sources = product.sources.map {
+                            ProductSourceRef(source: "example-closed", itemID: $0.itemID)
+                        }
+                    }
+                    return product
+                }
+            }
+            model.invalidateSourceRegistry()
+            await model.waitForProductPlan()
+            let asked = try await ask(model)
+            let sofa = try #require(asked.items.first { $0.piece.kind == .sofa })
+            #expect(sofa.state == .ready(.box(ProductPreviewText.pagesNotRead)))
+            #expect(!opened.loader.addresses.contains { $0.absoluteString == sofa.candidate.product.pageURL })
+            #expect(!opened.loader.addresses.isEmpty)
+        }
+
+        /// Keep that cannot save a model removes the pieces it added and leaves the layout and the preview (decision
+        /// 1896).
+        @Test func aKeepThatCannotSaveAModelKeepsNothing() async throws {
+            let opened = try await open(pageModels: true)
+            let model = opened.model
+            let layout = model.session?.layout
+            let pieces = model.pieces
+            _ = try await ask(model)
+            await model.showProductPreview()
+            await model.waitForProductPreview()
+            let models = PieceCatalog(house: house).url.appending(path: "models")
+            try? FileManager.default.removeItem(at: models)
+            try Data("made-up".utf8).write(to: models)
+            await model.keepProductPreview()
+            #expect(model.pieces == pieces)
+            #expect(try PieceCatalog(house: house).pieces().count == pieces.count)
+            #expect(model.session?.layout == layout)
+            #expect(model.productPreview?.phase == .showing)
+            #expect(model.notice?.message.contains("nothing was kept") == true)
+        }
+
+        /// The same products kept again use the pieces the first Keep added (decision 1896).
+        @Test func keepingAgainUsesTheSamePieces() async throws {
+            let opened = try await open(pageModels: true)
+            let model = opened.model
+            func keep() async throws -> [String: String] {
+                _ = try await ask(model)
+                await model.showProductPreview()
+                await model.waitForProductPreview()
+                let rows =
+                    model.productPreview?.items.filter { if case .model? = $0.look { true } else { false } } ?? []
+                await model.keepProductPreview()
+                let kept = try #require(model.session?.layout)
+                return Dictionary(
+                    uniqueKeysWithValues: rows.compactMap { row in
+                        kept.item(row.rowID)?.pieceID.map { (row.rowID, $0) }
+                    })
+            }
+            let first = try await keep()
+            try #require(!first.isEmpty)
+            let count = model.pieces.count { $0.modelFile != nil }
+            await model.undo()
+            model.enterProducts()
+            await model.waitForProductPlan()
+            #expect(try await keep() == first)
+            #expect(model.pieces.count { $0.modelFile != nil } == count)
         }
     }
 #endif

@@ -30,6 +30,8 @@ public struct ListingServices: Sendable {
     public var instructor: (any PhotoInstructing)?
     /// What edits a photo from the owner's words, paid (decision 1337); `nil` offers no edit.
     public var editor: (any PhotoEditing)?
+    /// The products being generated, shared by every copy of these services, so no two jobs pay for one (decision 1900).
+    public let generations = GenerationsUnderWay()
 
     public init(
         pageLoader: any ProductPageLoading, transport: any HTTPTransport, catalog: any ProductCatalogStoring,

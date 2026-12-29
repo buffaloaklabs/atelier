@@ -81,6 +81,9 @@ public struct ProductPreview: Sendable, Equatable, Identifiable {
         case waiting
         case reading
         case offered(Offer)
+        /// Another job is making this product's model, or downloading one paid for: it is waited for, never paid for
+        /// again (decision 1900).
+        case madeElsewhere
         /// Confirmed and waiting for a place among the generations.
         case inLine
         case generating(GenerationProgress)
@@ -170,10 +173,16 @@ public struct ProductPreview: Sendable, Equatable, Identifiable {
         change(&items[index])
     }
 
-    /// Takes an offer: checked when one of its photos shows the product alone (decision 1892).
+    /// Takes an offer: checked when one of its photos shows the product alone (decision 1892). Once the room is shown
+    /// the question is over, so the product is a box, and nothing is asked.
     public mutating func offer(_ offer: Offer, for rowID: String, month: Month) {
         self.month = month
+        let isAsking = phase == .asking
         update(rowID) {
+            guard isAsking else {
+                $0.state = .ready(.box(ProductPreviewText.notMade))
+                return
+            }
             $0.state = .offered(offer)
             $0.isChecked = offer.isSure
         }
@@ -251,18 +260,20 @@ public struct ProductPreview: Sendable, Equatable, Identifiable {
 
     // MARK: The room
 
-    /// The products whose models are being made or wait to be.
+    /// The products whose models are being made or wait to be, those another job makes included.
     public var makingCount: Int {
         items.count {
             switch $0.state {
-            case .inLine, .generating: true
+            case .inLine, .generating, .madeElsewhere: true
             default: false
             }
         }
     }
 
-    /// Whether Keep may be pressed: the room is shown, nothing is being made, and a product is in it.
-    public var canKeep: Bool { phase == .showing && makingCount == 0 && items.contains(where: \.isIncluded) }
+    /// Whether Keep may be pressed: the room is shown, nothing is being made or looked up, and a product is in it.
+    public var canKeep: Bool {
+        phase == .showing && makingCount == 0 && !isFinding && items.contains(where: \.isIncluded)
+    }
 }
 
 /// The room with the preview's products on its items (decision 1894), worked out from the layout as it stands.

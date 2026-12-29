@@ -36,6 +36,13 @@ public enum ProductPreviewText {
         let boxes = preview.items.count {
             if case .box = $0.look { true } else { false }
         }
+        let making = preview.items.count { $0.state == .madeElsewhere }
+        if making > 0 {
+            sentences.append(
+                making == 1
+                    ? "1 is being made already and costs nothing more."
+                    : "\(making) are being made already and cost nothing more.")
+        }
         if boxes > 0 {
             sentences.append(
                 boxes == 1 ? "1 is shown as a plain box." : "\(boxes) are shown as plain boxes.")
@@ -68,6 +75,7 @@ public enum ProductPreviewText {
             return offer.isSure
                 ? "Model from this photo, \(offer.price.words)"
                 : "No photo shows it alone, so a model may come out wrong. \(offer.price.words)"
+        case .madeElsewhere: return "Its model is being made already, nothing more to pay"
         case .inLine: return "Waiting to be made"
         case .generating(let progress): return "Making its model, \(Int((progress.fraction * 100).rounded()))%"
         case .ready(.box(let reason)): return reason ?? "Plain box"
@@ -90,9 +98,18 @@ public enum ProductPreviewText {
     public static let noPhotos = "Plain box: its photos could not be downloaded."
     public static let paidEarlier =
         "Plain box: a model paid for earlier has not downloaded. Import the product to try again for free."
+    /// After why a model paid for earlier cannot be downloaded: only an import can give it up.
+    public static let discardByImporting = "Import the product to discard it and make another."
+    public static let importToDownload = "Import the product to download its model without paying again."
+    /// A product looked up again once the room was shown, whose model someone has still to ask for.
+    public static let notMade = "Plain box: no model of it was made."
+    public static let priceChanged = "its price changed, so nothing was charged."
     public static let inLibrary = "Plain box: import it to use the model found for it."
     /// After `box(_:)`'s words: a model that would have to be stretched to be the product's size.
     public static let anotherShape = "its model is another shape than the product's size."
+    /// The same of a model paid for.
+    public static let paidAnotherShape = anotherShape + " The model is saved."
+
     public static func box(_ reason: String) -> String { "Plain box: \(reason)" }
 
     // The panel over the room.

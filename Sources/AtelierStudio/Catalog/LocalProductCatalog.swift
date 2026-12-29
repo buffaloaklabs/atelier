@@ -74,19 +74,21 @@ public struct LocalProductCatalog: ProductCatalogStoring {
     }
 
     /// The entry for the same product: one sharing a strong identifier and holding no conflicting one; a canonical
-    /// URL alone never matches (`ProductIdentifier.sameProduct`; decision 453).
+    /// URL alone never matches (`ProductIdentifier.sameProduct`; decision 453). A model paid for comes before the page's
+    /// own, which it was made in place of (decision 1900).
     public func entry(matching identifiers: [ProductIdentifier]) throws(CatalogError) -> CatalogEntry? {
         guard identifiers.contains(where: \.isStrong) else { return nil }
-        return try entries().first { ProductIdentifier.sameProduct(identifiers, $0.productIdentifiers) }
+        return try entries().filter { ProductIdentifier.sameProduct(identifiers, $0.productIdentifiers) }
+            .paidFirst.first
     }
 
     /// An entry from the same page that is not known to be the same product: shown to the owner to use or pass, and
-    /// never merged into (decision 453).
+    /// never merged into (decision 453); a model paid for first, as `entry(matching:)` has it.
     public func entry(fromSamePageAs identifiers: [ProductIdentifier]) throws(CatalogError) -> CatalogEntry? {
-        try entries().first {
+        try entries().filter {
             ProductIdentifier.samePage(identifiers, $0.productIdentifiers)
                 && !ProductIdentifier.sameProduct(identifiers, $0.productIdentifiers)
-        }
+        }.paidFirst.first
     }
 
     /// Entry `id`, read and validated.

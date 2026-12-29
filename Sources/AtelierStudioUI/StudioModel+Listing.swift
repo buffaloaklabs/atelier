@@ -175,7 +175,7 @@
                 return listingPrompts[row.id]?.edit == nil
                     ? .needsYou(.choosePhoto) : .working(PhotoInstructionText.editingLine)
             case .waitingToGenerate: return .waitingToGenerate
-            case .waitingForOther: return .working("Waiting for another import of this product…")
+            case .waitingForOther: return .working("Waiting for other work on this product…")
             case .generating(let progress):
                 return .generating(fraction: progress.fraction > 0 ? progress.fraction : nil)
             case .retexturing(let progress):
@@ -326,9 +326,13 @@
             }
         }
 
-        /// Whether another row is working on, or generating, the same product as row `id` (decision 612).
+        /// Whether another row is working on, or generating, the same product as row `id` (decision 612), or See the
+        /// Room with These is making its model or has it in line (decision 1900).
         private func productBusyElsewhere(_ id: UUID) -> Bool {
             guard let row = listingRow(id), !row.productKeys.isEmpty else { return false }
+            if previewGenerations.values.contains(where: { !$0.productKeys.isDisjoint(with: row.productKeys) }) {
+                return true
+            }
             return listingRows.contains { other in
                 guard other.id != id, !other.productKeys.isDisjoint(with: row.productKeys) else { return false }
                 // A row whose offer is confirmed holds a consent until its generation starts (decision 642).
@@ -598,7 +602,12 @@
 
         /// Called when row `id` stops working on its product: rows waiting for the same product look again.
         func rowLeftWork(_ id: UUID) {
-            let keys = listingRow(id)?.productKeys ?? []
+            productLeft(listingRow(id)?.productKeys ?? [], by: id)
+        }
+
+        /// Rows waiting for a product with one of `keys`, or for any with none given, look again: row `id`, or a
+        /// preview's generation, is done with it.
+        func productLeft(_ keys: Set<String>, by id: UUID) {
             for row in listingRows where row.id != id {
                 guard row.phase == .waitingForOther,
                     keys.isEmpty || !row.productKeys.isDisjoint(with: keys)

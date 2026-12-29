@@ -221,7 +221,7 @@
             confirm(model, first)
             try await waitFor { chair.generator?.submitCount == 1 }
             let second = try #require(model.startListing(url: Self.chair))
-            try await waitFor { self.status(model, second) == .working("Waiting for another import of this product…") }
+            try await waitFor { self.status(model, second) == .working("Waiting for other work on this product…") }
             // The first stops waiting; its generation stays pending, and the second downloads it rather than pay.
             model.stopListingRow(first)
             try await waitFor { if case .generating = self.status(model, second) { true } else { false } }
@@ -345,12 +345,34 @@
             confirm(model, first)
             confirm(model, second)
             try await waitFor { chair.generator?.submitCount == 1 }
-            #expect(status(model, second) == .working("Waiting for another import of this product…"))
+            #expect(status(model, second) == .working("Waiting for other work on this product…"))
             try await Task.sleep(for: .milliseconds(100))
             #expect(chair.generator?.submitCount == 1)
             model.stopListingRow(first)
             model.stopListingRow(second)
             await model.waitForListing()
+        }
+
+        /// An offer still open when another row's generation of the product has finished finds that model when it is
+        /// confirmed, and pays nothing (decision 1900).
+        @Test func anOfferConfirmedAfterTheModelWasMadePaysNothing() async throws {
+            let chair = try chairGenerating(.done)
+            let model = StudioModel(house: house, playbook: nil)
+            model.listingServices = chair.services
+            let first = try #require(model.startListing(url: Self.chair))
+            await model.waitForListing()
+            let second = try #require(model.startListing(url: Self.chair))
+            await model.waitForListing()
+            #expect(status(model, second) == .needsYou(.choosePhoto))
+            confirm(model, first)
+            await model.waitForListing()
+            #expect(status(model, first) == .needsYou(.readyToPlace))
+            confirm(model, second)
+            await model.waitForListing()
+            #expect(chair.generator?.submitCount == 1)
+            #expect(chair.spending.reservations == 1)
+            #expect(status(model, second) == .needsYou(.readyToPlace))
+            #expect(model.listingRow(second)?.entry?.id == model.listingRow(first)?.entry?.id)
         }
 
         /// A row whose generation is refused because one of the product is pending gives up its place in line before
