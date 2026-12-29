@@ -701,23 +701,14 @@ public struct ProjectStore: Sendable {
     /// missing. A file that cannot be deleted once the manifest is written is left the same way, and the removal
     /// succeeds. Refuses an unknown name, the active variant, the only variant, and a variant whose file another
     /// variant also names. History lines naming it stay. With `successor`, another of the variants, the active variant
-    /// is removed too and `successor` made active in the same write (decision 1640).
+    /// is removed too and `successor` made active in the same write (decision 1640). A person's deletion goes through
+    /// `removeVariant(named:activating:moving:)`, which deletes nothing (decision 2093).
     public func removeVariant(named name: String, activating successor: String? = nil) throws(ProjectStoreError) {
         try withManifestLock { () throws(ProjectStoreError) in
-            var manifest = try manifest()
-            let info = try variantInfo(name, in: manifest)
-            if manifest.activeVariant == name {
-                guard let successor, successor != name else { throw .activeVariant(name: name) }
-                _ = try variantInfo(successor, in: manifest)
-                manifest.activeVariant = successor
-            }
-            guard manifest.variants.count > 1 else { throw .lastVariant(name: name) }
-            let file = try checkedFile(info)
-            if let other = manifest.variants.first(where: { $0.name != name && $0.file == info.file }) {
-                throw .sharedVariantFile(variant: name, file: info.file, otherVariant: other.name)
-            }
-            manifest.variants.removeAll { $0.name == name }
-            manifest.modifiedAt = ProjectStore.now()
+            let original = try manifest()
+            var (_, file, manifest) = try manifestWithout(name, of: original, activating: successor)
+            // Its file does not come back.
+            manifest.removed = original.removed
             try write(manifest, to: ProjectStore.manifestFile)
             // The variant is gone once the manifest is written; a file that cannot be deleted is an orphan no
             // manifest lists, which is harmless, so any failure here is not reported.
@@ -938,9 +929,10 @@ public struct ProjectStore: Sendable {
 
     /// A file under `designs/` for a new variant: the name transliterated to Latin letters without diacritics where
     /// Foundation can, lowercased, with every run of other characters turned into one hyphen (`Cozy / v2` →
-    /// `cozy-v2.json`), at most 80 characters, and numbered when another variant already uses it.
+    /// `cozy-v2.json`), at most 80 characters, and numbered when another variant uses it or a deleted one did.
     func fileName(for name: String, in manifest: ProjectManifest) -> String {
-        let taken = Set(manifest.variants.map { $0.file.lowercased() })
+        // A deleted variant's place stays free, for Finder's Put Back (decision 2093).
+        let taken = Set((manifest.variants + (manifest.removed ?? [])).map { $0.file.lowercased() })
         let stem = Slug.unique(
             base: Slug.base(of: name, fallback: "variant"), maximumLength: ProjectStore.maximumStemLength
         ) { stem in
@@ -962,13 +954,13 @@ public struct ProjectStore: Sendable {
 
     // MARK: Reading and writing
 
-    private func variantInfo(_ name: String, in manifest: ProjectManifest) throws(ProjectStoreError) -> VariantInfo {
+    func variantInfo(_ name: String, in manifest: ProjectManifest) throws(ProjectStoreError) -> VariantInfo {
         guard let info = manifest.variants.first(where: { $0.name == name }) else { throw .unknownVariant(name: name) }
         return info
     }
 
     /// The variant's file, once it is known to be a safe path that does not resolve outside `designs/`.
-    private func checkedFile(_ info: VariantInfo) throws(ProjectStoreError) -> String {
+    func checkedFile(_ info: VariantInfo) throws(ProjectStoreError) -> String {
         guard ProjectStore.isSafeVariantFile(info.file) else {
             throw .unsafeVariantFile(variant: info.name, file: info.file)
         }
@@ -997,7 +989,7 @@ public struct ProjectStore: Sendable {
         return data
     }
 
-    private func read<Value: Decodable>(
+    func read<Value: Decodable>(
         _ type: Value.Type,
         from file: String,
         supported: Int
@@ -1024,7 +1016,7 @@ public struct ProjectStore: Sendable {
     }
 
     /// Writes the manifest at the lowest version that holds it (decision 1865).
-    private func write(_ manifest: ProjectManifest, to file: String) throws(ProjectStoreError) {
+    func write(_ manifest: ProjectManifest, to file: String) throws(ProjectStoreError) {
         var lowest = manifest
         lowest.schemaVersion = manifest.lowestSchemaVersion
         try writeValue(lowest, to: file)
@@ -1104,7 +1096,7 @@ public struct ProjectStore: Sendable {
     }
 
     /// Runs `body` holding an exclusive `flock` on `<package>/.lock`.
-    private func withManifestLock<Result>(
+    func withManifestLock<Result>(
         _ body: () throws(ProjectStoreError) -> Result
     ) throws(ProjectStoreError) -> Result {
         let lockPath = path(ProjectStore.lockFile)
@@ -1262,6 +1254,11 @@ public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertib
     case lastVariant(name: String)
     /// Another variant names the same file, so deleting it would take that variant's layout too.
     case sharedVariantFile(variant: String, file: String, otherVariant: String)
+    /// The Trash refused the variant's file, which is still in the project, listed as before (decision 2093).
+    case moveFailed(variant: String, reason: String)
+    /// The Trash refused the variant's file and the manifest could not be written back: the file is where it was, not
+    /// listed.
+    case moveFailedUnlisted(variant: String, reason: String)
     /// A manifest names a variant file outside `designs/`, or one that is not a plain `<name>.json`.
     case unsafeVariantFile(variant: String, file: String)
     /// A file decodes but fails contract validation.
@@ -1315,6 +1312,11 @@ public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertib
         case .sharedVariantFile(let variant, let file, let otherVariant):
             "Variant '\(variant)' names the file '\(file)', which variant '\(otherVariant)' also names, so it cannot be "
                 + "removed without removing that variant's layout."
+        case .moveFailed(let variant, let reason):
+            "“\(variant)” could not be moved to the Trash, so it is still in the room: \(reason)"
+        case .moveFailedUnlisted(let variant, let reason):
+            "“\(variant)” could not be moved to the Trash (\(reason)) and the room no longer lists it. Its file is still "
+                + "in the room's folder: choose Restore a Deleted Layout… from the Layout menu to bring it back."
         case .unsafeVariantFile(let variant, let file):
             "Variant '\(variant)' names the file '\(file)', which is not a designs/<name>.json file inside the project."
         case .invalid(let file, let reason):

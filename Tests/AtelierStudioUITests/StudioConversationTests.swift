@@ -204,6 +204,7 @@
             let model = await open()
             let proposal = try #require(try await proposals(Self.nudge, of: model).first)
             model.selectVariant("no-lamps")
+            model.roomTrash = try temporaryTrash()
             await model.deleteVariant("good")
             let words = try #require(ConversationPaneText.state(model.proposalState(proposal)))
             #expect(!words.contains("Open it"))
