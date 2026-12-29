@@ -22,8 +22,11 @@ Seven parts of the app could not be tested off the device. Note anything odd abo
 - **Pinches on the room's mesh.** Two-corner alignment reads where a pinch lands on the headset's mesh of the real
   room. If a pinch does nothing, or lands somewhere other than where you aimed, note where you aimed, at what height,
   and what was there (wall, furniture, glass, a mirror).
-- **Where the alignment panel sits.** The panel opens at a fixed spot, about 1.2 m up and 0.8 m in front of where you
-  stood when the room opened. If it is hard to reach, behind you, or inside furniture, note where it was.
+- **Where the panel sits.** The panel opens about 1.2 m up and 0.8 m in front of where you stood when the room opened.
+  Look at the bar under it and pinch to drag it anywhere. When you walk more than 1.5 m away and stop, it comes to you,
+  a little to your right, or on the side and at the height you last dragged it to; it stays put while you measure a
+  piece. If it comes when you did not want it, stays behind, lands in front of what you were looking at, or the bar is
+  hard to grab, note where you stood and what you were doing.
 - **How long a fit takes.** The automatic fit runs again each time the headset's view of the walls changes, off the
   part of the app that draws. If the view stutters while you look around, or the panel's words lag more than a second
   or two behind what you see, note it and how many walls the room has.
