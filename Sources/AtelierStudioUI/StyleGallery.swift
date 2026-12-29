@@ -239,8 +239,8 @@
                 .padding(.vertical, 2)
                 .lineLimit(1)
                 .fixedSize()
-                .background(Capsule().fill(colors.accent.opacity(0.14)))
-                .overlay(Capsule().strokeBorder(colors.accent.opacity(0.45), lineWidth: 1))
+                .background(Capsule(style: .circular).fill(colors.accent.opacity(0.14)))
+                .overlay(Capsule(style: .circular).strokeBorder(colors.accent.opacity(0.45), lineWidth: 1))
         }
     }
 

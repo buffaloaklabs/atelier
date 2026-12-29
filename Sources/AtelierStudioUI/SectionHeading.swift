@@ -70,7 +70,8 @@
         }
 
         var body: some View {
-            let shape = Capsule()
+            // A capsule's own continuous corners leave a tick beyond each end of its border (decision 2086).
+            let shape = Capsule(style: .circular)
             content
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
