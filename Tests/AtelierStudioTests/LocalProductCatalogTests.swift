@@ -1,5 +1,6 @@
 import AtelierCore
 import Foundation
+import Synchronization
 import Testing
 
 @testable import AtelierStudio
@@ -203,6 +204,28 @@ struct LocalProductCatalogTests {
         let eightDays = LocalProductCatalogTests.date.addingTimeInterval(8 * 86_400)
         #expect(try catalog.pending(matching: [url], now: eightDays) == nil)
         #expect(try catalog.pending(matching: [url], now: sixDays) == nil)
+    }
+
+    /// Several generations begun at once in a catalog with no folder yet are each recorded, their photos kept: See the
+    /// Room with These sends up to eight together, and one that found the folder just made by another was refused.
+    @Test func recordsWrittenTogetherInANewCatalogAreAllKept() throws {
+        let folder = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (photo, digest) = try preparedImage(in: folder)
+        for round in 0..<40 {
+            let catalog = LocalProductCatalog(url: folder.appending(path: "catalog-\(round)"))
+            let failures = Mutex<[String]>([])
+            DispatchQueue.concurrentPerform(iterations: 8) { index in
+                do {
+                    try catalog.keepInput(photo, sha256: digest)
+                    try catalog.addPending(pending("made-up-\(index)", input: digest))
+                } catch {
+                    failures.withLock { $0.append("\(error)") }
+                }
+            }
+            #expect(failures.withLock { $0 } == [])
+            #expect(catalog.pendingGenerations(now: .distantPast).count == 8)
+        }
     }
 
     @Test func pendingIsRemoved() throws {

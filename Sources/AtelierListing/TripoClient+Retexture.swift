@@ -35,7 +35,7 @@
                 try Self.uploadableModel(from: request.model)
             }
             let key = try await self.key()
-            let modelToken = try await upload(model, filename: "model.obj", mime: "model/obj", key: key)
+            let modelToken = try await upload(model, filename: "model.obj", mime: "model/obj", key: key, what: "model")
             var prompt: [String: Any] = ["text": request.prompt.text]
             if let image = request.prompt.image {
                 let photo = try Self.photo(at: image)

@@ -8,14 +8,24 @@
     /// question covers the whole room; then models are fetched or made, the 3D view draws each as it arrives, and
     /// nothing is written to the house until Keep.
     extension StudioModel {
-        /// A generation the owner paid for in the question, from its confirmation until it ends. It outlives the
-        /// preview: a model being made when the preview closes is finished and saved.
+        /// A model being paid for, from the question or Try Again, or one paid for being downloaded again, until it ends.
+        /// It outlives the preview: a model being made when the preview closes is finished and saved.
         struct PreviewGeneration {
+            enum Work {
+                case make(GenerationConsent)
+                /// Paid for already, so it takes no place in the line.
+                case download(PendingGeneration)
+            }
+
             var previewID: UUID
             var rowID: String
+            /// The product's identifier keys, by which an import of it waits (`productBusyElsewhere`; decision 1900).
+            var productKeys: Set<String>
             var name: String
             var job: ListingJob
-            var consent: GenerationConsent
+            var work: Work
+            /// The offer it was asked for with, which Try Again asks again.
+            var offer: ProductPreview.Offer?
             var folder: URL
         }
 
@@ -107,13 +117,21 @@
             let product = item.candidate.product
             var identifiers = product.identifiers
             identifiers += ProductIdentifier.canonicalURL(product.pageURL).map { [$0] } ?? []
+            if services.generations.isUnderWay(identifiers) {
+                return waitForPreviewModel(identifiers, in: rowID, of: id)
+            }
             let catalog = services.catalog
-            let saved = await Task.detached { [identifiers] () -> CatalogEntry? in
-                guard let entry = try? catalog.entry(matching: identifiers), catalog.modelURL(for: entry) != nil
-                else { return nil }
-                return entry
-            }.value
-            if let saved { return await placePreviewModel(saved, source: .saved, in: rowID, of: id) }
+            let saved = await Task.detached { [identifiers] in catalog.savedEntries(matching: identifiers) }.value
+            var passing: Set<String> = []
+            for entry in saved {
+                guard await !placePreviewModel(entry, source: .saved, in: rowID, of: id) else { return }
+                passing.insert(entry.id)
+            }
+            // A model paid for is never paid for again unasked, whatever its shape (decision 1903).
+            if saved.contains(where: \.isPaidFor) {
+                return box(ProductPreviewText.box(ProductPreviewText.paidAnotherShape))
+            }
+            var misfit = saved.isEmpty ? nil : ProductPreviewText.misfit(.saved)
 
             let url: URL
             switch previewPage(of: product) {
@@ -131,25 +149,66 @@
             }
             guard !Task.isCancelled, productPreview?.id == id else { return }
             if item.isFlat { return await findPreviewPicture(item, job: job, folder: folder, of: id) }
-            let search = await job.findModel()
-            guard !Task.isCancelled, productPreview?.id == id else { return }
-            switch search.result {
-            case .inCatalog(let entry), .generatedEarlier(let entry), .generated(let entry):
-                await placePreviewModel(entry, source: .saved, in: rowID, of: id)
-            case .samePageEntry(let entry): await placePreviewModel(entry, source: .samePage, in: rowID, of: id)
-            case .fromPage(let entry): await placePreviewModel(entry, source: .page, in: rowID, of: id)
-            case .offerGeneration(let offer):
-                guard !offer.photos.isEmpty else { return box(ProductPreviewText.noPhotos) }
-                previewJobs[rowID] = job
-                productPreview?.offer(
-                    ProductPreview.Offer(
-                        photos: offer.photos, photo: offer.preselected ?? 0, price: offer.estimate,
-                        isSure: offer.preselected != nil),
-                    for: rowID, month: ProductPreview.Month(spent: offer.monthToDate, cap: offer.cap))
-            case .libraryMatch: box(ProductPreviewText.inLibrary)
-            case .pendingGeneration: box(ProductPreviewText.paidEarlier)
-            case .wallArt: box(ProductPreviewText.noFlatPicture)
-            case .none(let reason): box(ProductPreviewText.box(reason))
+            // The page may name the product better than its listing does.
+            let named = await job.identifiers
+            if services.generations.isUnderWay(named) { return waitForPreviewModel(named, in: rowID, of: id) }
+            while true {
+                let search = await job.findModel(passing: passing)
+                guard !Task.isCancelled, productPreview?.id == id else { return }
+                let found: (entry: CatalogEntry, source: ProductPreview.Source)
+                switch search.result {
+                case .inCatalog(let entry), .generatedEarlier(let entry), .generated(let entry): found = (entry, .saved)
+                case .samePageEntry(let entry): found = (entry, .samePage)
+                case .fromPage(let entry): found = (entry, .page)
+                case .offerGeneration(let offer):
+                    guard !offer.photos.isEmpty else { return box(ProductPreviewText.noPhotos) }
+                    previewJobs[rowID] = job
+                    productPreview?.offer(
+                        ProductPreview.Offer(
+                            photos: offer.photos, photo: offer.preselected ?? 0, price: offer.estimate,
+                            isSure: offer.preselected != nil),
+                        for: rowID, month: ProductPreview.Month(spent: offer.monthToDate, cap: offer.cap),
+                        misfit: misfit)
+                    return
+                case .libraryMatch: return box(ProductPreviewText.inLibrary)
+                case .pendingGeneration(let pending, let reason):
+                    guard pending.canRetry else {
+                        return box(
+                            ProductPreviewText.box("\(reason) \(ProductPreviewText.discardByImporting)"))
+                    }
+                    previewJobs[rowID] = job
+                    return updatePreview(rowID, of: id) {
+                        $0.state = .ready(.box(ProductPreviewText.paidEarlier))
+                        $0.retry = .download(pending)
+                    }
+                case .wallArt: return box(ProductPreviewText.noFlatPicture)
+                case .none(let reason):
+                    return box(ProductPreviewText.box(misfit == nil ? reason : ProductPreviewText.anotherShape))
+                }
+                if await placePreviewModel(found.entry, source: found.source, in: rowID, of: id) { return }
+                if found.entry.isPaidFor {
+                    return box(ProductPreviewText.box(ProductPreviewText.paidAnotherShape))
+                }
+                // The same entry again would be found for good.
+                guard passing.insert(found.entry.id).inserted else {
+                    return box(ProductPreviewText.box(ProductPreviewText.anotherShape))
+                }
+                if misfit == nil || found.source == .page { misfit = ProductPreviewText.misfit(found.source) }
+            }
+        }
+
+        /// Row `rowID`'s model is being made by another job: an import, a preview closed since, or another row of this
+        /// one. When that ends the row looks again, and finds what was made (decision 1900).
+        private func waitForPreviewModel(_ identifiers: [ProductIdentifier], in rowID: String, of id: UUID) {
+            guard productPreview?.id == id, let services = previewServices else { return }
+            updatePreview(rowID, of: id) { $0.state = .madeElsewhere }
+            previewWaits[rowID] = Task { [weak self] in
+                await services.generations.waitUntilFree(identifiers)
+                guard !Task.isCancelled, let self, self.productPreview?.id == id else { return }
+                self.updatePreview(rowID, of: id) { $0.state = .waiting }
+                self.previewWaits[rowID] = nil
+                await self.findPreviewLook(rowID, of: id)
+                self.refreshPreviewRoom()
             }
         }
 
@@ -208,102 +267,172 @@
             guard showsRoom3D else { return endProductPreview() }
             refreshPreviewRoom()
             for rowID in rows {
-                guard let offer = offers[rowID]?.offer, let name = offers[rowID]?.name, let job = previewJobs[rowID]
-                else { continue }
-                let consent = await job.confirm(photo: offer.photo)
+                guard let offer = offers[rowID]?.offer else { continue }
+                await makePreviewModel(offer, in: rowID, of: preview.id, folder: folder)
                 guard productPreview?.id == preview.id, !isStoppingToQuit else { return }
-                // Never more than the price the owner said yes to.
-                guard let consent, consent.estimate.currency == offer.price.currency,
-                    consent.estimate.amount <= offer.price.amount
-                else {
-                    previewItemEnded(rowID, of: preview.id, .box(ProductPreviewText.box("its price changed.")))
-                    continue
-                }
-                let generation = UUID()
-                previewGenerations[generation] = PreviewGeneration(
-                    previewID: preview.id, rowID: rowID, name: name, job: job, consent: consent, folder: folder)
-                if generationLine.request(generation) { startGeneration(generation) }
             }
         }
 
         // MARK: Making models
 
-        /// Starts a preview's generation, which has a place in the window's line; `startGeneration` hands it over.
+        /// Try Again on a box: the press is the owner's yes to the price on it, or downloads for nothing a model paid for
+        /// (decision 1904).
+        func retryPreviewModel(row rowID: String) async {
+            guard !isStoppingToQuit, let preview = productPreview, let item = preview.item(rowID),
+                let folder = previewFolder, let job = previewJobs[rowID],
+                let retry = productPreview?.takeRetry(of: rowID)
+            else { return }
+            switch retry {
+            case .make(let offer): await makePreviewModel(offer, in: rowID, of: preview.id, folder: folder)
+            case .download(let pending):
+                let id = UUID()
+                let keys = Set(pending.identifiers)
+                previewGenerations[id] = PreviewGeneration(
+                    previewID: preview.id, rowID: rowID, productKeys: keys, name: item.name, job: job,
+                    work: .download(pending),
+                    folder: folder)
+                startPreviewGeneration(id)
+            }
+        }
+
+        /// Pays for the model of a row the owner said yes to, at `offer`'s price and never more, once the line has a
+        /// place for it.
+        private func makePreviewModel(
+            _ offer: ProductPreview.Offer, in rowID: String, of id: UUID, folder: URL
+        ) async {
+            guard let name = productPreview?.item(rowID)?.name, let job = previewJobs[rowID] else { return }
+            let consent = await job.confirm(photo: offer.photo)
+            guard productPreview?.id == id, !isStoppingToQuit else { return }
+            guard let consent, consent.estimate.currency == offer.price.currency,
+                consent.estimate.amount <= offer.price.amount
+            else {
+                var asked = offer
+                if let consent { asked.price = consent.estimate }
+                return previewItemEnded(
+                    rowID, of: id, .box(ProductPreviewText.box(ProductPreviewText.priceChanged)),
+                    retry: consent == nil ? nil : .make(asked))
+            }
+            let keys = Set(await job.identifiers.map(\.key))
+            guard productPreview?.id == id, !isStoppingToQuit else { return }
+            let generation = UUID()
+            previewGenerations[generation] = PreviewGeneration(
+                previewID: id, rowID: rowID, productKeys: keys, name: name, job: job, work: .make(consent),
+                offer: offer, folder: folder)
+            if generationLine.request(generation) { startGeneration(generation) }
+        }
+
+        /// Starts a preview's generation, which has a place in the window's line (`startGeneration` hands it over), or
+        /// its download, which needs none.
         func startPreviewGeneration(_ id: UUID) {
             guard let generation = previewGenerations[id] else { return }
             let row = generation.rowID
             let preview = generation.previewID
-            updatePreview(row, of: preview) {
-                $0.state = .generating(GenerationProgress(fraction: 0, status: "Submitting"))
+            if case .make = generation.work {
+                updatePreview(row, of: preview) {
+                    $0.state = .generating(GenerationProgress(fraction: 0, status: "Submitting"))
+                }
             }
             previewTasks[id] = Task { [weak self] in
                 guard let self else { return }
                 var made: CatalogEntry?
+                let show: @Sendable (GenerationProgress) -> Void = { [weak self] progress in
+                    Task { @MainActor in
+                        self?.updatePreview(row, of: preview) {
+                            if case .generating = $0.state { $0.state = .generating(progress) }
+                        }
+                    }
+                }
                 do throws(ListingFailure) {
                     // The quit may have begun since this task was made.
                     if self.isStoppingToQuit || Task.isCancelled { throw .canceled }
-                    made = try await generation.job.generate(generation.consent) { [weak self] progress in
-                        Task { @MainActor in
-                            self?.updatePreview(row, of: preview) {
-                                if case .generating = $0.state { $0.state = .generating(progress) }
-                            }
-                        }
+                    switch generation.work {
+                    case .make(let consent): made = try await generation.job.generate(consent, progress: show)
+                    case .download(let pending):
+                        made = try await generation.job.retryPending(pending, progress: show)
                     }
                 } catch {
-                    let reason = await self.previewFailure(error, job: generation.job)
-                    if self.productPreview?.id == preview {
-                        self.previewItemEnded(row, of: preview, .box(ProductPreviewText.box(reason)))
-                    } else if !self.isStoppingToQuit {
-                        self.notice = Notice(message: ProductPreviewText.failedLater(generation.name, reason))
-                    }
+                    await self.previewGenerationFailed(generation, error)
                 }
                 self.previewGenerations[id] = nil
+                self.productLeft(generation.productKeys, by: id)
                 for next in self.generationLine.finish(id) { self.startGeneration(next) }
-                if let made { await self.placePreviewModel(made, source: .generated, in: row, of: preview) }
+                if let made, await !self.placePreviewModel(made, source: .generated, in: row, of: preview) {
+                    self.previewItemEnded(
+                        row, of: preview, .box(ProductPreviewText.box(ProductPreviewText.paidAnotherShape)))
+                }
                 self.previewTasks[id] = nil
                 self.removePreviewFolder(generation.folder)
             }
         }
 
-        /// Why a generation gave no model, with what became of a payment.
-        private func previewFailure(_ failure: ListingFailure, job: ListingJob) async -> String {
+        /// A generation or a download gave no model: the product is a box that says why, with Try Again when nothing
+        /// was charged or the model can still be downloaded. Once the preview is closed a notice says so.
+        private func previewGenerationFailed(_ generation: PreviewGeneration, _ failure: ListingFailure) async {
+            let row = generation.rowID
+            if failure == .alreadyGenerating {
+                // Another job pays, or paid since: its model is this product's.
+                let identifiers = await generation.job.identifiers
+                return waitForPreviewModel(identifiers, in: row, of: generation.previewID)
+            }
+            var reason = failure.description
+            var retry: ProductPreview.Retry?
             switch failure {
-            case .canceled, .canceledAfterCharge, .capReached, .alreadyGenerating: return failure.description
+            case .canceled, .canceledAfterCharge: break
+            case .capReached, .generation(.busy), .generation(.noKey), .generation(.rejected):
+                retry = generation.offer.map { .make($0) }
             default:
-                if case .pending = await job.afterFailedGeneration(failure) {
-                    return failure.description + " Import the product to download its model without paying again."
+                switch await generation.job.afterFailedGeneration(failure) {
+                case .nothingCharged: retry = generation.offer.map { .make($0) }
+                case .pending(let search):
+                    guard case .pendingGeneration(let pending, _) = search.result else { break }
+                    if pending.canRetry {
+                        retry = .download(pending)
+                    } else {
+                        reason += " " + ProductPreviewText.discardByImporting
+                    }
+                case .unknown: break
                 }
-                return failure.description
+            }
+            if productPreview?.id == generation.previewID {
+                previewItemEnded(row, of: generation.previewID, .box(ProductPreviewText.box(reason)), retry: retry)
+            } else if !isStoppingToQuit {
+                if case .download? = retry { reason += " " + ProductPreviewText.importToDownload }
+                notice = Notice(message: ProductPreviewText.failedLater(generation.name, reason))
             }
         }
 
-        private func previewItemEnded(_ rowID: String, of id: UUID, _ look: ProductPreview.Look) {
-            updatePreview(rowID, of: id) { $0.state = .ready(look) }
+        private func previewItemEnded(
+            _ rowID: String, of id: UUID, _ look: ProductPreview.Look, retry: ProductPreview.Retry? = nil
+        ) {
+            updatePreview(rowID, of: id) {
+                $0.state = .ready(look)
+                $0.retry = retry
+            }
             refreshPreviewRoom()
         }
 
         /// Writes `entry`'s model at the product's size into the preview's folder and draws it. A model whose shape
         /// cannot be that size at its turn is tried a quarter turn round, since a store's model may lie either way.
+        /// `false` when it cannot be drawn at that size, which leaves the row as it was; `true` too once the preview is
+        /// closed, when nothing more is to be tried.
         private func placePreviewModel(
             _ entry: CatalogEntry, source: ProductPreview.Source, in rowID: String, of id: UUID
-        ) async {
-            guard productPreview?.id == id, let item = productPreview?.item(rowID), let folder = previewFolder,
-                let model = previewServices?.catalog.modelURL(for: entry)
-            else { return }
-            previewEntries[entry.id] = entry
+        ) async -> Bool {
+            guard productPreview?.id == id, let item = productPreview?.item(rowID), let folder = previewFolder else {
+                return true
+            }
+            guard let model = previewServices?.catalog.modelURL(for: entry) else { return false }
             let turn = Self.startingYaw(for: entry)
             let size = item.piece.size
             let written = await Task.detached(executorPreference: USDWork.executor, priority: .userInitiated) {
                 Self.writePreviewModel(model, turn: turn, trying: [0, 90], size: size, row: rowID, in: folder)
             }.value
-            guard productPreview?.id == id else { return }
-            switch written {
-            case .success(let model):
-                previewItemEnded(
-                    rowID, of: id,
-                    .model(entryID: entry.id, source: source, turn: model.turn, file: model.file))
-            case .failure(let refusal): previewItemEnded(rowID, of: id, .box(ProductPreviewText.box(refusal.reason)))
-            }
+            guard productPreview?.id == id else { return true }
+            guard case .success(let written) = written else { return false }
+            previewEntries[entry.id] = entry
+            previewItemEnded(
+                rowID, of: id, .model(entryID: entry.id, source: source, turn: written.turn, file: written.file))
+            return true
         }
 
         /// `source` turned by `turn` (squared up to its walls with `nil`) plus the first of `steps` at which it can be
@@ -367,6 +496,16 @@
 
         // MARK: The room
 
+        /// A click on a product in the panel: its items are selected, those still in the layout (decision 1905).
+        func selectPreviewProduct(row rowID: String) {
+            guard let item = productPreview?.item(rowID), let layout = session?.layout else { return }
+            let present = item.itemIDs.filter { layout.item($0) != nil }
+            if !present.isEmpty { selection = ItemSelection(present) }
+        }
+
+        /// The panel's rows whose items are selected.
+        var selectedPreviewRows: Set<String> { productPreview?.rows(selected: selection.itemIDs) ?? [] }
+
         func setPreviewIncluded(_ included: Bool, row rowID: String) {
             guard productPreview?.phase == .showing else { return }
             productPreview?.update(rowID) { $0.isIncluded = included }
@@ -412,7 +551,7 @@
         /// Waits until nothing of the preview is under way; for tests and screenshots.
         func waitForProductPreview() async {
             await previewFindTask?.value
-            while let task = previewTasks.values.first { await task.value }
+            while let task = previewTasks.values.first ?? previewWaits.values.first { await task.value }
             while let task = previewRoomTask {
                 await task.value
                 if previewRoomTask == task { break }
@@ -454,6 +593,8 @@
             productPreview = nil
             previewFindTask?.cancel()
             previewFindTask = nil
+            for task in previewWaits.values { task.cancel() }
+            previewWaits = [:]
             previewRoomTask = nil
             previewRoom = nil
             previewRoomKey = nil
@@ -466,6 +607,7 @@
             for (id, generation) in previewGenerations where generation.previewID == preview.id {
                 guard previewTasks[id] == nil else { continue }
                 previewGenerations[id] = nil
+                productLeft(generation.productKeys, by: id)
                 for next in generationLine.finish(id) { startGeneration(next) }
             }
             if let folder { removePreviewFolder(folder) }
