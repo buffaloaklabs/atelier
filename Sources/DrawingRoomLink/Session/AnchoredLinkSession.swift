@@ -1,3 +1,4 @@
+import AtelierCore
 import Foundation
 
 /// The Mac's session with its paired headset (decision 523): one scene at a time, the models the headset lacks sent
