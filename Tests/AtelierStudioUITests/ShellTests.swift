@@ -1,4 +1,5 @@
 #if os(macOS)
+    import AppKit
     import AtelierCore
     import AtelierStudio
     import Foundation
@@ -92,6 +93,58 @@
             #expect(source.contains(".allowsHitTesting(model.showsSidebar)"))
             #expect(source.contains(".accessibilityHidden(!model.showsSidebar)"))
             #expect(!source.contains("if model.showsSidebar"))
+        }
+
+        /// The panes keep their widths when a mode swaps what they hold (decision 2083): with the divider never placed, the
+        /// import mode squeezed the sidebar to its least and left it so.
+        @Test func theSidebarKeepsItsWidthAcrossModes() async throws {
+            let model = StudioModel(house: try smallFixtureHouse(), playbook: nil)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            model.selectVariant("good")
+            let host = NSHostingView(rootView: StudioWindow(model: model))
+            let window = NSWindow(
+                contentRect: CGRect(x: 0, y: 0, width: 1440, height: 900), styleMask: [.titled, .resizable],
+                backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            func split(in view: NSView) -> NSSplitView? {
+                (view as? NSSplitView) ?? view.subviews.lazy.compactMap(split).first
+            }
+            /// The panes' widths once they have stood still for a while.
+            func widths() async throws -> [CGFloat] {
+                var last: [CGFloat] = []
+                for _ in 0..<40 {
+                    host.layoutSubtreeIfNeeded()
+                    try await Task.sleep(for: .milliseconds(100))
+                    let now = split(in: host)?.arrangedSubviews.map(\.frame.width) ?? []
+                    if now == last, now.count == 3 { return now }
+                    last = now
+                }
+                return last
+            }
+            #expect(try await widths().first == 236)
+            model.mode = .importing
+            #expect(try await widths().first == 236)
+            model.annotateRoom("living-rect")
+            #expect(try await widths().first == 236)
+            // The owner's own width is theirs, in every mode, and through hiding the sidebar.
+            try #require(split(in: host)).setPosition(190, ofDividerAt: 0)
+            #expect(try await widths().first == 190)
+            model.mode = .edit
+            #expect(try await widths().first == 190)
+            model.showsSidebar = false
+            #expect(try await widths().first == 0)
+            model.showsSidebar = true
+            #expect(try await widths().first == 190)
+        }
+
+        /// The least the panes take is what the smallest window has (decision 2083).
+        @Test func thePanesFitTheSmallestWindow() {
+            let dividers: CGFloat = 2
+            #expect(
+                StudioWindow.sidebarWidth(showing: true).minimum + StudioWindow.centerMinimumWidth
+                    + StudioWindow.inspectorMinimumWidth + dividers <= StudioWindow.minimumSize.width)
         }
     }
 #endif

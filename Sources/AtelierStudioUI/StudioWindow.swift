@@ -1,4 +1,5 @@
 #if os(macOS)
+    import AppKit
     import AtelierStudio
     import QuickLook
     import SwiftUI
@@ -26,10 +27,11 @@
                         minWidth: width.minimum, idealWidth: width.ideal, maxWidth: width.maximum, maxHeight: .infinity
                     )
                     .clipped()
+                    .background { SidebarDividerPlacer(width: width.ideal) }
                     .allowsHitTesting(model.showsSidebar)
                     .accessibilityHidden(!model.showsSidebar)
                 center
-                    .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: StudioWindow.centerMinimumWidth, maxWidth: .infinity, maxHeight: .infinity)
                     .layoutPriority(1)
                     // On the center pane, since one view takes one sheet: the repair sheet is on the split.
                     .sheet(isPresented: improvePresented) {
@@ -71,7 +73,10 @@
                         }
                     }
                 inspector
-                    .frame(minWidth: 280, idealWidth: 296, maxWidth: 340, maxHeight: .infinity)
+                    .frame(
+                        minWidth: StudioWindow.inspectorMinimumWidth, idealWidth: 296, maxWidth: 340,
+                        maxHeight: .infinity
+                    )
                     // On the inspector, since one view takes one sheet (decision 289).
                     .sheet(isPresented: $model.showsStyleGallery) {
                         StyleGallery(model: model)
@@ -266,6 +271,13 @@
             }
         }
 
+        /// The smallest the window's content gets.
+        static let minimumSize = CGSize(width: 900, height: 600)
+        /// With the sidebar's least width and the two dividers these make the smallest window's width, so no pane runs past
+        /// its edge.
+        static let centerMinimumWidth: CGFloat = 448
+        static let inspectorMinimumWidth: CGFloat = 280
+
         /// The sidebar pane's widths: 170 to 240 points, 236 ideally, while it shows, and nothing while it is collapsed.
         static func sidebarWidth(showing: Bool) -> (minimum: CGFloat, ideal: CGFloat, maximum: CGFloat) {
             showing ? (170, 236, 240) : (0, 0, 0)
@@ -424,6 +436,46 @@
                             ? "Choose File > Import… to add rooms from a MagicPlan plan or a scan."
                             : "Choose a room in the sidebar."))
             }
+        }
+    }
+
+    /// Puts the sidebar's divider at its ideal width once, as a drag would (decision 2083). A split view whose divider was
+    /// never placed lays its panes out afresh when a mode swaps what they hold, and the center, which comes first, then
+    /// takes all but their least widths; a divider that was placed stays where it is.
+    private struct SidebarDividerPlacer: NSViewRepresentable {
+        /// The sidebar's ideal width; 0 while it is hidden, when there is nothing to place yet.
+        let width: CGFloat
+
+        func makeNSView(context: Context) -> Placer { Placer() }
+
+        func updateNSView(_ view: Placer, context: Context) {
+            view.width = width
+            view.needsLayout = true
+        }
+
+        final class Placer: NSView {
+            var width: CGFloat = 0
+            private var isPlaced = false
+
+            override func layout() {
+                super.layout()
+                guard !isPlaced, width > 0, window != nil, bounds.width > 0, let split = enclosingSplit else { return }
+                isPlaced = true
+                let width = width
+                // After this layout pass, which the split view is in the middle of.
+                DispatchQueue.main.async { split.setPosition(width, ofDividerAt: 0) }
+            }
+
+            private var enclosingSplit: NSSplitView? {
+                var view = superview
+                while let current = view {
+                    if let split = current as? NSSplitView { return split }
+                    view = current.superview
+                }
+                return nil
+            }
+
+            override func hitTest(_ point: NSPoint) -> NSView? { nil }
         }
     }
 #endif

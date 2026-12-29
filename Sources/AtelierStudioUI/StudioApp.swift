@@ -1894,7 +1894,7 @@
                         description: Text(launch.failure ?? ""))
                 }
             }
-            .frame(minWidth: 900, minHeight: 600)
+            .frame(minWidth: StudioWindow.minimumSize.width, minHeight: StudioWindow.minimumSize.height)
             // So no sheet is taller than the window and hides its buttons (decision 1889).
             .onGeometryChange(for: CGFloat.self) {
                 $0.size.height
