@@ -23,27 +23,29 @@
         }
 
         private var content: some View {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(state.listing == nil ? "Import Capture" : "Turn the model to face front")
-                    .font(.title2.weight(.semibold))
-                if state.listing == nil {
-                    Text(CaptureSheetText.sourceLine(state.source)).foregroundStyle(.secondary)
-                } else {
-                    Text("Add from Product Page").foregroundStyle(.secondary)
+            FittedSheet {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(state.listing == nil ? "Import Capture" : "Turn the model to face front")
+                        .font(.title2.weight(.semibold))
+                    if state.listing == nil {
+                        Text(CaptureSheetText.sourceLine(state.source)).foregroundStyle(.secondary)
+                    } else {
+                        Text("Add from Product Page").foregroundStyle(.secondary)
+                    }
+                    switch state.phase {
+                    case .processing(let progress): processing(progress)
+                    case .failed(let reason, let fallback): failed(reason, fallback: fallback)
+                    case .placing(let placing): placingView(placing)
+                    case .finishing: finishing
+                    }
+                    if let problem = state.problem {
+                        Text(problem).font(.callout).foregroundStyle(colors.hard)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                switch state.phase {
-                case .processing(let progress): processing(progress)
-                case .failed(let reason, let fallback): failed(reason, fallback: fallback)
-                case .placing(let placing): placingView(placing)
-                case .finishing: finishing
-                }
-                if let problem = state.problem {
-                    Text(problem).font(.callout).foregroundStyle(colors.hard)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            } buttons: {
                 buttons
             }
-            .padding(20)
             .frame(width: 520, alignment: .leading)
         }
 
@@ -182,9 +184,8 @@
             }
         }
 
-        private var buttons: some View {
-            HStack {
-                Spacer()
+        @ViewBuilder private var buttons: some View {
+            Group {
                 Button("Cancel", role: .cancel) { model.cancelCapture() }
                     .keyboardShortcut(.cancelAction)
                 switch state.phase {

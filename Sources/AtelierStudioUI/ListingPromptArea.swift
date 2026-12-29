@@ -382,7 +382,9 @@
                     Color.clear
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: previewHeight)
+            .frame(maxWidth: .infinity)
+            // Fixed, since the sheet scrolls and proposes no height to be the most of (decision 1910).
+            .frame(height: previewHeight)
             .task(id: Drawing(file: file, serial: serial)) {
                 let file = file
                 let decoded = await Task.detached(priority: .userInitiated) {

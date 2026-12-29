@@ -9,6 +9,15 @@
     /// lands.
     /// Under each column, for the active layout: Use, and Use and Move Others when repair made room.
     struct PiecePicker: View {
+        /// As tall as its one line with no piece to show, else as the window allows (decision 1910).
+        private struct PickerHeight: ViewModifier {
+            let isEmpty: Bool
+
+            func body(content: Content) -> some View {
+                if isEmpty { content } else { content.sheetHeight(640) }
+            }
+        }
+
         @Environment(\.studioColors) private var colors
         @Bindable var model: StudioModel
         let state: StudioModel.PiecePickerState
@@ -56,7 +65,8 @@
                 }
             }
             .padding(18)
-            .frame(width: width, height: state.pieces.isEmpty ? nil : 640)
+            .frame(width: width)
+            .modifier(PickerHeight(isEmpty: state.pieces.isEmpty))
         }
 
         /// Wide enough for every column, up to a window's width; the grid scrolls past that.
