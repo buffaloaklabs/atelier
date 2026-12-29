@@ -84,16 +84,19 @@
             await stopAnchoredSession(keepingSheet: false)
         }
 
-        /// Layout > Unpair Vision Pro: ends any session and forgets the paired headset.
+        /// Layout > Unpair Vision Pro: ends any session and forgets the paired headset. With none paired it says so: the
+        /// menu item stays on, since only the viewer, made on first use, knows whether one is (decision 1970).
         func unpairVisionPro() {
             guard sendState?.isBusy != true else { return }
             let viewer = anchoredViewer()
+            let wasPaired = viewer.pairedName != nil
             if anchoredSession != nil {
                 endAnchoredSessionHere()
                 Task { await viewer.stop() }
             }
             do {
                 try viewer.unpair()
+                if !wasPaired { notice = Notice(message: "No Vision Pro is paired.") }
             } catch {
                 notice = Notice(message: "The Vision Pro could not be unpaired: \(error.localizedDescription)")
             }

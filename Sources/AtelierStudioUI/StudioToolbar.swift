@@ -30,8 +30,10 @@
                     Label("Compare All", systemImage: "rectangle.split.3x1")
                 }
                 .toggleStyle(.button)
-                .disabled(model.selectedRoom == nil || model.isDragging)
-                .help("Every layout of the room over one table of the rules")
+                .disabled(model.mode != .compareAll && !model.canCompareAll)
+                .help(
+                    model.mode == .importing
+                        ? "Leave the import first." : "Every layout of the room over one table of the rules")
                 Toggle(isOn: StudioToolbar.showsProducts(model)) {
                     Label("Products", systemImage: "tag")
                 }

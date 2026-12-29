@@ -239,9 +239,8 @@
             if openRoom == nil { return "Open a room first." }
             if mode == .importing { return "Leave the import first." }
             if variants.count < 2 { return "A critique needs two layouts of the room." }
-            if let block = designerSheetBlock(besides: own) { return block }
-            if mode == .edit, let block = sheetBlock(besides: own) { return block }
-            return nil
+            if mode == .edit { return sheetBlock(besides: own) }
+            return isSheetUp(besides: own) ? "Close the open sheet first." : nil
         }
 
         /// What else holds the window: a drag, a sheet, an answer being written.
@@ -250,25 +249,11 @@
             if repairProposal != nil || improvementProposal != nil || isRepairing || isImproving {
                 return "Close the Repair or Improve sheet first."
             }
-            if pieceSheet != nil || piecePicker != nil || showsStyleGallery || finishSheet != nil
-                || coveringSheet != nil || closetAttachRequest != nil || foundClosetRequest != nil
-                || closetSheet != nil || builtInSheet != nil || showsLayoutSheet
-            {
-                return "Close the open sheet first."
-            }
-            if let block = designerSheetBlock(besides: own) { return block }
+            // AppKit shows one sheet at a time, and a second asked for while one is up would appear once the first
+            // closes (decision 383).
+            if isSheetUp(besides: own) { return "Close the open sheet first." }
             if isAnswering { return "Wait for the answer to be written." }
             return nil
-        }
-
-        /// The designer's sheets, any of which holds the others (decision 383): AppKit shows one sheet at a time, and a
-        /// second asked for while one is up would appear once the first closes.
-        private func designerSheetBlock(besides own: DesignerSheetKind?) -> String? {
-            let isUp =
-                (designerSheet != nil && own != .designer) || (critiqueSheet != nil && own != .critique)
-                || showsModelCalls || showsCritiqueResult || sendState != nil || finishSheet != nil
-                || coveringSheet != nil
-            return isUp ? "Close the open sheet first." : nil
         }
 
         /// The design profiles offered as styles, by title, then No style. The owner's personal profile rides in every

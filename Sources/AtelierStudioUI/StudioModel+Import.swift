@@ -446,7 +446,7 @@
                 if houseChangesWait {
                     // An answer still landing is the window's own: the files are compared once it is in.
                     houseChanged(.room(slug: selectedRoom))
-                } else if openRoomChangedOnDisk {
+                } else if openRoomChangedOnDisk, !openRoomCannotBeRead() {
                     readOpenRoomAgain()
                 }
                 if session == nil, let activeVariant { selectVariant(activeVariant) }
