@@ -278,8 +278,14 @@
                 drag = state
                 return
             }
-            // One that already stands on something, or lands on it, needs no Option.
-            if let hinted, layout.item(hinted.itemID)?.mount == .floor { hover = hinted.hover }
+            // One that already stands on something, or lands on it, needs no Option. A lamp keeps its `surface` mount
+            // while it hangs over a lower table, so what it rests on is read.
+            if let hinted,
+                Resting.supports(of: layout.items, tolerance: tolerance)[hinted.itemID] == nil,
+                Resting.builtIns(under: layout.items, in: session.room.room, tolerance: tolerance)[hinted.itemID] == nil
+            {
+                hover = hinted.hover
+            }
             state.refusal = nil
             state.preview = layout
             state.operations = operations

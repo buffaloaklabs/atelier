@@ -358,5 +358,17 @@
             #expect(model.standingHover == nil)
             model.cancelDrag()
         }
+
+        @Test func aLampDraggedOverALowerTableSaysHoldOption() async throws {
+            let model = try await openGood()
+            let start = try #require(model.session?.layout.item("table-lamp-1")).position
+            model.beginDrag(itemID: "table-lamp-1", at: start)
+            model.drag(to: start + Vec2(x: 0.02, z: 0))
+            #expect(model.standingHover == nil)
+            // It keeps its height, over a table lower than its own.
+            model.drag(to: table)
+            #expect(model.standingHover == .init(supportID: nil, message: StandingHint.words("coffee-table-1")))
+            model.cancelDrag()
+        }
     }
 #endif
