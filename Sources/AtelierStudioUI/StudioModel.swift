@@ -684,6 +684,8 @@
         var pieceSheet: PieceSheetState?
         /// The piece whose deletion the confirmation asks about; `nil` when it is down (decision 660).
         var pendingPieceDeletion: String?
+        /// Whether this Mac's product catalog has the model of the piece asked about (decision 2013).
+        var pieceDeletionHasSavedModel = false
         /// Whether a piece is being deleted: its layouts cleared, then its entry and models removed.
         var isDeletingPiece = false
         /// The room Delete Room… asked about, with its confirmation's words (decision 722); `nil` when none is.
@@ -1118,6 +1120,8 @@
         @ObservationIgnored var quitsWithoutWaiting = false
         /// The models being copied into the house for a piece.
         @ObservationIgnored var attachesUnderWay = 0
+        /// The newest of them for each piece, which ends after the piece's earlier ones (decision 2012).
+        var attaches: [String: (token: UUID, task: Task<Void, Never>)] = [:]
         /// The house is being copied into another folder (`moveHouse(to:)`).
         @ObservationIgnored var isCopyingHouse = false
 

@@ -3,10 +3,16 @@ import Foundation
 
 /// The item under a point of the plan, for a click on the canvas.
 public enum ItemHitTest {
-    /// The item whose footprint holds `point`, topmost first: wall-mounted, then surface items by elevation (highest
+    /// Where the plan finds `item`: its footprint, and for a wall-mounted item the bar drawn of it too, at the canvas's
+    /// scale (decision 2005).
+    static func shape(of item: PlacedItem) -> ConvexShape {
+        PlanScene.hitBox(of: item, pixelsPerMeter: PlanOptions.canvas.pixelsPerMeter).shape
+    }
+
+    /// The item whose shape on the plan (`shape(of:)`) holds `point`, topmost first: wall-mounted, then surface items by elevation (highest
     /// first), then floor items other than rugs, then rugs; among equals, the later in `layout.items`.
     public static func item(at point: Vec2, in layout: Layout) -> String? {
-        let hits = layout.items.enumerated().filter { $0.element.footprint.shape.contains(point) }
+        let hits = layout.items.enumerated().filter { shape(of: $0.element).contains(point) }
         return hits.max { first, second in
             let a = rank(first.element)
             let b = rank(second.element)

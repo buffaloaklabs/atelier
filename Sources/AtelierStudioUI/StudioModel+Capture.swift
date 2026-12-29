@@ -124,12 +124,14 @@
             ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int64) ?? 0
         }
 
-        /// Whether Import Capture… may start: no capture sheet is up, nor another sheet that holds the window, and no
-        /// capture is being processed (one job at a time).
+        /// Whether Import Capture… may start: no capture sheet is up, nor another sheet that holds the window, no
+        /// capture is being processed (one job at a time), and the piece sheet is not adding a model, which would end with
+        /// the sheet away (decision 2007).
         var canImportCapture: Bool {
             // Not while the piece sheet's Save stores a crop, which a sheet set aside would leave unnamed (decision 1198).
             captureSheet == nil && captureTask == nil && sendState == nil && piecePicker == nil && designerSheet == nil
                 && critiqueSheet == nil && !showsStyleGallery && pieceSheet?.isSaving != true
+                && pieceSheet?.isAttaching != true
         }
 
         /// Opens the capture sheet over `url`, from the piece sheet when one is up (whose form it returns to), else for
@@ -147,8 +149,7 @@
                 }
                 return
             }
-            let returnTo = pieceSheet
-            if pieceSheet != nil { closePieceSheetForCapture() }
+            let returnTo = closePieceSheetForCapture()
             let folder = FileManager.default.temporaryDirectory
                 .appending(path: StudioModel.captureFolderPrefix + UUID().uuidString, directoryHint: .isDirectory)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -164,11 +165,19 @@
             }
         }
 
-        /// The piece sheet closed without stopping its extraction's bookkeeping, as the capture takes its place.
-        func closePieceSheetForCapture() {
+        /// The piece sheet closed as the capture takes its place, and the sheet to come back to. A description being read
+        /// stops, and the sheet says so when it is back (decision 2007).
+        @discardableResult
+        func closePieceSheetForCapture() -> PieceSheetState? {
             extractionTask?.cancel()
             extractionTask = nil
+            var returnTo = pieceSheet
             pieceSheet = nil
+            if returnTo?.isExtracting == true {
+                returnTo?.isExtracting = false
+                returnTo?.extractionNotes = [PieceSheetText.readingStopped]
+            }
+            return returnTo
         }
 
         /// Processes the sheet's photos off the main actor into a medium and a full model, in one session.
@@ -475,15 +484,35 @@
             startAttach(kept, to: piece)
         }
 
-        /// Starts attaching `pending` to `piece`, in place of a model kept for it.
+        /// Starts attaching `pending` to `piece`, in place of a model kept for it, once any model still being added to
+        /// the piece is in, so the newest is the one it keeps (decision 2012).
         func startAttach(_ pending: PendingModel, to piece: Piece) {
             discardAttachRetry(of: piece.id)
             attachProblems[piece.id] = nil
-            attachesUnderWay += 1
-            pendingAttach = Task {
-                await attachPending(pending, to: piece)
-                attachesUnderWay -= 1
+            pendingAttach = attach(to: piece.id) { [self] in
+                // The attach waited for may have kept its own model, and the piece may have been saved again meanwhile.
+                discardAttachRetry(of: piece.id)
+                attachProblems[piece.id] = nil
+                await attachPending(pending, to: pieces.first { $0.id == piece.id } ?? piece)
             }
+        }
+
+        /// Whether a model is being added to piece `id`, by a save or a drop, whether or not its sheet is up.
+        func isAttachingModel(to id: String) -> Bool { attaches[id] != nil }
+
+        /// Runs `work`, which adds a model to piece `id`, after the one under way for it.
+        func attach(to id: String, _ work: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+            let token = UUID()
+            let earlier = attaches[id]?.task
+            attachesUnderWay += 1
+            let task = Task {
+                await earlier?.value
+                await work()
+                attachesUnderWay -= 1
+                if attaches[id]?.token == token { attaches[id] = nil }
+            }
+            attaches[id] = (token, task)
+            return task
         }
 
         /// The prefix of every capture's work folder in the temporary directory.

@@ -81,6 +81,37 @@ final class PieceCatalogFullModelTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: catalog.modelsURL.path).isEmpty)
     }
 
+    /// What was done to a model goes with it, when it is removed or another file takes its place, but not when a page's
+    /// own model is attached, whose finishes were just written (decision 2010).
+    @Test(arguments: ["attached", "dropped", "removed"])
+    func finishesGoWithTheModelTheyWereMadeFor(how: String) throws {
+        let catalog = catalog()
+        var piece = try chair(catalog)
+        try catalog.attachModel(from: try model(named: "medium.usdz"), to: piece.id)
+        piece = try #require(try catalog.piece(piece.id))
+        piece.mirrored = true
+        piece.finishes = [
+            AppliedFinish(
+                part: .legs, optionValue: "Walnut", color: LabColor(l: 30, a: 8, b: 15),
+                source: .builtIn(name: "walnut"))
+        ]
+        piece.retexture = RetextureRecord(
+            service: "made-up", requestID: "made-up-1", cost: Money(amount: 0.1, currency: "USD"),
+            at: Date(timeIntervalSince1970: 0), prompt: "Made-up walnut legs.")
+        try catalog.update(piece)
+        switch how {
+        case "attached": try catalog.attachModel(from: try model(named: "other.usdz", fill: 3), to: piece.id)
+        case "dropped":
+            try catalog.attachModel(from: try model(named: "other.usdz", fill: 3), to: piece.id, clearingFinishes: true)
+        default: try catalog.detachModel(from: piece.id)
+        }
+        let stored = try #require(try catalog.piece(piece.id))
+        let kept = how == "attached"
+        #expect((stored.mirrored == true) == kept)
+        #expect((stored.finishes != nil) == kept)
+        #expect((stored.retexture != nil) == kept)
+    }
+
     @Test func anOutlineIsValidatedAndStretchesWithThePiece() throws {
         let catalog = catalog()
         let piece = try chair(catalog)

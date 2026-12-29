@@ -425,5 +425,90 @@
             }
             #expect(fallback != nil)
         }
+
+        // MARK: A capture over a sheet at work (decision 2007)
+
+        private func madeUpModel() throws -> URL {
+            let url = directory.appending(path: "made-up-chair.usdz")
+            try SyntheticPieceModel.write(SyntheticPieceModel.chair, to: url)
+            return url
+        }
+
+        /// A capture stops the description being read, and the sheet it returns to can be saved and says so.
+        @Test(arguments: [true, false])
+        func aSheetBackFromACaptureIsNotLeftReading(placed: Bool) async throws {
+            let extractor = HeldExtractor(proposal: PieceFormProposal(name: "Made-up Loveseat"))
+            let model = StudioModel(house: house, playbook: nil, pieceExtractor: extractor)
+            model.captureProcessor = StandInCaptureProcessor(.done)
+            model.openNewPiece()
+            let call = Task { await model.proposeFromDescription("Made-up Loveseat, 64\"W", modelName: "held") }
+            for _ in 0..<500 where !extractor.started { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(model.pieceSheet?.isExtracting == true)
+            model.importCapture(from: try madeUpModel())
+            await model.waitForCapture()
+            if placed { await model.finishCapture() } else { model.cancelCapture() }
+            extractor.release()
+            await call.value
+            let sheet = try #require(model.pieceSheet)
+            #expect(!sheet.isExtracting)
+            #expect(sheet.extractionNotes == [PieceSheetText.readingStopped])
+            #expect((sheet.pendingModel != nil) == placed)
+        }
+
+        @Test func aCaptureWaitsWhileTheSheetAddsAModel() {
+            let (model, _) = model(.done)
+            model.openPiece("harbor-sofa")
+            #expect(model.canImportCapture)
+            model.pieceSheet?.isAttaching = true
+            #expect(!model.canImportCapture)
+        }
+
+        // MARK: Two models for one piece (decision 2012)
+
+        private func pending(_ boxes: [SyntheticPieceModel.Box], named name: String) throws
+            -> (pending: StudioModel.PendingModel, bytes: Data)
+        {
+            let folder = directory.appending(path: name, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appending(path: "\(name).usdz")
+            try SyntheticPieceModel.write(boxes, to: file)
+            let size = ItemSize(width: 2, depth: 1, height: 0.8)
+            return (
+                StudioModel.PendingModel(working: file, size: size, isPhoneModel: false, workFolder: folder),
+                try Data(contentsOf: file)
+            )
+        }
+
+        /// The model asked for last is the one the piece keeps, and deleting waits for every one of them, though another
+        /// piece's is newer.
+        @Test(arguments: [false, true])
+        func aPiecesModelsLandInTheOrderAsked(thenDeleted: Bool) async throws {
+            let (model, _) = model(.done)
+            let sofa = try #require(model.pieces.first { $0.id == "harbor-sofa" })
+            let other = try #require(model.pieces.first { $0.id == "grand-sofa" })
+            let first = try pending(SyntheticPieceModel.chair, named: "first")
+            let second = try pending([SyntheticPieceModel.chair[0]], named: "second")
+            let third = try pending(SyntheticPieceModel.chair, named: "third")
+            #expect(first.bytes != second.bytes)
+            model.startAttach(first.pending, to: sofa)
+            model.startAttach(second.pending, to: sofa)
+            model.startAttach(third.pending, to: other)
+            #expect(model.isAttachingModel(to: sofa.id))
+            if thenDeleted {
+                await model.deletePiece(sofa.id)
+                #expect(!model.pieces.contains { $0.id == sofa.id })
+                #expect(!model.isAttachingModel(to: sofa.id))
+                #expect(model.notice == nil)
+                #expect(model.attachProblems[sofa.id] == nil)
+                await model.waitForPendingAttach()
+            } else {
+                await model.attaches[sofa.id]?.task.value
+                await model.waitForPendingAttach()
+                let stored = try #require(try model.pieceCatalog.piece(sofa.id))
+                #expect(try Data(contentsOf: model.pieceCatalog.modelURL(for: stored).get()) == second.bytes)
+            }
+            #expect(model.attaches.isEmpty && model.attachesUnderWay == 0)
+        }
+
     }
 #endif

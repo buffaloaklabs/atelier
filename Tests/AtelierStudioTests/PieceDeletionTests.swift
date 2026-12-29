@@ -155,12 +155,12 @@ final class PieceDeletionTests {
         let piece = try #require(try catalog.piece("harbor-sofa"))
         #expect(PieceDeletionText.question(piece) == "Delete the piece “Harbor Sofa”?")
         #expect(
-            PieceDeletionText.message(piece, placements: [])
+            PieceDeletionText.message(piece, placements: [], hasSavedModel: false)
                 == "It isn't placed in any layout. The piece will be removed from the house, and this can't be undone.")
         let one = PiecePlacement(
             roomSlug: "living-rect", roomName: "Living room", variant: "good", itemID: "sofa-1", isActive: true)
         #expect(
-            PieceDeletionText.message(piece, placements: [one])
+            PieceDeletionText.message(piece, placements: [one], hasSavedModel: false)
                 == "Placed in 1 layout in Living room; that item stays where it is as a plain sofa. The piece will be "
                 + "removed from the house, and this can't be undone.")
         var two = one
@@ -172,10 +172,12 @@ final class PieceDeletionTests {
         modeled.modelFile = "harbor-sofa.usdz"
         modeled.catalogEntryID = "made-up-entry"
         #expect(
-            PieceDeletionText.message(modeled, placements: [one, two, bedroom])
+            PieceDeletionText.message(modeled, placements: [one, two, bedroom], hasSavedModel: true)
                 == "Placed in 3 layouts in Living room and Bedroom; those items stay where they are as plain sofas. "
                 + "The piece and its model will be removed from the house, and this can't be undone. Adding the "
                 + "product again reuses its saved model at no charge.")
+        // Its product known, but no model of it on this Mac (decision 2013).
+        #expect(!PieceDeletionText.message(modeled, placements: [], hasSavedModel: false).contains("no charge"))
         #expect(PieceDeletionText.noun(.bench, plural: true) == "benches")
         #expect(PieceDeletionText.noun(.tvStand, plural: false) == "TV stand")
         #expect(PieceDeletionText.noun(.coffeeTable, plural: true) == "coffee tables")

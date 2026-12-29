@@ -242,13 +242,19 @@
         /// Stores the image `source` holds as the piece sheet's, written to the piece on Save. On wall art it opens
         /// the crop instead, and nothing is stored until Save (`setPieceSheetArt`, decision 1198).
         func setPieceSheetImage(from source: SurfaceImageSource) async {
-            guard let sheet = pieceSheet?.id else { return }
+            guard let sheet = pieceSheet?.id, pieceSheet?.isSaving != true else { return }
             if pieceSheet?.form.kind == .wallArt {
                 await setPieceSheetArt(from: source)
                 return
             }
+            // Save waits for it, and only the latest photo entered is kept, as wall art's is (decision 2009).
+            let request = UUID()
+            pieceSheet?.artRequest = request
+            pieceSheet?.artSource = source
             let result = await storeSurfaceImage(from: source)
-            guard var state = pieceSheet, state.id == sheet else { return }
+            guard var state = pieceSheet, state.id == sheet, state.artRequest == request else { return }
+            state.artRequest = nil
+            state.artSource = nil
             switch result {
             case .success(let image):
                 state.surfaceImage = image

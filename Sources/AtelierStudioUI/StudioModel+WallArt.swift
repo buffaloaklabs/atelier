@@ -63,12 +63,13 @@
             }
         }
 
-        /// The piece sheet back from a capture (decision 1199): a photo whose read the capture set aside is read again,
-        /// and a crop's photos are drawn again for the sheet as it now is, so neither is left waiting.
+        /// The piece sheet back from a capture (decisions 1199 and 2009): a photo, wall art's or a rug's, whose read the
+        /// capture set aside is read again, and a crop's photos are drawn again for the sheet as it now is, so neither is
+        /// left waiting.
         func resumePieceSheetArt() {
             guard let state = pieceSheet else { return }
             if state.artRequest != nil, let source = state.artSource {
-                artResumeTask = Task { await self.setPieceSheetArt(from: source) }
+                artResumeTask = Task { await self.setPieceSheetImage(from: source) }
             } else if state.art != nil {
                 drawPieceSheetArt(thumbnails: true)
             }
@@ -143,9 +144,15 @@
         /// With `art` set: crops and stores it (`ArtImageReader.cropped`, then `SurfaceImageLibrary.store`) off the
         /// main actor, sets `surfaceImage`, clears `art`, then `savePieceForm()`. A storing failure sets `imageProblem` and
         /// saves nothing. Without `art`: `savePieceForm()`. A form that does not validate stores nothing either, and
-        /// says so as `savePiece()` does.
+        /// says so as `savePiece()` does. While a photo is still being read nothing is saved, since the piece would be
+        /// left without it, or with the picture it replaces (decision 2009).
         func savePieceSheet() async {
             guard var state = pieceSheet, !state.isAttaching, !state.isSaving else { return }
+            guard state.artRequest == nil else {
+                state.saveProblem = PieceSheetText.photoStillRead
+                pieceSheet = state
+                return
+            }
             guard let art = state.art else {
                 await savePieceForm()
                 return

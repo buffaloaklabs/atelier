@@ -28,11 +28,11 @@ public struct SelectionRectangle: Sendable, Equatable {
         return ConvexShape(vertices: [low, Vec2(x: low.x, z: high.z), high, Vec2(x: high.x, z: low.z)])
     }
 
-    /// The items of `layout` whose footprints the rectangle overlaps, however little, in the layout's order. A locked
-    /// item is selected too, as a click selects it.
+    /// The items of `layout` the rectangle overlaps where the plan draws them (`ItemHitTest.shape(of:)`, decision 2005),
+    /// however little, in the layout's order. A locked item is selected too, as a click selects it.
     public func items(in layout: Layout) -> [String] {
         let shape = shape
-        return layout.items.filter { $0.footprint.shape.overlaps(shape) }.map(\.id)
+        return layout.items.filter { ItemHitTest.shape(of: $0).overlaps(shape) }.map(\.id)
     }
 
     /// The selection with the rectangle where it is: the items it overlaps, after `before`'s when it adds to them.
