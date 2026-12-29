@@ -1,6 +1,7 @@
 #if os(macOS)
     import AppKit
     import AtelierCore
+    import AtelierTestSupport
     import Foundation
     import Synchronization
     import Testing
@@ -654,7 +655,7 @@
                 model: model, services: StudioServices(), clock: clock, confirm: { _ in false },
                 reply: { replied.value = $0 })
             #expect(answer == .terminateLater)
-            while replied.value == nil { await Task.yield() }
+            try await Wait.until("the quit's reply") { replied.value != nil }
             #expect(replied.value == false)
             #expect(start.duration(to: clock.now) >= StudioQuit.houseBound)
             #expect(start.duration(to: clock.now) < StudioQuit.houseBound + .seconds(1))
@@ -685,7 +686,7 @@
                 model: stuck, services: StudioServices(), clock: SkippingClock(), confirm: { _ in false },
                 quit: { stuckQuits += 1 })
             #expect(!stuckCloses)
-            while stuck.isStoppingToQuit { await Task.yield() }
+            try await Wait.until("the quit to give up") { !stuck.isStoppingToQuit }
             #expect(stuckQuits == 0)
             #expect(stuck.notice?.message == StudioModel.quitGaveUp("the room's finish"))
         }

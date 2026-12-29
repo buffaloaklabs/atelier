@@ -1,6 +1,7 @@
 #if os(macOS)
     import AtelierCore
     import AtelierStudio
+    import AtelierTestSupport
     import Foundation
     import Synchronization
     import Testing
@@ -182,12 +183,12 @@
             #expect(viewer.stops == 0 && viewer.sent.count == 1)
         }
 
-        @Test func aHangingConnectionCanBeCanceled() async {
+        @Test func aHangingConnectionCanBeCanceled() async throws {
             let (model, _) = await open(viewer: .hanging)
             let send = Task { await model.sendToVisionPro() }
-            while model.sendState?.phase != .connecting { await Task.yield() }
+            try await Wait.until("the send to connect") { model.sendState?.phase == .connecting }
             model.cancelSend()
-            await send.value
+            try await Wait.value(of: send, "the canceled send to end")
             #expect(model.sendState?.phase == .canceled)
             #expect(model.anchoredSession == nil)
         }

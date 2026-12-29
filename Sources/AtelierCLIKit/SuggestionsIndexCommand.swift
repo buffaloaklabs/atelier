@@ -254,6 +254,10 @@ extension SuggestionsCommand {
                 // download for a stand-in pass (decision 1007). A real model's pass downloads them as before.
                 photoTransport = nil
                 console.output("The stand-in judge reads no photo, so none is fetched.")
+            } else if photoTransport == nil {
+                // Going on would judge every product from its text alone and say nothing of it.
+                console.error("No network transport is available for photos (none on this platform, or none bound).")
+                throw ExitCode(1)
             }
             if let base = photoTransport {
                 do {

@@ -29,8 +29,9 @@ public struct Console: Sendable {
 }
 
 /// What the model-facing commands read from outside the process: its environment variables, and how a model name
-/// becomes a model. Tests replace it with `CommandEnvironment.$current.withValue(_:operation:)`, so a command runs
-/// against a scripted model in a temporary data directory.
+/// becomes a model. The executable binds the live one (`AtelierCommand.withLiveParts`); tests bind their own with
+/// `CommandEnvironment.$current.withValue(_:operation:)`, so a command runs against a scripted model in a temporary data
+/// directory. With neither, a command gets `unbound`, which reaches no model and not the owner's data (decision 2050).
 ///
 /// Variables: `ATELIER_DATA_DIR` (default `~/Library/Application Support/Atelier`), `ATELIER_EVAL_CALL_CAP` (the
 /// subscription call cap; default 100), `ATELIER_FIXTURES_DIR` (default: found by walking up from the current
@@ -64,7 +65,19 @@ public struct CommandEnvironment: Sendable {
         #endif
     }()
 
-    @TaskLocal public static var current: CommandEnvironment = .live
+    /// What a command gets when nothing is bound: the process's variables with a data directory that does not exist and
+    /// cannot be made, so reading finds nothing and writing fails with a path that says why, and no model by any name.
+    static let unbound: CommandEnvironment = {
+        var variables = ProcessInfo.processInfo.environment
+        variables["ATELIER_DATA_DIR"] = "/var/empty/no-atelier-data-directory-is-bound"
+        return CommandEnvironment(
+            variables: variables, knownModels: [],
+            resolveModel: { name in
+                throw ArgumentParser.ValidationError("No models are bound, so \(name) cannot be used.")
+            })
+    }()
+
+    @TaskLocal public static var current: CommandEnvironment = .unbound
 
     /// The subscription call cap when a command has no `--cap`.
     public static let defaultCap = 100

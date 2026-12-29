@@ -1,6 +1,7 @@
 #if os(macOS)
     import AtelierCore
     import AtelierStudio
+    import AtelierTestSupport
     import AtelierUSD
     import AppKit
     import Foundation
@@ -292,10 +293,10 @@
         @Test func cancelEndsASendThatHangs() async throws {
             let (model, _) = await open(headset: .hanging)
             let sending = Task { await model.sendToVisionPro() }
-            while model.sendState?.phase != .sending { try await Task.sleep(for: .milliseconds(10)) }
+            try await Wait.until("the send to start") { model.sendState?.phase == .sending }
             model.cancelSend()
             #expect(model.sendState?.phase == .canceled)
-            await sending.value
+            try await Wait.value(of: sending, "the canceled send to end")
             let state = try #require(model.sendState)
             #expect(state.phase == .canceled)
             #expect(state.file == exported)
@@ -307,9 +308,9 @@
         @Test func closingTheWindowEndsASendUnderWay() async throws {
             let (model, _) = await open(headset: .hanging)
             let sending = Task { await model.sendToVisionPro() }
-            while model.sendState?.phase != .sending { try await Task.sleep(for: .milliseconds(10)) }
+            try await Wait.until("the send to start") { model.sendState?.phase == .sending }
             await model.closeSendSession()
-            await sending.value
+            try await Wait.value(of: sending, "the send to end with the window")
             #expect(model.sendState?.phase == .canceled)
         }
 
@@ -318,10 +319,10 @@
             let sender = LateSender()
             model.makeSpatialSender = { sender }
             let sending = Task { await model.sendToVisionPro() }
-            while !sender.isSending { try await Task.sleep(for: .milliseconds(10)) }
+            try await Wait.until("the send to start") { sender.isSending }
             model.cancelSend()
             sender.connect()
-            await sending.value
+            try await Wait.value(of: sending, "the canceled send to end")
             #expect(sender.closedSessions == 1)
             #expect(!sender.hasSession)
             #expect(model.sendState?.phase == .canceled)

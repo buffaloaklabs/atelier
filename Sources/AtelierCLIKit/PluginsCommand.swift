@@ -42,9 +42,10 @@ public struct PluginsCommand: AsyncParsableCommand {
     /// through `withLiveParts`. Tests bind a `StandInProgramHost`, so no test starts a program or `sandbox-exec`.
     @TaskLocal public static var programHost: (any PluginProgramHosting)? = nil
 
-    /// Runs `body` with the live network, Keychain and git bound: the executable's entry, as `StudioModel`'s services
-    /// are bound by the app. Nothing else binds them, so no test reaches a live part by forgetting a stand-in.
-    public static func withLiveParts<Result: Sendable>(_ body: @Sendable () async -> Result) async -> Result {
+    /// Runs `body` with the live network, Keychain and git bound: part of the executable's entry
+    /// (`AtelierCommand.withLiveParts`), as `StudioModel`'s services are bound by the app. Nothing else binds them, so
+    /// no test reaches a live part by forgetting a stand-in.
+    static func withLiveParts<Result: Sendable>(_ body: @Sendable () async -> Result) async -> Result {
         await $transport.withValue(ListingCommand.liveTransport) {
             await $secrets.withValue(liveSecrets) {
                 await $sourceFetcher.withValue(liveFetcher) {

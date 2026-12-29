@@ -1,6 +1,7 @@
 #if os(macOS)
     import AtelierCore
     import AtelierStudio
+    import AtelierTestSupport
     import AtelierUSD
     import Foundation
     import SceneKit
@@ -208,11 +209,11 @@
                 return writer(room, layout, url, options)
             }
             model.showRoom3D()
-            while !started.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(20)) }
+            try await Wait.until("the 3D export to start") { started.withLock { $0 } }
             let folder = try #require(model.room3DFolder)
             model.hideRoom3D()
             released.withLock { $0 = true }
-            while !finished.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(20)) }
+            try await Wait.until("the 3D export to end") { finished.withLock { $0 } }
             // The export's own end, on the main actor, after the writer returns.
             try await Task.sleep(for: .milliseconds(300))
             #expect(!FileManager.default.fileExists(atPath: folder.path))

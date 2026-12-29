@@ -3,17 +3,20 @@ import Testing
 
 /// No test loads a real page, downloads from the web, reaches the Keychain or calls Tripo (decisions 433, 440, 443 and
 /// 447): no file under `Tests/` names the live loader, transport, secret store or generator, and every test that runs an
-/// `atelier listing` command binds its stand-in.
+/// `atelier listing` command binds its stand-in, call by call (`CommandBindingGuardTests`).
 struct ListingGuardTests {
     private static let testsRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent()
 
-    /// Every Swift file under `Tests/` but this one, with its text.
+    /// Every Swift file under `Tests/` but this one and `CommandBindingGuardTests.swift`, whose samples name what is
+    /// forbidden, with its text.
     static func testFiles() throws -> [(name: String, text: String)] {
         var files: [(String, String)] = []
         let enumerator = FileManager.default.enumerator(at: testsRoot, includingPropertiesForKeys: nil)
         while let url = enumerator?.nextObject() as? URL {
-            guard url.pathExtension == "swift", url.lastPathComponent != "ListingGuardTests.swift" else { continue }
+            guard url.pathExtension == "swift",
+                !["ListingGuardTests.swift", "CommandBindingGuardTests.swift"].contains(url.lastPathComponent)
+            else { continue }
             files.append((url.lastPathComponent, try String(contentsOf: url, encoding: .utf8)))
         }
         return files
@@ -25,10 +28,8 @@ struct ListingGuardTests {
             for forbidden in ["OffscreenPageLoader" + ".live", "policy: " + ".live"] where text.contains(forbidden) {
                 found.append("\(name): \(forbidden)")
             }
-            if text.contains("\"listing\", " + "\"read\""), !text.contains("$pageLoader" + ".withValue") {
-                found.append("\(name): runs listing read without binding the page loader")
-            }
         }
+        found += try CommandBindingGuardTests.unboundRuns(of: .read)
         #expect(found.isEmpty, "\(found)")
     }
 
@@ -38,12 +39,8 @@ struct ListingGuardTests {
             for forbidden in ["URLSession" + "Transport", "URLSession" + ".shared"] where text.contains(forbidden) {
                 found.append("\(name): \(forbidden)")
             }
-            let runsModel =
-                text.contains("\"listing\", " + "\"model\"") || text.contains("ListingCommand.Model" + ".parse(")
-            if runsModel, !text.contains("$transport" + ".withValue") {
-                found.append("\(name): runs listing model without binding the transport")
-            }
         }
+        found += try CommandBindingGuardTests.unboundRuns(of: .model)
         #expect(found.isEmpty, "\(found)")
     }
 
@@ -106,7 +103,7 @@ struct ListingGuardTests {
         // and nothing else, and runs only when `ATELIER_RUN_SANDBOX_TESTS=1` (decision 970).
         let forbidden = [
             "SandboxedProgram" + "Host(", "SandboxedProgram" + "Host.run(", "Running" + "Program(",
-            "with" + "LiveParts",
+            "with" + "LiveParts", "CommandEnvironment" + ".live", "$current.withValue(" + ".live)",
             "liveProgram" + "Host", "sandbox" + "-exec", "sandbox" + "_exec", "ProgramGroups" + ".killAll",
         ]
         var found: [String] = []
@@ -140,40 +137,22 @@ struct ListingGuardTests {
     }
 
     @Test func noTestGeneratesForReal() throws {
-        var found: [String] = []
-        for (name, text) in try Self.testFiles() {
-            let runsGenerate =
-                text.contains("\"listing\", " + "\"generate\"") || text.contains("ListingCommand.Generate" + ".parse(")
-            let bindsAStandIn =
-                text.contains("$generator" + ".withValue")
-                || text.contains("$secrets" + ".withValue(InMemorySecretStore())")
-            if runsGenerate, !bindsAStandIn {
-                found.append("\(name): runs listing generate without binding the generator")
-            }
-        }
+        let found = try CommandBindingGuardTests.unboundRuns(of: .generate)
         #expect(found.isEmpty, "\(found)")
     }
 
-    /// `atelier listing edit-photo` pays Tripo for an edit unless an editor is bound or no key is saved (decision
-    /// 1338).
+    /// `atelier listing edit-photo` pays Tripo for an edit over the live editor (decision 1338), so every run in a test
+    /// is inside a stand-in's binding.
     @Test func noTestEditsAPhotoForReal() throws {
-        var found: [String] = []
-        for (name, text) in try Self.testFiles() where Self.editsAPhotoForReal(text) {
-            found.append("\(name): runs listing edit-photo without binding the editor")
-        }
+        let found = try CommandBindingGuardTests.unboundRuns(of: .editPhoto)
         #expect(found.isEmpty, "\(found)")
         // The guard sees both ways of running the command, and lets a bound one through.
-        let parsed = "ListingCommand.EditPhoto" + ".parse(arguments)"
-        #expect(Self.editsAPhotoForReal(parsed))
-        #expect(Self.editsAPhotoForReal("[\"listing\", " + "\"edit-photo\", photo]"))
-        #expect(!Self.editsAPhotoForReal("ListingCommand.$editor" + ".withValue(editor) { \(parsed) }"))
-    }
-
-    private static func editsAPhotoForReal(_ text: String) -> Bool {
-        let runs = text.contains("\"edit-photo" + "\"") || text.contains("EditPhoto" + ".parse")
-        let bound =
-            text.contains("$editor" + ".withValue") || text.contains("$secrets" + ".withValue(InMemorySecretStore())")
-        return runs && !bound
+        let parsed = "ListingCommand.EditPhoto" + ".parse(arguments).execute(console: console)"
+        let bound = BoundCommand.editPhoto.parts.reduce(parsed) { "\($1).withValue(standIn) { \($0) }" }
+        #expect(!BoundCommand.editPhoto.unboundRuns(in: parsed).isEmpty)
+        #expect(!BoundCommand.editPhoto.unboundRuns(in: "run([\"listing\", " + "\"edit-photo\", photo])").isEmpty)
+        #expect(BoundCommand.editPhoto.unboundRuns(in: bound).isEmpty)
+        #expect(!BoundCommand.editPhoto.unboundRuns(in: bound + "\n" + parsed).isEmpty)
     }
 
     /// `atelier listing read` looks a product up in the data directory's dataset index unless a lookup is bound, so
@@ -181,15 +160,11 @@ struct ListingGuardTests {
     @Test func noTestLooksUpTheOwnersDatasets() throws {
         var found: [String] = []
         for (name, text) in try Self.testFiles() {
-            let runsRead =
-                text.contains("\"listing\", " + "\"read\"") || text.contains("ListingCommand.Read" + ".parse(")
-            if runsRead, !text.contains("$datasets" + ".withValue") {
-                found.append("\(name): runs listing read without binding the dataset lookup")
-            }
             if text.contains("LocalDatasetLookup(dataDirectory: DataDirectory" + ".url") {
                 found.append("\(name): looks up the data directory's datasets")
             }
         }
+        found += try CommandBindingGuardTests.unboundRuns(of: .read)
         #expect(found.isEmpty, "\(found)")
     }
 }
