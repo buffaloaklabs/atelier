@@ -169,4 +169,43 @@ struct SelectionReaderTests {
         #expect(listing.selection == nil)
         #expect(!listing.identifiers.contains { if case .retailerID(let r, _) = $0 { r != "amazon" } else { false } })
     }
+
+    /// A size checked after the page loaded wins over the variant its address still names (decision 2023).
+    @Test func aCheckedSizeOfAnotherVariantDropsTheAddresss() {
+        func variant(_ size: String, _ number: Int, _ price: Int) -> String {
+            """
+            {"@type":"Product","name":"Made-Up Bed - \(size) / Oak",
+             "url":"https://shop.example.com/products/made-up-bed?variant=\(number)",
+             "offers":{"@type":"Offer","price":\(price),"priceCurrency":"USD"}}
+            """
+        }
+        func listing(_ size: String) -> ProductListing {
+            ListingParser.parse(
+                ProductPage(
+                    finalURL: "https://shop.example.com/products/made-up-bed?variant=301",
+                    jsonLD: [
+                        """
+                        {"@type":"ProductGroup","name":"Made-Up Bed","hasVariant":[
+                        \(variant("Queen", 301, 899)),\(variant("King", 302, 1099)),\(variant("Twin", 303, 599))]}
+                        """
+                    ], selectedControls: [ProductPage.SelectedControl(group: "Size", value: size)]))
+        }
+        let king = listing("King")
+        #expect(king.notes.contains { $0.contains("unlike the options checked") })
+        #expect(king.price?.value.amount == 599)
+        #expect(king.selection?.options.map(\.value) == ["King"])
+        let queen = listing("Queen")
+        #expect(queen.price?.value.amount == 899)
+        #expect(!queen.notes.contains { $0.contains("unlike the options checked") })
+    }
+
+    /// A tracking code and a currency in the address are no options (decision 2029).
+    @Test func aTrackingCodeIsNoOption() {
+        let listing = ListingParser.parse(
+            ProductPage(
+                finalURL: "https://shop.example.com/products/made-up-sofa?variant=202&srsltid=AfmBOorMadeUpCode"
+                    + "&currency=USD&madeup=Spring&color=Oat",
+                selectedControls: [ProductPage.SelectedControl(group: "Fabric", value: "Oat")]))
+        #expect(listing.selection?.options.map(\.value) == ["Oat"])
+    }
 }

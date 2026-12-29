@@ -160,4 +160,20 @@ struct PaintPageTests {
         let gray = LabColor(red: 0.5, green: 0.5, blue: 0.5)
         #expect(abs(gray.relativeLuminance - 0.21404) < 0.0001)
     }
+
+    /// Decimal commas are read as points when something else parts the numbers (decision 2028).
+    @Test func aLabWithDecimalCommasIsRead() {
+        let expected = LabColor(l: 42.8, a: -6.7, b: -9.9)
+        for value in ["42,8 / -6,7 / -9,9", "L* 42,8 a* -6,7 b* -9,9", "42,8; -6,7; -9,9"] {
+            #expect(PaintPageReader.lab(value) == expected, "\(value)")
+        }
+        #expect(PaintPageReader.lab("43, 7, 10") == LabColor(l: 43, a: 7, b: 10))
+        #expect(PaintPageReader.lab("43,7,10") == LabColor(l: 43, a: 7, b: 10))
+        for text in ["L*a*b*: 42,8 / -6,7 / -9,9", "L*: 42,8\na*: -6,7\nb*: -9,9"] {
+            let page = ProductPage(
+                finalURL: "https://www.example.com/paint", title: "Made-Up Ash",
+                visibleText: "Name: Made-Up Ash\n\(text)")
+            #expect((try? PaintPageReader.read(page).get())?.lab == expected, "\(text)")
+        }
+    }
 }

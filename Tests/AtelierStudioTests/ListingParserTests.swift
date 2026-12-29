@@ -301,4 +301,66 @@ struct ListingParserTests {
         #expect(!ListingParser.isLarge(image(352, declared: 700)))
         #expect(!ListingParser.isLarge(image(352, declared: nil)))
     }
+
+    private static func bed(_ address: String, _ blocks: [String]) -> ProductListing {
+        ListingParser.parse(
+            ProductPage(
+                finalURL: address, canonicalURL: "https://shop.example.com/products/made-up-bed", jsonLD: blocks))
+    }
+
+    /// Offers that are each for another size are read as a group's variants (decision 2021).
+    @Test func theOfferTheAddressNamesGivesThePrice() {
+        let block = """
+            {"@type":"Product","name":"Made-Up Bed","brand":"Larkspur","offers":[
+              {"@type":"Offer","name":"Twin","url":"https://shop.example.com/products/made-up-bed?variant=201",
+               "price":"499.00","priceCurrency":"USD"},
+              {"@type":"Offer","name":"King","url":"https://shop.example.com/products/made-up-bed?variant=202",
+               "price":"1299.00","priceCurrency":"USD"}]}
+            """
+        let named = Self.bed("https://shop.example.com/products/made-up-bed?variant=202", [block])
+        #expect(named.price?.value.amount == 1299)
+        #expect(named.selection?.options.map(\.value) == ["King"])
+        #expect(named.notes.contains { $0.hasPrefix("The page offers 2 variants") })
+        let unnamed = Self.bed("https://shop.example.com/products/made-up-bed", [block])
+        #expect(unnamed.price?.value.amount == 499)
+        #expect(unnamed.notes.contains { $0.hasPrefix("The page gives 2 prices") })
+    }
+
+    /// One record for each variant: the named one's identifiers and price, and none of one's when none is named
+    /// (decision 2021).
+    @Test func theRecordTheAddressNamesIsTheProduct() {
+        func block(_ size: String, _ variant: Int, _ gtin: String, _ price: Int) -> String {
+            """
+            {"@type":"Product","name":"Made-Up Bed - \(size)","brand":"Larkspur","gtin13":"\(gtin)",
+             "url":"https://shop.example.com/products/made-up-bed?variant=\(variant)",
+             "offers":{"@type":"Offer","price":\(price),"priceCurrency":"USD"}}
+            """
+        }
+        let blocks = [block("Twin", 201, "2001234567893", 499), block("King", 202, "2001234567909", 1299)]
+        let named = Self.bed("https://shop.example.com/products/made-up-bed?variant=202", blocks)
+        #expect(named.price?.value.amount == 1299)
+        #expect(named.identifiers.map(\.key).contains("gtin:02001234567909"))
+        #expect(!named.identifiers.map(\.key).contains("gtin:02001234567893"))
+        let unnamed = Self.bed("https://shop.example.com/products/made-up-bed", blocks)
+        #expect(unnamed.name == "Made-Up Bed")
+        #expect(unnamed.price?.value.amount == 499)
+        #expect(!unnamed.identifiers.contains { $0.key.hasPrefix("gtin:") })
+        #expect(unnamed.notes.contains { $0.hasPrefix("The page gives 2 prices") })
+        #expect(!unnamed.notes.contains { $0.contains("product records") })
+    }
+
+    /// A used one's lower price is not a new one's (decision 2021).
+    @Test func aUsedOffersPriceIsNotRead() {
+        let listing = Self.bed(
+            "https://shop.example.com/products/made-up-bed",
+            [
+                """
+                {"@type":"Product","name":"Made-Up Bed","offers":[
+                  {"@type":"Offer","price":300,"priceCurrency":"USD","itemCondition":"https://schema.org/UsedCondition"},
+                  {"@type":"Offer","price":700,"priceCurrency":"USD","itemCondition":"https://schema.org/NewCondition"}]}
+                """
+            ])
+        #expect(listing.price?.value.amount == 700)
+        #expect(!listing.notes.contains { $0.hasPrefix("The page gives") })
+    }
 }

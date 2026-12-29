@@ -166,4 +166,17 @@ struct SurfacePageReaderTests {
         let reading = SurfacePageReader.read(page("Wallpaper\n\(line)"), kind: nil)
         #expect(abs((reading.rollWidth ?? 0) - meters) < 1e-6, "\(line): \(reading.rollWidth ?? 0)")
     }
+
+    /// One length written in two units is one length (decision 2024).
+    @Test func aRepeatInTwoUnitsIsOneLength() {
+        let paper = SurfacePageReader.read(
+            page("Wallpaper\nVertical repeat: 25.2 in (64 cm)\nHorizontal repeat: 20.5 in (52 cm)"), kind: nil)
+        #expect(abs((paper.repeatWidth ?? 0) - 0.5207) < 1e-6, "\(paper.repeatWidth ?? 0)")
+        #expect(abs((paper.repeatHeight ?? 0) - 0.64008) < 1e-6, "\(paper.repeatHeight ?? 0)")
+        #expect(SurfacePageReader.lengths(in: "12 in (30.5 cm) x 24 in (61 cm)").count == 2)
+        #expect(SurfacePageReader.lengths(in: "7.5 in (190 mm)").count == 1)
+        // Two lengths that differ, or in one unit, are two.
+        #expect(SurfacePageReader.lengths(in: "12 in / 24 cm").count == 2)
+        #expect(SurfacePageReader.lengths(in: "24 in / 24 in").count == 2)
+    }
 }

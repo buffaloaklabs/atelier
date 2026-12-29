@@ -141,4 +141,46 @@ struct ProductDimensionsLineFormTests {
         #expect(ProductDimensions.unletteredPair("24 x 36") == nil)
         #expect(ProductDimensions.unletteredPair("W: 19.69 x H: 21.65") == nil)
     }
+
+    private static func inches(_ text: String) -> [Double?] {
+        let found = ProductDimensions.overall(text)
+        return [found.width, found.depth, found.height].map { $0.map { (($0 / 0.0254) * 100).rounded() / 100 } }
+    }
+
+    /// A number in the words before a length is not the length (decision 2020).
+    @Test(
+        arguments: [
+            ("65-Inch TV Stand: 70\"W x 16\"D x 24\"H", [70, 16, 24]),
+            ("3-Seat Sofa: 84\"W x 38\"D x 34\"H", [84, 38, 34]),
+            ("6-Drawer: 60\"W x 18\"D x 34\"H", [60, 18, 34]),
+            ("Set of 2: 24\"W x 36\"H", [24, nil, 36]),
+            ("Set of 2 - 24\"W x 36\"H", [24, nil, 36]),
+            ("Size 1 Width: 30\" x Depth: 20\"", [30, 20, nil]),
+            ("Width: 84 x Depth: 38 x Height: 33 in", [84, 38, 33]),
+        ] as [(String, [Double?])])
+    func theLengthIsTheNumberBesideItsLetter(_ text: String, _ expected: [Double?]) {
+        #expect(Self.inches(text) == expected, "\(text): \(Self.inches(text))")
+    }
+
+    /// One length in two units, or a range, is read by its first number, as before (decision 2020).
+    @Test(
+        arguments: [
+            ("84\" (213 cm) W x 38\" (97 cm) D", [84, 38, nil]), ("40\"W x 28\"-45\"H", [40, nil, 28]),
+            ("56.7\"W x 34 / 35.8\"H", [56.7, nil, 34]),
+        ] as [(String, [Double?])])
+    func twoUnitsAndRangesReadTheirFirstNumber(_ text: String, _ expected: [Double?]) {
+        #expect(Self.inches(text) == expected, "\(text): \(Self.inches(text))")
+    }
+
+    /// A part's length in the middle of a run is passed over (decision 2020).
+    @Test(
+        arguments: [
+            ("Width: 30\", Seat Height: 18\", Depth: 32\", Height: 34\"", [30, 32, 34]),
+            ("30\"W x 32\"D, Seat: 20\"W x 18\"D x 17\"H", [30, 32, nil]),
+            ("30\"W x 32\"D x 18\" Seat Height x 34\"H", [30, 32, 34]),
+            ("Set of 2 Seat Cushions: 24\"W x 22\"D", [nil, nil, nil]),
+        ] as [(String, [Double?])])
+    func aPartsLengthInARunIsPassedOver(_ text: String, _ expected: [Double?]) {
+        #expect(Self.inches(text) == expected, "\(text): \(Self.inches(text))")
+    }
 }
