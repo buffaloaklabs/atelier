@@ -75,7 +75,11 @@
             switch result {
             case .success(let titles):
                 layoutRename = nil
-                if self.openRoom?.slug == sheet.room { layoutTitles = titles }
+                if self.openRoom?.slug == sheet.room {
+                    layoutTitles = titles
+                    // The scene carries the name (decision 1985).
+                    anchoredLayoutChanged(room: sheet.room, variant: sheet.layout)
+                }
                 return true
             case .failure(.variantExists):
                 layoutRename?.error = LayoutNaming.problem(with: name, taken: [name])

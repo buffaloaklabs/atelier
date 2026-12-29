@@ -304,6 +304,17 @@ struct SwapResolutionTests {
         #expect(!proposals[0].notes.contains("Nothing else told these apart."))
     }
 
+    /// Decision 1997: the parser may give a phrase, and a name is split at its hyphens.
+    @Test func aPhraseMatchesANameThatHoldsAllItsWords() {
+        let name = "Mid-Century Shell Chair"
+        #expect(SwapResolution.nameMatches(name, ["mid-century"]) == 1)
+        #expect(SwapResolution.nameMatches(name, ["shell chair"]) == 1)
+        #expect(SwapResolution.nameMatches(name, ["Mid Century", "mid-century", "shell"]) == 2)
+        #expect(SwapResolution.nameMatches(name, ["solid wood"]) == 0)
+        #expect(SwapResolution.nameMatches(name, ["wood chair"]) == 0)
+        #expect(SwapResolution.nameMatches(name, ["shel", "-", ""]) == 0)
+    }
+
     @Test func noDecidingWordsSaysSo() async throws {
         let context = try context(pieces: try noArmchairs(), suggestions: try snapshot())
         let proposals = try await proposals(

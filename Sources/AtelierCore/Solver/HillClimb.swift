@@ -463,9 +463,9 @@ struct HillClimb {
         applyCounting(move, to: layout, supports: supports).map { ($0.0, $0.1) }
     }
 
-    /// `apply(_:to:supports:)`, and how many seats it re-aimed beyond what the move itself moved: under a profile that
-    /// allows angled furniture, a seat the move left off the yaw facing its focal point faces it again, judged with the
-    /// move (`SolverSearch.reaim`).
+    /// `apply(_:to:supports:)`, and how many items it re-aimed, seats and what rests on them, beyond what the move
+    /// itself moved: under a profile that allows angled furniture, a seat the move left off the yaw facing its focal
+    /// point faces it again, judged with the move (`SolverSearch.reaim`).
     func applyCounting(_ move: Move, to layout: Layout, supports: [String: String]) -> (Layout, [String], Int)? {
         guard var (result, changed) = applyMove(move, to: layout, supports: supports) else { return nil }
         let before = changed.count

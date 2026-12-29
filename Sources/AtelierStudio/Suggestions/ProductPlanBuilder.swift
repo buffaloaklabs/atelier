@@ -319,7 +319,7 @@ private struct GroupWork {
                 failed.insert(candidate.product.id)
                 switch cell.verdict {
                 case .layoutAlreadyFails, .notCheckedFully, .noItem, .itemLocked: return .undecided
-                case .fits, .fitsAfterMoving, .doesNotFit, .cannotPlace: return .misfit
+                case .fits, .fitsAfterMoving, .doesNotFit, .tooTall, .cannotPlace: return .misfit
                 }
             }
             if firstCell == nil { firstCell = cell }

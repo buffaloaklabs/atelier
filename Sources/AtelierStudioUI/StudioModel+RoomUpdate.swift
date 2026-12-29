@@ -266,6 +266,7 @@
         /// then the room's open layouts are dropped and read again, the house's rooms, imports and pieces read again,
         /// and the updated room's checklist shown. A room changed since the review keeps the sheet and reads it again.
         func applyRoomUpdate() async {
+            guard !refusesWhileHouseMoves() else { return }
             guard let state = roomUpdate, let review = state.review, review.canApply, !state.isChecking, !isAnswering
             else { return }
             isAnswering = true

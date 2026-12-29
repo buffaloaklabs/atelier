@@ -241,6 +241,36 @@
             #expect(designer.briefs.first?.keptItems.first?.locked == true)
         }
 
+        /// Decision 1996: a locked lamp kept without its table would hang in the air in every result.
+        @Test func whatALockedPieceStandsOnIsKeptWithIt() async throws {
+            let designer = StandIn(["none": .layout("good")])
+            let model = await open(designer: designer)
+            await model.apply(.lock(itemID: "table-lamp-1"))
+            model.openDesigner()
+            let sheet = try #require(model.designerSheet)
+            #expect(sheet.lockedItems.map(\.id) == ["side-table-1", "table-lamp-1"])
+            #expect(sheet.supportCount == 1)
+            await model.refreshTally()
+            model.designerSheet?.brief = "Movies."
+            await model.startDesign()
+            await model.waitForRun()
+            let kept = try #require(designer.briefs.first).keptItems
+            #expect(kept.map(\.id) == ["side-table-1", "table-lamp-1"])
+            #expect(kept.allSatisfy { $0.locked && $0.placedBy == .user })
+            // The layout itself is as it was: the table is not locked in it.
+            #expect(model.session?.layout.item("side-table-1")?.locked == false)
+        }
+
+        @Test func theKeepLineCountsOnlyWhatIsLocked() {
+            #expect(DesignerText.keepLine(count: 1, layout: "good") == "Keep the 1 locked piece of good")
+            #expect(
+                DesignerText.keepLine(count: 1, layout: "good", withSupports: true)
+                    == "Keep the 1 locked piece of good, and what it stands on")
+            #expect(
+                DesignerText.keepLine(count: 2, layout: "good", withSupports: true)
+                    == "Keep the 2 locked pieces of good, and what they stand on")
+        }
+
         @Test func suggestCoveringsDefaultsOnAndTurningItOffReachesTheJob() async throws {
             let designer = StandIn(["none": .layout("good")])
             let model = await open(designer: designer)

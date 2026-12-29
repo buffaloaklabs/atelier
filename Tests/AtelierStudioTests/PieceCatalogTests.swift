@@ -368,6 +368,84 @@ final class PieceCatalogTests {
         #expect((try? catalog.fullModelURL(for: stored).get()) != nil)
     }
 
+    // MARK: A model attached in one piece (decision 1938)
+
+    /// Refuses every write of a model.
+    private struct ModelRefused: FileCoordinating {
+        func coordinateWriting(at url: URL, _ accessor: (URL) throws -> Void) throws {
+            if url.pathExtension == "usdz" { throw CocoaError(.fileWriteOutOfSpace) }
+            try accessor(url)
+        }
+    }
+
+    private func modelFiles(_ catalog: PieceCatalog) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: catalog.modelsURL.path).sorted()
+    }
+
+    /// A piece with a working model of 1s, a full-detail model of 2s and an outline.
+    private func pieceWithModels(_ catalog: PieceCatalog) throws -> Piece {
+        let id = try catalog.add(draft("Harbor Sofa")).id
+        try catalog.attachModel(from: try model(fill: 1), to: id)
+        try catalog.attachFullModel(from: try model(fill: 2), to: id)
+        try catalog.setPlanOutline(
+            [Vec2(x: -1, z: -0.4), Vec2(x: -1, z: 0.4), Vec2(x: 1, z: 0.4), Vec2(x: 1, z: -0.4)], of: id)
+        return try #require(try catalog.piece(id))
+    }
+
+    @Test func aReplacementTheCatalogRefusesKeepsTheFirstModel() throws {
+        let catalog = catalog()
+        let stored = try pieceWithModels(catalog)
+        for refusal in [CatalogRefused(), ModelRefused()] as [any FileCoordinating] {
+            let refusing = PieceCatalog(url: catalog.url, coordinator: refusal)
+            #expect(throws: PieceCatalogError.self) {
+                try refusing.attachModel(from: self.model(fill: 9), to: stored.id)
+            }
+            #expect(throws: PieceCatalogError.self) {
+                try refusing.attachFullModel(from: self.model(fill: 9), to: stored.id)
+            }
+            #expect(try catalog.piece(stored.id) == stored)
+            #expect(try Data(contentsOf: catalog.modelURL(for: stored).get()).last == 1)
+            #expect(try Data(contentsOf: catalog.fullModelURL(for: stored).get()).last == 2)
+            #expect(try modelFiles(catalog) == ["harbor-sofa.full.usdz", "harbor-sofa.usdz"])
+        }
+    }
+
+    @Test func aReplacementLeavesTheNewModelAlone() throws {
+        let catalog = catalog()
+        let stored = try pieceWithModels(catalog)
+        let replaced = try catalog.attachModel(from: try model(fill: 9), to: stored.id)
+        #expect(replaced.fullModelFile == nil && replaced.planOutline == nil)
+        #expect(try Data(contentsOf: catalog.modelURL(for: replaced).get()).last == 9)
+        #expect(try modelFiles(catalog) == ["harbor-sofa.usdz"])
+    }
+
+    @Test func aFirstModelTheCatalogRefusesLeavesNoFile() throws {
+        let catalog = catalog()
+        let piece = try catalog.add(draft("Harbor Sofa"))
+        let refusing = PieceCatalog(url: catalog.url, coordinator: CatalogRefused())
+        #expect(throws: PieceCatalogError.self) { try refusing.attachModel(from: self.model(), to: piece.id) }
+        #expect(try catalog.piece(piece.id) == piece)
+        #expect(try modelFiles(catalog).isEmpty)
+    }
+
+    /// A crash during the copy leaves its hidden file, which the next attach removes; a copy another writer is making
+    /// is kept, and so is anything the catalog did not name.
+    @Test func aCopyACrashLeftIsRemoved() throws {
+        let catalog = catalog()
+        let piece = try catalog.attachModel(from: try model(), to: try catalog.add(draft("Harbor Sofa")).id)
+        let left = catalog.modelsURL.appending(path: ".harbor-sofa.usdz.\(UUID().uuidString).tmp")
+        try Data("half a model".utf8).write(to: left)
+        try Data("not ours".utf8).write(to: catalog.modelsURL.appending(path: ".notes.tmp"))
+        // Its modification date is what it was copied from has, which says nothing of when it was made.
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSince1970: 0)], ofItemAtPath: left.path)
+        catalog.removeAbandonedCopies()
+        #expect(FileManager.default.fileExists(atPath: left.path))
+        catalog.removeAbandonedCopies(now: Date().addingTimeInterval(PieceCatalog.abandonedCopyAge + 60))
+        #expect(try modelFiles(catalog) == [".notes.tmp", "harbor-sofa.usdz"])
+        #expect((try? catalog.modelURL(for: piece).get()) != nil)
+    }
+
     // MARK: The folder's hardening (the review's M3)
 
     @Test func aPiecesFolderThatIsALinkIsRefused() throws {

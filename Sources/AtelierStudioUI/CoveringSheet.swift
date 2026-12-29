@@ -397,6 +397,8 @@
         let isSaving: Bool
         let refusal: String?
         let canSave: Bool
+        /// Why Save is off for the moment, beside a spinner.
+        var waiting: String?
         let cancel: () -> Void
         let save: () -> Void
         @Environment(\.studioColors) private var colors
@@ -409,9 +411,9 @@
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
-                if isSaving {
+                if let progress = isSaving ? "Saving…" : waiting {
                     ProgressView().controlSize(.small)
-                    Text("Saving…").font(.caption).foregroundStyle(colors.secondaryText)
+                    Text(progress).font(.caption).foregroundStyle(colors.secondaryText)
                 }
                 Spacer()
                 Button("Cancel", role: .cancel, action: cancel)

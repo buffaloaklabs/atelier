@@ -61,8 +61,9 @@
     /// (`TileArea`). For walls a list of every wall by ID and length sits beside it, the walls' own finish first;
     /// selecting a wall's row highlights it on the plan, and the wall is "Same as the walls" until given its own. For a
     /// built-in, a list of how far the finish reaches stands in that list's place and the form takes no image (decision
-    /// 1377, `BuiltInFinishDraft`). Save is off while a form holds a mistake, which shows under it. One Save is one
-    /// change: one answer for the room, one undoable step for the layout.
+    /// 1377, `BuiltInFinishDraft`). Save is off while a form holds a mistake, which shows under it, and while an
+    /// image is being stored for one (decision 1947). One Save is one change: one answer for the room, one undoable step
+    /// for the layout.
     struct FinishSheet: View {
         let model: StudioModel
         let state: FinishSheetState
@@ -204,6 +205,7 @@
                 }
                 KeptSheetButtons(
                     isSaving: state.isSaving, refusal: state.refusal, canSave: canSave,
+                    waiting: current.isStoringImage ? TileText.saveWaits : nil,
                     cancel: { model.dismissFinishSheet() }, save: { model.saveOpenFinishSheet() })
             }
             .frame(width: width, alignment: .topLeading)
@@ -223,7 +225,7 @@
         }
 
         private var canSave: Bool {
-            guard case .success = result else { return false }
+            guard case .success = result, !current.isStoringImage else { return false }
             guard case .builtIns = state.surface else { return true }
             return state.builtIn?.save(in: room) != nil
         }
@@ -438,7 +440,7 @@
                     FinishFormView(
                         form: Binding(get: { form }, set: { if isCurrent() { binding.wrappedValue = $0 } }),
                         model: offersImage ? model : nil, room: room,
-                        tileSurface: state.surface == .floor ? .floor : .wall,
+                        tileSurface: state.surface == .floor ? .floor : .wall, ticket: ticket,
                         enterImage: { image in
                             guard isCurrent() else { return false }
                             switch state.surface {
@@ -572,6 +574,8 @@
         var room: Room?
         /// Which surface a tile is for.
         var tileSurface: TileSurface = .wall
+        /// The form's own, which an image being stored for it is begun with (decision 1947).
+        let ticket: FinishSheetState.FormTicket
         /// Puts a stored image on the form's row as it stands then; whether the row still took it.
         var enterImage: (SurfaceImage) -> Bool = { _ in false }
         /// Gives the form's row a photo's sampled color, as it stands then.
@@ -683,6 +687,7 @@
                 if let room {
                     TileArea(
                         model: model, surface: tileSurface, kind: form.kind, room: room, image: form.image,
+                        ticket: ticket,
                         enterImage: { image in
                             imageProblem = nil
                             return enterImage(image)
@@ -702,16 +707,21 @@
             return SurfaceImageControl(
                 image: image, thumbnail: thumbnail, problem: imageProblem ?? missing?.description,
                 canTurn: image?.tile == nil,
-                onSource: { source in Task { await enter(source, model: model) } },
+                onSource: { source in Task.immediate { await enter(source, model: model) } },
                 onTurn: { form.image = form.image?.turned() },
                 onRemove: {
-                    form.image = nil
+                    model.finishSheet?.removeImage(for: ticket)
                     imageProblem = nil
                 })
         }
 
         private func enter(_ source: SurfaceImageSource, model: StudioModel) async {
-            switch await model.storeSurfaceImage(from: source) {
+            guard let work = model.finishSheet?.beginImage(for: ticket) else { return }
+            defer { model.finishSheet?.endImage(work) }
+            let stored = await model.storeSurfaceImage(from: source)
+            // A newer image begun for the form stands, however the two end.
+            guard model.finishSheet?.takes(work) == true else { return }
+            switch stored {
             case .success(let image):
                 _ = enterImage(image)
                 imageProblem = nil

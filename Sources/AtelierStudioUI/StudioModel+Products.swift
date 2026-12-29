@@ -623,6 +623,10 @@
 
         private func setPins(_ pins: [(itemID: String, productID: String?)]) {
             guard let state = products, let store = suggestionStore, let layout = session?.layout else { return }
+            guard !isMovingHouse else {
+                products?.choiceProblem = StudioModel.houseMoving
+                return
+            }
             let kept = Set(layout.items.map(\.id))
             let layoutKey = productsLayoutKey(room: state.roomSlug, variant: state.variant)
             products?.choiceProblem = nil
@@ -822,6 +826,10 @@
         /// refused with words and nothing changes. It marks the total's excess and filters nothing (decision 1220).
         func setProductsRoomBudget(_ text: String) {
             guard var state = products, let store = suggestionStore else { return }
+            guard !isMovingHouse else {
+                products?.budgetProblem = StudioModel.houseMoving
+                return
+            }
             state.roomBudgetText = text
             let trimmed = text.trimmingCharacters(in: .whitespaces)
             let budget: Money?

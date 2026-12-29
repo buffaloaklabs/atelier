@@ -83,10 +83,14 @@
         var path: DesignPath = .intent
         /// Whether the active layout's locked pieces go into every brief.
         var keepsLockedPieces: Bool
-        /// The active layout's locked items that stand in the room, and its name.
+        /// The active layout's locked items that stand in the room, and the pieces they stand on, which are kept as
+        /// locked ones are (decision 1996).
         var lockedItems: [PlacedItem]
+        /// How many of `lockedItems` are kept only because a locked one stands on them.
+        var supportCount = 0
         /// The active layout's items in the room's closets, locked or not, which every run keeps (decision 1325).
         var closetItems: [PlacedItem] = []
+        /// What the window calls the active layout.
         var layoutName: String
         var attachPlanImage = true
         /// Whether the designer asks the model to propose window coverings (decision 894).
@@ -239,36 +243,23 @@
             if openRoom == nil { return "Open a room first." }
             if mode == .importing { return "Leave the import first." }
             if variants.count < 2 { return "A critique needs two layouts of the room." }
-            if let block = designerSheetBlock(besides: own) { return block }
-            if mode == .edit, let block = sheetBlock(besides: own) { return block }
-            return nil
+            if mode == .edit { return sheetBlock(besides: own) }
+            if isMovingHouse { return StudioModel.houseMoving }
+            return isSheetUp(besides: own) ? "Close the open sheet first." : nil
         }
 
-        /// What else holds the window: a drag, a sheet, an answer being written.
+        /// What else holds the window: the house being moved, a drag, a sheet, an answer being written.
         func sheetBlock(besides own: DesignerSheetKind?) -> String? {
+            if isMovingHouse { return StudioModel.houseMoving }
             if isDragging { return "Finish the drag first." }
             if repairProposal != nil || improvementProposal != nil || isRepairing || isImproving {
                 return "Close the Repair or Improve sheet first."
             }
-            if pieceSheet != nil || piecePicker != nil || showsStyleGallery || finishSheet != nil
-                || coveringSheet != nil || closetAttachRequest != nil || foundClosetRequest != nil
-                || closetSheet != nil || builtInSheet != nil || showsLayoutSheet
-            {
-                return "Close the open sheet first."
-            }
-            if let block = designerSheetBlock(besides: own) { return block }
+            // AppKit shows one sheet at a time, and a second asked for while one is up would appear once the first
+            // closes (decision 383).
+            if isSheetUp(besides: own) { return "Close the open sheet first." }
             if isAnswering { return "Wait for the answer to be written." }
             return nil
-        }
-
-        /// The designer's sheets, any of which holds the others (decision 383): AppKit shows one sheet at a time, and a
-        /// second asked for while one is up would appear once the first closes.
-        private func designerSheetBlock(besides own: DesignerSheetKind?) -> String? {
-            let isUp =
-                (designerSheet != nil && own != .designer) || (critiqueSheet != nil && own != .critique)
-                || showsModelCalls || showsCritiqueResult || sendState != nil || finishSheet != nil
-                || coveringSheet != nil
-            return isUp ? "Close the open sheet first." : nil
         }
 
         /// The design profiles offered as styles, by title, then No style. The owner's personal profile rides in every
@@ -287,7 +278,8 @@
         }
 
         /// Opens the Designer sheet with its defaults: the active layout's style checked, else No style; the first
-        /// model; the intent path; the active layout's locked pieces kept when it has any; the plan shown to the model;
+        /// model; the intent path; the active layout's locked pieces, and what they stand on, kept when it has any; the
+        /// plan shown to the model;
         /// window coverings suggested; the room's appearance considered as the last run was, and no finishes suggested
         /// (decision 1272). Reads the tally again.
         func openDesigner() {
@@ -300,16 +292,24 @@
             }
             styles.append(.init(profileID: nil, title: "No style", isChecked: checkedID == nil))
             let split = ClosetRegions.split(session.layout, in: session.room.room)
-            let locked = split.room.items.filter(\.locked).map { item in
+            // A locked lamp without its table would hang in the air in every result (decision 1996).
+            let lockedIDs = Set(split.room.items.filter(\.locked).map(\.id))
+            let tolerance = session.room.constants.restingTolerance
+            let locked = split.room.items.filter { item in
+                item.locked
+                    || !lockedIDs.isDisjoint(with: Resting.riders(of: item.id, in: split.room, tolerance: tolerance))
+            }.map { item in
                 var kept = item
                 kept.placedBy = .user
+                kept.locked = true
                 return kept
             }
             designerSheet = DesignerSheetState(
                 roomSlug: openRoomSlug, brief: designBriefs[openRoomSlug] ?? "", styles: styles,
                 modelName: modelChoices.first?.name ?? "",
                 keepsLockedPieces: !locked.isEmpty,
-                lockedItems: locked, closetItems: split.closets.flatMap(\.items), layoutName: activeVariant,
+                lockedItems: locked, supportCount: locked.count - lockedIDs.count,
+                closetItems: split.closets.flatMap(\.items), layoutName: layoutName(activeVariant),
                 considerAppearance: considersAppearance)
             Task { await refreshTally() }
         }

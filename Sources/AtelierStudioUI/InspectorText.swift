@@ -107,6 +107,15 @@
                 + "\(Length.feetAndInches(above.feature.bottom)) high."
         }
 
+        /// "Its top is 0′ 6½″ above the ceiling, which is 8′ 0″ high.", or "… above the ceiling of Walk-in, …" for an item
+        /// in a closet (decision 1999); `nil` for one that is under its ceiling.
+        static func aboveCeiling(_ item: PlacedItem, in room: Room) -> String? {
+            guard let passed = Stacking.ceilingPassed(by: item, in: room) else { return nil }
+            return "Its top is \(Length.feetAndInches(passed.depth)) above the ceiling"
+                + "\(passed.closet.map { " of \(ClosetText.title($0))" } ?? ""), which is "
+                + "\(Length.feetAndInches(passed.height)) high."
+        }
+
         /// "7′ 0″ × 3′ 0″ × 2′ 8″": width, depth and height.
         static func size(_ size: ItemSize) -> String {
             [size.width, size.depth, size.height].map(Length.feetAndInches).joined(separator: " × ")

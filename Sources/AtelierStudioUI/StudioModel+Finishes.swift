@@ -150,6 +150,50 @@
         /// The form of `row` is cleared: what was started for it before is dropped, though it has a form again.
         mutating func noteCleared(row: String?) { clears[row ?? "", default: 0] += 1 }
 
+        /// An image being made or stored for one row's form (decision 1947).
+        struct ImageWork: Equatable {
+            fileprivate let id = UUID()
+            fileprivate let ticket: FormTicket
+        }
+
+        /// The images being made or stored for the sheet's forms: Save waits for them, or it would write the image each
+        /// form held before.
+        private(set) var imageWork: [ImageWork] = []
+        /// The newest begun for each row, keyed as `clears` is.
+        private var newestImageWork: [String: UUID] = [:]
+
+        var isStoringImage: Bool { !imageWork.isEmpty }
+
+        /// Begins an image for the form of `ticket`, in place of any begun for it before; `nil` when that form is gone.
+        mutating func beginImage(for ticket: FormTicket) -> ImageWork? {
+            guard takes(ticket) else { return nil }
+            let work = ImageWork(ticket: ticket)
+            imageWork.append(work)
+            newestImageWork[ticket.row ?? ""] = work.id
+            return work
+        }
+
+        /// Removes the image of the form of `ticket`, and with it any image begun for that form and not stored yet.
+        mutating func removeImage(for ticket: FormTicket) {
+            guard takes(ticket) else { return }
+            newestImageWork[ticket.row ?? ""] = nil
+            switch (surface, ticket.row) {
+            case (.floor, _): draft.floor?.image = nil
+            case (.walls, nil): draft.walls?.image = nil
+            case (.walls, let row?): draft.own[row]?.image = nil
+            case (.builtIns, _): break
+            }
+        }
+
+        /// Ends `work`, stored or not.
+        mutating func endImage(_ work: ImageWork) { imageWork.removeAll { $0.id == work.id } }
+
+        /// Whether the image of `work` is still wanted: its form is there, and since it was begun
+        /// no newer image was and none was removed.
+        func takes(_ work: ImageWork) -> Bool {
+            takes(work.ticket) && newestImageWork[work.ticket.row ?? ""] == work.id
+        }
+
         /// The sent pages a tiled image was stored from in this sheet.
         var consumedSentPages: Set<UUID> { Set(sentPageTiles.keys) }
     }
