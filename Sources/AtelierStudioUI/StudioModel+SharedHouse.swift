@@ -156,6 +156,7 @@
                 // Readable again, and what the window holds: its row and the notice stop saying otherwise.
                 if rooms.first(where: { $0.id == slug })?.problem != nil { reloadRooms() }
                 if notice?.message.hasPrefix(StudioModel.unreadRoomOpening(slug)) == true { notice = nil }
+                if let activeVariant { anchoredLayoutChanged(room: slug, variant: activeVariant) }
                 return false
             }
             readOpenRoomAgain()

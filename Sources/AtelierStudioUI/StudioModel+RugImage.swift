@@ -104,7 +104,6 @@
                 rugImageProblem = error.description
             }
             reloadPieces(readingPlacements: false)
-            anchoredPiecesChanged()
         }
 
         // MARK: The canvas (decision 828)

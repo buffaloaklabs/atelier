@@ -111,8 +111,7 @@ public struct House: Sendable {
         // Check the version before decoding the rest: a newer file may not decode at all.
         let supported = HouseManifest.currentSchemaVersion
         if let version = try? JSONDecoder().decode(VersionProbe.self, from: data).schemaVersion, version > supported {
-            let refusal = ProjectStoreError.newerSchemaVersion(file: file, found: version, supported: supported)
-            throw .invalid(file: file, reason: refusal.description)
+            throw .store(.newerSchemaVersion(file: file, found: version, supported: supported))
         }
         let manifest: HouseManifest
         do {
@@ -313,11 +312,11 @@ public enum HouseError: Error, Sendable, Equatable, CustomStringConvertible {
     case folderMoved(path: String)
     case unreadable(file: String, reason: String)
     case unwritable(path: String, reason: String)
-    /// `house.json` decodes but fails validation, or has a newer schema version.
+    /// `house.json` decodes but fails validation.
     case invalid(file: String, reason: String)
     /// `house.json` lists no room with this slug.
     case unknownRoom(slug: String)
-    /// A room's project package refused.
+    /// A room's project package refused, or `house.json` has a newer schema version (decision 1987).
     case store(ProjectStoreError)
     /// A house's new name is empty once trimmed of whitespace.
     case emptyName

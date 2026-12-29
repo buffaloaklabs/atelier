@@ -1,6 +1,7 @@
 #if os(macOS)
     import AtelierCore
     import AtelierStudio
+    import AtelierUSD
     import Foundation
     import Synchronization
     import Testing
@@ -160,6 +161,112 @@
             await model.waitForAnchoredSends()
             #expect(viewer.sent.count == 2)
             #expect(viewer.sent.last?.room.ceilingHeight == room.ceilingHeight)
+        }
+
+        /// Raises the room's ceiling as another Mac would, and returns its new height.
+        private func anotherMacRaisesTheCeiling() throws -> Double {
+            let other = try house.store(forRoom: "living-rect")
+            let room = try other.room()
+            let answer = RoomAnswer.ceilingHeight(room.ceilingHeight + 0.1)
+            try other.replaceRoom(
+                with: try room.answering(answer), expecting: room,
+                recording: HistoryEntry(timestamp: Date(), variant: "good", roomAnswer: answer, actor: .user))
+            return try other.room().ceilingHeight
+        }
+
+        private func post(_ change: HouseChange, to model: StudioModel) async {
+            model.houseChanged(change)
+            await model.waitForHouseChanges()
+            await model.waitForAnchoredSends()
+        }
+
+        /// A room read again from its files is sent, on the layout it was on (decision 1985).
+        @Test func aRoomReadAgainIsSentAgain() async throws {
+            let (model, viewer) = try await onAir()
+            await post(.room(slug: "living-rect"), to: model)
+            #expect(viewer.sent.count == 1)
+            let ceiling = try anotherMacRaisesTheCeiling()
+            await post(.room(slug: "living-rect"), to: model)
+            #expect(model.anchoredSession?.variant == "good")
+            #expect(viewer.sent.count == 2)
+            #expect(viewer.sent.last?.room.ceilingHeight == ceiling)
+        }
+
+        /// A room changed while the import mode was up, as an update from a newer plan changes it, is sent when the mode
+        /// ends (decision 1985).
+        @Test func aRoomChangedInTheImportModeIsSentAtItsEnd() async throws {
+            let (model, viewer) = try await onAir()
+            model.annotateRoom("living-rect")
+            let ceiling = try anotherMacRaisesTheCeiling()
+            await post(.room(slug: "living-rect"), to: model)
+            #expect(viewer.sent.count == 1)
+            model.endImport()
+            await model.waitForAnchoredSends()
+            #expect(model.anchoredSession != nil)
+            #expect(viewer.sent.count == 2)
+            #expect(viewer.sent.last?.room.ceilingHeight == ceiling)
+        }
+
+        /// The scene carries the layout's name, so a new one is sent, given here or on another Mac (decision 1985).
+        @Test func aRenamedLayoutIsSentAgain() async throws {
+            let (model, viewer) = try await onAir()
+            model.openRenameLayout()
+            #expect(await model.renameLayout(to: "Reading corner"))
+            await model.waitForAnchoredSends()
+            #expect(viewer.sent.count == 2)
+            #expect(viewer.sent.last?.name.hasSuffix("Reading corner") == true)
+            try house.store(forRoom: "living-rect").renameVariant("good", to: "Cozy")
+            await post(.room(slug: "living-rect"), to: model)
+            #expect(viewer.sent.count == 3)
+            #expect(viewer.sent.last?.name.hasSuffix("Cozy") == true)
+        }
+
+        /// A model given to a piece in the room is sent, and so is one that replaces it under the same name (decision
+        /// 1986).
+        @Test func aPiecesModelAddedOrReplacedIsSentAgain() async throws {
+            let (model, viewer) = try await onAir()
+            let piece = try #require(model.pieces.first { $0.id == "reading-lounge-chair" })
+            await model.apply(.setPiece(itemID: "reading-chair-1", piece: PieceAssignment(piece)))
+            await model.waitForAnchoredSends()
+            #expect(viewer.sent.count == 2)
+            #expect(viewer.sent.last?.pieceModels.isEmpty == true)
+
+            let file = house.url.appending(path: "chair.usdz")
+            try SyntheticPieceModel.write(SyntheticPieceModel.chair, to: file)
+            await model.attachModel(from: file, to: piece.id)
+            await model.waitForAnchoredSends()
+            #expect(viewer.sent.count == 3)
+            let first = viewer.sent.last?.pieceModels
+            #expect(first?.keys.contains(piece.id) == true)
+
+            let better = house.url.appending(path: "better-chair.usdz")
+            try SyntheticPieceModel.write([SyntheticPieceModel.chair[0]], to: better)
+            await model.attachModel(from: better, to: piece.id)
+            await model.waitForAnchoredSends()
+            #expect(viewer.sent.count == 4)
+            #expect(viewer.sent.last?.pieceModels == first)
+
+            model.reloadPieces(readingPlacements: false)
+            await model.waitForAnchoredSends()
+            #expect(viewer.sent.count == 4)
+        }
+
+        /// A failed send ends the session on both ends, not on the Mac's alone (decision 1989).
+        @Test func aFailedSendClosesTheLink() async throws {
+            let (model, viewer) = try await onAir()
+            viewer.holdsSends = true
+            await nudge(model)
+            while viewer.sent.count < 2 { await Task.yield() }
+            let sender = try #require(model.anchoredSender)
+            viewer.releaseSends(failing: 1)
+            await sender.waitUntilIdle()
+            #expect(model.anchoredSession == nil)
+            #expect(viewer.stops == 1)
+            #expect(!viewer.isConnected)
+            #expect(
+                model.notice?.message
+                    == SendSheetText.sessionEnded(
+                        StandInAnchoredViewer.deviceWords, StandInAnchoredViewer.lateFailureWords))
         }
 
         @Test func theHeadsetLeavingEndsTheSessionWithANotice() async throws {

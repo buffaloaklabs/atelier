@@ -131,7 +131,8 @@
             sendActiveLayoutAnchored()
         }
 
-        /// Another layout of the session's room was chosen: the session follows it. Another room ends the session.
+        /// A layout of the session's room was chosen, or the room was read again from its files (decision 1985): the
+        /// session follows it, and what changed is sent. Another room ends the session.
         func anchoredSelectionChanged() {
             guard let info = anchoredSession else { return }
             guard let selectedRoom, selectedRoom == info.roomSlug else {
@@ -141,7 +142,7 @@
                 Task { await viewer.stop() }
                 return
             }
-            guard let activeVariant, activeVariant != info.variant else { return }
+            guard let activeVariant else { return }
             anchoredSession?.variant = activeVariant
             sendActiveLayoutAnchored()
         }
@@ -204,8 +205,8 @@
             }
         }
 
-        /// The catalog changed in a way the headset may draw, a rug piece's image say: the session's layout is sent
-        /// again when its payload changed (decision 846).
+        /// The catalog was read again (`reloadPieces`): the session's layout is sent again when what the headset draws of
+        /// it changed, a rug piece's image or a piece's model (decisions 846 and 1986).
         func anchoredPiecesChanged() {
             sendActiveLayoutAnchored()
         }
@@ -223,13 +224,7 @@
                 invalidSummary: VisionExport.invalidSummary(session.report),
                 pieceModels: VisionExport.pieceModels(for: session.layout, in: PieceCatalog(house: house)).models,
                 imageFiles: images.files, rugImages: images.rugImages)
-            // A piece's model changed is sent again too (decision 532), and an image changed (decision 846).
-            if let last = lastAnchoredPayload, last.room == payload.room, last.layout == payload.layout,
-                last.name == payload.name, last.pieceModels == payload.pieceModels,
-                last.imageFiles == payload.imageFiles, last.rugImages == payload.rugImages
-            {
-                return
-            }
+            guard payload != lastAnchoredPayload else { return }
             lastAnchoredPayload = payload
             anchoredSender.submit(payload)
         }
@@ -248,6 +243,9 @@
                 // A late failure of an older session's send ends nothing now (decision 532).
                 guard anchoredSession != nil, number == anchoredSessionNumber else { return }
                 anchoredSessionEnded(Self.words(for: error))
+                // The link may be sound, a model that could not be read say: closed, so that the headset does not go on
+                // saying it is connected (decision 1989).
+                await viewer.stop()
             }
         }
 
