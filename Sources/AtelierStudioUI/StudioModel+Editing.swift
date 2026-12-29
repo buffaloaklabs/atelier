@@ -765,15 +765,13 @@
         /// Moves the selection by `offset` meters from where it stands when the commit runs, one step each (the arrow
         /// keys: 1″, or 1′ with Shift). Several items move together as one step, `GroupMove.movers` of them, locked
         /// ones staying put (decision 621). An item nudged off the piece it stands on comes down to the floor, as a drag
-        /// brings it (decision 1833).
+        /// brings it (decision 1833). One on a seat stops at the seat's back and arms (decision 1921).
         func nudgeSelected(by offset: Vec2) async {
+            let (catalog, seats) = (pieceCatalog, seatReadings)
             if let id = selectedItemID {
                 guard session?.layout.item(id) != nil else { return }
                 await apply(computing: { session in
-                    GroupMove.operations(
-                        moving: [id], by: offset, in: session.layout, room: session.room.room,
-                        tolerance: session.room.constants.restingTolerance
-                    ).first
+                    session.nudging([id], by: offset, measuringSeats: { seats.seat(of: $0, in: catalog) }).first
                 })
                 return
             }
@@ -787,12 +785,10 @@
             }
             await apply(computingGroup: { session in
                 let movers = GroupMove.movers(of: ids, in: session.layout, tolerance: tolerance)
-                guard !movers.isEmpty else { return nil }
-                return (
-                    GroupMove.operations(
-                        moving: movers, by: offset, in: session.layout, room: session.room.room, tolerance: tolerance),
-                    GroupMove.stepName("Move", count: movers.count)
-                )
+                let moves = session.nudging(
+                    movers, by: offset, measuringSeats: { seats.seat(of: $0, in: catalog) })
+                guard !moves.isEmpty else { return nil }
+                return (moves, GroupMove.stepName("Move", count: moves.count))
             })
         }
 

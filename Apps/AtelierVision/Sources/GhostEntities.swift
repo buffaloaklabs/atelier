@@ -5,7 +5,7 @@ import RealityKit
 import UIKit
 
 /// The placement mode's ghosts as entities in the room's frame (decision 1304): each item's box at Core's `ItemPose`,
-/// drawn as its twelve edges, with what its class and strength add. Every place, color and strength is the ghost's
+/// drawn as its edges, with what its class and strength add. Every place, color and strength is the ghost's
 /// own; the measures here say only how thick, large and opaque a thing is drawn.
 @MainActor
 enum GhostEntities {
@@ -70,7 +70,7 @@ enum GhostEntities {
         return root
     }
 
-    /// The box as its twelve edges, at the item's pose, with the shape a look and a pinch choose it by.
+    /// The ghost's edges, at the item's pose, with the whole box as the shape a look and a pinch choose it by.
     private static func box(_ ghost: PlacementGhost) -> Entity {
         let item = Entity()
         item.name = namePrefix + ghost.itemID
@@ -88,18 +88,10 @@ enum GhostEntities {
             case .waiting: GuideShapes.material(UIColor(ghost.color), opacity: waitingOpacity)
             case .skipped: GuideShapes.material(skippedColor, opacity: skippedOpacity)
             }
-        let bottom: [SIMD3<Float>] = [
-            [-size.x / 2, 0, size.z / 2], [size.x / 2, 0, size.z / 2], [size.x / 2, 0, -size.z / 2],
-            [-size.x / 2, 0, -size.z / 2],
-        ]
-        let top = bottom.map { $0 + [0, size.y, 0] }
-        for index in 0..<4 {
-            let next = (index + 1) % 4
-            for (start, end) in [
-                (bottom[index], bottom[next]), (top[index], top[next]), (bottom[index], top[index]),
-            ] {
-                item.addChild(GuideShapes.line(from: start, to: end, thickness: thickness, material: material))
-            }
+        for edge in ghost.edges {
+            item.addChild(
+                GuideShapes.line(
+                    from: SIMD3<Float>(edge.from), to: SIMD3<Float>(edge.to), thickness: thickness, material: material))
         }
         return item
     }

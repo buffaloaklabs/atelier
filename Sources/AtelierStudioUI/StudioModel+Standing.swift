@@ -1,7 +1,6 @@
 #if os(macOS)
     import AtelierCore
     import AtelierStudio
-    import AtelierUSD
     import Foundation
 
     /// Standing one item on another by hand (decisions 1830 to 1835): the inspector's and the canvas's menu, a piece's Stand
@@ -65,19 +64,11 @@
         func applyMeasuringSeats(_ operations: [EditOperation], named name: String, to target: CommitTarget? = nil)
             async -> EditOutcome?
         {
-            let catalog = pieceCatalog
+            let (catalog, seats) = (pieceCatalog, seatReadings)
             return await commit(to: target) { session throws(EditSessionError) in
                 try session.apply(
-                    operations, named: name, measuringSeats: { StudioModel.seat(of: $0, in: catalog) })
+                    operations, named: name, measuringSeats: { seats.seat(of: $0, in: catalog) })
             }
-        }
-
-        /// The seat the model of `item`'s piece shows; `nil` without a piece, a model or a seat in it.
-        nonisolated static func seat(of item: PlacedItem, in catalog: PieceCatalog) -> SeatFinder.Seat? {
-            guard let id = item.pieceID, let piece = try? catalog.piece(id),
-                case .success(let url) = catalog.modelURL(for: piece)
-            else { return nil }
-            return PieceModelCheck.seat(modelAt: url, kind: item.kind, size: item.size)
         }
 
         /// Option pressed or let go during a drag, with the pointer still: the drag is worked out again where it is.
@@ -138,11 +129,11 @@
             switch stood {
             case .failure(let refusal): notice = Notice(message: refusal.description)
             case .success(let (item, supportID)):
-                let catalog = pieceCatalog
+                let (catalog, seats) = (pieceCatalog, seatReadings)
                 let outcome = await commit { session throws(EditSessionError) in
                     try session.apply(
-                        PiecePlacing.adding(item, on: supportID, in: session.layout), named: "Add \(item.id)",
-                        measuringSeats: { StudioModel.seat(of: $0, in: catalog) })
+                        PiecePlacing.adding(item, on: supportID, in: session.layout, keepingPlace: byPointer),
+                        named: "Add \(item.id)", measuringSeats: { seats.seat(of: $0, in: catalog) })
                 }
                 guard case .applied = outcome else { return }
                 selectedItemID = item.id
