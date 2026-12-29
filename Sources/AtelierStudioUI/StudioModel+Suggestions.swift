@@ -167,6 +167,7 @@
             let room = openRoom.room
             let pieces = pieces
             let checker = pieceFitChecker
+            let cache = productCache
             let scripted = thumbnailBinding?.scripted ?? false
             // Those whose write still waits are dismissed as much as the stored ones (decision 1761).
             let pendingDismissals = pendingDismissals(profileID: query.profile?.id)
@@ -174,15 +175,18 @@
                 let read: Result<SuggestionList, SuggestionStoreError>
                 var annotations = SuggestionAnnotations()
                 do throws(SuggestionStoreError) {
+                    // A refresh another has replaced reads and ranks nothing (decision 1978).
+                    guard !Task.isCancelled else { return }
                     let registry = SourceRegistry.loadInstalled(store: store)
                     let now = Date()
                     annotations.now = now
-                    let products = SuggestionSources.showable(
-                        try store.products(), registry: registry, now: now)
+                    guard let indexed = try cache.products(of: store) else { return }
+                    let products = SuggestionSources.showable(indexed, registry: registry, now: now)
                     let judgments = try store.judgments()
                     let dismissed = try store.dismissed(profileID: query.profile?.id).union(pendingDismissals)
                     let (pageSizes, pageSizesProblem) = store.pageSizesForMatching()
                     annotations.pageSizesProblem = pageSizesProblem
+                    guard !Task.isCancelled else { return }
                     read = .success(
                         SuggestionMatcher.candidates(
                             SuggestionQuery(
@@ -282,6 +286,7 @@
             suggestionTask = nil
             suggestionGeneration += 1
             suggestionSheet = nil
+            releaseProductCache()
             suggestionThumbnails.cancelAll()
             // Closing the sheet stops its reads on their own, the page under way included (decision 1130); never
             // Products' (decision 1232).

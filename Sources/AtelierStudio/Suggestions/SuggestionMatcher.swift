@@ -145,6 +145,7 @@ public enum SuggestionMatcher {
         var list: [SuggestionCandidate] = []
         var unknown: [SuggestionCandidate] = []
         let item = query.item
+        let taste = TastePieces(query.tastePieces)
         for stored in products where stored.kind == item.kind {
             hidden.ofKind += 1
             if query.dismissed.contains(stored.id) {
@@ -191,7 +192,7 @@ public enum SuggestionMatcher {
             }
             let candidate = candidate(
                 product, judgment: judgment, style: style, closeness: closeness, swapped: swapped, query: query,
-                pageSize: pageSize, choice: choice)
+                taste: taste, pageSize: pageSize, choice: choice)
             if sized {
                 list.append(candidate)
             } else {
@@ -233,9 +234,10 @@ public enum SuggestionMatcher {
     /// A candidate scored: size closeness, style and taste weighted.
     static func candidate(
         _ product: SuggestionProduct, judgment: SuggestionJudgmentLine?, style: SuggestionStyle, closeness: Double,
-        swapped: Bool, query: SuggestionQuery, pageSize: PageSizeRecord?, choice: SuggestionSizeChoice?
+        swapped: Bool, query: SuggestionQuery, taste: TastePieces, pageSize: PageSizeRecord?,
+        choice: SuggestionSizeChoice?
     ) -> SuggestionCandidate {
-        let taste = tasteMatches(product, pieces: query.tastePieces)
+        let taste = taste.matches(product)
         // With no profile, the pieces' closest profile ranks as the same weak term (decision 1067).
         let ranking =
             query.profile == nil && query.piecesProfile != nil
@@ -354,17 +356,38 @@ public enum SuggestionMatcher {
         return .fromMaterials(share: Double(shared.count) / Double(words.count), shared: shared)
     }
 
-    /// The chosen or owned pieces sharing `product`'s maker, folded, or its page.
-    static func tasteMatches(_ product: SuggestionProduct, pieces: [Piece]) -> [String] {
-        pieces.filter { piece in
-            if !product.makerKey.isEmpty, let maker = piece.maker, DatasetText.makerKey(maker) == product.makerKey {
-                return true
+    /// The pieces chosen or owned, each with its maker folded and its page's identifiers read once for a query rather
+    /// than once for every product (decision 1978).
+    struct TastePieces {
+        private struct Known {
+            var id: String
+            var makerKey: String?
+            var identifiers: [ProductIdentifier]
+        }
+
+        private let pieces: [Known]
+        /// Every identifier of every piece: a product that shares none matches no piece by its page.
+        private let identifiers: Set<ProductIdentifier>
+
+        init(_ pieces: [Piece]) {
+            self.pieces = pieces.map { piece in
+                Known(
+                    id: piece.id, makerKey: piece.maker.map(DatasetText.makerKey),
+                    identifiers: piece.productURL.map(ProductIdentifier.fromWebAddress) ?? [])
             }
-            guard let url = piece.productURL else { return false }
-            let identifiers = ProductIdentifier.fromWebAddress(url)
-            return ProductIdentifier.sameProduct(identifiers, product.identifiers)
-                || ProductIdentifier.samePage(identifiers, product.identifiers)
-        }.map(\.id)
+            identifiers = Set(self.pieces.flatMap(\.identifiers))
+        }
+
+        /// The pieces sharing `product`'s maker, folded, or its page.
+        func matches(_ product: SuggestionProduct) -> [String] {
+            let mayShare = product.identifiers.contains { identifiers.contains($0) }
+            return pieces.filter { piece in
+                if !product.makerKey.isEmpty, piece.makerKey == product.makerKey { return true }
+                guard mayShare else { return false }
+                return ProductIdentifier.sameProduct(piece.identifiers, product.identifiers)
+                    || ProductIdentifier.samePage(piece.identifiers, product.identifiers)
+            }.map(\.id)
+        }
     }
 
     static func heightPosition(_ product: SuggestionProduct, kind: FurnitureKind) -> Double? {

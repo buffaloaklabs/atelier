@@ -495,6 +495,56 @@
             #expect(try PluginStore(dataDirectory: f.data).verify("example-lamps").manifest.version == "1.0.0")
         }
 
+        /// Waits, at most 10 s, for `condition`.
+        private func until(_ condition: @MainActor () -> Bool) async throws {
+            for _ in 0..<1_000 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(condition())
+        }
+
+        /// An update that ends after its sheet closed leaves the next plugin's review as it was (decision 1979).
+        @Test func anUpdateThatEndsLateLeavesTheNextReviewAlone() async throws {
+            let f = try fixture()
+            try await installed(f)
+            _ = f.model.saveSecret("example-lamps", key: "feedToken", value: "a-made-up-token-value")
+            f.model.run("example-lamps")
+            await f.model.waitForIdle()
+            let other = MockCatalogPlugin(id: "example-chairs", name: "Example Chairs")
+            let otherFolder = try other.write(in: try temporaryDirectory())
+            f.model.beginInstall(otherFolder.path)
+            await f.model.waitForIdle()
+            f.model.confirmInstall()
+            await f.model.waitForIdle()
+            #expect(f.model.rows.count == 2)
+            try publish(f) {
+                $0.version = "1.1.0"
+                $0.terms.mayStoreProducts = false
+            }
+            var manifest = other.manifest
+            manifest.version = "1.1.0"
+            try ContractCoding.encoder.encode(manifest).write(to: otherFolder.appending(path: "plugin.json"))
+
+            // The first update waits for the index another writer holds.
+            f.model.beginUpdate("example-lamps")
+            await f.model.waitForIdle()
+            let store = SuggestionStore(dataDirectory: f.data)
+            let descriptor = open(store.lockFile.path, O_RDWR | O_CREAT, 0o600)
+            #expect(descriptor >= 0 && flock(descriptor, LOCK_EX) == 0)
+            f.model.confirmUpdate()
+            #expect(f.model.update?.phase == .applying)
+            f.model.cancelUpdate()
+            f.model.beginUpdate("example-chairs")
+            try await until { if case .asking? = f.model.update?.phase { true } else { false } }
+            #expect(f.model.runResults["example-lamps"]?.hasPrefix("Updated") != true)
+            close(descriptor)
+            try await until { f.model.runResults["example-lamps"]?.hasPrefix("Updated") == true }
+
+            #expect(f.model.update?.id == "example-chairs")
+            f.model.confirmUpdate()
+            #expect(f.model.update?.phase == .applying)
+            await f.model.waitForIdle()
+            #expect(f.model.rows.first { $0.id == "example-chairs" }?.version == "1.1.0")
+        }
+
         @Test func anUpdateIsRefusedWhileThePaneRunsThePlugin() async throws {
             let f = try fixture()
             try await installed(f)

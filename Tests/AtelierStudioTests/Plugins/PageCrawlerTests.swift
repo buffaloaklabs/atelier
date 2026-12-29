@@ -275,6 +275,16 @@ struct PageCrawlerTests {
         #expect(summary.complete && read.products.map(\.maker) == ["Feed Maker", nil])
     }
 
+    /// A `robots.txt` saved with a byte order mark is read as one without it, not as allowing everything (decision 1975).
+    @Test func aByteOrderMarkBeforeTheFirstRobotsLineIsDropped() throws {
+        let rules = RobotsRules(parsing: "\u{FEFF}User-agent: *\nDisallow: /products/\n")
+        #expect(!rules.allows("/products/x"))
+        #expect(rules.allows("/about"))
+        let bytes = Data([0xEF, 0xBB, 0xBF]) + Data("User-agent: *\r\nDisallow: /products/\r\n".utf8)
+        #expect(try #require(RobotsRules.reading(status: 200, body: bytes)).allows("/products/x") == false)
+        #expect(RobotsRules(parsing: "\u{FEFF}").allows("/products/x"))
+    }
+
     @Test func robotsCanForbidAPage() async throws {
         let robots = "User-agent: *\nDisallow: /p/chair\n"
         let rig = try PluginRunnerTests.Rig(

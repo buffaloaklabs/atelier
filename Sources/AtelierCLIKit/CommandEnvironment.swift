@@ -19,10 +19,14 @@ public struct Console: Sendable {
         writeError = errors
     }
 
-    /// Standard output and standard error.
+    /// Standard output and standard error. A control character in a line, which may come from a feed, is written as a
+    /// space, since a terminal would obey it (decision 1980).
     public static let standard = Console(
-        output: { FileHandle.standardOutput.write(Data(($0 + "\n").utf8)) },
-        errors: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) })
+        output: { FileHandle.standardOutput.write(Self.written($0)) },
+        errors: { FileHandle.standardError.write(Self.written($0)) })
+
+    /// What a stream is given for `line`.
+    static func written(_ line: String) -> Data { Data((PlainText.forTerminal(line) + "\n").utf8) }
 
     func output(_ line: String) { writeOutput(line) }
     func error(_ line: String) { writeError(line) }

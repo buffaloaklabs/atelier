@@ -268,7 +268,7 @@ struct FeedFetcher {
         let found = parsed.nodes(in: tree).filter { !$0.isEmpty }
         guard let first = found.first else { return nil }
         let message = Self.firstMessage(in: first) ?? "an error with no message"
-        return String(redactor.redact(message).prefix(200))
+        return String(PlainText.oneLine(redactor.redact(message)).prefix(200))
     }
 
     private static func firstMessage(in node: RecordTree) -> String? {

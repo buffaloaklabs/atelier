@@ -41,7 +41,9 @@ public enum CatalogReader {
             var line = rawLine
             if line.last == 0x0D { line = line.dropLast() }
             guard line.contains(where: { $0 != 0x20 && $0 != 0x09 }) else { continue }
-            func problem(_ text: String) { result.problems.append("Line \(lineNumber): \(text)") }
+            func problem(_ text: String) {
+                result.problems.append("Line \(lineNumber): \(PlainText.oneLine(text))")
+            }
             guard line.count <= maximumLineBytes else {
                 problem("longer than \(maximumLineBytes) bytes; skipped.")
                 continue
@@ -156,7 +158,10 @@ public enum CatalogReader {
         } catch {
             return .refused("the product does not read (\(describe(error))); skipped.")
         }
-        guard case .product(let product) = decoded else { return .refused("does not read; skipped.") }
+        guard case .product(var product) = decoded else { return .refused("does not read; skipped.") }
+        // One line each, free of what a terminal would obey, whoever wrote the file or sent the message (decision 1980).
+        product.name = PlainText.oneLine(product.name)
+        product.maker = product.maker.map(PlainText.oneLine)
         for text in dimensionTexts(of: product) where !hasUnit(text) {
             return .refused("the size \"\(text)\" has no unit; skipped.")
         }
