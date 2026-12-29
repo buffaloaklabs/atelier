@@ -509,6 +509,145 @@ final class ListingJobTests {
         _ = try? await running.value
     }
 
+    // MARK: One payment for one product (decision 1900)
+
+    /// Spending whose reservations wait for a second caller, at most half a second, so two generations that could both
+    /// be paid for are.
+    private final class MeetingSpending: GenerationSpending {
+        let base = StandInSpending()
+        private let arrived = Mutex(0)
+
+        func monthToDate() async throws(SpendingError) -> Money { try await base.monthToDate() }
+        func cap() async throws(SpendingError) -> Money { try await base.cap() }
+        func reserve(estimate: Money, service: String) async throws(SpendingError) -> SpendingReservation {
+            arrived.withLock { $0 += 1 }
+            for _ in 0..<50 where arrived.withLock({ $0 }) < 2 { try? await Task.sleep(for: .milliseconds(10)) }
+            return try await base.reserve(estimate: estimate, service: service)
+        }
+        func settle(_ reservation: SpendingReservation, cost: Money) async {
+            await base.settle(reservation, cost: cost)
+        }
+        func release(_ reservation: SpendingReservation) async { await base.release(reservation) }
+    }
+
+    /// A generator whose tasks finish once `open()` is called.
+    private final class GatedGenerator: ModelGenerating {
+        let base: StandInGenerator
+        private let isOpen = Mutex(false)
+
+        init(model: URL) { base = StandInGenerator(.done(model: model)) }
+
+        var service: String { base.service }
+        func open() { isOpen.withLock { $0 = true } }
+        func estimate(_ options: GenerationOptions) -> Money { base.estimate(options) }
+        func submit(photo: URL, options: GenerationOptions) async throws(GenerationError) -> SubmittedGeneration {
+            try await base.submit(photo: photo, options: options)
+        }
+        func wait(
+            for task: SubmittedGeneration, into folder: URL, progress: @escaping @Sendable (GenerationProgress) -> Void
+        ) async throws(GenerationError) -> GeneratedModel {
+            let result = try await base.wait(for: task, into: folder, progress: progress)
+            while !isOpen.withLock({ $0 }) {
+                if Task.isCancelled { throw .canceled }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            return result
+        }
+    }
+
+    private func offered(_ setup: Setup) async throws -> (job: ListingJob, consent: GenerationConsent) {
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        guard case .offerGeneration = await job.findModel().result else {
+            throw ListingFailure.catalog("expected an offer")
+        }
+        return (job, try #require(await job.confirm(photo: 1)))
+    }
+
+    /// The entry a search found by its page alone: the made-up page gives no number of its product (decision 453).
+    private func samePageEntry(_ search: ModelSearch) -> CatalogEntry? {
+        if case .samePageEntry(let entry) = search.result { return entry }
+        return nil
+    }
+
+    /// Two generations of one product confirmed together are paid for once: neither had written its pending record
+    /// when the other looked for one.
+    @Test func twoGenerationsOfAProductAtOnceArePaidForOnce() async throws {
+        var setup = try setup(page: .success(try pageWithoutModel()))
+        let spending = MeetingSpending()
+        setup.services.spending = spending
+        let first = try await offered(setup)
+        let second = try await offered(setup)
+        async let one = try? first.job.generate(first.consent)
+        async let two = try? second.job.generate(second.consent)
+        let made = await [one, two].compactMap(\.self)
+        #expect(made.count == 1)
+        #expect(setup.generator.submitCount == 1)
+        #expect(spending.base.reservations == 1)
+    }
+
+    /// A model made and cataloged between a product's offer and its Generate is used, not paid for again.
+    @Test func aModelMadeSinceTheOfferIsNotPaidForAgain() async throws {
+        let setup = try setup(page: .success(try pageWithoutModel()))
+        let first = try await offered(setup)
+        let second = try await offered(setup)
+        let entry = try await first.job.generate(first.consent)
+        await #expect(throws: ListingFailure.alreadyGenerating) { _ = try await second.job.generate(second.consent) }
+        #expect(setup.generator.submitCount == 1)
+        #expect(samePageEntry(await second.job.findModel())?.id == entry.id)
+    }
+
+    /// An owner who looked past an older model of the same page can still generate: only a model saved since the search
+    /// began stops the payment.
+    @Test func anOlderModelLookedPastDoesNotStopAGeneration() async throws {
+        let setup = try setup(page: .success(try pageWithoutModel()))
+        let url = try #require(ProductIdentifier.canonicalURL("https://shop.example.com/p/made-up"))
+        let first = try await offered(setup)
+        let identifiers = await first.job.identifiers
+        let page = try #require(identifiers.first { $0.key.hasPrefix("url:") } ?? url)
+        let older = try catalog.add(
+            CatalogEntryDraft(
+                identifiers: [page], name: "Made-Up Older", maker: nil, dimensions: nil, price: nil,
+                productURL: "https://shop.example.com/p/made-up", photoURLs: [],
+                provenance: .pageModel(url: "https://shop.example.com/made-up.usdz"), frontTurnDegrees: 0),
+            workingModel: try fakeModel("older.usdz"), fullModel: nil, photos: [])
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        guard case .samePageEntry(let found) = await job.findModel().result else {
+            Issue.record("expected the page's older model")
+            return
+        }
+        #expect(found.id == older.id)
+        guard case .offerGeneration = await job.findModel(pastSamePage: true).result else {
+            Issue.record("expected an offer")
+            return
+        }
+        let consent = try #require(await job.confirm(photo: 1))
+        let entry = try await job.generate(consent)
+        #expect(entry.id != older.id)
+        #expect(setup.generator.submitCount == 1)
+    }
+
+    /// A search made while the product's model is being generated waits for it, rather than download it beside it and
+    /// catalog it twice.
+    @Test func aSearchWaitsForTheGenerationUnderWay() async throws {
+        var setup = try setup(page: .success(try pageWithoutModel()))
+        let generator = GatedGenerator(model: try fakeModel("gated.glb"))
+        setup.services.generator = generator
+        let first = try await offered(setup)
+        let making = Task { try await first.job.generate(first.consent) }
+        while generator.base.waitCount == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        let other = job(setup)
+        _ = try await other.read(extractionModel: nil)
+        let searching = Task { await other.findModel() }
+        try await Task.sleep(for: .milliseconds(200))
+        generator.open()
+        let entry = try await making.value
+        #expect(samePageEntry(await searching.value)?.id == entry.id)
+        #expect(generator.base.waitCount == 1)
+        #expect(try catalog.entries().count == 1)
+    }
+
     /// A generation paid for earlier reports its download's progress (decision 613).
     @Test func thePendingDownloadReportsProgress() async throws {
         let page = try pageWithoutModel()

@@ -57,6 +57,9 @@ public struct ListingScript: Codable, Sendable, Equatable {
     public var losesEdit: Bool?
     /// Whether the page's own model fails to download every time, so the offer has Try Again (decision 1867).
     public var failsPageModel: Bool?
+    /// How each product goes, by the last part of its page's address: with it every address is a product of its own, made
+    /// from `page` (decision 1906).
+    public var products: [String: ScriptedOutcome]?
 
     /// A made-up reading of a photo's instruction (decision 1336).
     public struct ScriptedReading: Codable, Sendable, Equatable {
@@ -79,8 +82,9 @@ public struct ListingScript: Codable, Sendable, Equatable {
         photoStats: [PhotoStats] = [], spentUSD: Decimal = 0, capUSD: Decimal = 10, cataloged: Bool = false,
         texturedModels: Bool = false, robots: [String: String] = [:], kind: FurnitureKind? = nil, artPhoto: Int? = nil,
         subjects: [[PhotoSubject]]? = nil, reading: ScriptedReading? = nil, editor: Bool? = nil, losesEdit: Bool? = nil,
-        failsPageModel: Bool? = nil
+        failsPageModel: Bool? = nil, products: [String: ScriptedOutcome]? = nil
     ) {
+        self.products = products
         self.failsPageModel = failsPageModel
         self.editor = editor
         self.losesEdit = losesEdit
@@ -102,7 +106,7 @@ public struct ListingScript: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case page, pageFailure, withoutPageModels, generator, photoStats, spentUSD, capUSD, cataloged, texturedModels
-        case robots, kind, artPhoto, subjects, reading, editor, losesEdit, failsPageModel
+        case robots, kind, artPhoto, subjects, reading, editor, losesEdit, failsPageModel, products
     }
 
     /// Every key but `page` or `pageFailure` may be left out, for its default.
@@ -125,6 +129,7 @@ public struct ListingScript: Codable, Sendable, Equatable {
         editor = try container.decodeIfPresent(Bool.self, forKey: .editor)
         losesEdit = try container.decodeIfPresent(Bool.self, forKey: .losesEdit)
         failsPageModel = try container.decodeIfPresent(Bool.self, forKey: .failsPageModel)
+        products = try container.decodeIfPresent([String: ScriptedOutcome].self, forKey: .products)
     }
 }
 
@@ -287,7 +292,7 @@ public struct ScriptedListingServices: Sendable {
         spending = StandInSpending(capUSD: script.capUSD, spentUSD: script.spentUSD)
         var preparer = StandInPreparer(working: assets.model, workingTriangles: 12_000)
         preparer.failsDownload = script.failsPageModel ?? false
-        services = ListingServices(
+        var services = ListingServices(
             pageLoader: script.pageFailure == .hangs ? HangingPageLoader() : StandInPageLoader(result: page),
             transport: transport,
             catalog: LocalProductCatalog(url: catalogURL),
@@ -304,6 +309,14 @@ public struct ScriptedListingServices: Sendable {
                 ? StandInPhotoEditor(
                     script.losesEdit == true
                         ? .losesTheImage : .done(assets.busy?.edited ?? assets.productPhoto)) : nil)
+        if let products = script.products, case .success(let template) = page {
+            let pages = ScriptedProductPages(
+                page: template, outcomes: products, transport: transport, photo: assets.productPhoto)
+            pages.claim(in: services.generations)
+            services.pageLoader = pages
+            services.generator = ScriptedProductGenerator(outcomes: products, model: assets.generatedModel)
+        }
+        self.services = services
     }
 
     /// With `cataloged`, reads the page at `url` and takes its own model into the catalog, as a listing would, so the

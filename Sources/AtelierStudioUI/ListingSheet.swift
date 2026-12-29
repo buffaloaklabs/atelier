@@ -394,7 +394,7 @@
         static let waitingToGenerate =
             "Confirmed. It starts when one of the generations under way ends; at most eight run at once."
         static let waitingForOther =
-            "Waiting for another import of this product, so its model is not generated or downloaded twice."
+            "Drawing Room is already finding or making this product's model, so this import waits for it and pays nothing."
 
         static func progress(_ phase: StudioModel.ListingRow.Phase, _ progress: GenerationProgress) -> String {
             let verb = if case .retexturing = phase { "Retexturing" } else { "Generating" }

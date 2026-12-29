@@ -223,6 +223,32 @@ struct ListingCommandTests {
             #expect(catalog.pendingGenerations(now: Date()).isEmpty)
         }
 
+        /// A page whose generation is pending is not paid for again: the command names the `--resume` that finishes it,
+        /// or says the answer was lost (decision 1902).
+        @Test(arguments: [StandInGenerator.Mode.timingOut, .losingAnswer])
+        func aPendingGenerationIsNotPaidForAgain(first: StandInGenerator.Mode) async throws {
+            let setup = try GenerateSetup()
+            defer { try? FileManager.default.removeItem(at: setup.folder) }
+            let arguments = [setup.photo.path, "--product-url", "https://shop.example.com/p/made-up-chair"]
+            let spending = StandInSpending()
+            await #expect(throws: ExitCode(1)) {
+                try await generate(arguments, setup: setup, generator: StandInGenerator(first), spending: spending)
+            }
+            let catalog = LocalProductCatalog(url: setup.folder.appending(path: "data/catalog"))
+            let pending = try #require(catalog.pendingGenerations(now: Date()).first)
+            let again = StandInGenerator(.done(model: setup.model))
+            let console = CapturedConsole()
+            await #expect(throws: ExitCode(1)) {
+                try await generate(arguments, setup: setup, generator: again, spending: spending, console: console)
+            }
+            #expect(again.submitCount == 0)
+            #expect(spending.reservations == 1)
+            #expect(!console.outputText.contains("costs"))
+            #expect(
+                console.errorText.contains(
+                    pending.isConfirmed ? "--resume \(pending.taskID)" : "counted as charged"))
+        }
+
         private func generate(
             _ arguments: [String], setup: GenerateSetup, generator: StandInGenerator, spending: StandInSpending,
             console: CapturedConsole = CapturedConsole()

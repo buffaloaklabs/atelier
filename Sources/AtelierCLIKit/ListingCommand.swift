@@ -451,6 +451,19 @@ public struct ListingCommand: AsyncParsableCommand {
         }
 
         #if os(macOS)
+            /// Why a product whose generation is pending is not paid for again, and how to finish that one (decision 1902).
+            private static func pendingLine(_ pending: PendingGeneration) -> String {
+                let start = "A generation of this product is pending, so nothing was paid."
+                if !pending.isConfirmed {
+                    return
+                        "\(start) Tripo's answer to its request was lost, so its task cannot be found; it is counted as "
+                        + "charged. Import the product in Drawing Room to discard it."
+                }
+                guard pending.canRetry else { return "\(start) \(ListingJob.unfinishableReason(pending))" }
+                return "\(start) Finish it without paying again: atelier listing generate --resume \(pending.taskID) "
+                    + "--output <folder>"
+            }
+
             /// Asks, reserves, records and submits; the pending generation it leaves.
             private func submit(
                 generator: any ModelGenerating, spending: any GenerationSpending, catalog: LocalProductCatalog,
@@ -461,12 +474,23 @@ public struct ListingCommand: AsyncParsableCommand {
                     console.error("\(photo ?? "") does not exist.")
                     throw ExitCode(2)
                 }
+                let identifiers = productURL.flatMap(ProductIdentifier.fromWebAddress) ?? []
+                let earlier: PendingGeneration?
+                do {
+                    earlier = try catalog.pending(matching: identifiers, now: Date())
+                } catch {
+                    console.error("\(error.description) Nothing was paid.")
+                    throw ExitCode(1)
+                }
+                if let earlier {
+                    console.error(Self.pendingLine(earlier))
+                    throw ExitCode(1)
+                }
                 let options = GenerationOptions(textureQuality: detailed ? .detailed : .standard, delight: delight)
                 let estimate = generator.estimate(options)
                 try await ListingCommand.askToPay(
                     estimate, what: "generation", verb: "Generate", done: "generated", yes: yes, spending: spending,
                     console: console)
-                let identifiers = productURL.flatMap(ProductIdentifier.fromWebAddress) ?? []
                 do {
                     let submitted = try await RecordedSubmission.submit(
                         photo: photoURL, options: options, estimate: estimate,

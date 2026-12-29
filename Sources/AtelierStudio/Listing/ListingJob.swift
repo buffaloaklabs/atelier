@@ -238,6 +238,10 @@ public actor ListingJob {
     private var ownPhotoCopies = 0
     /// The tasks this job submitted, which are this product's whatever identifiers its page gives (decision 1614).
     private var submittedTasks: Set<String> = []
+    /// The product's models in the catalog when its last search began, or at its first offer without one, and those this
+    /// job added since. Any other was saved by another job, and is used rather than another paid for (decision 1900). An
+    /// older model of the page that the owner looked past is among them.
+    private var entriesKnown: Set<String>?
     /// Whether the last `generate` had its task accepted, so a later failure of it may have been charged.
     private var lastWasSubmitted = false
     /// The last addition of the owner's photos, which the next awaits (decision 1280).
@@ -369,7 +373,7 @@ public actor ListingJob {
     }
 
     /// The product's identifiers: the page's, else the pasted address's canonical form.
-    var identifiers: [ProductIdentifier] {
+    public var identifiers: [ProductIdentifier] {
         if let found = review?.listing.identifiers, !found.isEmpty { return found }
         if let droppedIdentifiers { return droppedIdentifiers }
         return ProductIdentifier.canonicalURL(url.absoluteString).map { [$0] } ?? []
@@ -383,16 +387,33 @@ public actor ListingJob {
 
     /// Finds the product's model in order; `progress` says what it is doing, and `generationProgress` how the download
     /// of a generation paid for earlier goes (decision 613). With `pastSamePage`, an entry from the same page the owner
-    /// passed over is not offered again.
+    /// passed over is not offered again. `passing` names entries tried and found wanting, such as a model of another
+    /// shape than the size asked for: none is found again, nor a page's model an entry of them came from, so the search
+    /// goes on to the next model or the offer (decision 1903). A search for a product whose model another job is making
+    /// waits for it (decision 1900).
     public func findModel(
-        pastSamePage: Bool = false,
+        pastSamePage: Bool = false, passing: Set<String> = [],
         progress: @escaping @Sendable (String) -> Void = { _ in },
         generationProgress: @escaping @Sendable (GenerationProgress) -> Void = { _ in }
     ) async -> ModelSearch {
         var notes: [String] = []
         let identifiers = identifiers
+        if services.generations.isUnderWay(identifiers) {
+            progress("Waiting for this product's model, which is being made already…")
+            await services.generations.waitUntilFree(identifiers)
+            if Task.isCancelled {
+                return ModelSearch(result: .none(reason: ListingFailure.canceled.description), notes: notes)
+            }
+        }
+        entriesKnown = productEntries().union(passing)
         // 1. The catalog.
-        if !identifiers.isEmpty {
+        if !passing.isEmpty {
+            let found = services.catalog.savedEntries(matching: identifiers).first { !passing.contains($0.id) }
+            if let found { return ModelSearch(result: .inCatalog(found), notes: notes) }
+            let near = services.catalog.savedEntries(matching: identifiers, samePage: true)
+                .first { !passing.contains($0.id) }
+            if let near { return ModelSearch(result: .samePageEntry(near), notes: notes) }
+        } else if !identifiers.isEmpty {
             do {
                 if let entry = try services.catalog.entry(matching: identifiers) {
                     let updated =
@@ -415,6 +436,13 @@ public actor ListingJob {
                         pending, reason: pendingReason(pending, Self.unfinishableReason(pending))),
                     notes: notes)
             }
+            // Another job took it since this search began: wait for that one and look again.
+            guard let claim = services.generations.claim(identifiers) else {
+                return await findModel(
+                    pastSamePage: pastSamePage, passing: passing, progress: progress,
+                    generationProgress: generationProgress)
+            }
+            defer { services.generations.release(claim) }
             progress("Downloading the model generated earlier…")
             do {
                 let entry = try await finish(pending: pending, generator: generator, progress: generationProgress)
@@ -448,7 +476,16 @@ public actor ListingJob {
             case .none(let reason): notes.append(reason)
             }
         }
-        if !links.isEmpty {
+        let tried = passing.isEmpty ? [] : ((try? services.catalog.entries()) ?? []).filter { passing.contains($0.id) }
+        let passedModels = Set(
+            tried.compactMap { entry -> String? in
+                if case .pageModel(let url) = entry.provenance { return url }
+                return nil
+            })
+        if links.contains(where: { passedModels.contains($0.url) }) {
+            // Tried already: fetching it again would only catalog it again.
+            pageModelLinks = links
+        } else if !links.isEmpty {
             pageModelLinks = links
             switch await fetchPageModel(progress: progress) {
             case .found(let entry, let found):
@@ -678,6 +715,7 @@ public actor ListingJob {
             monthToDate: spent, cap: cap, contents: contents, matches: matches,
             ownPhotos: Set(photos.indices.filter { own.contains(photos[$0]) }))
         lastOffer = offer
+        if entriesKnown == nil { entriesKnown = productEntries() }
         return offer
     }
 
@@ -729,11 +767,17 @@ public actor ListingJob {
             throw .generation(.noKey(.missing(.tripo)))
         }
         lastWasSubmitted = false
+        // Claimed before the record is looked for, since another job of the product writes its own only once its price is
+        // reserved (decision 1900).
+        guard let claim = services.generations.claim(identifiers) else { throw .alreadyGenerating }
+        defer { services.generations.release(claim) }
         // Another import of the product may have paid since this one's offer: never a second generation while one may
         // still be charged (decisions 453 and 612).
         if !identifiers.isEmpty, (try? services.catalog.pending(matching: identifiers, now: now())) != nil {
             throw .alreadyGenerating
         }
+        // Or it may have been made, downloaded and cataloged since.
+        guard productEntries().isSubset(of: entriesKnown ?? []) else { throw .alreadyGenerating }
         let pending: PendingGeneration
         do {
             pending = try await RecordedSubmission.submit(
@@ -757,6 +801,15 @@ public actor ListingJob {
         submittedTasks.insert(pending.taskID)
         lastWasSubmitted = true
         return try await finish(pending: pending, generator: generator, progress: progress)
+    }
+
+    /// The catalog's models of the product, or of its page without conflicting identifiers, by entry.
+    private func productEntries() -> Set<String> {
+        let identifiers = identifiers
+        let saved =
+            services.catalog.savedEntries(matching: identifiers)
+            + services.catalog.savedEntries(matching: identifiers, samePage: true)
+        return Set(saved.map(\.id))
     }
 
     /// What `generate`'s failure leaves the owner (decision 1822).
@@ -794,7 +847,27 @@ public actor ListingJob {
         guard pending.canRetry, let generator = services.generator else {
             throw .modelUnusable(Self.unfinishableReason(pending))
         }
+        // Another job may be downloading it: its model is this one's (decision 1900).
+        let theirs = pending.identifiers.compactMap(ProductIdentifier.init(key:))
+        var claim = services.generations.claim(theirs)
+        while claim == nil {
+            await services.generations.waitUntilFree(theirs)
+            if Task.isCancelled { throw .canceledAfterCharge }
+            claim = services.generations.claim(theirs)
+        }
+        defer { if let claim { services.generations.release(claim) } }
+        if services.catalog.storedPending(taskID: pending.taskID) == nil, let made = entry(madeBy: pending.taskID) {
+            return made
+        }
         return try await finish(pending: pending, generator: generator, progress: progress)
+    }
+
+    /// The catalog's entry whose model task `taskID` made.
+    private func entry(madeBy taskID: String) -> CatalogEntry? {
+        ((try? services.catalog.entries()) ?? []).first {
+            if case .generated(_, _, let request, _, _) = $0.provenance { return request == taskID }
+            return false
+        }
     }
 
     /// Points the job at `folder`, after the sheets that held its folder removed it (decision 644).
@@ -977,7 +1050,9 @@ public actor ListingJob {
             frontTurnDegrees: frontTurn, selection: details?.selection, modelHand: modelHand,
             generationInput: generationInput)
         do {
-            return try services.catalog.add(draft, workingModel: working, fullModel: full, photos: [])
+            let entry = try services.catalog.add(draft, workingModel: working, fullModel: full, photos: [])
+            entriesKnown?.insert(entry.id)
+            return entry
         } catch {
             throw .catalog(error.description)
         }

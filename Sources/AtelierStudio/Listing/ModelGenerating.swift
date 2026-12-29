@@ -61,7 +61,8 @@ public struct GeneratedModel: Sendable, Equatable {
 /// Why a generation did not give a model.
 public enum GenerationError: Error, Sendable, Equatable, CustomStringConvertible {
     case noKey(SecretError)
-    /// The service refused the request before charging for it.
+    /// The service refused the request before charging for it, or it could not be sent (-1 with no code of the
+    /// service's).
     case rejected(code: Int, message: String)
     /// The service accepted the task, and a later check on it was refused or could not be read (-1 with no code of the
     /// service's). The task may still finish, and is counted as charged (decision 1491).
@@ -71,6 +72,8 @@ public enum GenerationError: Error, Sendable, Equatable, CustomStringConvertible
     case busy
     /// The task ended without a model, which the service does not charge for.
     case ended(status: String)
+    /// The task, which the service accepted, did not finish in the time Drawing Room waits. An upload that takes too
+    /// long is `rejected` (decision 1901).
     case timedOut
     /// The service deleted the task's files, seven days after it finished.
     case expired
@@ -85,6 +88,7 @@ public enum GenerationError: Error, Sendable, Equatable, CustomStringConvertible
     public var description: String {
         switch self {
         case .noKey(let error): error.description
+        case .rejected(-1, let message): "The generation did not start, and nothing was charged: \(message)"
         case .rejected(let code, let message): "The generation was refused before it began (\(code)): \(message)"
         case .checkFailed(let code, let message):
             "Tripo accepted the generation, but Drawing Room could not check on it\(code == -1 ? "" : " (\(code))"): "

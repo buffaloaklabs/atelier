@@ -183,6 +183,7 @@ public enum PhotoInstructionText {
         guard submitted else {
             switch error {
             case .noKey, .unsuitablePhoto, .busy: return error.description
+            case .rejected(-1, let message): return "Nothing was charged: the edit could not be sent. \(message)"
             case .rejected(let code, let message), .checkFailed(let code, let message):
                 return "Nothing was charged: Tripo refused the edit (\(code)): \(message)"
             case .downloadFailed(let reason), .outcomeUnknown(let reason), .ended(let reason):

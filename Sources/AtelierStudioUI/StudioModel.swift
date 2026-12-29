@@ -1215,6 +1215,8 @@
         /// The generations it started, each by its place in `generationLine`; they outlive it (decision 1895).
         @ObservationIgnored var previewGenerations: [UUID: PreviewGeneration] = [:]
         @ObservationIgnored var previewTasks: [UUID: Task<Void, Never>] = [:]
+        /// The rows waiting for a model another job is making, each with the task that looks again (decision 1900).
+        @ObservationIgnored var previewWaits: [String: Task<Void, Never>] = [:]
 
         // MARK: The room in 3D (`StudioModel+Room3D`, decision 834)
 

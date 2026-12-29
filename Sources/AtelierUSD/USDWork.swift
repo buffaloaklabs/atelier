@@ -17,12 +17,24 @@ import Foundation
 ///
 /// A turn waits by blocking its thread, so async code runs this work on `executor`, whose threads are not the
 /// concurrency pool's (decision 1721), and never on the main actor.
+///
+/// A process that exits takes the turn first and keeps it, so no stage is open while USD's registries go with the
+/// process (decision 1907).
 public enum USDWork {
     /// Runs a task's work on threads of its own, which may block for a turn or for Apple's USD tools without holding a
     /// thread of the concurrency pool: `Task.detached(executorPreference: USDWork.executor) { … }`.
     public static let executor = USDWorkExecutor()
 
     private static let turn = NSRecursiveLock()
+
+    /// How long an exiting process waits for the turn; past it the process ends as it is.
+    private static let exitBound: TimeInterval = 10
+
+    /// Registered once a first turn has ended: exit handlers run newest first, so this one runs before those USD
+    /// registered as it started.
+    private static let holdsTurnAtExit: Void = {
+        atexit { _ = USDWork.turn.lock(before: Date(timeIntervalSinceNow: USDWork.exitBound)) }
+    }()
 
     /// Runs `body` in a turn. What it opens must be closed when it returns.
     public static func exclusively<Value, Failure: Error>(
@@ -39,6 +51,7 @@ public enum USDWork {
     }
 
     static func end() {
+        _ = holdsTurnAtExit
         turn.unlock()
     }
 
