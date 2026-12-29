@@ -2526,6 +2526,9 @@
                 }.value
                 guard self.sessionGenerations[key, default: 0] == generation else { return nil }
                 self.sessions[key] = updated
+                if let reversal = self.sessions[key]?.takeProposalReversal() {
+                    self.settledProposals[reversal.id] = reversal.undone ? .undone : .kept
+                }
                 // A design run's card speaks of the layout as it now is (decision 1234).
                 if session.layout != updated.layout {
                     self.cardLayoutChanged(room: selectedRoom, variant: activeVariant)

@@ -263,6 +263,30 @@
             #expect(model.session?.undoName == nil)
         }
 
+        /// A kept proposal's card follows its step (decision 2084), and only its own.
+        @Test func anUndoneProposalSaysSo() async throws {
+            let model = await open()
+            let first = try #require(try await proposals(Self.nudge, of: model).first)
+            await model.keep(first)
+            let second = try #require(try await proposals(Self.nudge, of: model).first)
+            await model.keep(second)
+            #expect(model.proposalState(second) == .kept)
+            await model.undo()
+            #expect(model.proposalState(second) == .undone)
+            #expect(ConversationPaneText.state(model.proposalState(second)) == "Kept, then undone.")
+            #expect(model.proposalState(first) == .kept)
+            await model.redo()
+            #expect(model.proposalState(second) == .kept)
+            await model.undo()
+            await model.undo()
+            #expect(model.proposalState(first) == .undone)
+            // Another edit ends the redo, and the card still says it was undone.
+            model.selectedItemID = "armchair-1"
+            await model.setSelectedLocked(true)
+            #expect(model.session?.canRedo == false)
+            #expect(model.proposalState(first) == .undone)
+        }
+
         /// A swap for a house piece is one `setPiece`, and its step is still named for the request.
         @Test func aSwapsStepIsNamedForTheRequest() async throws {
             let model = await open()

@@ -33,6 +33,7 @@
             case .stale: ConversationText.outOfDate
             case .elsewhere(let layout): "For \(layout). Open it to show or keep this."
             case .kept: "Kept."
+            case .undone: "Kept, then undone."
             case .discarded: "Discarded."
             case .importing(let words): words
             case .layoutDeleted: ConversationText.layoutDeleted
@@ -239,7 +240,7 @@
         private func hasButtons(_ state: StudioModel.ProposalState) -> Bool {
             switch state {
             case .open, .stale, .elsewhere: true
-            case .kept, .discarded, .importing, .layoutDeleted: false
+            case .kept, .undone, .discarded, .importing, .layoutDeleted: false
             }
         }
 
