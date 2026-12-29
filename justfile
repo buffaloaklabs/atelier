@@ -356,6 +356,11 @@ mac-app-shots:
         # room in 3D with the products in it, the page's free made-up model on those of its shape and boxes for the rest.
         products_shot living-rect-products-preview --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --listing-script "$PWD/Fixtures/studio/listing-script-offer.json" --products-preview ask
         products_shot living-rect-products-preview-room --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --listing-script "$PWD/Fixtures/studio/listing-script.json" --products-preview room
+        # The same over a script that sends each product its own way (decision 1906): the question, a store's model of
+        # another shape leading to the paid offer, then the panel with a product in each state and one product's item
+        # selected.
+        products_shot living-rect-products-preview-ask-states --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --listing-script "$PWD/Fixtures/studio/listing-script-preview-states.json" --products-preview ask
+        products_shot living-rect-products-preview-states --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --listing-script "$PWD/Fixtures/studio/listing-script-preview-states.json" --products-preview states
         # With the made-up products of `products-script.json`: a table lamp whose resize is offered, a tree whose resize is
         # refused, and pendants with no size, the first being read over the script's page, which never loads.
         gaps="$PWD/Fixtures/studio/products-script.json"

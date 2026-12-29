@@ -1,0 +1,21 @@
+{
+  "page" : "listings/pages/jsonld-product-3dmodel.page.json",
+  "photoStats" : [
+    {
+      "borderWhiteness" : 0.99,
+      "coverage" : 0.5,
+      "pixelHeight" : 1200,
+      "pixelWidth" : 1200
+    }
+  ],
+  "products" : {
+    "harbor-pine-open-oak-bookcase" : "losingAnswer",
+    "harbor-pine-paper-floor-lamp" : "running",
+    "linden-row-shell-lounge-chair" : "done",
+    "linden-row-slatted-media-console" : "busy",
+    "linden-row-track-arm-sofa" : "pageModel",
+    "linden-row-tripod-side-table" : "elsewhere",
+    "quill-studio-stone-plinth-coffee-table" : "timingOut"
+  },
+  "spentUSD" : 1.2
+}

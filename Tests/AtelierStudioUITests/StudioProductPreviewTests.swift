@@ -773,5 +773,46 @@
             model.selection = ItemSelection()
             #expect(model.selectedPreviewRows.isEmpty)
         }
+
+        /// A script's products each go their own way, so one picture shows the panel's states (decision 1906).
+        @Test func aScriptGivesEachProductItsOutcome() async throws {
+            let opened = try await open()
+            let model = opened.model
+            let plain = try await ask(model)
+            let offered = plain.items.filter { $0.offer != nil }
+            try #require(offered.count >= 4)
+            model.endProductPreview()
+            func slug(_ item: ProductPreview.Item) -> String {
+                URL(string: item.candidate.product.pageURL)?.lastPathComponent ?? ""
+            }
+            let script = ListingScript(
+                page: "listings/pages/jsonld-product-3dmodel.page.json",
+                photoStats: [PhotoStats(pixelWidth: 1200, pixelHeight: 1200, borderWhiteness: 0.99, coverage: 0.5)],
+                products: [
+                    slug(offered[0]): .busy, slug(offered[1]): .timingOut, slug(offered[2]): .running,
+                    slug(offered[3]): .elsewhere,
+                ])
+            let assets = try ListingScriptAssets.write(into: directory.appending(path: "scripted-assets"))
+            model.listingServices = try ScriptedListingServices(
+                script: script, fixtures: try FixtureCatalog(), assets: assets,
+                catalogURL: directory.appending(path: "scripted-catalog")
+            ).services
+            model.startProductPreview()
+            await model.previewFindTask?.value
+            #expect(model.productPreview?.item(offered[3].rowID)?.state == .madeElsewhere)
+            await model.showProductPreview()
+            try await waitUntil("every product") { model.productPreview?.items.allSatisfy(\.isSettled) == true }
+            guard case .make? = model.productPreview?.item(offered[0].rowID)?.retry,
+                case .download? = model.productPreview?.item(offered[1].rowID)?.retry,
+                case .generating? = model.productPreview?.item(offered[2].rowID)?.state
+            else {
+                Issue.record("\(String(describing: model.productPreview?.items.map(\.state)))")
+                return
+            }
+            #expect(model.productPreview?.canKeep == false)
+            model.endProductPreview()
+            for task in model.previewTasks.values { task.cancel() }
+            await model.waitForProductPreview()
+        }
     }
 #endif

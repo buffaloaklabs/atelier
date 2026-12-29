@@ -134,6 +134,22 @@
             #expect(options.products.selectedItem == "sofa-1")
         }
 
+        /// See the Room with These opens on the question, the room, or the room over products in every state (decision
+        /// 1906); another word is refused.
+        @Test func productsPreviewTakesThreeWords() throws {
+            func parse(_ word: String) throws -> ProductsLaunch.Preview? {
+                try StudioLaunchOptions.parse(
+                    ["app"] + house + script + room + layout + listing + ["--products", "--products-preview", word]
+                ).products.preview
+            }
+            #expect(try parse("ask") == .ask)
+            #expect(try parse("room") == .room)
+            #expect(try parse("states") == .states)
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--products-preview", "paid")) {
+                _ = try parse("paid")
+            }
+        }
+
         @Test func productsFlagsAreRefusedWithHouse() {
             for flag in Self.productsFlags {
                 for scripted in [[], script] {

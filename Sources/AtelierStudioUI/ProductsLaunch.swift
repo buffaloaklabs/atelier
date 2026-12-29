@@ -50,6 +50,9 @@
         enum Preview: String, Sendable {
             case ask
             case room
+            /// The room over a script whose products each go their own way, once each has got as far as it will
+            /// (decision 1906).
+            case states
         }
 
         var opens: Bool { flags.contains(.products) }
@@ -187,10 +190,17 @@
             if launch.asksToImportAll { askToImportAll() }
             if let preview = launch.preview {
                 startProductPreview()
-                await waitForProductPreview()
-                if preview == .room {
-                    await showProductPreview()
-                    await waitForProductPreview()
+                // A product another job makes is waited for without end, so only the search is waited for.
+                await previewFindTask?.value
+                if preview != .ask { await showProductPreview() }
+                if preview == .room { await waitForProductPreview() }
+                if preview == .states {
+                    while productPreview?.items.contains(where: { !$0.isSettled }) == true {
+                        try? await Task.sleep(for: .milliseconds(50))
+                    }
+                    if let row = productPreview?.items.first(where: { $0.retry != nil })?.rowID {
+                        selectPreviewProduct(row: row)
+                    }
                 }
             }
         }
