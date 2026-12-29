@@ -43,6 +43,26 @@
             #expect(height(Color.red.sheetHeight(620, others: 38), room: room) + 38 <= room)
         }
 
+        /// The finish sheet with its small plan keeps Save and Cancel on screen in the smallest window (decision 2085).
+        @Test(arguments: [FinishSheetState.Surface.floor, .walls]) func theFinishSheetFits(
+            _ surface: FinishSheetState.Surface
+        ) async throws {
+            let model = StudioModel(house: try smallFixtureHouse(), playbook: nil)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            model.selectVariant("good")
+            model.openFinishSheet(.room, surface)
+            model.finishSheet?.selectedWallID = surface == .walls ? "wall-4" : nil
+            var state = try #require(model.finishSheet)
+            let paint = SurfaceFinish(kind: .paint, color: LabColor(l: 80, a: 0, b: 2), source: .lab)
+            state.draft = SurfaceFinishDraft(
+                RoomSurfaces(floor: paint, walls: paint, wallFinishes: [WallFinish(wallID: "wall-4", finish: paint)]))
+            model.finishSheet = state
+            let sheet = FinishSheet(model: model, state: state, room: try #require(model.session?.room.room))
+            #expect(height(sheet) > 548)
+            #expect(height(sheet, room: self.room) <= self.room)
+        }
+
         /// A repair of many items lists each move and each cost, and the rest of the sheet around them.
         @Test func aLongRepairFits() throws {
             let room = try PreparedRoom(try fixtureCatalog.room("living-rect"))

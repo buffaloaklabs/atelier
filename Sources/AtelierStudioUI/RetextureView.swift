@@ -101,7 +101,7 @@
                     Button("Cancel", role: .cancel) { model.dismissRetexture() }
                         .keyboardShortcut(.cancelAction)
                     if offer.earlier != nil {
-                        Button("Discard", role: .destructive) { model.discardEarlierRetexture() }
+                        DestructiveButton("Discard") { model.discardEarlierRetexture() }
                             .help("Counted as charged; then a new retexture is offered.")
                     }
                     Button(offer.earlier?.canRetry == true ? "Download" : "Retexture for \(offer.estimate.words)") {

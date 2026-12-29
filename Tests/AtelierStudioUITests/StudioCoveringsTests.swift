@@ -299,6 +299,9 @@
             let host = NSHostingView(rootView: CoveringSheet(model: model, state: state, room: room, opening: opening))
             #expect(host.fittingSize.height > 300)
             #expect(host.fittingSize.height <= 800)
+            // In the smallest window too (decision 2085).
+            let sheet = CoveringSheet(model: model, state: state, room: room, opening: opening)
+            #expect(NSHostingView(rootView: sheet.environment(\.sheetRoom, 548)).fittingSize.height <= 548)
         }
 
         /// A confirmation's panel is drawn as its content on a plain box, its words readable (decision 1556). On a

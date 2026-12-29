@@ -61,7 +61,7 @@
                 HStack {
                     Spacer()
                     Button("Cancel") { model.cancelRemove() }.keyboardShortcut(.cancelAction)
-                    Button("Remove", role: .destructive) { model.confirmRemove() }
+                    DestructiveButton("Remove") { model.confirmRemove() }
                 }
             }
         }
@@ -75,7 +75,7 @@
                 HStack {
                     Spacer()
                     Button("Cancel") { model.cancelTighten() }.keyboardShortcut(.cancelAction)
-                    Button("Delete and Tighten", role: .destructive) { model.confirmTighten() }
+                    DestructiveButton("Delete and Tighten") { model.confirmTighten() }
                 }
             }
         }
@@ -351,6 +351,22 @@
             .interactiveDismissDisabled(state.phase == .applying)
         }
 
+        /// The button that accepts the update, red when it deletes stored data.
+        struct ConfirmButton: View {
+            let words: String
+            let isDestructive: Bool
+            let isBlocked: Bool
+            let action: () -> Void
+
+            var body: some View {
+                Group {
+                    if isDestructive { DestructiveButton(words, action: action) } else { Button(words, action: action) }
+                }
+                .disabled(isBlocked)
+                .help("Accept what changed")
+            }
+        }
+
         private var title: String {
             switch state.phase {
             case .preparing, .asking: "Update \(state.name)?"
@@ -384,9 +400,9 @@
                 }
                 buttons {
                     Button("Cancel") { model.cancelUpdate() }.keyboardShortcut(.cancelAction)
-                    Button(confirm, role: destructive ? .destructive : nil) { model.confirmUpdate() }
-                        .disabled(blocked)
-                        .help("Accept what changed")
+                    ConfirmButton(words: confirm, isDestructive: destructive, isBlocked: blocked) {
+                        model.confirmUpdate()
+                    }
                 }
             case .applying:
                 HStack {

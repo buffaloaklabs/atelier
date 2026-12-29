@@ -215,7 +215,7 @@
                         Button("Use This Model") { model.useSamePageEntry() }
                     }
                     if case .pendingGeneration(let pending, _)? = search?.result {
-                        Button("Discard", role: .destructive) { model.discardPendingGeneration() }
+                        DestructiveButton("Discard") { model.discardPendingGeneration() }
                             .help("Counted as charged; the search goes on, and may offer a new generation.")
                         Button("Retry Download") { model.retryPendingGeneration() }
                             .disabled(!pending.canRetry)

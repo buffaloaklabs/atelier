@@ -69,6 +69,8 @@
         let state: FinishSheetState
         let room: Room
         @Environment(\.studioColors) private var colors
+        /// How tall the sheet may be.
+        @Environment(\.sheetRoom) private var sheetRoom
 
         /// What the sheet starts from: the room's finishes or the layout's proposal.
         private var start: RoomSurfaces? { state.start }
@@ -176,8 +178,8 @@
                 HStack(alignment: .top, spacing: 14) {
                     switch state.surface {
                     case .floor: EmptyView()
-                    case .walls: wallList
-                    case .builtIns: scopeList.disabled(state.isSaving)
+                    case .walls: column(wallList, width: 220)
+                    case .builtIns: column(scopeList.disabled(state.isSaving), width: 280)
                     }
                     // The tile area makes the editor taller than a window: it scrolls past `maximumEditorHeight`, the
                     // walls' list staying put, so Save and Cancel stay on screen (decision 1192). The padding leaves
@@ -210,6 +212,8 @@
             }
             .frame(width: width, alignment: .topLeading)
             .padding(20)
+            // In a short window the list, the plan and the editor give up height, never the buttons (decision 2085).
+            .frame(maxHeight: sheetRoom)
             .interactiveDismissDisabled(state.isSaving)
             // However the sheet goes, a page its tile area read leaves no files behind (decision 1190).
             .onDisappear { model.discardSurfaceReadInBackground() }
@@ -228,6 +232,20 @@
             guard case .success = result, !current.isStoringImage else { return false }
             guard case .builtIns = state.surface else { return true }
             return state.builtIn?.save(in: room) != nil
+        }
+
+        /// `list`, with a small plan under it that highlights what the selected row is about: the sheet stands over the
+        /// middle of the window's own (decision 2085).
+        private func column(_ list: some View, width: CGFloat) -> some View {
+            VStack(spacing: 10) {
+                list.frame(minHeight: 90, idealHeight: 260, maxHeight: 260)
+                FinishSheetPlan(
+                    room: room, wallID: current.selectedWallID,
+                    features: current.scope(in: room)?.featureIDs.compactMap(room.placedFeature) ?? []
+                )
+                .frame(minHeight: 140, idealHeight: 200, maxHeight: 200)
+            }
+            .frame(width: width)
         }
 
         // MARK: The walls' list
@@ -257,7 +275,6 @@
                 }
             }
             .listStyle(.bordered)
-            .frame(width: 220, height: 300)
         }
 
         private func row(title: String, detail: String, form: FinishForm?, isSuggested: Bool) -> some View {
@@ -311,7 +328,6 @@
                 }
             }
             .listStyle(.bordered)
-            .frame(width: 280, height: 220)
             .accessibilityLabel("What the finish is for")
         }
 
@@ -518,6 +534,38 @@
                     }
                 }
             }
+        }
+    }
+
+    /// The finish sheet's own small plan: the room without text, with the wall or the built-ins the selected row is about
+    /// highlighted as they are on the plan behind the sheet (decision 2085).
+    struct FinishSheetPlan: View {
+        let room: Room
+        let wallID: String?
+        let features: [FixedFeature]
+        @State private var scene: PlanScene?
+
+        var body: some View {
+            GeometryReader { geometry in
+                if let scene {
+                    let region = ClosetSheetPlan.region(of: scene, room: room, closet: nil)
+                    let mapping = PlanMapping(scene: scene, size: geometry.size, region: region)
+                    ZStack {
+                        PlanCanvas(scene: scene, detail: .thumbnail, region: region)
+                        if let wall = wallID.flatMap(room.wall) { WallHighlight(wall: wall, mapping: mapping) }
+                        FeatureHighlight(features: features, scene: scene, mapping: mapping)
+                    }
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .onChange(of: room, initial: true) { scene = ClosetSheetPlan.scene(of: room) }
+        }
+
+        private var label: String {
+            if let wallID { return "Plan of the room with \(wallID) highlighted" }
+            return features.isEmpty ? "Plan of the room" : "Plan of the room with these built-ins highlighted"
         }
     }
 

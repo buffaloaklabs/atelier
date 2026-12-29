@@ -60,6 +60,7 @@ extension SceneBuilder {
                 closetOffsets == nil
                 ? SceneBuilder.openingText(opening) : "\(opening.id) · \(Length.feetAndInches(opening.width))"
             let offsets = closetOffsets ?? [standard]
+            let overhead = overheadFronts
             // Into a closet, clear of a door's swing first, then over one.
             let passes = closetOffsets == nil ? [false] : [false, true]
             let tries = passes.flatMap { hardOnly in offsets.map { (hardOnly: hardOnly, offset: $0) } }
@@ -83,7 +84,9 @@ extension SceneBuilder {
                     if let chosen = candidates.first(where: {
                         placer.isFree($0.box)
                             && (closetOffsets == nil
-                                || placer.penalty(for: $0.box, ignoring: nil, hardOnly: hardOnly) == 0)
+                                // Off the dashed front of what hangs in the closet (decision 2089).
+                                || placer.penalty(for: $0.box, ignoring: nil, hardOnly: hardOnly) == 0
+                                    && !SceneBuilder.strikes($0, overhead))
                     }) {
                         addLabel(chosen, subject: opening.id, style: .dimension)
                         placed = true

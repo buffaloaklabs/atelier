@@ -221,6 +221,8 @@ extension SceneBuilder {
     private func insideCandidate(
         _ closet: Closet, shape: ClosetShape, variants: [[String]], spots: [PlanScene.Point], hardOnly: Bool
     ) -> LabelPlacer.Candidate? {
+        // The label stands off the dashed front of what hangs in the closet (decision 2089).
+        let overhead = overheadFronts
         for lines in variants {
             for size in labelSizes {
                 for vertical in [false, true] {
@@ -229,7 +231,7 @@ extension SceneBuilder {
                             lines: lines, position: spot, anchor: .middle, fontSize: size, cost: 0, monospaced: true,
                             vertical: vertical)
                         // `isFree` keeps the box off the outline, so a box whose center is inside is inside.
-                        guard placer.isFree(candidate.box),
+                        guard placer.isFree(candidate.box), !SceneBuilder.strikes(candidate, overhead),
                             shape.polygon.contains(
                                 Vec2(x: candidate.box.center.x, z: candidate.box.center.y)),
                             placer.penalty(for: candidate.box, ignoring: closet.id, hardOnly: hardOnly) == 0

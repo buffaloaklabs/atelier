@@ -41,6 +41,7 @@ extension SceneBuilder {
     /// Whether one of `segments` runs through a line of the candidate's text; between two lines it does not.
     static func strikes(_ candidate: LabelPlacer.Candidate, _ segments: [Segment]) -> Bool {
         let box = candidate.textBox
+        if candidate.vertical { return segments.contains { LabelPlacer.crosses($0, box) } }
         let height = PlanScene.lineHeight * candidate.fontSize
         return candidate.lines.indices.contains { index in
             let middle = box.minY + (Double(index) + 0.5) * height

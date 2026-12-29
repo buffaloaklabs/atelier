@@ -473,9 +473,10 @@
         private var modelPicture: some View {
             let preview = model.pieceSheetPreview
             let size = StudioModel.pieceSheetPreviewSize
+            let image = preview?.key == model.pieceSheetModelKey ? preview?.image : nil
             return ZStack {
-                RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.93))
-                if let image = preview?.image, preview?.key == model.pieceSheetModelKey {
+                RoundedRectangle(cornerRadius: 8).fill(PieceSheet.modelBackdrop(isDrawn: image != nil, colors))
+                if let image {
                     Image(decorative: image, scale: 2).resizable().scaledToFit()
                         .accessibilityLabel("The piece's model")
                 } else if preview?.isDrawing == true || state.isAttaching {
@@ -485,11 +486,17 @@
                         Image(systemName: "cube").font(.title2)
                         Text(preview == nil ? "No model" : "The model could not be drawn").font(.caption)
                     }
-                    .foregroundStyle(Color(white: 0.45))
+                    .foregroundStyle(colors.secondaryText)
                 }
             }
             .frame(width: size.width, height: size.height)
             .clipShape(RoundedRectangle(cornerRadius: 8))
+        }
+
+        /// What is behind the model: the light gray `ModelPreview` draws it on, or, with nothing drawn, the card's own
+        /// fill, which follows the window's appearance (decision 2087).
+        static func modelBackdrop(isDrawn: Bool, _ colors: StudioColors) -> Color {
+            isDrawn ? Color(white: 0.93) : colors.card
         }
 
         /// What a model with many triangles costs, however it came to the piece (decision 1782).

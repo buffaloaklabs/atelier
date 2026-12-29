@@ -73,7 +73,7 @@ public struct EditSession: Sendable {
 
     /// One undoable change: the layouts on either side of it, or a change of the room itself.
     private enum Step: Sendable {
-        case layout(name: String, before: Layout, after: Layout)
+        case layout(name: String, before: Layout, after: Layout, proposalID: UUID? = nil)
         case room(RoomStep)
 
         var roomStep: RoomStep? {
@@ -82,13 +82,13 @@ public struct EditSession: Sendable {
 
         /// The layout an undo (or, with `undoing` false, a redo) of the step restores; `nil` for a room-type step.
         func restored(undoing: Bool) -> Layout? {
-            guard case .layout(_, let before, let after) = self else { return nil }
+            guard case .layout(_, let before, let after, _) = self else { return nil }
             return undoing ? before : after
         }
 
         var name: String {
             switch self {
-            case .layout(let name, _, _): name
+            case .layout(let name, _, _, _): name
             case .room(let step): step.name
             }
         }
@@ -190,10 +190,11 @@ public struct EditSession: Sendable {
     /// issues. On success it saves the layout, appends one `HistoryEntry` per operation, all with one timestamp, as
     /// `replace` records a repair, and pushes one step, so one undo restores every item. One operation is `apply`'s,
     /// unless a `request` came with it: its step keeps `name`, as "Swap sofa-1" for one `setPiece` (decision 1214).
-    /// A `request` is carried on every line of the step (decision 1202).
+    /// A `request` is carried on every line of the step (decision 1202), and `proposalID` names the proposal the step
+    /// keeps, for `takeProposalReversal()`.
     public mutating func apply(
         _ operations: [EditOperation], named name: String, actor: HistoryEntry.Actor = .user, at date: Date = Date(),
-        request: EditRequestRecord? = nil
+        request: EditRequestRecord? = nil, proposalID: UUID? = nil
     ) throws(EditSessionError) -> EditOutcome {
         if operations.count == 1, request == nil { return try apply(operations[0], actor: actor, at: date) }
         let result = applying(operations, request: request)
@@ -201,7 +202,7 @@ public struct EditSession: Sendable {
         guard let edited = result.layout else { return .invalid(result.issues) }
         guard edited != layout else { return .applied(ReportDelta(before: report, after: report)) }
         let commit = try commit(edited, operations: operations, actor: actor, at: date, request: request)
-        push(.layout(name: name, before: commit.previous, after: commit.committed))
+        push(.layout(name: name, before: commit.previous, after: commit.committed, proposalID: proposalID))
         return .applied(commit.change)
     }
 
@@ -273,6 +274,16 @@ public struct EditSession: Sendable {
         return true
     }
 
+    /// The kept proposal the last undo took back or the last redo put on again, until taken.
+    private var proposalReversal: (id: UUID, undone: Bool)?
+
+    /// The proposal whose step the calls since the last take undid (`undone`) or redid, and clears it, so its card says
+    /// so (decision 2084).
+    public mutating func takeProposalReversal() -> (id: UUID, undone: Bool)? {
+        defer { proposalReversal = nil }
+        return proposalReversal
+    }
+
     /// Restores the layout before the last step, saves it, and records the diff with actor `.user`. `false` when there
     /// is nothing to undo. A room-type step writes its earlier type only while the room still holds the type it set;
     /// when the room holds another (changed since in another variant, or on disk), the step is dropped, writing
@@ -285,9 +296,10 @@ public struct EditSession: Sendable {
         guard let step = undoSteps.last else { return false }
         if dropUnfitSteps(undoing: true) { return true }
         switch step {
-        case .layout(_, let before, _):
+        case .layout(_, let before, _, let proposalID):
             _ = try commit(
                 before, operations: LayoutDiff.operations(from: layout, to: before), at: date, reversal: .undo)
+            if let proposalID { proposalReversal = (proposalID, true) }
         case .room(let change):
             guard try swap(change, undoing: true, at: date) else {
                 undoSteps.removeLast()
@@ -310,9 +322,10 @@ public struct EditSession: Sendable {
         guard let step = redoSteps.last else { return false }
         if dropUnfitSteps(undoing: false) { return true }
         switch step {
-        case .layout(_, _, let after):
+        case .layout(_, _, let after, let proposalID):
             _ = try commit(
                 after, operations: LayoutDiff.operations(from: layout, to: after), at: date, reversal: .redo)
+            if let proposalID { proposalReversal = (proposalID, false) }
         case .room(let change):
             guard try swap(change, undoing: false, at: date) else {
                 redoSteps.removeLast()

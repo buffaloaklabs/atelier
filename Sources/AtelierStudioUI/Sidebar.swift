@@ -183,11 +183,11 @@
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
                         .background {
-                            if let fill = marks.badgeFill { Capsule().fill(StudioColors.color(fill)) }
+                            if let fill = marks.badgeFill { Capsule(style: .circular).fill(StudioColors.color(fill)) }
                         }
                         .overlay {
                             if let outline = marks.badgeOutline {
-                                Capsule().strokeBorder(StudioColors.color(outline), lineWidth: 1)
+                                Capsule(style: .circular).strokeBorder(StudioColors.color(outline), lineWidth: 1)
                             }
                         }
                         .help(room.gapCount == 1 ? "1 thing to fill in" : "\(room.gapCount) things to fill in")

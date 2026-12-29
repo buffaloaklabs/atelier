@@ -21,6 +21,8 @@
             /// It was made for a layout not open now, named "living-rect / good".
             case elsewhere(String)
             case kept
+            /// It was kept, and its step was undone since; a redo makes it `kept` again (decision 2084).
+            case undone
             case discarded
             /// Its product's import was started; the words that say what comes next.
             case importing(String)
@@ -335,7 +337,8 @@
                 let outcome = await commit(to: target, source: .other) { session throws(EditSessionError) in
                     // Read again here, where no other edit can land between the check and the step.
                     guard session.layout == proposal.baseLayout, session.room.room == room else { return nil }
-                    return try session.apply(operations, named: proposal.stepName, request: request)
+                    return try session.apply(
+                        operations, named: proposal.stepName, request: request, proposalID: proposal.id)
                 }
                 switch outcome {
                 case .applied:

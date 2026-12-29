@@ -58,6 +58,37 @@
         }
     }
 
+    /// A button in a sheet that deletes or gives up something for good. Its role alone colors it only in an alert, not in a
+    /// sheet, so its words are red while it can be pressed (decision 2088).
+    struct DestructiveButton: View {
+        let words: String
+        let action: () -> Void
+
+        init(_ words: String, action: @escaping () -> Void) {
+            self.words = words
+            self.action = action
+        }
+
+        var body: some View {
+            Button(role: .destructive, action: action) { Words(words: words) }
+        }
+
+        /// The words, which read whether the button around them is off.
+        private struct Words: View {
+            let words: String
+            @Environment(\.studioColors) private var colors
+            @Environment(\.isEnabled) private var isEnabled
+
+            var body: some View {
+                if isEnabled {
+                    Text(words).foregroundStyle(colors.hard)
+                } else {
+                    Text(words)
+                }
+            }
+        }
+    }
+
     /// A pill floating over the canvas (ruling 7): a material, or the solid card color under Reduce Transparency.
     struct CanvasPill<Content: View>: View {
         let content: Content
@@ -70,7 +101,8 @@
         }
 
         var body: some View {
-            let shape = Capsule()
+            // A capsule's own continuous corners leave a tick beyond each end of its border (decision 2086).
+            let shape = Capsule(style: .circular)
             content
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
