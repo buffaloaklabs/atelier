@@ -170,7 +170,8 @@ struct SuggestionSizeVariantTests {
             Self.sharedLine("R-5-8", "5' X 8'", price: 300), Self.sharedLine("R-93-13", "9'3\" X 13'", price: nil),
         ]
         var stored = Self.normalized(lines)
-        stored[0].variants?[1].price = stored[0].variants?[0].price
+        let other = stored[0].variants?[0].price
+        stored[0].variants?[1].price = other
         let rug = try #require(Self.normalized(lines, into: stored).first)
         #expect(rug.variants?.map { $0.price?.price.amount } == [300, nil])
         #expect(rug.prices.map(\.price.amount) == [300])

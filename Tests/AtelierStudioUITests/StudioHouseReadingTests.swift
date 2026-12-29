@@ -57,9 +57,9 @@
             try #require(slugs.count == 2)
             for slug in slugs {
                 let store = try house.store(forRoom: slug)
-                try store.setRoomType(.office, expecting: try store.room().roomType)
+                try store.setRoomType(.homeOffice, expecting: try store.room().roomType)
                 await post(.room(slug: slug), to: model)
-                #expect(model.rooms.first { $0.id == slug }?.roomType == .office)
+                #expect(model.rooms.first { $0.id == slug }?.roomType == .homeOffice)
             }
             #expect(model.roomsReloadCount == before)
             #expect(model.rooms == StudioModel(house: house, playbook: nil).rooms)
