@@ -14,6 +14,17 @@ struct ListingCommandTests {
         return try JSONDecoder().decode(ProductPage.self, from: Data(contentsOf: url))
     }
 
+    /// A saved page goes to the loader that blocks every request, and an address to the web's (decision 2075).
+    @Test func aSavedPageIsNotReadAsAnAddress() async throws {
+        let loader = ListingCommand.PagesAndFiles(
+            web: StandInPageLoader(result: .failure(.blocked(site: "shop.example.com", status: 403))),
+            file: StandInPageLoader(result: .success(try Self.page("jsonld-product-3dmodel"))))
+        _ = try await loader.load(URL(fileURLWithPath: "/made-up/page.html")) { _ in }
+        await #expect(throws: PageLoadError.blocked(site: "shop.example.com", status: 403)) {
+            try await loader.load(#require(URL(string: "https://shop.example.com/p"))) { _ in }
+        }
+    }
+
     @Test func readsASavedPage() async throws {
         let folder = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: folder) }

@@ -174,10 +174,22 @@ public struct ListingCommand: AsyncParsableCommand {
 
     static var livePageLoader: (any ProductPageLoading)? {
         #if os(macOS)
-            OffscreenPageLoader.live
+            PagesAndFiles(web: OffscreenPageLoader.live, file: OffscreenPageLoader(policy: .offline))
         #else
             nil
         #endif
+    }
+
+    /// `web` for an address, and `file`, which blocks every request, for a saved page (decision 2075).
+    struct PagesAndFiles: ProductPageLoading {
+        let web: any ProductPageLoading
+        let file: any ProductPageLoading
+
+        func load(_ url: URL, progress: @escaping @Sendable (PageLoadProgress) -> Void) async throws(PageLoadError)
+            -> ProductPage
+        {
+            try await (url.isFileURL ? file : web).load(url, progress: progress)
+        }
     }
 
     /// `atelier listing isolate` (decision 1332).
