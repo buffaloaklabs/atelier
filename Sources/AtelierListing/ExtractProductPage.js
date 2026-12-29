@@ -317,18 +317,41 @@
   const candidates = 'input[type="radio"]:checked, input[type="checkbox"]:checked, [role="radio"][aria-checked="true"], '
     + '[role="option"][aria-selected="true"], [aria-pressed="true"], select';
   const buysProduct = /\b(add to (cart|bag|basket)|buy (it )?now)\b/i;
-  const productForm = Array.from(document.querySelectorAll("form")).find((form) =>
-    Array.from(form.querySelectorAll('button, input[type="submit"], [role="button"]')).some((button) =>
-      buysProduct.test(squeeze(button.textContent || button.getAttribute("value") || button.getAttribute("aria-label")))));
-  let scope = productForm || null;
+  const otherProducts = /(you may also like|you might also like|related products|recommended|similar (items|products)|customers also|shop the (collection|look)|complete the look|pairs well|frequently bought|recently viewed)/i;
   const productHeading = document.querySelector("h1");
+  // Whether a form stands apart from the product: in an aside, a dialog or the site's header or navigation, or in a
+  // block headed as other products, unless the product's name stands there too. Many stores write the cart's drawer,
+  // with products of its own to add, before the page's main part (decision 2027).
+  const standsApart = (form) => {
+    for (let node = form.parentElement; node && node !== document.body; node = node.parentElement) {
+      if (productHeading && node.contains(productHeading)) { return false; }
+      if (node.matches('aside, dialog, header, nav, footer, [role="dialog"], [aria-modal="true"]')) { return true; }
+      const title = node.querySelector(":scope > h2, :scope > h3, :scope > h4");
+      if (title && otherProducts.test(squeeze(title.textContent))) { return true; }
+    }
+    return false;
+  };
+  // How deep in the page the nearest block holding both the form and the product's name is.
+  const nearness = (form) => {
+    let node = form;
+    while (node && !(productHeading && node.contains(productHeading))) { node = node.parentElement; }
+    let depth = 0;
+    for (; node; node = node.parentElement) { depth += 1; }
+    return depth;
+  };
+  // Of the forms that buy something, the one nearest the product's name, the first of equals.
+  const productForm = Array.from(document.querySelectorAll("form"))
+    .filter((form) => Array.from(form.querySelectorAll('button, input[type="submit"], [role="button"]')).some((button) =>
+      buysProduct.test(squeeze(button.textContent || button.getAttribute("value") || button.getAttribute("aria-label")))))
+    .filter((form) => !standsApart(form))
+    .reduce((best, form) => (best && nearness(best) >= nearness(form) ? best : form), null);
+  let scope = productForm;
   if (!scope && productHeading) {
     for (let block = productHeading.parentElement; block; block = block.parentElement) {
       if (block.querySelector(candidates)) { scope = block; break; }
     }
   }
   if (!scope) { scope = document.body; }
-  const otherProducts = /(you may also like|you might also like|related products|recommended|similar (items|products)|customers also|shop the (collection|look)|complete the look|pairs well|frequently bought|recently viewed)/i;
   const showsOtherProducts = (control) => {
     for (let node = control.parentElement; node && node !== scope; node = node.parentElement) {
       if (node.tagName === "ASIDE") { return true; }

@@ -187,7 +187,9 @@ public enum PaintPageReader {
         let bFields = fields(lines, ["b*", "b"], spaced: true)
         func number(_ value: String) -> String? {
             let trimmed = value.trimmingCharacters(in: .whitespaces)
-            return Double(trimmed).map { _ in trimmed }
+            // "42,8" is a number too, whose comma `lab` reads (decision 2028).
+            let isDecimalComma = trimmed.wholeMatch(of: #/[-+−]?\d+,\d+/#) != nil
+            return isDecimalComma || Double(trimmed) != nil ? trimmed : nil
         }
         var found: [Field] = []
         for l in lFields {
@@ -268,6 +270,13 @@ public enum PaintPageReader {
             }
             if paint.lab == nil,
                 let match = firstMatch(
+                    #"(?i)\b(?:cie\s*)?l\*?a\*?b\*?\s*[:=]?\s*\(?([-−]?\d+,\d+\s*[,;/\s]\s*[-−]?\d+(?:,\d+)?\s*[,;/\s]\s*[-−]?\d+(?:,\d+)?)"#,
+                    in: text), let numbers = decimalCommaNumbers(match[0])
+            {
+                paint.lab = labColor(numbers)
+            }
+            if paint.lab == nil,
+                let match = firstMatch(
                     #"(?i)\b(?:cie\s*)?l\*?a\*?b\*?\s*[:=]?\s*\(?(-?\d+(?:\.\d+)?)[,;\s]+(-?\d+(?:\.\d+)?)[,;\s]+(-?\d+(?:\.\d+)?)"#,
                     in: text)
             {
@@ -318,12 +327,35 @@ public enum PaintPageReader {
         else { return nil }
         let cleaned = noise.stringByReplacingMatches(
             in: value, range: NSRange(value.startIndex..., in: value), withTemplate: " ")
+        if let numbers = decimalCommaNumbers(cleaned) { return labColor(numbers) }
         let numbers = number.matches(in: cleaned, range: NSRange(cleaned.startIndex..., in: cleaned)).prefix(3)
             .compactMap {
                 Range($0.range, in: cleaned).flatMap { Double(cleaned[$0].replacingOccurrences(of: "−", with: "-")) }
             }
+        return labColor(numbers)
+    }
+
+    private static func labColor(_ numbers: [Double]) -> LabColor? {
         guard numbers.count == 3, numbers.allSatisfy(\.isFinite), (0...100).contains(numbers[0]) else { return nil }
         return LabColor(l: numbers[0], a: numbers[1], b: numbers[2])
+    }
+
+    /// The numbers of a value written with decimal commas, "42,8 / -6,7 / -9,9": exactly three, parted by a slash, a
+    /// semicolon or a space, at least one with a comma inside it (decision 2028). `nil` for anything else, "43, 7, 10"
+    /// and "43,7,10" among them, whose commas part the numbers.
+    private static func decimalCommaNumbers(_ value: String) -> [Double]? {
+        let marks = value.map { $0.isNumber || ",.-+−".contains($0) ? $0 : " " }
+        let parts = String(marks).split(separator: " ").map {
+            $0.trimmingCharacters(in: CharacterSet(charactersIn: ","))
+        }
+        .filter { $0.contains(where: \.isNumber) }
+        guard parts.count == 3, parts.contains(where: { $0.contains(",") }),
+            parts.allSatisfy({ $0.wholeMatch(of: #/[-+−]?\d+(,\d+)?/#) != nil })
+        else { return nil }
+        let numbers = parts.compactMap {
+            Double($0.replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: "−", with: "-"))
+        }
+        return numbers.count == 3 ? numbers : nil
     }
 
     /// A number from 0 to 100 at the start of the value: "43 (Medium Light)" gives 43.

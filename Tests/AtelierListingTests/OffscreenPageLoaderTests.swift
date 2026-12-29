@@ -221,6 +221,50 @@ struct OffscreenPageLoaderTests {
         #expect(page.title == "Made-Up Display 65 | Larkspur Supply")
     }
 
+    private func load(html: String, in folder: URL, named name: String = "page.html") async throws -> ProductPage {
+        let file = folder.appending(path: name)
+        try Data(html.utf8).write(to: file)
+        return try await OffscreenPageLoader(policy: .offline).load(file) { _ in }
+    }
+
+    /// The cart drawer's form, written before the product's, is not the product's (decision 2027).
+    @Test(arguments: [
+        #"<div class="drawer"><h2>You may also like</h2>FORM</div>"#, "<aside>FORM</aside>",
+        #"<div role="dialog">FORM</div>"#, #"<div class="drawer">FORM</div>"#,
+    ])
+    func aCartDrawersFormIsNotTheProducts(_ drawer: String) async throws {
+        let folder = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let form = """
+            <form><fieldset><legend>Color</legend><label><input type="radio" name="c" value="Oak" checked>Oak</label>
+            </fieldset><button>Add to cart</button></form>
+            """
+        let page = try await load(
+            html: """
+                <!DOCTYPE html><!-- Made up: a store that writes its cart drawer first. --><title>Made-Up Sectional</title>
+                <body>\(drawer.replacingOccurrences(of: "FORM", with: form))
+                <main><h1>Made-Up Sectional</h1><form><fieldset><legend>Configuration</legend>
+                <label><input type="radio" name="k" value="Right-arm chaise" checked>Right-arm chaise</label></fieldset>
+                <button>Add to cart</button></form></main></body>
+                """, in: folder)
+        #expect(
+            page.selectedControls == [ProductPage.SelectedControl(group: "Configuration", value: "Right-arm chaise")])
+    }
+
+    /// A page that sends the browser on while it loads is read where it leads (decision 2026).
+    @Test func aPageThatMovesOnWhileLoadingIsFollowed() async throws {
+        let folder = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data("<!DOCTYPE html><title>Made-Up Stool</title><h1>Made-Up Stool</h1>".utf8)
+            .write(to: folder.appending(path: "second.html"))
+        let page = try await load(
+            html: """
+                <!DOCTYPE html><head><title>Moving</title><script>location.replace("second.html");</script></head>
+                <body><h1>Moving</h1></body>
+                """, in: folder)
+        #expect(page.title == "Made-Up Stool")
+    }
+
     /// A page with a model of its own is never clicked (decision 800).
     @Test func aPageWithAModelIsNotClicked() async throws {
         let folder = try temporaryDirectory()

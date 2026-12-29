@@ -529,4 +529,16 @@ struct SuggestionSizeVariantTests {
         #expect(rug.product.pageURL.hasSuffix("?size=6x9"))
         #expect(SuggestionText.price(rug.product).hasPrefix("$460.00"))
     }
+
+    /// A page that lists its sizes in feet and inches offers each, the round one as round (decision 2025).
+    @Test func aPagesListInFeetAndInchesIsEverySize() throws {
+        let listing = ListingParser.parse(
+            ProductPage(
+                finalURL: "https://rugs.example.com/products/page-rug",
+                visibleText: "4' x 6'\n5'3\" x 7'7\"\n7'10\" x 10'\n8' Round"))
+        let record = try #require(
+            SuggestionPageSizeReading.record(from: listing, product: Self.product(.rug), readAt: Self.seen))
+        #expect(record.options?.count == 4)
+        #expect(record.options?.filter { $0.isRound == true }.count == 1)
+    }
 }

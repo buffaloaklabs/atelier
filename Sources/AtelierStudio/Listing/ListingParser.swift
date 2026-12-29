@@ -24,8 +24,26 @@ public enum ListingParser {
         // A ProductGroup (variants of one product, as West Elm's and Pottery Barn's pages give) is read as the product
         // when the page has no Product of its own (decision 450).
         let productNodes = nodes.filter { types(of: $0).contains("Product") }
-        let product = chooseProductNode(nodes: nodes, canonical: canonical)
-        if productNodes.count > 1 {
+        // One product may be written as several records, or with several offers, one for each size or color it is sold
+        // in; they are read as a group's variants are (decision 2021).
+        var product = chooseProductNode(nodes: nodes, canonical: canonical, address: page.finalURL)
+        let records = variantRecords(productNodes, canonical: canonical, address: page.finalURL)
+        let isSoldInRecords = product.map { !isGroup($0) } == true && !records.isEmpty
+        var choices = product
+        if isSoldInRecords {
+            choices?["hasVariant"] = records
+        } else if let offered = product.map(offerVariants), !offered.isEmpty {
+            product?["hasVariant"] = offered
+            choices = product
+        }
+        // The variant the person chose: its own price and sizes in place of the group's (decision 542).
+        let (selection, variant, conflicting) = SelectionReader.read(
+            page: page, product: choices, name: product.flatMap { text($0["name"]) }.map(clean) ?? microdataName(page))
+        if isSoldInRecords {
+            product = variant ?? sharedRecord(records)
+            product?["hasVariant"] = records
+        }
+        if productNodes.count > max(1, isSoldInRecords ? records.count : 1) {
             notes.append("The page has \(productNodes.count) product records; Drawing Room read the page's own.")
         }
         let microdata = page.microdata.first { $0.type.hasSuffix("/Product") || $0.type == "Product" }
@@ -42,6 +60,7 @@ public enum ListingParser {
         var makerIsBrand = true
         var variantCount = 0
         var variantSizes: [ListedVariantSize] = []
+        var pricesGiven = 0
         if let product {
             name = text(product["name"])
             // A slug is no maker's name; a group read in place of a bare `Product` may take that product's brand when
@@ -54,7 +73,12 @@ public enum ListingParser {
             dimensions.depth = length(product["depth"])
             dimensions.height = length(product["height"])
             let variants = flatten(product["hasVariant"] ?? [Any]())
-            price = offerPrice(product["offers"]) ?? lowestPrice(variants.map { $0["offers"] })
+            let offered = lowestOffer(product["offers"])
+            price = offered?.price ?? lowestPrice(variants.map { $0["offers"] })
+            pricesGiven = offered?.count ?? 0
+            if isSoldInRecords, offered == nil {
+                pricesGiven = Set(variants.compactMap { offerPrice($0["offers"])?.value.amount }).count
+            }
             variantCount = variants.count
             variantSizes = variants.compactMap { listedVariantSize($0, base: page.finalURL) }
             // A retailer selling its own designs often names no brand: the seller, else the site's organization.
@@ -94,8 +118,6 @@ public enum ListingParser {
             maker = spelledOut(code, by: names.map(clean))
         }
 
-        // The variant the person chose: its own price and sizes in place of the group's (decision 542).
-        let (selection, variant, conflicting) = SelectionReader.read(page: page, product: product, name: name)
         if conflicting {
             notes.append(
                 "The page's address names a variant unlike the options checked on it, so Drawing Room read the options "
@@ -106,6 +128,10 @@ public enum ListingParser {
             dimensions.width = length(variant["width"]) ?? dimensions.width
             dimensions.depth = length(variant["depth"]) ?? dimensions.depth
             dimensions.height = length(variant["height"]) ?? dimensions.height
+        } else if pricesGiven > 1, let price {
+            notes.append(
+                "The page gives \(pricesGiven) prices and does not say which is the one chosen, so Drawing Room read the "
+                    + "lowest, \(price.value.words).")
         }
         if variantCount > 0 {
             // "The one selected" only when the address's variant was found in the record (decision 560).
@@ -129,7 +155,29 @@ public enum ListingParser {
 
         // The dimensions sections first, read even while collapsed, then the visible text without the sections that
         // show other products (decision 450).
-        for source in [page.detailsText ?? "", ListingParser.ownText(page.visibleText)] {
+        var sources = [page.detailsText ?? "", ListingParser.ownText(page.visibleText)]
+        switch chosenSize(in: sources, selection: selection) {
+        case .listed(let found):
+            // The chosen size's own line, over a record that gives one size for them all (decision 2022).
+            let agrees = zip(
+                [dimensions.width, dimensions.depth, dimensions.height], [found.width, found.depth, found.height]
+            ).allSatisfy { record, line in
+                guard let record, let line else { return true }
+                return abs(record.value - line.value) < 0.001
+            }
+            let shared = agrees ? dimensions : StructuredDimensions()
+            dimensions.width = length(variant?["width"]) ?? found.width ?? shared.width
+            dimensions.depth = length(variant?["depth"]) ?? found.depth ?? shared.depth
+            dimensions.height = length(variant?["height"]) ?? found.height ?? shared.height
+            sources = []
+        case .notListed(let name):
+            notes.append(
+                "The page lists several sizes and none of them is the one chosen on it, \(name), so Drawing Room read "
+                    + "none of them.")
+            sources = []
+        case .unsaid: break
+        }
+        for source in sources {
             guard dimensions.width == nil || dimensions.depth == nil || dimensions.height == nil,
                 let found = visibleDimensions(source)
             else { continue }
@@ -287,13 +335,135 @@ public enum ListingParser {
     /// The product of a page's JSON-LD nodes: the page's own `Product`, else a `ProductGroup` (decision 450), and the
     /// group over a `Product` that carries no offers when the group or its variants do (decision 1092). The catalog
     /// plugins' page reader chooses the same way (decision 943).
-    static func chooseProductNode(nodes: [[String: Any]], canonical: ProductIdentifier?) -> [String: Any]? {
+    ///
+    /// Of several `Product` records of the page's own product, one for each variant, the one that `address`'s `variant`
+    /// names is taken (decision 2021).
+    static func chooseProductNode(nodes: [[String: Any]], canonical: ProductIdentifier?, address: String)
+        -> [String: Any]?
+    {
         let productNodes = nodes.filter { types(of: $0).contains("Product") }
         let groups = nodes.filter { types(of: $0).contains("ProductGroup") }
-        let product = chooseProduct(productNodes, canonical: canonical)
+        let named = SelectionReader.queryValue("variant", in: address).flatMap { wanted in
+            variantRecords(productNodes, canonical: canonical, address: address).first {
+                variantNumbers(of: $0, base: address) == [wanted]
+            }
+        }
+        let product = named ?? chooseProduct(productNodes, canonical: canonical)
         let group = chooseProduct(groups, canonical: canonical)
         if let product, let group, !hasOffers(product), hasOffers(group) { return group }
         return product ?? group
+    }
+
+    static func isGroup(_ node: [String: Any]) -> Bool {
+        types(of: node).contains("ProductGroup") || node["hasVariant"] != nil
+    }
+
+    /// The name a page's microdata product gives.
+    private static func microdataName(_ page: ProductPage) -> String? {
+        page.microdata.first { $0.type.hasSuffix("/Product") || $0.type == "Product" }?.properties["name"]?.first
+            .map(clean)
+    }
+
+    /// The distinct `variant` values in the addresses a record and its offers carry.
+    static func variantNumbers(of node: [String: Any], base: String) -> Set<String> {
+        Set(
+            SelectionReader.addresses(of: node).compactMap { SelectionReader.queryValue("variant", in: $0, base: base) }
+        )
+    }
+
+    /// The `Product` records that are one variant each of the page's own product: those at the page's address, or its
+    /// canonical one, queries aside, that each name one `variant`; none unless they name at least two (decision 2021).
+    static func variantRecords(_ products: [[String: Any]], canonical: ProductIdentifier?, address: String)
+        -> [[String: Any]]
+    {
+        let own = Set([canonical, ProductIdentifier.canonicalURL(address)].compactMap { $0 })
+        let records = products.filter { node in
+            variantNumbers(of: node, base: address).count == 1
+                && SelectionReader.addresses(of: node).contains { raw in
+                    absolute(raw, base: address).flatMap(ProductIdentifier.canonicalURL).map(own.contains) == true
+                }
+        }
+        let named = Set(records.flatMap { variantNumbers(of: $0, base: address) })
+        return named.count > 1 ? records : []
+    }
+
+    /// What several variants' records agree on, for a page that does not say which is chosen: an identifier, a size or a
+    /// price only one of them gives is none of the product's. The name is what stands before " - " when they share it,
+    /// and the photos are the first record's (decision 2021).
+    static func sharedRecord(_ records: [[String: Any]]) -> [String: Any]? {
+        guard let first = records.first else { return nil }
+        var shared = first.filter { key, value in
+            records.allSatisfy { record in
+                guard let value = value as? NSObject, let other = record[key] as? NSObject else { return false }
+                return value.isEqual(other)
+            }
+        }
+        shared["image"] = first["image"]
+        let names = records.compactMap { text($0["name"]) }.map(clean)
+        let bases = Set(names.map { $0.components(separatedBy: " - ")[0] })
+        if shared["name"] == nil { shared["name"] = bases.count == 1 ? bases.first : names.first }
+        return shared
+    }
+
+    /// An offer node's own offers: the list, one alone, or an `AggregateOffer`'s inner ones.
+    static func offerNodes(_ value: Any?) -> [[String: Any]] {
+        let offers: [[String: Any]] =
+            (value as? [[String: Any]]) ?? (value as? [String: Any]).map { [$0] } ?? []
+        return offers.flatMap { offer in
+            let inner = offerNodes(offer["offers"])
+            return inner.isEmpty ? [offer] : inner
+        }
+    }
+
+    /// A product's offers as variants, when each of several is for another size or color: one that its address's
+    /// `variant` or a name of its own tells from the rest. An offer's name is written after the product's, as a
+    /// group's variants are named; offers that name nothing, such as several sellers', are none (decision 2021).
+    static func offerVariants(_ product: [String: Any]) -> [[String: Any]] {
+        guard !isGroup(product) else { return [] }
+        let name = text(product["name"]).map(clean) ?? ""
+        var keys: Set<String> = []
+        let variants = offerNodes(product["offers"]).compactMap { offer -> [String: Any]? in
+            var label = text(offer["name"]).map(clean) ?? ""
+            if label.hasPrefix(name) {
+                label = label.dropFirst(name.count).trimmingCharacters(in: CharacterSet(charactersIn: " -–—/,:|"))
+            }
+            let number = text(offer["url"]).flatMap { SelectionReader.queryValue("variant", in: $0) }
+            guard let key = number ?? (label.isEmpty ? nil : label) else { return nil }
+            keys.insert(key)
+            var variant: [String: Any] = ["@type": "Product", "offers": offer]
+            for field in ["url", "sku", "mpn", "gtin", "gtin8", "gtin12", "gtin13", "gtin14"] {
+                if let value = offer[field] { variant[field] = value }
+            }
+            variant["name"] = label.isEmpty ? name : name.isEmpty ? label : "\(name) - \(label)"
+            return variant
+        }
+        return keys.count > 1 ? variants : []
+    }
+
+    /// The price of a product record: its named variant's when `address` names one of its offers, else the lowest it
+    /// offers. The catalog plugins' page reader reads it (decision 2021).
+    static func recordPrice(_ product: [String: Any], address: String) -> ReadValue<Money>? {
+        if let named = SelectionReader.selectedVariant(address: address, variants: offerVariants(product)),
+            let price = offerPrice(named["offers"])
+        {
+            return price
+        }
+        return lowestOffer(product["offers"])?.price
+    }
+
+    /// The lowest price of a record's offers in the first one's currency, and how many different prices they give. An
+    /// offer of a used or refurbished one counts only when there is no other (decision 2021).
+    static func lowestOffer(_ value: Any?) -> (price: ReadValue<Money>, count: Int)? {
+        let offers: [[String: Any]] =
+            (value as? [[String: Any]]) ?? (value as? [String: Any]).map { [$0] } ?? []
+        let new = offers.filter { offer in
+            text(offer["itemCondition"])?.firstMatch(of: #/(?i)used|refurbished|damaged/#) == nil
+        }
+        let prices = (new.isEmpty ? offers : new).compactMap { offerPrice($0) }
+        guard let currency = prices.first?.value.currency else { return nil }
+        let same = prices.filter { $0.value.currency == currency }
+        guard let lowest = same.min(by: { $0.value.amount < $1.value.amount }) else { return nil }
+        return (lowest, Set(same.map(\.value.amount)).count)
     }
 
     /// Whether a node, or any of its variants, carries an offer.
@@ -441,16 +611,101 @@ public enum ListingParser {
     /// (decision 1090). A run labeled as a part's or the package's is never read, and one labeled as the product's own is
     /// taken over a longer one that does not say, unless that one agrees with it (decision 1611).
     static func visibleDimensions(_ text: String) -> StructuredDimensions? {
-        typealias Run = (axes: [Double?], quote: String, isOwn: Bool)
-        var runs: [Run] = []
-        for run in dimensionRuns(text) {
+        dimensions(of: sizeRuns(text))
+    }
+
+    /// One run of the product's own that gives at least two lengths, with the words that say which size it is.
+    struct SizeRun {
+        var axes: [Double?]
+        var quote: String
+        /// Whether it is labeled as the product's own size.
+        var isOwn: Bool
+        /// The words before its first length ("Queen: ").
+        var label: String
+        /// The short line above it, when it has no words of its own: "Queen" over `65"W x 85"D`.
+        var heading: String?
+
+        /// Whether both give the same lengths where both give one.
+        func agrees(with other: SizeRun) -> Bool {
+            zip(axes, other.axes).allSatisfy { a, b in
+                guard let a, let b else { return true }
+                return abs(a - b) < 0.001
+            }
+        }
+    }
+
+    static func sizeRuns(_ text: String) -> [SizeRun] {
+        dimensionRuns(text).compactMap { run in
             let owner = ProductDimensions.owner(of: run.text)
-            guard owner != .part else { continue }
+            guard owner != .part else { return nil }
             let found = ProductDimensions.overall(run.text)
             let axes = [found.width, found.depth, found.height]
-            guard axes.compactMap({ $0 }).count >= 2 else { continue }
-            runs.append((axes, String(run.quote.prefix(200)), owner == .product))
+            guard axes.compactMap({ $0 }).count >= 2 else { return nil }
+            return SizeRun(
+                axes: axes, quote: String(run.quote.prefix(200)), isOwn: owner == .product,
+                label: ProductDimensions.runLabel(run.text), heading: run.heading)
         }
+    }
+
+    /// What a page that lists several sizes says of the chosen one.
+    enum ChosenSize {
+        /// The one line of the chosen size.
+        case listed(StructuredDimensions)
+        /// The sizes listed are others than the chosen one, named here, or several lines could be its.
+        case notListed(String)
+        /// The page says nothing that tells its sizes apart.
+        case unsaid
+    }
+
+    /// The size of the option chosen on the page, when it lists several under their names (decision 2022, amending 1091):
+    /// the run whose label is a chosen option's words, or holds them and names no other size ("California King" is
+    /// not "King"). A chosen size the page's named sizes leave out gives none of them.
+    static func chosenSize(in sources: [String], selection: ProductSelection?) -> ChosenSize {
+        let options = (selection?.options ?? []).filter { $0.role != .fabric && $0.role != .legs }
+        let names = options.map { (name: SelectionReader.sizeName($0.value), written: $0.value) }.filter {
+            $0.name.contains(where: \.isLetter) || $0.name.filter(\.isNumber).count >= 2
+        }
+        guard !names.isEmpty else { return .unsaid }
+        var missing: String?
+        for source in sources {
+            let runs = sizeRuns(source)
+            // How well each run's words name what was chosen: all of them, else a part of them, for each option.
+            let scores = runs.map { run -> Int in
+                names.reduce(0) { score, option in
+                    let labels = SelectionReader.sizeNames(inLabel: run.label)
+                    if labels.contains(option.name) || run.heading.map(SelectionReader.sizeName) == option.name {
+                        return score + 100
+                    }
+                    let holds = labels.contains { label in
+                        " \(label) ".contains(" \(option.name) ")
+                            && SelectionReader.namedSizes(label) == SelectionReader.namedSizes(option.name)
+                    }
+                    return score + (holds ? 1 : 0)
+                }
+            }
+            if let best = scores.max(), best > 0 {
+                let chosen = zip(runs, scores).filter { $0.1 == best }.map(\.0)
+                if chosen.allSatisfy({ $0.agrees(with: chosen[0]) }), let found = dimensions(of: chosen) {
+                    return .listed(found)
+                }
+            }
+            // Runs under other sizes' names, and none under the chosen one's.
+            guard let size = names.first(where: { !SelectionReader.namedSizes($0.name).isEmpty }) else { continue }
+            let others = runs.filter { run in
+                let heading = run.heading.map(SelectionReader.sizeName).flatMap {
+                    SelectionReader.isOnlySizes($0) ? $0 : nil
+                }
+                let sizes = SelectionReader.namedSizes(SelectionReader.words(run.label) + " " + (heading ?? ""))
+                return !sizes.isEmpty && sizes != SelectionReader.namedSizes(size.name)
+            }
+            if !others.isEmpty, others.count == runs.count || (scores.max() ?? 0) > 0 { missing = size.written }
+        }
+        return missing.map(ChosenSize.notListed) ?? .unsaid
+    }
+
+    /// The fullest run's lengths, one labeled as the product's own first.
+    private static func dimensions(of runs: [SizeRun]) -> StructuredDimensions? {
+        typealias Run = SizeRun
         func longest(_ runs: [Run]) -> Run? {
             runs.first { $0.axes.allSatisfy { $0 != nil } } ?? runs.first
         }
@@ -467,17 +722,25 @@ public enum ListingParser {
 
     /// The runs `visibleDimensions` reads, in text order: each line (with a lone unit line after it), and each block of
     /// lines giving one length apiece, at the line that starts it.
-    static func dimensionRuns(_ text: String) -> [(text: String, quote: String)] {
+    ///
+    /// Each comes with the short line just above it when that line gives no length, which may be the size's name.
+    static func dimensionRuns(_ text: String) -> [(text: String, quote: String, heading: String?)] {
         let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-        var runs: [(text: String, quote: String)] = []
+        var runs: [(text: String, quote: String, heading: String?)] = []
+        func heading(above index: Int) -> String? {
+            guard index > 0 else { return nil }
+            let line = lines[index - 1]
+            return line.count <= 40 && ProductDimensions.phrases(in: line).isEmpty ? line : nil
+        }
         var index = 0
         while index < lines.count {
             let line = lines[index]
             if line.count <= 300, line.contains(where: \.isNumber) {
                 if index + 1 < lines.count, lines[index + 1].wholeMatch(of: loneUnit) != nil {
-                    runs.append((line + " " + lines[index + 1], line + " " + lines[index + 1]))
+                    let joined = line + " " + lines[index + 1]
+                    runs.append((joined, joined, heading(above: index)))
                 } else {
-                    runs.append((line, line))
+                    runs.append((line, line, heading(above: index)))
                 }
             }
             if ProductDimensions.labeledLength(line) != nil {
@@ -492,11 +755,12 @@ public enum ListingParser {
                     end += 1
                 }
                 if phrases.count >= 2 {
-                    runs.append((phrases.joined(separator: " x "), quoted.joined(separator: "; ")))
+                    runs.append(
+                        (phrases.joined(separator: " x "), quoted.joined(separator: "; "), heading(above: index)))
                     // The block's lines are read as one; none starts a block of its own.
                     for skipped in (index + 1)..<end where skipped < lines.count {
                         let line = lines[skipped]
-                        if line.count <= 300, line.contains(where: \.isNumber) { runs.append((line, line)) }
+                        if line.count <= 300, line.contains(where: \.isNumber) { runs.append((line, line, nil)) }
                     }
                     index = end
                     continue
@@ -520,28 +784,36 @@ public enum ListingParser {
     }
 
     /// Every distinct unlettered plan size the text lists, one to a line (`24" x 36", 1"D, 6 lbs.`), in text order
-    /// (decision 1091). Two lines give the same size when both lengths agree within a millimeter, in either order.
+    /// (decision 1091), those in feet and inches and round ones too (`5'3" x 7'7"`, `8' Round`; decision 2025). Two lines
+    /// give the same size when both lengths agree within a millimeter, in either order.
     static func listedFootprints(_ text: String) -> [ListedFootprint] {
         var found: [ListedFootprint] = []
         for line in text.split(whereSeparator: \.isNewline) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard trimmed.count <= 120, let pair = ProductDimensions.unletteredPair(trimmed) else { continue }
-            let footprint = ListedFootprint(first: pair.first, second: pair.second, quote: String(trimmed.prefix(200)))
+            guard let footprint = listedFootprint(trimmed) else { continue }
             if !found.contains(where: { $0.isSameSize(as: footprint) }) { found.append(footprint) }
         }
         return found
     }
 
-    /// The listed size a page is read as: the one the selection names (an option whose value is that size), else the
-    /// only one listed; `nil` when several are listed and the selection names none of them, since guessing would give
-    /// the wrong size (decision 1091).
-    static func chosenFootprint(_ listed: [ListedFootprint], selection: ProductSelection?) -> ListedFootprint? {
-        let chosen = (selection?.options ?? []).compactMap { option -> ListedFootprint? in
-            guard let pair = ProductDimensions.unletteredPair(option.value) else { return nil }
-            let named = ListedFootprint(first: pair.first, second: pair.second, quote: option.value)
-            return listed.first { $0.isSameSize(as: named) }
+    private static func listedFootprint(_ line: String) -> ListedFootprint? {
+        guard line.count <= 120 else { return nil }
+        if let pair = ProductDimensions.unletteredPair(line) {
+            return ListedFootprint(first: pair.first, second: pair.second, quote: line)
         }
+        return ProductDimensions.planSize(leading: line).map {
+            ListedFootprint(first: $0.first, second: $0.second, quote: line, isRound: $0.isRound ? true : nil)
+        }
+    }
+
+    /// The listed size a page is read as: the one the selection names (an option whose value is that size), else the
+    /// chosen size itself when the page lists only others (decision 2025), else the only one listed; `nil` when
+    /// several are listed and the selection names no size, since guessing would give the wrong size (decision 1091).
+    static func chosenFootprint(_ listed: [ListedFootprint], selection: ProductSelection?) -> ListedFootprint? {
+        let named = (selection?.options ?? []).compactMap { listedFootprint($0.value) }
+        let chosen = named.compactMap { size in listed.first { $0.isSameSize(as: size) } }
         if let first = chosen.first { return first }
+        if !listed.isEmpty, let first = named.first { return first }
         return listed.count == 1 ? listed[0] : nil
     }
 
@@ -609,7 +881,7 @@ public enum ListingParser {
             nodes.append(contentsOf: flatten(object))
         }
         let canonical = page.canonicalURL.flatMap(ProductIdentifier.canonicalURL)
-        if let product = chooseProductNode(nodes: nodes, canonical: canonical) {
+        if let product = chooseProductNode(nodes: nodes, canonical: canonical, address: page.finalURL) {
             return imageURLs(product["image"])
         }
         if let microdata = page.microdata.first(where: { $0.type.hasSuffix("/Product") || $0.type == "Product" }) {

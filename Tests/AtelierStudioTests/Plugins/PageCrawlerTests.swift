@@ -116,6 +116,36 @@ struct PageReadingTests {
         #expect(merged.identifiers.contains(CatalogIdentifier(kind: .sku, value: "FEED-SKU")))
         #expect(!merged.identifiers.contains(CatalogIdentifier(kind: .sku, value: "PG-1")))
     }
+
+    /// A page of one record or offer for each variant gives the one its address names (decision 2021).
+    @Test func theVariantAPagesAddressNamesIsRead() {
+        func record(_ number: Int, _ price: Int) -> String {
+            """
+            <script type="application/ld+json">{"@type":"Product","name":"Example Bed \(number)","sku":"BED-\(number)",
+            "url":"https://shop.example.com/p/bed?variant=\(number)",
+            "offers":{"@type":"Offer","price":\(price),"priceCurrency":"USD"}}</script>
+            """
+        }
+        let address = "https://shop.example.com/p/bed?variant=202"
+        guard case .product(let records) = Self.read(record(201, 499) + record(202, 1299), address) else {
+            Issue.record("no product was read")
+            return
+        }
+        #expect(records.itemID == "BED-202")
+        #expect(records.offers.first?.amount.hasPrefix("1299") == true)
+        let offers = """
+            <script type="application/ld+json">{"@type":"Product","name":"Example Bed","sku":"BED","offers":[
+            {"@type":"Offer","url":"https://shop.example.com/p/bed?variant=201","price":499,"priceCurrency":"USD"},
+            {"@type":"Offer","url":"https://shop.example.com/p/bed?variant=202","price":1299,"priceCurrency":"USD"}]}
+            </script>
+            """
+        guard case .product(let offered) = Self.read(offers, address) else {
+            Issue.record("no product was read")
+            return
+        }
+        #expect(offered.itemID == "BED")
+        #expect(offered.offers.first?.amount.hasPrefix("1299") == true)
+    }
 }
 
 @Suite("RobotsRules")

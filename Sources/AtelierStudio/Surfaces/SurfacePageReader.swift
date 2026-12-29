@@ -409,7 +409,8 @@ public enum SurfacePageReader {
 
     /// A V, H or W marker, or the word, right after a length.
     private static let markerPattern = try? NSRegularExpression(
-        pattern: #"^\s*\(?\s*(v|vert|vertical|h|horiz|horizontal|w|wide|width)(?![a-z])"#, options: [.caseInsensitive])
+        pattern: #"^\s*\)?\s*\(?\s*(v|vert|vertical|h|horiz|horizontal|w|wide|width)(?![a-z])"#,
+        options: [.caseInsensitive])
 
     /// Every length in `text`, in meters, in order: feet and inches together ("1 ft 8.5 in", `8' 6"`), a size with
     /// one unit for both numbers ("12 x 24 in", "30 x 60 cm"), and single lengths in millimeters, centimeters,
@@ -419,7 +420,8 @@ public enum SurfacePageReader {
         markedLengths(in: text).map(\.meters)
     }
 
-    /// `lengths(in:)`, each single length with the V, H or W marker written right after it, if any.
+    /// `lengths(in:)`, each single length with the V, H or W marker written right after it, if any. One length given in
+    /// two units, `25.2 in (64 cm)`, is one length, the first written, with either's marker (decision 2024).
     static func markedLengths(in text: String) -> [(meters: Double, marker: Marker?)] {
         let normalized = normalizedForLengths(text)
         let range = NSRange(normalized.startIndex..., in: normalized)
@@ -436,20 +438,45 @@ public enum SurfacePageReader {
             default: return .horizontal
             }
         }
+        // The unit the last length was written in and where it ended, to tell one length in two units from two lengths.
+        var last: (unit: String, end: String.Index)?
+        func add(_ meters: Double, unit: String, from start: String.Index, to end: String.Index, _ marker: Marker?) {
+            defer { last = (unit, end) }
+            if let last, let previous = found.last, last.unit != unit, last.end <= start,
+                ["(", "[", "/", "="].contains(normalized[last.end..<start].filter { !$0.isWhitespace }),
+                abs(previous.meters - meters) <= 0.02 * max(previous.meters, meters)
+            {
+                found[found.count - 1].marker = previous.marker ?? marker
+                return
+            }
+            found.append((meters, marker))
+        }
         for match in lengthPattern?.matches(in: normalized, range: range) ?? [] {
+            guard let whole = Range(match.range, in: normalized) else { continue }
             if let feet = group(match, 1, in: normalized), let inches = group(match, 2, in: normalized) {
-                if let meters = Length.parse("\(feet) ft \(inches) in") { found.append((meters, marker(after: match))) }
+                if let meters = Length.parse("\(feet) ft \(inches) in") {
+                    add(meters, unit: "ft", from: whole.lowerBound, to: whole.upperBound, marker(after: match))
+                }
             } else if let first = group(match, 3, in: normalized), let second = group(match, 5, in: normalized),
                 let secondUnit = group(match, 6, in: normalized)
             {
                 let firstUnit = group(match, 4, in: normalized) ?? secondUnit
-                for (number, unit) in [(first, firstUnit), (second, secondUnit)] {
-                    if let meters = parse(number, unit) { found.append((meters, nil)) }
+                if let meters = parse(first, firstUnit) {
+                    add(meters, unit: canonicalUnit(firstUnit) ?? "", from: whole.lowerBound, to: whole.lowerBound, nil)
+                }
+                // The second length follows an x, never another unit's mark.
+                last = nil
+                if let meters = parse(second, secondUnit) {
+                    add(
+                        meters, unit: canonicalUnit(secondUnit) ?? "", from: whole.upperBound, to: whole.upperBound, nil
+                    )
                 }
             } else if let value = group(match, 7, in: normalized), let unit = group(match, 8, in: normalized),
                 let meters = parse(value, unit)
             {
-                found.append((meters, marker(after: match)))
+                add(
+                    meters, unit: canonicalUnit(unit) ?? "", from: whole.lowerBound, to: whole.upperBound,
+                    marker(after: match))
             }
         }
         return found
@@ -466,16 +493,19 @@ public enum SurfacePageReader {
     }
 
     private static func parse(_ number: String, _ unit: String) -> Double? {
-        let canonical: String
+        canonicalUnit(unit).flatMap { Length.parse("\(number) \($0)") }
+    }
+
+    /// `unit` as `Length.parse` takes it, however the page writes it.
+    private static func canonicalUnit(_ unit: String) -> String? {
         switch unit.lowercased() {
-        case "mm", "millimeter", "millimeters", "millimetre", "millimetres": canonical = "mm"
-        case "cm", "centimeter", "centimeters", "centimetre", "centimetres": canonical = "cm"
-        case "m", "meter", "meters", "metre", "metres": canonical = "m"
-        case "in", "inch", "inches", "\"": canonical = "in"
-        case "ft", "foot", "feet", "'": canonical = "ft"
-        default: return nil
+        case "mm", "millimeter", "millimeters", "millimetre", "millimetres": "mm"
+        case "cm", "centimeter", "centimeters", "centimetre", "centimetres": "cm"
+        case "m", "meter", "meters", "metre", "metres": "m"
+        case "in", "inch", "inches", "\"": "in"
+        case "ft", "foot", "feet", "'": "ft"
+        default: nil
         }
-        return Length.parse("\(number) \(canonical)")
     }
 
     private static let vulgarFraction = try? NSRegularExpression(pattern: "([0-9]+)?\\s*([½¼¾⅓⅔⅛])")
