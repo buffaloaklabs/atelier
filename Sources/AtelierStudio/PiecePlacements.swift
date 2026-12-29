@@ -33,7 +33,8 @@ public enum PiecePlacements {
 
     /// Every item naming a piece in every variant of every room of the house, by piece ID: each piece's placements in
     /// active layouts first, then the rest, each group in the house's room order and each project's variant order. A
-    /// room or variant that cannot be read is skipped and listed in `problems`.
+    /// room or variant that cannot be read is skipped and listed in `problems`. A canceled task stops at the next room
+    /// and returns what it has read, which its caller drops (decision 2037).
     public static func read(house: House) -> (byPiece: [String: [PiecePlacement]], problems: [String]) {
         let rooms: [HouseRoom]
         do {
@@ -45,6 +46,7 @@ public enum PiecePlacements {
         var inactive: [String: [PiecePlacement]] = [:]
         var problems: [String] = []
         for room in rooms {
+            if Task.isCancelled { break }
             let found = read(room: room, in: house)
             problems += found.problems
             for (pieceID, placements) in found.byPiece {

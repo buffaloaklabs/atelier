@@ -29,6 +29,12 @@
             var room: Room3DRoomKey
         }
 
+        /// What one export made: what it was asked to draw, and the file's notes or why there is none.
+        struct Room3DExport: Sendable {
+            var plan: VisionExport
+            var result: Result<[String], WriteFailure>
+        }
+
         /// What decides whether a new scene keeps the camera: the room's slug and its shell, its closets included
         /// (decision 1438), so an edit, another layout or a finish keeps it and another room, a changed outline or a
         /// changed closet does not.
@@ -104,7 +110,8 @@
             scheduleRoom3D(after: nil)
         }
 
-        /// Puts the plan back: the export under way is dropped, the scene forgotten and its files removed.
+        /// Puts the plan back: the export under way is dropped, the scene forgotten and its files removed. The models'
+        /// copies stay for the next time the room is shown in 3D (decision 2040).
         func hideRoom3D() {
             guard showsRoom3D else { return }
             showsRoom3D = false
@@ -114,16 +121,18 @@
             room3DGeneration += 1
             room3DTask?.cancel()
             room3DTask = nil
+            room3DExport?.cancel()
             room3DImageRecheck?.cancel()
             room3DImageRecheck = nil
             room3D = Room3DState()
             lastRoom3DInput = nil
             room3DDrawnFile = nil
             room3DLoadingFile = nil
-            removeRoom3DFolder()
+            if let room3DFolder { StudioModel.removeRoom3DFiles(StudioModel.room3DFiles(in: room3DFolder)) }
         }
 
-        /// Removes the 3D view's temporary folder: when the view hides, and when the window closes or the app quits.
+        /// Removes the 3D view's temporary folder, the models' copies included: when the window closes, shows another
+        /// house or the app quits.
         func removeRoom3DFolder() {
             guard let folder = room3DFolder else { return }
             room3DFolder = nil
@@ -149,9 +158,11 @@
             }
         }
 
-        /// Asks for an export after `delay` (none: at once), cancelling any asked for before.
+        /// Asks for an export after `delay` (none: at once), canceling any asked for before. One already being written
+        /// stops if it has not begun its file.
         func scheduleRoom3D(after delay: Duration?) {
             room3DTask?.cancel()
+            room3DExport?.cancel()
             room3DGeneration += 1
             let generation = room3DGeneration
             room3DTask = Task { [weak self] in
@@ -177,8 +188,16 @@
             }
         }
 
-        /// Exports the input as it stands to a new file in the temporary folder and hands it to the view.
+        /// Exports the input as it stands to a new file in the temporary folder and hands it to the view. One export runs
+        /// at a time: the changes made during one wait for it and make one more together, of the newest state (decision
+        /// 2038).
         private func exportRoom3D(generation: Int) async {
+            if room3DExport != nil { room3D.isGenerating = true }
+            while let export = room3DExport {
+                _ = await export.value
+                if room3DExport == export { room3DExport = nil }
+            }
+            guard generation == room3DGeneration, showsRoom3D else { return }
             guard let input = watchedRoom3DInput(), let report = session?.report else {
                 // The scene drawn stays, with why nothing newer is (the review's 6).
                 room3D.isGenerating = false
@@ -205,14 +224,14 @@
             let folder =
                 room3DFolder
                 ?? FileManager.default.temporaryDirectory
-                .appending(path: "DrawingRoom-3D-\(UUID().uuidString)", directoryHint: .isDirectory)
+                .appending(path: StudioModel.newRoom3DFolderName(), directoryHint: .isDirectory)
             room3DFolder = folder
             room3DExportCount += 1
             let file = folder.appending(path: "room-\(room3DExportCount).usdz")
             let room = input.room
             let layout = input.layout
             let writer = room3DWriter
-            let (plan, result) = await Task.detached(executorPreference: USDWork.executor) {
+            let export = Task.detached(executorPreference: USDWork.executor) { () -> Room3DExport in
                 // Off the main actor, since it looks for each model's and image's file, and from the pieces the studio
                 // holds, so the catalog is not read again (decision 1605).
                 var plan = VisionExport.plan(
@@ -228,16 +247,24 @@
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 } catch {
                     let failure = WriteFailure(words: error.localizedDescription)
-                    return (plan, Result<[String], WriteFailure>.failure(failure))
+                    return Room3DExport(plan: plan, result: .failure(failure))
                 }
                 // The models as SceneKit can draw their textures (decision 854).
                 var options = Self.exportOptions(plan)
                 options.pieceModels = Room3DModels.previewCopies(of: options.pieceModels, in: folder)
-                return (plan, writer(room, layout, file, options))
-            }.value
+                // Replaced or hidden meanwhile: the result would be dropped, so nothing is written.
+                if Task.isCancelled {
+                    return Room3DExport(plan: plan, result: .failure(WriteFailure(words: "It was replaced.")))
+                }
+                return Room3DExport(plan: plan, result: writer(room, layout, file, options))
+            }
+            room3DExport = export
+            let made = await export.value
+            if room3DExport == export { room3DExport = nil }
+            let plan = made.plan
             guard generation == room3DGeneration, showsRoom3D, folder == room3DFolder else {
-                // A result that lands late: its file goes, and its folder too when the view has let it go, since the
-                // export made it again after the view removed it (the review's 4).
+                // A result that lands late: its file goes, and its folder too when the window has let it go, since the
+                // export made it again after the window removed it (the review's 4).
                 if folder != room3DFolder {
                     try? FileManager.default.removeItem(at: folder)
                 } else {
@@ -246,7 +273,7 @@
                 return
             }
             room3D.isGenerating = false
-            switch result {
+            switch made.result {
             case .failure(let failure):
                 // The scene drawn and its camera stay; the failure shows as a pill over them (the review's 6).
                 room3D.failure = "The room could not be drawn in 3D: \(failure.words)"
@@ -298,14 +325,54 @@
         }
 
         /// Removes the folder's exports but `kept`: the view still holds the scene before the newest until it loads it.
-        /// The models' copies stay, for the next export (decision 854).
+        /// The models' copies stay, for the next export (decision 854). The files are listed here, before another export
+        /// can begin one.
         private func removeOldRoom3DFiles(keeping kept: [URL], in folder: URL) {
-            let names = Set(kept.map(\.lastPathComponent) + [Room3DModels.folderName])
-            Task.detached {
-                let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil))
-                for file in files ?? [] where !names.contains(file.lastPathComponent) {
-                    try? FileManager.default.removeItem(at: file)
+            let names = Set(kept.map(\.lastPathComponent))
+            let old = StudioModel.room3DFiles(in: folder).filter { !names.contains($0.lastPathComponent) }
+            Task.detached { StudioModel.removeRoom3DFiles(old) }
+        }
+
+        /// What `folder` holds beside the models' copies.
+        nonisolated private static func room3DFiles(in folder: URL) -> [URL] {
+            let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            return (files ?? []).filter { $0.lastPathComponent != Room3DModels.folderName }
+        }
+
+        nonisolated private static func removeRoom3DFiles(_ files: [URL]) {
+            for file in files { try? FileManager.default.removeItem(at: file) }
+        }
+
+        /// The prefix of every 3D view's folder in the temporary directory.
+        nonisolated static let room3DFolderPrefix = "DrawingRoom-3D-"
+
+        /// A new 3D view's folder's name, which says which process it belongs to.
+        nonisolated static func newRoom3DFolderName() -> String {
+            "\(room3DFolderPrefix)\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)"
+        }
+
+        /// Removes the 3D folders of processes that are gone, which a crash leaves with a copy of every model shown
+        /// (decision 2040). A running copy of the app keeps its own, however old. A name with no process in it is an
+        /// earlier version's, and goes once `age` old.
+        nonisolated static func sweepRoom3DFolders(
+            in directory: URL = FileManager.default.temporaryDirectory, olderThan age: TimeInterval = 6 * 3600,
+            now: Date = Date(), isRunning: (Int32) -> Bool = { kill($0, 0) == 0 || errno == EPERM }
+        ) {
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+            for name in names where name.hasPrefix(room3DFolderPrefix) {
+                let url = directory.appending(path: name, directoryHint: .isDirectory)
+                guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+                    attributes[.type] as? FileAttributeType == .typeDirectory
+                else { continue }
+                // A UUID has five parts; the process comes before them.
+                let parts = name.dropFirst(room3DFolderPrefix.count).split(separator: "-")
+                if parts.count == 6, let process = Int32(parts[0]) {
+                    if isRunning(process) { continue }
+                } else {
+                    guard let modified = attributes[.modificationDate] as? Date, now.timeIntervalSince(modified) > age
+                    else { continue }
                 }
+                try? FileManager.default.removeItem(at: url)
             }
         }
     }

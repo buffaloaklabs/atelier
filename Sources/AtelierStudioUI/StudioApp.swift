@@ -1574,6 +1574,8 @@
                 // Work folders an earlier launch left behind, a crash or a quit mid-run (decision 427).
                 Task.detached(priority: .background) { StudioModel.sweepCaptureFolders() }
             }
+            // The models' copies a crash left behind (decision 2040).
+            Task.detached(priority: .background) { StudioModel.sweepRoom3DFolders() }
             // Scripted listing services under `--listing-script`, so the launch reaches no page or service (decision 451).
             if let script = options.listingScript {
                 do {

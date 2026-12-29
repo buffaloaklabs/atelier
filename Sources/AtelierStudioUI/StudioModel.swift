@@ -676,6 +676,8 @@
         /// drag, Compare All, a sheet or another room or layout clears it.
         var pendingMountedKind: FurnitureKind?
 
+        /// How many times every room was read again, which the tests read.
+        @ObservationIgnored var roomsReloadCount = 0
         /// The house's catalog, read when the house opens and after each change.
         var pieces: [Piece] = []
         /// Where each piece is placed, by piece ID: read off the main actor when the house opens; after a `setPiece`
@@ -705,6 +707,8 @@
         @ObservationIgnored let pieceExtractor: (any PieceExtracting)?
         @ObservationIgnored var modelCheckCache: [String: ModelCheckEntry] = [:]
         @ObservationIgnored var placementsTask: Task<Void, Never>?
+        /// The rooms whose placements wait to be read again, so several changes to one room read it once (decision 2036).
+        @ObservationIgnored var roomsAwaitingPlacements: Set<String> = []
         @ObservationIgnored var modelChecksTask: Task<Void, Never>?
         /// The Read Description call running for the piece sheet, which closing the sheet cancels.
         @ObservationIgnored var extractionTask: Task<Result<PieceFormProposal, PieceExtractionError>, Never>?
@@ -1231,11 +1235,14 @@
         @ObservationIgnored var room3DGeneration = 0
         /// Bumped when the view hides, so a change watched before then asks for nothing.
         @ObservationIgnored var room3DWatch = 0
+        /// The export being written, which the next one waits for (decision 2038).
+        @ObservationIgnored var room3DExport: Task<Room3DExport, Never>?
         /// How many exports the 3D view has started, which the tests read.
         @ObservationIgnored var room3DExportCount = 0
         /// How long a change waits for the next before the 3D view exports again.
         @ObservationIgnored var room3DDebounce: Duration = .milliseconds(350)
-        /// The temporary folder the 3D view's exports go in, never the house's `exports/`.
+        /// The temporary folder the 3D view's exports and its models' copies go in, never the house's `exports/`. Hiding
+        /// the view keeps the copies in it (decision 2040).
         @ObservationIgnored var room3DFolder: URL?
         /// Bumped when an image the scene drew in its color arrives in the house's `images/`, which exports it again.
         var room3DImageArrivals = 0
@@ -1285,6 +1292,7 @@
         // MARK: Rooms and variants
 
         func reloadRooms() {
+            roomsReloadCount += 1
             do {
                 rooms = try house.rooms().map(StudioModel.entry)
             } catch {
@@ -1294,6 +1302,18 @@
             unlistedRooms = house.unlistedRooms()
             refreshConflictCopies()
             refreshFloorGroups()
+            refreshBuiltInsProblems()
+        }
+
+        /// The sidebar's row of the room `slug` read again, the others kept: two files, where `reloadRooms()` reads every
+        /// room's (decision 2035). A room the sidebar does not list reads them all.
+        func reloadRoom(_ slug: String) {
+            guard let index = rooms.firstIndex(where: { $0.id == slug }) else {
+                reloadRooms()
+                return
+            }
+            let read = StudioModel.entry(house.room(listedAs: slug))
+            if read != rooms[index] { rooms[index] = read }
             refreshBuiltInsProblems()
         }
 
@@ -2633,7 +2653,7 @@
                 // Products checks its products in the new room (decision 1231).
                 productsLayoutChanged()
             }
-            reloadRooms()
+            reloadRoom(slug)
         }
 
         /// Whether the layout's edits are off: in Compare All, Products or the import mode, or while the piece picker
@@ -2653,8 +2673,8 @@
         }
 
         /// Gives every other open session of the room `slug` the room-type event of the session `key` (the type it left
-        /// and the step on or off its undo), and the open room the type `roomType`, and reads the sidebar's rooms again
-        /// for its type and gap count.
+        /// and the step on or off its undo), and the open room the type `roomType`, and reads the sidebar's row of the room
+        /// again for its type and gap count.
         private func roomTypeChanged(
             _ event: RoomTypeEvent, to roomType: RoomType, slug: String, committedBy key: String
         ) {
@@ -2663,7 +2683,7 @@
                 session.adopt(event)
                 sessions[other] = session
             }
-            reloadRooms()
+            reloadRoom(slug)
         }
 
         /// `layout` without its proposed finishes or coverings and, when `reference` is given, with `reference`'s

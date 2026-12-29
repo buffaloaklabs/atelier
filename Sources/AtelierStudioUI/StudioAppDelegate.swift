@@ -44,6 +44,8 @@
             StudioLaunch.shared.model?.removeCaptureFolders()
             // A surface page's downloaded swatches, when the finish sheet is up as the app quits (decision 1190).
             StudioLaunch.shared.model?.discardSurfaceRead()
+            // The 3D view's exports and its models' copies (decisions 834 and 2040), here, so a quit called off keeps them.
+            StudioLaunch.shared.model?.removeRoom3DFolder()
         }
     }
 
@@ -69,8 +71,6 @@
             case .stopping: return .terminateCancel
             case .none: break
             }
-            // The 3D view's temporary folder goes with the app (decision 834).
-            model.removeRoom3DFolder()
             guard let question = model.quitQuestion else {
                 // A send's session alone asks nothing: it is closed, at most 3 s, before the reply (decision 394). Nor
                 // does the taste log, whose last events are written, at most 2 s, meanwhile (decision 1246).

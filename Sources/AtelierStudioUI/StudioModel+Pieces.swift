@@ -111,12 +111,22 @@
             }
         }
 
-        /// Every room's placements, read off the main actor (the plan review's M10).
+        /// Every room's placements, read off the main actor (the plan review's M10), one reading at a time: a reading
+        /// this replaces stops at its next room, and the rooms waiting to be read again are in this one (decision 2037).
         func readPlacements() {
             let house = house
-            placementsTask?.cancel()
+            let previous = placementsTask
+            previous?.cancel()
+            roomsAwaitingPlacements = []
             placementsTask = Task {
-                let read = await Task.detached(priority: .utility) { PiecePlacements.read(house: house) }.value
+                await previous?.value
+                guard !Task.isCancelled else { return }
+                let reading = Task.detached(priority: .utility) { PiecePlacements.read(house: house) }
+                let read = await withTaskCancellationHandler {
+                    await reading.value
+                } onCancel: {
+                    reading.cancel()
+                }
                 guard !Task.isCancelled else { return }
                 piecePlacements = read.byPiece
             }
@@ -127,17 +137,22 @@
             await placementsTask?.value
         }
 
-        /// The placements of one room read again, after an edit in it, the others kept.
+        /// The placements of one room read again, after an edit in it or another Mac's change to it, the others kept.
+        /// One already waiting to be read again is not asked for twice.
         func refreshPlacements(ofRoom slug: String) {
+            guard roomsAwaitingPlacements.insert(slug).inserted else { return }
             let house = house
             let previous = placementsTask
             placementsTask = Task {
                 await previous?.value
+                // Canceled by a reading of every room, which has this one in it.
+                guard !Task.isCancelled else { return }
+                roomsAwaitingPlacements.remove(slug)
                 let read = await Task.detached(priority: .utility) { () -> [String: [PiecePlacement]]? in
-                    guard let room = try? house.rooms().first(where: { $0.slug == slug }) else { return nil }
-                    return PiecePlacements.read(room: room, in: house).byPiece
+                    guard (try? house.manifest().rooms.contains(slug)) == true else { return nil }
+                    return PiecePlacements.read(room: house.room(listedAs: slug), in: house).byPiece
                 }.value
-                guard let read else { return }
+                guard let read, !Task.isCancelled else { return }
                 var merged = piecePlacements.mapValues { $0.filter { $0.roomSlug != slug } }
                 for (pieceID, placements) in read { merged[pieceID, default: []] += placements }
                 piecePlacements = merged.mapValues { list in list.filter(\.isActive) + list.filter { !$0.isActive } }

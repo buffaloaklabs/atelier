@@ -196,6 +196,33 @@ final class USDExporterPieceTests {
         #expect(entries.allSatisfy { $0.hasSuffix(".usdc") || $0.hasSuffix(".usda") })
     }
 
+    /// Items of one piece, and a rug's second copy under it, read their model's file once for the export, and a model
+    /// that cannot be drawn is tried once and noted for each item (decision 2039).
+    @Test func eachModelFileIsReadOnce() throws {
+        let room = try catalog.room("living-rect")
+        var layout = try catalog.layout(room: "living-rect", variant: "good")
+        layout.items = try ["armchair-1", "sofa-1", "coffee-table-1", "rug-1"].map { try #require(layout.item($0)) }
+        layout.items[0].pieceID = "made-up-box"
+        layout.items[1].pieceID = "made-up-box"
+        layout.items[2].pieceID = "missing"
+        layout.items[3].pieceID = "missing"
+        let models = [
+            "made-up-box": try TestModels.box(width: 2, depth: 0.9, height: 0.8),
+            "missing": directory.appendingPathComponent("missing.usdz"),
+        ]
+        USDWork.begin()
+        defer { USDWork.end() }
+        let read = ExportedModels()
+        var notes: [String] = []
+        let stage = try USDExporter.makeStage(
+            room: room, layout: layout, options: USDExportOptions(pieceModels: models), notes: &notes, models: read)
+        #expect(read.readCount == 2)
+        #expect(notes.count == 2)
+        for name in ["armchair_1", "sofa_1"] {
+            #expect(stage.prim(at: USDLayer.Path("/Room/Items/\(name)/Model/Asset")).isValid)
+        }
+    }
+
     /// A model of the catalog's own kind travels as one nested package beside the root layer, and nothing else.
     @Test func aCleanModelPackagesOnlyItself() throws {
         let (room, layout) = try goodWithHarbor()

@@ -79,8 +79,9 @@
                 case .roomList:
                     roomListChanged()
                 case .pieces:
-                    // Read again without a notice: the window's own piece writes come back the same way.
-                    reloadPieces()
+                    // Read again without a notice: the window's own piece writes come back the same way. Where the pieces
+                    // stand is in the rooms' files, not these (decision 2036).
+                    reloadPieces(readingPlacements: false)
                     pieceConflictCopies = house.pieceConflictCopies()
                 case .room(let slug):
                     if roomFilesChanged(slug) { updated = true }
@@ -117,6 +118,8 @@
                 designBriefs[gone] = nil
                 critiqueBriefs[gone] = nil
             }
+            // A room the other Mac added may hold pieces, and one it deleted holds none (decision 2036).
+            if rooms.map(\.id) != listed { readPlacements() }
             // `house.json` holds the name too: another Mac may have renamed the house (decision 1481).
             if let name = try? house.manifest().name, name != houseName {
                 adoptHouseName(name)
@@ -142,25 +145,31 @@
             refreshConflictCopies(of: slug)
             settleProposalsOfDeletedLayouts(inRoom: slug)
             if slug == selectedRoom, openRoomCannotBeRead() {
-                reloadRooms()
+                reloadRoom(slug)
                 return false
             }
             guard slug == selectedRoom, openRoom != nil, mode != .importing else {
                 forgetChangedSessions(ofRoom: slug)
-                reloadRooms()
+                reloadRoom(slug)
+                refreshPlacements(ofRoom: slug)
                 return false
             }
+            if activeLayoutDiffersFromPlacements(ofRoom: slug) { refreshPlacements(ofRoom: slug) }
             // Another Mac's new name for a layout changes nothing else (decision 1865).
             if let titles = try? openRoom?.store.manifest().titles, titles != layoutTitles { layoutTitles = titles }
             guard openRoomChangedOnDisk else {
                 // Readable again, and what the window holds: its row and the notice stop saying otherwise.
-                if rooms.first(where: { $0.id == slug })?.problem != nil { reloadRooms() }
+                if rooms.first(where: { $0.id == slug })?.problem != nil {
+                    reloadRoom(slug)
+                    refreshPlacements(ofRoom: slug)
+                }
                 if notice?.message.hasPrefix(StudioModel.unreadRoomOpening(slug)) == true { notice = nil }
                 if let activeVariant { anchoredLayoutChanged(room: slug, variant: activeVariant) }
                 return false
             }
             readOpenRoomAgain()
-            reloadRooms()
+            reloadRoom(slug)
+            refreshPlacements(ofRoom: slug)
             return true
         }
 
@@ -187,6 +196,14 @@
             guard let slug = openRoom?.slug, let error = openRoomReadError else { return false }
             notice = Notice(StudioModel.unreadRoomOpening(slug), unread: error)
             return true
+        }
+
+        /// Whether the open room's active layout is another than the one its pieces' placements call active: another Mac
+        /// recorded the layout it shows (decision 1641), which changes "In Living room" and nothing else here.
+        private func activeLayoutDiffersFromPlacements(ofRoom slug: String) -> Bool {
+            let placed = piecePlacements.values.joined().filter { $0.roomSlug == slug }
+            guard !placed.isEmpty, let active = try? openRoom?.store.manifest().activeVariant else { return false }
+            return placed.contains { $0.isActive != ($0.variant == active) }
         }
 
         /// Whether the open room's files hold another room or other layouts than the window does, or a session of it
@@ -240,10 +257,12 @@
                 }
                 forgetSession(key)
                 cardLayoutChanged(room: slug, variant: variant)
+                refreshPlacements(ofRoom: slug)
                 return false
             }
             let onDisk = try? openRoom.store.layout(variant: variant)
             if let session = sessions[key], onDisk == session.persistedLayout { return false }
+            refreshPlacements(ofRoom: slug)
             if variant == activeVariant {
                 guard onDisk != nil else { return false }
                 reloadActiveVariant()
@@ -322,6 +341,7 @@
             closeHandEdits()
             recordActiveLayout()
             stopWatchingHouse()
+            removeRoom3DFolder()
             discardSurfaceRead()
             for id in attachRetries.keys { discardAttachRetry(of: id) }
             inboxWatcher?.stop()
