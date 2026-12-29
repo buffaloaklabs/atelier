@@ -34,5 +34,13 @@
             #expect(!borders.isEmpty)
             #expect(borders.allSatisfy { $0.cornerCurve == .circular })
         }
+
+        /// With no model drawn the box is the window's own card; the light gray is for a drawn model, which has it too.
+        @Test func anEmptyModelBoxFollowsTheAppearance() {
+            for colors in [Self.light, Self.dark] {
+                #expect(PieceSheet.modelBackdrop(isDrawn: false, colors) == colors.card)
+                #expect(PieceSheet.modelBackdrop(isDrawn: true, colors) == Color(white: 0.93))
+            }
+        }
     }
 #endif
