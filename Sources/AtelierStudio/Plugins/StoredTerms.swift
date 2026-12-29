@@ -37,10 +37,11 @@ public struct StoredDataLoss: Sendable, Equatable {
     /// The loss in a sentence, or `nil` when there is none.
     public var words: String? {
         if removesAll {
-            return "accepting deletes its \(listings) stored listings: \(products) products, \(photos) photos, "
-                + "\(judgments) style judgments and \(catalogFiles) catalog files"
+            return "accepting deletes its \(counted(listings, "stored listing")): \(counted(products, "product")), "
+                + "\(counted(photos, "photo")), \(counted(judgments, "style judgment")) and "
+                + counted(catalogFiles, "catalog file")
         }
-        return photos > 0 ? "accepting deletes \(photos) photos" : nil
+        return photos > 0 ? "accepting deletes \(counted(photos, "photo"))" : nil
     }
 }
 
@@ -208,8 +209,9 @@ extension TermsTightening {
         var lines: [String] = []
         if let removed = effect.removed {
             lines.append(
-                "Products are no longer kept: \(removed.productsDropped) products, \(removed.photosDeleted) photos and "
-                    + "\(removed.filesDeleted) catalog files were deleted.")
+                "Products are no longer kept: \(counted(removed.productsDropped, "product")), "
+                    + "\(counted(removed.photosDeleted, "photo")) and \(counted(removed.filesDeleted, "catalog file")) "
+                    + "were deleted.")
         }
         if effect.photosDeleted > 0 {
             lines.append("Photos are no longer kept: \(effect.photosDeleted) photos were deleted.")

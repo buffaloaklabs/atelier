@@ -128,7 +128,7 @@ struct SuggestionPageSizeTests {
         #expect(!SourcePurgeSummary(productsDropped: 1).removalWords.contains("sizes read from pages"))
         #expect(
             SourcePurgeSummary(productsDropped: 1, filesDeleted: 1).removalWords
-                == "1 products, 0 photos, 0 judgments and 1 catalog files deleted")
+                == "1 product, 0 photos, 0 judgments and 1 catalog file deleted")
         #expect(try fixture.store.pageSizes().map(\.source) == ["made-up"])
     }
 

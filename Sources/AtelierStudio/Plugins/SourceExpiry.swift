@@ -105,15 +105,19 @@ public struct SourcePurgeSummary: Sendable, Equatable {
     /// Whether nothing was deleted.
     public var isEmpty: Bool { self == SourcePurgeSummary() }
 
-    /// What a removal deleted: "3 products, 2 photos, 3 judgments and 1 catalog files deleted", naming the sizes read
+    /// What a removal deleted: "3 products, 2 photos, 3 judgments and 1 catalog file deleted", naming the sizes read
     /// from pages before the catalog files when any went (decision 985).
     public var removalWords: String {
-        "\(productsDropped) products, \(photosDeleted) photos, \(judgmentsDeleted) judgments"
-            + (pageSizesDeleted > 0 ? ", \(pageSizesDeleted) sizes read from pages" : "")
-            + " and \(filesDeleted) catalog files deleted"
+        "\(counted(productsDropped, "product")), \(counted(photosDeleted, "photo")), "
+            + counted(judgmentsDeleted, "judgment")
+            + (pageSizesDeleted > 0 ? ", \(counted(pageSizesDeleted, "size")) read from pages" : "")
+            + " and \(counted(filesDeleted, "catalog file")) deleted"
             + (pageSizesProblem.map { ". \($0)" } ?? "")
     }
 }
+
+/// "1 photo", "2 photos".
+func counted(_ count: Int, _ noun: String) -> String { "\(count) \(noun)\(count == 1 ? "" : "s")" }
 
 extension SuggestionStore {
     /// Removes a source: all its entries and every size read from its pages, then the products left bare with their photos and judgments, and every catalog file of the source (decisions 913 and 985).

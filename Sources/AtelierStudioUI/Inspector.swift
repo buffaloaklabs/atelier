@@ -962,7 +962,7 @@
     }
 
     /// The selected item's piece: its name and maker, or "Generic"; "Unknown piece <id>" when the catalog lacks it;
-    /// "Size differs from the piece" with Update Size; Choose Piece… and Clear, or Unlock for a locked item.
+    /// "Size differs from the piece" with Update Size; Choose Piece…, or Change… and Clear once it has one, or Unlock for a locked item.
     struct PieceInspectorRow: View {
         let model: StudioModel
         let item: PlacedItem
@@ -991,7 +991,8 @@
                         Button("Unlock to Choose a Piece") { Task { await model.setSelectedLocked(false) } }
                             .controlSize(.small)
                     } else {
-                        Button("Choose Piece…") { model.openPiecePicker() }
+                        // The row is headed Piece; the longer name was cut off beside Clear (decision 2081).
+                        Button(item.pieceID == nil ? "Choose Piece…" : "Change…") { model.openPiecePicker() }
                             .controlSize(.small)
                             .disabled(!model.canChoosePiece)
                             .help("Check each piece of this kind in every layout of the room")
