@@ -335,6 +335,8 @@
         @ObservationIgnored let surfaceImageCache = SurfaceImageCache()
         /// The sidebar's piece thumbnails (decision 1395).
         @ObservationIgnored let pieceThumbnails = PieceThumbnails()
+        /// The seats read from pieces' models, kept so that each arrow key does not open the model again.
+        @ObservationIgnored let seatReadings = SeatReadings()
         /// Why the selected rug's image could not be set (decision 827).
         var rugImageProblem: String?
         /// The images iCloud Drive was asked for once this launch, by file name, and the asks under way (decision 828).

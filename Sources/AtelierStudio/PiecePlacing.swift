@@ -180,12 +180,18 @@ public enum PiecePlacing {
 
     /// The edits that add `item`, which `standing` stood on `supportID`: one `place`, and on a seat or bed a
     /// `stand` after it, which gives the seat its height in the same step and stands the item clear of its back
-    /// (decisions 1873 and 1880).
-    public static func adding(_ item: PlacedItem, on supportID: String, in layout: Layout) -> [EditOperation] {
+    /// (decisions 1873 and 1880). With `keepingPlace`, for a piece dropped at a point, the `stand` names the item's
+    /// place; without, it is put clear of what is on the seat already (decision 1922).
+    public static func adding(
+        _ item: PlacedItem, on supportID: String, in layout: Layout, keepingPlace: Bool = false
+    ) -> [EditOperation] {
         guard let support = layout.item(supportID), Stacking.seatKinds.contains(support.kind) else {
             return [.place(item: item)]
         }
-        return [.place(item: item), .stand(itemID: item.id, on: supportID)]
+        return [
+            .place(item: item),
+            .stand(itemID: item.id, on: supportID, position: keepingPlace ? item.position : nil),
+        ]
     }
 
     /// The pieces a new item of `piece` could stand on, each at its center, in layout order: for the row's menu. A
