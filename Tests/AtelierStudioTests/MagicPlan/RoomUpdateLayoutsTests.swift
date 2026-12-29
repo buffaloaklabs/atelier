@@ -149,6 +149,110 @@ struct RoomUpdateLayoutsTests {
         }
     }
 
+    // MARK: Layouts that would no longer open (decision 1955)
+
+    /// The made-up layout `name` with its focal point on the window that the newer plan lacks.
+    private func facingTheRemovedWindow(_ name: String, _ plan: RoomUpdatePlan) throws -> Layout {
+        let removed = try #require(plan.correspondence.removedOpenings.first)
+        var layout = try #require(
+            SyntheticMagicPlanUpdate.sampleLayouts(for: plan.before).first { $0.name == name }
+        ).layout
+        layout.zones = [Zone(id: "zone-1", purpose: .reading, focalPoint: .opening(id: removed))]
+        return layout
+    }
+
+    /// One that failed a hard rule before, and one that repair cannot clear: each gets a copy that opens and still fails.
+    @Test(arguments: [true, false])
+    func aLayoutThatWouldNotOpenGetsACopyThatDoes(failedBefore: Bool) throws {
+        let fixture = try UpdateTestHouse.make(layouts: false)
+        defer { fixture.remove() }
+        let plan = try plan(fixture)
+        var layout = try facingTheRemovedWindow("blocked-corner", plan)
+        if failedBefore {
+            // Half outside the room, in the plan before and after.
+            let index = try #require(layout.items.firstIndex { $0.id == "armchair-1" })
+            layout.items[index].position.x += 0.5
+        }
+        let old = try PreparedRoom(plan.before)
+        #expect(
+            RuleCatalog.standard.evaluate(prepared: old, layout: layout, mode: .hardOnly).isValid == !failedBefore)
+        #expect(throws: ValidationError.self) { try layout.validated(in: plan.room) }
+        let outcome = try #require(
+            RoomUpdateLayouts.check([("view", .success(layout))], taken: ["view"], plan: plan).first)
+        guard case .saved(let name, let copy, let repaired) = outcome.fate else {
+            Issue.record("not saved: \(outcome.fate)")
+            return
+        }
+        #expect(name == "view-updated" && !repaired && !outcome.failures.isEmpty && outcome.original == layout)
+        #expect(try copy.validated(in: plan.room).zones[0].focalPoint == nil)
+        #expect(copy.items == layout.items)
+        let line = RoomUpdateText.layout(outcome, in: plan)
+        #expect(line.hasPrefix("view: would no longer open, so a copy that does is saved as view-updated: "), "\(line)")
+        #expect(line.contains("cleared zone-1's focal point") && line.contains("not repaired, it fails"), "\(line)")
+    }
+
+    /// One that failed before and still opens is left as it is (decision 1057).
+    @Test func aFailingLayoutThatStillOpensGetsNoCopy() throws {
+        let fixture = try UpdateTestHouse.make(layouts: false)
+        defer { fixture.remove() }
+        let plan = try plan(fixture)
+        var layout = try facingTheRemovedWindow("blocked-corner", plan)
+        layout.zones = []
+        let index = try #require(layout.items.firstIndex { $0.id == "armchair-1" })
+        layout.items[index].position.x += 0.5
+        let outcomes = RoomUpdateLayouts.check([("view", .success(layout))], taken: ["view"], plan: plan)
+        #expect(outcomes.map(\.fate) == [.alreadyInvalid])
+    }
+
+    /// When no copy would open either, the review says so, and the sheet shows it as a problem.
+    @Test func aLayoutNoCopyOfWhichOpensIsNamed() throws {
+        let fixture = try UpdateTestHouse.make(layouts: false)
+        defer { fixture.remove() }
+        let plan = try plan(fixture)
+        var layout = try facingTheRemovedWindow("good", plan)
+        layout.zones[0].focalPoint = .item(id: "made-up-gone")
+        var review = madeUpReview(of: plan)
+        review.layouts = RoomUpdateLayouts.check([("view", .success(layout))], taken: ["view"], plan: plan)
+        guard case .willNotOpen(let reason) = review.layouts.first?.fate else {
+            Issue.record("not named: \(review.layouts)")
+            return
+        }
+        #expect(reason.contains("made-up-gone") && review.newVariants.isEmpty)
+        let lines = RoomUpdateText.layoutsThatWillNotOpen(review)
+        #expect(lines.count == 1)
+        #expect(lines.first?.hasPrefix("view: will not open after the update, and no copy of it would: ") == true)
+        let sections = RoomUpdateText.sections(review)
+        #expect(sections.last?.label == "Layouts" && sections.last?.parts == lines)
+        // Named at the top too, where a long review needs no scrolling, once the layouts are checked.
+        #expect(sections.first?.label == "Problems" && sections.first?.parts == lines)
+        #expect(RoomUpdateText.sections(review, layoutsChecked: false).first?.label == "Walls")
+    }
+
+    /// An item in a zone where the update puts a closet: the copy has it in no zone, as an item in a closet is.
+    @Test func anItemANewClosetTakesInLeavesItsZone() throws {
+        let fixture = try ClosetUpdateHouse.make(after: ClosetSamples.hallPlan())
+        defer { fixture.remove() }
+        var plan = try fixture.review().plan
+        plan.before.closets = nil
+        var layout = try fixture.store.layout(variant: "dressed")
+        layout.zones = [Zone(id: "zone-1", purpose: .reading, focalPoint: .item(id: "dresser-9"))]
+        layout.items[0].zoneID = "zone-1"
+        #expect(throws: ValidationError.self) { try layout.validated(in: plan.room) }
+        let outcome = try #require(
+            RoomUpdateLayouts.check([("dressed", .success(layout))], taken: ["dressed"], plan: plan).first)
+        guard case .saved(_, let copy, _) = outcome.fate else {
+            Issue.record("not saved: \(outcome.fate)")
+            return
+        }
+        #expect(copy.items[0].zoneID == nil && copy.zones[0].focalPoint == nil)
+        #expect(throws: Never.self) { try copy.validated(in: plan.room) }
+        #expect(
+            outcome.changes == [
+                "cleared dresser-9's zone, zone-1 (it stands in closet-1 now)",
+                "cleared zone-1's focal point, dresser-9 (it stands in closet-1 now)",
+            ], "\(outcome.changes)")
+    }
+
     // MARK: Closets (decision 1324)
 
     @Test func aCarriedClosetsItemKeepsItsPose() throws {
@@ -185,7 +289,8 @@ struct RoomUpdateLayoutsTests {
             switch outcome.fate {
             case .saved(_, _, let repaired): #expect(repaired)
             case .rejected(let reason): #expect(!reason.isEmpty)
-            case .kept, .alreadyInvalid, .alreadyUnreadable: Issue.record("not a failing layout: \(outcome.fate)")
+            case .kept, .willNotOpen, .alreadyInvalid, .alreadyUnreadable:
+                Issue.record("not a failing layout: \(outcome.fate)")
             }
         }
         // The owner's layout stays as it was.
@@ -206,7 +311,8 @@ struct RoomUpdateLayoutsTests {
         switch outcome.fate {
         case .saved(let name, _, _): #expect(name == "dressed-updated")
         case .rejected(let reason): #expect(!reason.isEmpty)
-        case .kept, .alreadyInvalid, .alreadyUnreadable: Issue.record("not a failing layout: \(outcome.fate)")
+        case .kept, .willNotOpen, .alreadyInvalid, .alreadyUnreadable:
+            Issue.record("not a failing layout: \(outcome.fate)")
         }
         #expect(outcome.stoodIn == ["closet-1": ["dresser-9"]])
         let file = try fixture.store.url.appending(path: "designs/dressed.json")
