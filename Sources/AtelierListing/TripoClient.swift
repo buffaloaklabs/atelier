@@ -92,8 +92,11 @@
             return SubmittedGeneration(taskID: taskID, submittedAt: clock())
         }
 
-        /// Uploads a file to Tripo's files endpoint and returns its file token.
-        func upload(_ data: Data, filename: String, mime: String, key: String) async throws(GenerationError) -> String {
+        /// Uploads a file to Tripo's files endpoint and returns its file token. `what` names it in the refusal of an
+        /// upload that takes too long, which comes before any task and so charges nothing (decision 1901).
+        func upload(_ data: Data, filename: String, mime: String, key: String, what: String = "photo")
+            async throws(GenerationError) -> String
+        {
             let boundary = "DrawingRoom-\(UUID().uuidString)"
             var body = Data()
             body.append(Data("--\(boundary)\r\n".utf8))
@@ -103,11 +106,17 @@
                         .utf8))
             body.append(data)
             body.append(Data("\r\n--\(boundary)--\r\n".utf8))
-            let upload = try await send(
-                HTTPRequest(
-                    url: Self.baseURL.appending(path: "files"), method: "POST",
-                    headers: ["Content-Type": "multipart/form-data; boundary=\(boundary)"], body: body),
-                key: key)
+            let upload: [String: Any]
+            do throws(GenerationError) {
+                upload = try await send(
+                    HTTPRequest(
+                        url: Self.baseURL.appending(path: "files"), method: "POST",
+                        headers: ["Content-Type": "multipart/form-data; boundary=\(boundary)"], body: body),
+                    key: key)
+            } catch {
+                guard error == .timedOut else { throw error }
+                throw .rejected(code: -1, message: "The \(what) took too long to send.")
+            }
             guard let token = (upload["data"] as? [String: Any])?["file_token"] as? String, !token.isEmpty else {
                 throw .rejected(
                     code: -1, message: "The upload gave no file token: Tripo's answer has no `data.file_token`.")

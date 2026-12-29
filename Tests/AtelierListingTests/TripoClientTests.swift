@@ -200,6 +200,21 @@
             }
         }
 
+        /// An upload that ran out of time came before any task, so it is a refusal that charged nothing, and not the
+        /// twenty minutes a task may take (decision 1901).
+        @Test func anUploadThatTimesOutIsARefusal() async throws {
+            let transport = StandInTransport([Self.files: .failure(.timedOut)])
+            let photo = try photo()
+            do throws(GenerationError) {
+                _ = try await client(transport).submit(photo: photo, options: GenerationOptions())
+                Issue.record("expected a refusal")
+            } catch {
+                #expect(error == .rejected(code: -1, message: "The photo took too long to send."))
+                #expect(!error.description.contains("twenty minutes"))
+            }
+            #expect(transport.requests.count == 1)
+        }
+
         @Test func rejectedRequestIsNotCharged() async throws {
             let transport = StandInTransport([Self.files: .file(Self.responses.appending(path: "rejected.json"))])
             await #expect(
