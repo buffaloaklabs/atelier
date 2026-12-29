@@ -159,9 +159,13 @@
             if let titles = try? openRoom?.store.manifest().titles, titles != layoutTitles { layoutTitles = titles }
             guard openRoomChangedOnDisk else {
                 // Readable again, and what the window holds: its row and the notice stop saying otherwise.
-                if rooms.first(where: { $0.id == slug })?.problem != nil {
+                let row = rooms.first { $0.id == slug }
+                if row?.problem != nil {
                     reloadRoom(slug)
                     refreshPlacements(ofRoom: slug)
+                } else if let name = try? openRoom?.store.manifest().name, name != row?.name {
+                    // Another Mac's new name for the room changes nothing else (decision 2076).
+                    reloadRoom(slug)
                 }
                 if notice?.message.hasPrefix(StudioModel.unreadRoomOpening(slug)) == true { notice = nil }
                 if let activeVariant { anchoredLayoutChanged(room: slug, variant: activeVariant) }
