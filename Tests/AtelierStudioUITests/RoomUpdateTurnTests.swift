@@ -120,19 +120,69 @@
             #expect(try (0..<4).map(room) == before)
         }
 
-        /// Update for a room matched by MagicPlan's ID asks nothing more; one matched only by name is left to its own.
-        @Test func aRoomMatchedByNameIsLeftOutByName() async throws {
-            try change(1) { $0.sourceUID = nil }
+        /// Rooms matched by floor and name come after those matched by MagicPlan's ID, say so, are never passed over, and
+        /// have the ID once updated.
+        @Test func roomsMatchedByNameComeLastAndSaySo() async throws {
+            try change(0) { $0.sourceUID = nil }
+            // The plan leaves this one as it is.
+            try change(2) { $0.sourceUID = nil }
             try await start()
-            #expect(model.updateMatches.first { $0.foundIndex == 1 }?.how == .importRecord)
-            #expect(model.roomUpdate?.turn?.position == "Room 1 of 3")
+            let turn = try #require(model.roomUpdate?.turn)
+            #expect(turn.entries.map(\.slug) == [1, 3, 0, 2].map { Self.slugs[$0] })
+            #expect(turn.entries.map(\.how) == [.sourceUID, .sourceUID, .importRecord, .importRecord])
+            #expect(try RoomUpdateText.nameMatch(#require(model.roomUpdate?.review)) == nil)
             model.skipRoomUpdate()
             await model.waitForRoomUpdate()
-            #expect(model.roomUpdate?.slug == Self.slugs[3])
-            model.stopRoomUpdates()
+            model.skipRoomUpdate()
+            await model.waitForRoomUpdate()
+            #expect(model.roomUpdate?.slug == Self.slugs[0] && model.roomUpdate?.turn?.position == "Room 3 of 4")
             #expect(
-                model.notice?.message.contains(
-                    "Matched only by name, so update each on its own: Made-up Den.") == true)
+                try RoomUpdateText.nameMatch(#require(model.roomUpdate?.review))
+                    == "Check that this is the right room. It was matched by its floor and name, not by MagicPlan's room "
+                    + "ID. 2 of its 3 openings agree. It is 14′ 0″ × 16′ 0″ here and 14′ 1½″ × 16′ 4″ in the plan.")
+            await model.applyRoomUpdate()
+            await model.waitForRoomUpdate()
+            #expect(try room(0).sourceUID == model.importReview?.record.rooms[0].room.sourceUID)
+            #expect(try room(0).sourceUID != nil)
+            #expect(model.roomUpdate?.slug == Self.slugs[2] && model.roomUpdate?.review?.changesNothing == false)
+            await model.applyRoomUpdate()
+            #expect(try room(2).sourceUID == model.importReview?.record.rooms[2].room.sourceUID)
+            #expect(
+                model.notice?.message.hasPrefix(
+                    "Updated Made-up Living and Made-up Office. Skipped: Made-up Den and Made-up Studio.") == true)
+        }
+
+        /// A room updated on its own by the same match says the same, and what cannot be compared or does not agree.
+        @Test func aSingleUpdateMatchedByNameSaysSoToo() async throws {
+            try change(1) { room in
+                room.sourceUID = nil
+                for index in room.openings.indices { room.openings[index].sourceUID = nil }
+            }
+            try change(3) { room in
+                room.sourceUID = nil
+                for index in room.openings.indices { room.openings[index].sourceUID = "a990000\(index).00000001" }
+            }
+            await model.importFile(at: after)
+            for (index, words) in [(1, "no MagicPlan IDs to compare"), (3, "None of its openings agrees")] {
+                let match = try #require(model.updateMatch(forFoundRoom: index))
+                model.openRoomUpdate(foundRoom: index, slug: match.slug, how: match.how)
+                await model.waitForRoomUpdate()
+                let review = try #require(model.roomUpdate?.review)
+                #expect(RoomUpdateText.nameMatch(review)?.contains(words) == true && review.canApply)
+                model.cancelRoomUpdate()
+            }
+        }
+
+        /// Two house rooms the found room could be: neither is matched, so neither is in the turn.
+        @Test func aRoomThatCouldBeTwoStaysOut() async throws {
+            for index in 1...2 { try change(index) { $0.sourceUID = nil } }
+            let library = ImportLibrary(house: house)
+            var record = try #require(library.records().records.first)
+            record.rooms[2].name = record.rooms[1].name
+            try ContractCoding.encoder.encode(record).write(
+                to: house.url.appending(path: "imports/\(record.id)/import.json"))
+            await model.importFile(at: after)
+            #expect(model.offeredRoomUpdates?.entries.map(\.slug) == [Self.slugs[0], Self.slugs[3]])
         }
 
         @Test func aRoomSkippedInTheListIsLeftOut() async throws {
@@ -220,7 +270,8 @@
         }
 
         /// The sheet's buttons stay on screen in the smallest window, and Return never updates a room in a turn.
-        @Test func theSheetFitsTheSmallestWindow() async throws {
+        @Test(arguments: [false, true]) func theSheetFitsTheSmallestWindow(matchedByName: Bool) async throws {
+            if matchedByName { for index in 0..<4 { try change(index) { $0.sourceUID = nil } } }
             try await start()
             let state = try #require(model.roomUpdate)
             let host = NSHostingView(
@@ -236,6 +287,7 @@
             for arguments in [
                 ["--update-rooms", "first"], ["--update-from", "/tmp/after", "--update-rooms", "all"],
                 ["--update-from", "/tmp/after", "--update-rooms", "first", "--apply-update"],
+                ["--update-from", "/tmp/after", "--update-rooms", "named"],
             ] {
                 #expect(throws: StudioLaunchOptions.ParseError.self, "\(arguments)") {
                     try StudioLaunchOptions.parse(base + arguments)

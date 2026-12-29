@@ -1409,6 +1409,7 @@
             for (name, layout) in layouts {
                 _ = try? store.addVariant(named: name, layout: layout)
             }
+            if options.updateRooms == .named { forgetRoomIDs(model: model) }
             await model.importFile(at: after)
             if let stop = options.updateRooms { return await updateRooms(to: stop, model: model) }
             guard let match = model.updateMatches.first else {
@@ -1446,6 +1447,16 @@
             if shot.stop == .restore { model.openRestoreLayout() }
         }
 
+        /// `--update-rooms named`: takes MagicPlan's ID off every room an import added to the made-up house but the first.
+        @MainActor private static func forgetRoomIDs(model: StudioModel) {
+            let slugs = model.imports.flatMap(\.rooms).compactMap(\.status.slug)
+            for slug in slugs.dropFirst() {
+                guard let store = try? model.house.store(forRoom: slug), var room = try? store.room() else { continue }
+                room.sourceUID = nil
+                try? ContractCoding.encoder.encode(room).write(to: store.url.appending(path: "room.json"))
+            }
+        }
+
         /// `--update-rooms` (decision 2092).
         @MainActor private static func updateRooms(
             to stop: StudioLaunchOptions.UpdateRoomsStop, model: StudioModel
@@ -1454,6 +1465,10 @@
             model.openRoomUpdates()
             await model.waitForRoomUpdate()
             guard stop != .first else { return }
+            if stop == .named {
+                model.skipRoomUpdate()
+                return await model.waitForRoomUpdate()
+            }
             await model.applyRoomUpdate()
             await model.waitForRoomUpdate()
             guard stop != .second else { return }

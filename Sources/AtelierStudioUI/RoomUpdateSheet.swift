@@ -13,8 +13,12 @@
         let state: StudioModel.RoomUpdateSheetState
         @Environment(\.sheetRoom) private var room
 
-        /// What the title, the line, the buttons and the padding take of the sheet's height, with a problem's two lines.
-        private static var chrome: CGFloat { 220 }
+        /// What the title, the line, the buttons and the padding take of the sheet's height, with a problem's two lines,
+        /// and a name match's three.
+        private var chrome: CGFloat { nameMatch == nil ? 220 : 290 }
+
+        /// What to check of a room matched only by its floor and name (decision 2090).
+        private var nameMatch: String? { state.review.flatMap(RoomUpdateText.nameMatch) }
 
         private var isRereading: Bool { state.builtInsRoom != nil }
 
@@ -31,7 +35,7 @@
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .scrollBounceBehavior(.basedOnSize)
-                    .frame(maxHeight: max(160, room - Self.chrome))
+                    .frame(maxHeight: max(160, room - chrome))
                     .fixedSize(horizontal: false, vertical: true)
                     // The next room of a turn starts at its top.
                     .id(state.id)
@@ -80,6 +84,20 @@
                         .font(.caption)
                         .foregroundStyle(
                             RoomUpdateText.matchNeedsAttention(review) ? colors.soft : colors.secondaryText)
+                }
+                if let nameMatch {
+                    Label {
+                        Text(nameMatch)
+                            .foregroundStyle(colors.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle").foregroundStyle(colors.soft)
+                    }
+                    .font(.callout)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(colors.soft.opacity(0.15), in: RoundedRectangle(cornerRadius: 6))
+                    .padding(.top, 6)
                 }
             }
         }

@@ -1,7 +1,7 @@
 import AtelierCore
 import Foundation
 
-/// A plan's rooms that surely update a room of the house, reviewed one after another (decision 2090): where the turn is,
+/// A plan's rooms that update a room of the house by an automatic match, reviewed one after another (decision 2090): where the turn is,
 /// what became of each room, and what is said at its end. It decides nothing about a room: each is applied by its own
 /// review and click.
 public struct RoomUpdateTurn: Sendable, Equatable {
@@ -13,6 +13,8 @@ public struct RoomUpdateTurn: Sendable, Equatable {
         public var slug: String
         /// The house room's name when the turn began.
         public var name: String
+        /// MagicPlan's ID, or the floor and name of an earlier import; never the owner's choice.
+        public var how: RoomUpdateMatch.How
     }
 
     public enum Outcome: Sendable, Equatable {
@@ -28,38 +30,37 @@ public struct RoomUpdateTurn: Sendable, Equatable {
     public private(set) var entries: [Entry]
     /// What became of each entry so far, in order; the next one is being reviewed.
     public private(set) var outcomes: [Outcome] = []
-    /// The names of the rooms matched only by name, which the owner updates one at a time (decision 1058).
-    public private(set) var matchedByName: [String]
-    /// Those whose found room has a problem to fix first.
+    /// The names of the rooms whose found room has a problem to fix first.
     public private(set) var withProblems: [String]
     /// Those the owner marked Skip in the import's list.
     public private(set) var markedSkip: [String]
     /// What a room's update said besides that it was updated, each with the room's name.
     public private(set) var notes: [String] = []
 
-    /// The turn through `record`'s rooms with `matches`, the automatic ones; `nil` with fewer than two rooms to review.
+    /// The turn through `record`'s rooms with `matches`, the automatic ones: those by MagicPlan's ID, then those by floor
+    /// and name, each in the plan's order. `nil` with fewer than two rooms to review.
     public init?(record: ImportRecord, matches: [RoomUpdateMatch], rooms: [UpdatableRoom]) {
         recordID = record.id
         entries = []
-        matchedByName = []
         withProblems = []
         markedSkip = []
-        for match in matches {
+        for match in matches where match.how != .chosen {
             guard record.rooms.indices.contains(match.foundIndex), !record.rooms[match.foundIndex].isAdded,
                 let name = rooms.first(where: { $0.slug == match.slug })?.room.name
             else { continue }
             let found = record.rooms[match.foundIndex]
             if found.status == .skipped {
                 markedSkip.append(name)
-            } else if match.how != .sourceUID {
-                matchedByName.append(name)
             } else if !found.canAdd {
                 withProblems.append(name)
             } else {
                 entries.append(
-                    Entry(foundIndex: match.foundIndex, foundName: found.name, slug: match.slug, name: name))
+                    Entry(
+                        foundIndex: match.foundIndex, foundName: found.name, slug: match.slug, name: name,
+                        how: match.how))
             }
         }
+        entries = entries.filter { $0.how == .sourceUID } + entries.filter { $0.how != .sourceUID }
         guard entries.count > 1 else { return nil }
     }
 
@@ -81,7 +82,7 @@ public struct RoomUpdateTurn: Sendable, Equatable {
     }
 
     /// Whether `current` is still to be reviewed: `record` holds the same found room, still open, and `matches` still
-    /// has it as MagicPlan's own match to the same house room.
+    /// matches it to the same house room in the same way.
     public func currentStillMatches(record: ImportRecord, matches: [RoomUpdateMatch]) -> Bool {
         guard let current, record.id == recordID, record.rooms.indices.contains(current.foundIndex) else {
             return false
@@ -89,7 +90,7 @@ public struct RoomUpdateTurn: Sendable, Equatable {
         let found = record.rooms[current.foundIndex]
         return found.name == current.foundName && found.canAdd
             && matches.contains(
-                RoomUpdateMatch(foundIndex: current.foundIndex, slug: current.slug, how: .sourceUID))
+                RoomUpdateMatch(foundIndex: current.foundIndex, slug: current.slug, how: current.how))
     }
 
     // MARK: Words
@@ -120,7 +121,6 @@ public struct RoomUpdateTurn: Sendable, Equatable {
         add("Already the same as the plan", names(.unchanged))
         add("Changed meanwhile, so not reviewed", names(.noLongerMatches))
         add("Not reviewed yet", entries.dropFirst(outcomes.count).map(\.name))
-        add("Matched only by name, so update each on its own", matchedByName)
         add("Left out until the problems in the plan are fixed", withProblems)
         add("Left out because you skipped them in the list", markedSkip)
         return (parts + notes).joined(separator: " ")

@@ -221,10 +221,12 @@
         var applyUpdate = false
         /// `--update-rooms <offered|first|second|done>`: with `--update-from`, a plan of several rooms (decision 2092).
         /// `offered` stops at the import with its Update button; `first` opens the first room's review; `second` updates
-        /// it and shows the next one's; `done` then skips that one and stops at the one after, with the notice.
+        /// it and shows the next one's; `done` then skips that one and stops at the one after, with the notice. `named`,
+        /// which needs `--fixture-house`, first takes MagicPlan's ID off every room added but the first, as rooms added
+        /// before rooms kept it are, and shows the review of the first matched by name.
         var updateRooms: UpdateRoomsStop?
 
-        enum UpdateRoomsStop: String, Sendable { case offered, first, second, done }
+        enum UpdateRoomsStop: String, Sendable { case offered, first, second, done, named }
         /// `--find-built-ins <slug>`: open Find Built-Ins in Its Plan…'s review of a room `--add-found` added (decision
         /// 1378).
         var findBuiltIns: String?
@@ -640,6 +642,9 @@
             if applyUpdate && updateFrom == nil { throw .conflicting("--apply-update", "without --update-from") }
             if updateRooms != nil {
                 if updateFrom == nil { throw .conflicting("--update-rooms", "without --update-from") }
+                if updateRooms == .named, fixtureHouse == nil {
+                    throw .conflicting("--update-rooms named", "without --fixture-house")
+                }
                 if applyUpdate { throw .conflicting("--update-rooms", "--apply-update") }
                 if !checkFeatures.isEmpty { throw .conflicting("--update-rooms", "--check-feature") }
             }

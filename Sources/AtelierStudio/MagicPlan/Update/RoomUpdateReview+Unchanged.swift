@@ -6,9 +6,10 @@ extension RoomUpdateReview {
     /// the room over (decision 2091). Read from the whole review with every default choice, its layouts checked. Anything
     /// in doubt is a change: a difference over a millimeter in any number of the room, an object or closet of the plan
     /// that is not in the room, a layout the update would copy or could not, a piece for the catalog, a value MagicPlan
-    /// has measured since.
+    /// has measured since, and a room matched by its floor and name, which the update ties to MagicPlan's ID.
     public var changesNothing: Bool {
-        guard !isRereading, canApply, plan.walls.isEmpty, plan.openings.isEmpty, plan.ceiling == nil,
+        guard !isRereading, plan.match.how != .importRecord, canApply, plan.walls.isEmpty, plan.openings.isEmpty,
+            plan.ceiling == nil,
             plan.openingAgreement.disagree == 0, plan.conflicts.isEmpty, plan.closetConflicts.isEmpty,
             plan.dropped.isEmpty, plan.finishesDropped.isEmpty, plan.floorChange == nil, plan.floorConflict == nil,
             plan.closetNotes.isEmpty, !plan.leavesNoWayIn, furniture.additions.isEmpty

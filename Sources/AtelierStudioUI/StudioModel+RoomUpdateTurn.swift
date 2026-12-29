@@ -3,7 +3,7 @@
     import AtelierStudio
     import Foundation
 
-    /// Updating every room of a plan that surely matches one of the house, one review after another (decision 2090). The
+    /// Updating every room of a plan that matches one of the house, one review after another (decision 2090). The
     /// turn is part of the review's state, so nothing else can end it, and every room is read, reviewed and applied as
     /// one updated on its own.
     extension StudioModel {
@@ -66,7 +66,7 @@
                 }
                 selectFoundRoom(entry.foundIndex)
                 roomUpdate = RoomUpdateSheetState(
-                    source: .found(recordID: record.id, index: entry.foundIndex, how: .sourceUID), slug: entry.slug,
+                    source: .found(recordID: record.id, index: entry.foundIndex, how: entry.how), slug: entry.slug,
                     choices: .defaults, review: nil, isChecking: true, problem: nil, turn: turn)
                 return readRoomUpdate()
             }

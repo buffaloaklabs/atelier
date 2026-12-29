@@ -30,7 +30,8 @@ struct RoomUpdateUnchangedTests {
 
     /// The review of the before plan imported again, changed by `change`.
     private func review(
-        choices: RoomUpdateChoices = .defaults, _ change: (inout SyntheticMagicPlanExport.RoomSpec) -> Void = { _ in }
+        how: RoomUpdateMatch.How = .sourceUID, choices: RoomUpdateChoices = .defaults,
+        _ change: (inout SyntheticMagicPlanExport.RoomSpec) -> Void = { _ in }
     ) throws -> RoomUpdateReview {
         var plan = pair.before
         change(&plan.floors[0].rooms[0])
@@ -38,7 +39,7 @@ struct RoomUpdateUnchangedTests {
         try plan.write(to: folder)
         let record = try ImportLibrary(house: house).create(from: folder)
         return try RoomUpdater.review(
-            record: record, match: RoomUpdateMatch(foundIndex: 0, slug: slug, how: .sourceUID), house: house,
+            record: record, match: RoomUpdateMatch(foundIndex: 0, slug: slug, how: how), house: house,
             choices: choices)
     }
 
@@ -46,6 +47,17 @@ struct RoomUpdateUnchangedTests {
         let review = try review()
         #expect(review.changesNothing)
         #expect(review.layouts.count == 4)
+    }
+
+    /// The update of a room matched by its floor and name gives it MagicPlan's ID, so it is never passed over.
+    @Test func aRoomMatchedByNameIsNeverUnchanged() throws {
+        let store = try house.store(forRoom: slug)
+        var room = try store.room()
+        room.sourceUID = nil
+        try ContractCoding.encoder.encode(room).write(to: store.url.appending(path: "room.json"))
+        let review = try review(how: .importRecord)
+        #expect(!review.changesNothing && !RoomUpdateReview.isSame(review.plan.before, review.plan.room))
+        #expect(RoomUpdateText.nameMatch(review)?.contains("here and in the plan") == true)
     }
 
     @Test func anyDifferenceIsAChange() throws {
