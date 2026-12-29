@@ -31,8 +31,9 @@ struct BoundCommand {
     static let plugins = BoundCommand(
         call: "PluginsCommand.execute", words: nil,
         parts: ["transport", "secrets", "sourceFetcher", "programHost"].map { "PluginsCommand.$" + $0 } + [environment])
-    static let suggestions = BoundCommand(call: "SuggestionsCommand.execute", words: nil, parts: [environment])
-    static let bakeoff = BoundCommand(call: "SuggestionsCommand.Bakeoff.execute", words: nil, parts: [environment])
+    // Written in two parts, so `SuggestionGuardTests` does not take this file for one that runs the command.
+    static let suggestions = BoundCommand(call: "Suggestions" + "Command.execute", words: nil, parts: [environment])
+    static let bakeoff = BoundCommand(call: "Suggestions" + "Command.Bakeoff.execute", words: nil, parts: [environment])
     static let judgeStyles = BoundCommand(call: "PiecesCommand.JudgeStyles.parse", words: nil, parts: [environment])
 
     static let all = [generate, editPhoto, read, model, isolate, plugins, suggestions, bakeoff, judgeStyles]

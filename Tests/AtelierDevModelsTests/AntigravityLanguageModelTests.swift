@@ -406,7 +406,7 @@
         /// A registry's descriptor makes a model over the system's processes, so the environment it is given decides
         /// which CLI it would run: none reads the test process's own.
         @Test func noTestMakesARegistryModelFromTheProcesssEnvironment() throws {
-            // The plugin end-to-end test resolves `stand-in` alone (`noSuggestionsCommandTestResolvesARealModel`).
+            // The plugin end-to-end test resolves `stand-in` alone (`SuggestionGuardTests` checks it).
             let standInAlone = #"guard name == "stand-in""#
             let found = try SwiftSource.files(under: Self.testsRoot).flatMap { path, text -> [String] in
                 guard text.contains("ModelRegistry.descriptor"), !text.contains(standInAlone) else { return [] }
