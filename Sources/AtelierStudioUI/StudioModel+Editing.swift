@@ -238,12 +238,21 @@
                 moving: state.movers, by: roomPoint - state.grab, in: state.base, room: session.room.room,
                 tolerance: tolerance)
             var hover: StandingHover?
-            if standing, state.movers.count == 1, let item = state.base.item(state.movers[0]) {
+            // What Option would stand a cushion or lamp on, said while it is not held (decision 2067).
+            var hinted: (itemID: String, hover: StandingHover)?
+            if state.movers.count == 1, let item = state.base.item(state.movers[0]),
+                standing || StandingHint.applies(to: item.kind)
+            {
                 let found = GroupMove.standing(
                     item.id, at: item.position + (roomPoint - state.grab), pointer: roomPoint, in: state.base,
                     room: session.room.room, tolerance: tolerance)
                 switch found {
                 case .nothingUnder: break
+                case .unsuitable where !standing: break
+                case .support(let id, _) where !standing:
+                    if state.base.item(id)?.locked != true {
+                        hinted = (item.id, StandingHover(supportID: nil, message: StandingHint.words(id)))
+                    }
                 case .unsuitable(let reason): hover = StandingHover(supportID: nil, message: reason)
                 case .support(let id, let operation):
                     hover = StandingHover(supportID: id, message: "Stands on \(id)")
@@ -261,12 +270,21 @@
                 state.refusal = refusal
                 drag = state
                 if hover?.supportID != nil { hover = StandingHover(supportID: nil, message: refusal.message) }
+                if let hinted { hover = hinted.hover }
                 return
             }
             guard let layout = result.layout else {
                 // A move the validator rejects; the last accepted preview stays.
                 drag = state
                 return
+            }
+            // One that already stands on something, or lands on it, needs no Option. A lamp keeps its `surface` mount
+            // while it hangs over a lower table, so what it rests on is read.
+            if let hinted,
+                Resting.supports(of: layout.items, tolerance: tolerance)[hinted.itemID] == nil,
+                Resting.builtIns(under: layout.items, in: session.room.room, tolerance: tolerance)[hinted.itemID] == nil
+            {
+                hover = hinted.hover
             }
             state.refusal = nil
             state.preview = layout

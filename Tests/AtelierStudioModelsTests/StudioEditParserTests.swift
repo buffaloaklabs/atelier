@@ -4,6 +4,7 @@
     import AtelierDesignerTestSupport
     import AtelierEvals
     import AtelierStudio
+    import AtelierTestSupport
     import Foundation
     import FoundationModels
     import Testing
@@ -264,9 +265,9 @@
             let parser = parser(onDevice: onDevice, chosen: chosen)
             let request = try request()
             let call = Task { await parser.parse(request, chosen: Self.chosen) }
-            while onDevice.requests.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+            try await Wait.until("the on-device model to be asked") { !onDevice.requests.isEmpty }
             call.cancel()
-            let result = await call.value
+            let result = try await Wait.value(of: call, "the canceled request to end")
             #expect(result.parsed == nil)
             #expect(result.failure == ConversationText.canceled)
             #expect(chosen.requests.isEmpty)

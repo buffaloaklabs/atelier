@@ -136,6 +136,33 @@
             #expect(try store.budget(for: key) == Money(amount: 2000, currency: "USD"))
         }
 
+        /// Refreshes read the index once while the sheet is open, again when its file changes, and let it go after
+        /// (decision 1978).
+        @Test func refreshesDecodeTheIndexOnce() async throws {
+            let (model, store) = try await openGood()
+            model.openSuggestions()
+            await model.waitForSuggestions()
+            model.setSuggestionFilters(showOffStyle: true)
+            await model.waitForSuggestions()
+            model.setSuggestionBudget("2000")
+            await model.waitForSuggestions()
+            #expect(model.suggestionSheet?.candidates.isEmpty == false)
+            #expect(model.productCache.reads == 1)
+            try store.updateProducts { products in
+                products.map { product in
+                    var product = product
+                    product.name += " (Again)"
+                    return product
+                }
+            }
+            model.setSuggestionFilters(showOffStyle: false)
+            await model.waitForSuggestions()
+            #expect(model.productCache.reads == 2)
+            #expect(model.suggestionSheet?.candidates.first?.product.name.hasSuffix("(Again)") == true)
+            model.closeSuggestions()
+            #expect(model.productCache.isEmpty)
+        }
+
         @Test func notInterestedHidesTheProduct() async throws {
             let (model, store) = try await openGood()
             model.openSuggestions()
@@ -314,7 +341,7 @@
                 piece, target: SuggestionTarget(roomSlug: "living-rect", variant: "no-lamps", itemID: "sofa-1"))
             let saved = try #require(model.savedSuggestions.first)
             #expect(!model.canUseSaved(saved))
-            #expect(model.useSavedHelp(saved) == "Open living-rect / no-lamps to use it")
+            #expect(model.useSavedHelp(saved) == "Open \(model.roomName("living-rect")) / no-lamps to use it")
             model.forgetSaved(saved.id)
             #expect(model.savedSuggestions.isEmpty)
         }

@@ -441,6 +441,19 @@
             #expect(model.session?.canUndo == true)
         }
 
+        /// Another Mac's new name for the room shown reaches the sidebar, and the layout keeps its undo (decision 2076).
+        @Test func anotherMacsNameForTheOpenRoomIsTaken() async throws {
+            let model = try await openLivingRect()
+            try await moveArmchair(in: model)
+            let file = house.url.appending(path: "living-rect.atelier/project.json")
+            var manifest = try ContractCoding.decoder.decode(ProjectManifest.self, from: Data(contentsOf: file))
+            manifest.name = "Made-up Parlor"
+            try ContractCoding.encoder.encode(manifest).write(to: file, options: .atomic)
+            await post(.room(slug: "living-rect"), to: model)
+            #expect(model.roomName("living-rect") == "Made-up Parlor")
+            #expect(model.session?.canUndo == true)
+        }
+
         /// A house location in a defaults suite of its own, and a closure that removes the suite.
         private func madeUpLocation() throws -> (HouseLocation, () -> Void) {
             let suite = "StudioSharedHouseTests-\(UUID().uuidString)"

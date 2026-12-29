@@ -310,10 +310,14 @@ public enum RoomUpdater {
         return contents
     }
 
-    /// How many items stand in each closet of `room`, by the closet's ID: an item in several of the room's layouts, by its
-    /// ID, is one item (decision 1324).
-    public static func closetItems(_ store: ProjectStore, in room: Room) -> [String: Int] {
-        closetContents(store.rawLayoutsByVariant(), in: room).mapValues { Set($0.values.joined()).count }
+    /// What stands in each closet of `room` that holds anything, by the closet's ID, over all the room's layouts.
+    public static func closetItems(_ store: ProjectStore, in room: Room) -> [String: ClosetHoldings] {
+        let variants = (try? store.manifest().variants) ?? []
+        return closetContents(store.rawLayoutsByVariant(), in: room).mapValues { items in
+            ClosetHoldings(
+                count: Set(items.values.joined()).count,
+                layouts: variants.filter { items[$0.name] != nil }.map { $0.title ?? $0.name })
+        }
     }
 
     /// The found room's own furniture, as `atelier pieces magicplan` reads a plan's (decisions 570 to 578), against the

@@ -211,7 +211,7 @@
                     Button("Delete Piece…") { model.requestPieceDeletion(piece.id) }
                 }
             }
-            .help("Double-click to edit; drag onto the plan to place it; drop a .usdz model here to attach it")
+            .help(StandingHint.rowHelp)
             // Dragged onto the plan, the piece goes on the item of its kind under the drop, or stands there as a new
             // item (decision 490). The model learns the piece as the drag begins, since the canvas cannot read the
             // drag's data until the drop; the data is of a private type no other app's drag carries (decision 498).

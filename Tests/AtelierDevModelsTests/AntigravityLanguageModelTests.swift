@@ -1,5 +1,6 @@
 #if os(macOS)
     import AtelierDesigner
+    import AtelierTestSupport
     import CoreGraphics
     import Foundation
     import FoundationModels
@@ -359,29 +360,78 @@
         }
     }
 
-    /// No test runs the real `agy`: every `AntigravityLanguageModel` a test builds is given a runner, or an environment
-    /// in a file that sets `ATELIER_AGY_PATH` to a stand-in, since the default runner and environment would run the
-    /// installed CLI and spend a call of the owner's plan.
+    /// No test runs the real `agy`, `claude` or `codex` (decision 2052): every model over one that a test builds is given
+    /// a runner of the test's own, or an environment in a file that sets the CLI's variable, such as `ATELIER_AGY_PATH`,
+    /// to a stand-in, since the default runner and environment would run the installed CLI and spend a call of the
+    /// owner's plan.
     struct AntigravityGuardTests {
+        /// Each CLI's model and the variable that points it at a stand-in.
+        static let models = [
+            "ClaudeCodeLanguageModel": "ATELIER_CLAUDE_PATH", "CodexLanguageModel": "ATELIER_CODEX_PATH",
+            "AntigravityLanguageModel": "ATELIER_AGY_PATH",
+        ]
+
         private static let testsRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent()
 
+        /// Each `model` made in `text` that could run the installed CLI. A runner of the test's own runs no process; the
+        /// system's, given or by default, needs an environment in a file that names the CLI's variable.
+        static func madeForReal(_ model: String, in text: String) -> [String] {
+            guard text.contains(model), let variable = models[model] else { return [] }
+            let source = SwiftSource(text)
+            return (source.calls(to: model) + source.calls(to: model + ".init")).filter { call in
+                let hasItsOwnRunner =
+                    call.arguments.contains("runner:") && !call.arguments.contains("System" + "Subprocess")
+                let hasAStandInCLI = call.arguments.contains("environment:") && text.contains(variable)
+                return !hasItsOwnRunner && !hasAStandInCLI
+            }.map { "line \($0.line): \(model)(\($0.arguments.prefix(60)))" }
+        }
+
+        private static func madeForReal(_ model: String) throws -> [String] {
+            try SwiftSource.files(under: testsRoot).flatMap { path, text in
+                madeForReal(model, in: text).map { "\(path) \($0)" }
+            }
+        }
+
         @Test func noTestRunsTheRealAgy() throws {
-            var found: [String] = []
-            let enumerator = FileManager.default.enumerator(at: Self.testsRoot, includingPropertiesForKeys: nil)
-            while let url = enumerator?.nextObject() as? URL {
-                guard url.pathExtension == "swift" else { continue }
-                let text = try String(contentsOf: url, encoding: .utf8)
-                var rest = text[...]
-                while let start = rest.range(of: "Antigravity" + "LanguageModel(") {
-                    let call = rest[start.upperBound...].prefix { $0 != ")" }
-                    let boundToAStandIn =
-                        call.contains("runner:") || (call.contains("environment:") && text.contains("ATELIER_AGY_PATH"))
-                    if !boundToAStandIn { found.append("\(url.lastPathComponent): \(call.prefix(60))") }
-                    rest = rest[start.upperBound...]
-                }
+            let found = try Self.madeForReal("AntigravityLanguageModel")
+            #expect(found.isEmpty, "\(found)")
+        }
+
+        @Test func noTestRunsTheRealClaudeOrCodex() throws {
+            let found = try Self.madeForReal("ClaudeCodeLanguageModel") + Self.madeForReal("CodexLanguageModel")
+            #expect(found.isEmpty, "\(found)")
+        }
+
+        /// A registry's descriptor makes a model over the system's processes, so the environment it is given decides
+        /// which CLI it would run: none reads the test process's own.
+        @Test func noTestMakesARegistryModelFromTheProcesssEnvironment() throws {
+            // The plugin end-to-end test resolves `stand-in` alone (`SuggestionGuardTests` checks it).
+            let standInAlone = #"guard name == "stand-in""#
+            let found = try SwiftSource.files(under: Self.testsRoot).flatMap { path, text -> [String] in
+                guard text.contains("ModelRegistry.descriptor"), !text.contains(standInAlone) else { return [] }
+                return SwiftSource(text).calls(to: "ModelRegistry.descriptor")
+                    .filter { !$0.arguments.contains("environment:") }.map { "\(path) line \($0.line)" }
             }
             #expect(found.isEmpty, "\(found)")
+        }
+
+        @Test(arguments: AntigravityGuardTests.models.keys.sorted())
+        func theGuardTellsAStandInFromTheRealCLI(model: String) throws {
+            let variable = try #require(Self.models[model])
+            func isReal(_ arguments: String, _ rest: String = "") -> Bool {
+                !Self.madeForReal(model, in: "let model = \(model)(\(arguments))\n\(rest)").isEmpty
+            }
+            let named = "let cli = [\"\(variable)\": path]"
+            let system = "System" + "Subprocess()"
+            #expect(isReal(#"model: "made-up""#))
+            #expect(isReal(#"model: "made-up""#, named))
+            #expect(isReal(#"model: name("made-up"), environment: cli"#))
+            #expect(isReal("model: name, runner: \(system)", named))
+            #expect(isReal("model: name, runner: \(system), environment: cli"))
+            #expect(!isReal(#"model: name("made-up"), environment: cli"#, named))
+            #expect(!isReal("model: name, runner: \(system), environment: cli", named))
+            #expect(!isReal("model: name, runner: FakeSubprocess(stdout: Data())"))
         }
     }
 #endif

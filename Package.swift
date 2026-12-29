@@ -50,6 +50,9 @@ let package = Package(
         // `MockCatalogPlugin`: a made-up catalog plugin and its stand-in network, shared by the plugin tests of
         // `AtelierStudioTests` and `AtelierCLIKitTests` (decision 935).
         .target(name: "AtelierPluginTestSupport", dependencies: ["AtelierCore", "AtelierStudio"]),
+        // What the tests of several targets share and no product links: a wait with a limit, and Swift files read as text
+        // by the guard tests (decision 2053).
+        .target(name: "AtelierTestSupport", swiftSettings: optimizedInDebug),
         .target(name: "AtelierEvals", dependencies: ["AtelierCore", "AtelierDesigner"]),
         // The only target that imports USDKit: a room and a layout as a USDZ file for Quick Look; and a piece's models
         // converted and simplified (decisions 437 and 438),
@@ -149,12 +152,18 @@ let package = Package(
             ]
         ),
         .testTarget(name: "AtelierCoreTests", dependencies: ["AtelierCore"]),
+        .testTarget(name: "AtelierTestSupportTests", dependencies: ["AtelierTestSupport"]),
         .testTarget(
-            name: "AtelierUSDTests", dependencies: ["AtelierUSD", "AtelierCore", "CMeshOptimizer", "CDraco"],
+            name: "AtelierUSDTests",
+            dependencies: ["AtelierUSD", "AtelierCore", "AtelierTestSupport", "CMeshOptimizer", "CDraco"],
             resources: [.copy("Resources")]),
-        .testTarget(name: "AtelierStudioTests", dependencies: ["AtelierStudio", "AtelierPluginTestSupport"]),
-        .testTarget(name: "AtelierPluginHostTests", dependencies: ["AtelierPluginHost", "AtelierStudio"]),
-        .testTarget(name: "DrawingRoomLinkTests", dependencies: ["DrawingRoomLink", "AtelierCore"]),
+        .testTarget(
+            name: "AtelierStudioTests",
+            dependencies: ["AtelierStudio", "AtelierPluginTestSupport", "AtelierTestSupport"]),
+        .testTarget(
+            name: "AtelierPluginHostTests", dependencies: ["AtelierPluginHost", "AtelierStudio", "AtelierTestSupport"]),
+        .testTarget(
+            name: "DrawingRoomLinkTests", dependencies: ["DrawingRoomLink", "AtelierCore", "AtelierTestSupport"]),
         .testTarget(
             name: "AtelierVisionKitTests", dependencies: ["AtelierVisionKit", "DrawingRoomLink", "AtelierCore"]),
         .testTarget(
@@ -167,11 +176,11 @@ let package = Package(
         // Also makes `swift test` compile every view, so `just check` catches a broken app without `xcodebuild`.
         .testTarget(
             name: "AtelierStudioUITests",
-            dependencies: ["AtelierStudioUI", "AtelierStudio", "AtelierPluginTestSupport"]),
+            dependencies: ["AtelierStudioUI", "AtelierStudio", "AtelierPluginTestSupport", "AtelierTestSupport"]),
         .testTarget(
             name: "AtelierStudioModelsTests",
             dependencies: [
-                "AtelierStudioModels", "AtelierDesignerTestSupport", "AtelierEvals",
+                "AtelierStudioModels", "AtelierDesignerTestSupport", "AtelierEvals", "AtelierTestSupport",
                 // The stand-in `claude` behind `ClaudeCodeLanguageModel`; macOS only.
                 .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
                 // `AnchoredViewer`'s tests over the memory network.
@@ -182,6 +191,7 @@ let package = Package(
             name: "AtelierCLIKitTests",
             dependencies: [
                 "AtelierCLIKit", "AtelierDesignerTestSupport", "AtelierPluginTestSupport", "AtelierUSD",
+                "AtelierTestSupport",
                 // For `eval run` against stand-in CLIs; macOS only.
                 .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
             ]
@@ -203,7 +213,7 @@ let package = Package(
         .testTarget(
             name: "AtelierDevModelsTests",
             dependencies: [
-                "AtelierDevModels",
+                "AtelierDevModels", "AtelierTestSupport",
                 .product(
                     name: "ClaudeForFoundationModels", package: "ClaudeForFoundationModels",
                     condition: .when(platforms: [.macOS])),

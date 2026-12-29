@@ -13,7 +13,7 @@
             /// Whether a build is under way, for the view's words; what may be acted on is `awaitsPlan`'s.
             var isBuilding = true
             /// Whether the plan shown is older than the layout or the owner's last choice, so Import All, the shopping
-            /// list and every row's Import, Pin, Dismiss and Resize to Fit It wait for the next one (decision 1233). A
+            /// list and every row's Import, Pin, Not Interested and Resize to Fit It wait for the next one (decision 1233). A
             /// build after a size read alone leaves it off: the plan shown still holds (decision 1232).
             var awaitsPlan = true
             /// A size was kept while a build was under way: one more build follows it (decision 1232).
@@ -193,9 +193,9 @@
             releaseProductCache()
         }
 
-        /// Lets the decoded index go once Products is closed and no card waits for its products.
+        /// Lets the decoded index go once Products and Suggest… are closed and no card waits for its products.
         func releaseProductCache() {
-            if products == nil, cardProductsTask == nil { productCache.drop() }
+            if products == nil, suggestionSheet == nil, cardProductsTask == nil { productCache.drop() }
         }
 
         /// The installed catalogs changed, or their terms (decision 1231): reads on their own stop, since the plan

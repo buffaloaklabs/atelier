@@ -48,6 +48,29 @@ public enum SuggestionSheetText {
         return count == 1 ? "Finding sizes for 1 more product…" : "Finding sizes for \(count) more products…"
     }
 
+    /// The help of Suggest….
+    public static let openHelp = "Products from your catalogs that fit this item"
+    /// Its help while Products is open, when it is off.
+    public static let closeProductsFirst = "Close Products first"
+    public static let loading = "Reading your catalogs…"
+
+    // MARK: A piece imported from a suggestion (decision 2064)
+
+    /// The help of Import, for "sofa-1" or several items.
+    public static func importHelp(for items: String) -> String {
+        "Import its page as a piece. You then choose whether to use it for \(items)."
+    }
+
+    /// Under the saved piece's name: "Saved in Pieces, not on sofa-1 yet (Living Room / good)".
+    public static func saved(for itemID: String, room: String, layout: String) -> String {
+        "Saved in Pieces, not on \(itemID) yet (\(room) / \(layout))"
+    }
+
+    public static let dontUse = "Don't Use"
+    public static func dontUseHelp(_ itemID: String) -> String {
+        "Keep the piece in Pieces and leave \(itemID) as it is"
+    }
+
     /// The sheet's title: "Suggestions for sofa-1".
     public static func title(itemID: String) -> String { "Suggestions for \(itemID)" }
 
@@ -68,8 +91,9 @@ public enum SuggestionSheetText {
     /// The line under the list: "Products from a made-up feed. Prices as last seen; check the page." Names the
     /// `sources`, as a person knows them; a source whose terms require a credit is credited in its own words (`credits`, decision 951). When some
     /// rows come from a source with no credit, the line says so rather than letting a credit read as covering them
-    /// (`uncredited` names those sources).
-    public static func footer(sources: [String], credits: [String] = [], uncredited: [String] = []) -> String {
+    /// (`uncredited` names those sources). `nil` with no source and no credit, when no product is shown (decision 2070).
+    public static func footer(sources: [String], credits: [String] = [], uncredited: [String] = []) -> String? {
+        guard !sources.isEmpty || !credits.isEmpty else { return nil }
         var line: String
         if !credits.isEmpty {
             line = credits.map { $0.hasSuffix(".") ? String($0.dropLast()) : $0 }.joined(separator: ". ")

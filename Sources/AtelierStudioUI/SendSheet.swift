@@ -21,9 +21,10 @@
             FittedSheet {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Send to Vision Pro").font(.title2.weight(.semibold))
-                    Text("\(state.roomSlug) · \(model.layoutName(state.variant, inRoom: state.roomSlug))")
-                        .foregroundStyle(
-                            .secondary)
+                    Text(
+                        "\(model.roomName(state.roomSlug)) · \(model.layoutName(state.variant, inRoom: state.roomSlug))"
+                    )
+                    .foregroundStyle(.secondary)
                     destinationChoice
                     if case .confirmingInvalid(let summary) = state.phase {
                         question(summary)
@@ -284,11 +285,13 @@
         static let applesViewer = "In Apple's viewer"
         static let anchored = "Anchored in the room"
         /// Over the pairing field.
-        static let pairingPrompt = "Enter the six-digit code Drawing Room shows on your Vision Pro."
+        static let pairingPrompt =
+            "In Drawing Room on your Vision Pro, choose Pair with a Mac, or Pair with Another Mac. Then type the six-digit "
+            + "code it shows."
         static let wrongCode = "That code did not match. Check the code on the Vision Pro and try again."
         static let malformedCode = "Type the six digits Drawing Room shows on your Vision Pro."
         static let pairingNotOffered =
-            "The Vision Pro is not offering pairing. Choose Pair with a Mac in Drawing Room on it."
+            "The Vision Pro is not offering pairing. In Drawing Room on it, choose Pair with a Mac, or Pair with Another Mac."
         static let noAnchoredHeadset =
             "No Vision Pro running Drawing Room was found on this network. Open Drawing Room on your Vision Pro."
 

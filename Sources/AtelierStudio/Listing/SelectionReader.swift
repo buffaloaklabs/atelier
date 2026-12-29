@@ -8,7 +8,8 @@ import Foundation
 enum SelectionReader {
     /// Query keys that are never a product's option.
     static let ignoredQueryKeys: Set<String> = [
-        "variant", "ref", "gclid", "fbclid", "msclkid", "piid", "sku", "id", "page", "q", "query", "search",
+        "variant", "ref", "gclid", "fbclid", "msclkid", "piid", "sku", "id", "page", "q", "query", "search", "srsltid",
+        "currency", "country", "region", "locale", "lang", "language", "source", "campaign",
     ]
 
     static func read(page: ProductPage, product: [String: Any]?, name: String?) -> (
@@ -19,7 +20,11 @@ enum SelectionReader {
         // a choice made after the page loaded (decision 561).
         var conflicting = false
         if let found = variant, let name = ListingParser.text(found["name"]).map(ListingParser.clean),
-            disagrees(variantValues(name), page.selectedControls ?? [])
+            disagrees(
+                variantValues(name), page.selectedControls ?? [],
+                variants: ListingParser.flatten(product?["hasVariant"] ?? [Any]()).compactMap {
+                    ListingParser.text($0["name"]).map { variantValues(ListingParser.clean($0)) }
+                })
         {
             variant = nil
             conflicting = true
@@ -63,7 +68,8 @@ enum SelectionReader {
         // The address alone is weak evidence (a `color=oak` may name anything), so its options only add to a
         // selection the page spelled out.
         if !sources.isEmpty {
-            for (key, value) in addressOptions(page.finalURL) {
+            let groups = (page.selectedControls ?? []).map { ListingParser.words($0.group) }
+            for (key, value) in addressOptions(page.finalURL) where namesOption(key, value, groups: groups) {
                 // A code ("MU040") names nothing a person reads, so it never takes a role (decision 564).
                 let named = isCode(value) ? OptionRole.other : role(name: key, value: value)
                 add(SelectedOption(name: key, value: value, role: named), from: .address)
@@ -102,13 +108,21 @@ enum SelectionReader {
         return (selection, variant, conflicting)
     }
 
-    /// Whether a variant's values and the checked controls name different hands, leg finishes or sizes.
-    static func disagrees(_ values: [String], _ controls: [ProductPage.SelectedControl]) -> Bool {
+    /// Whether a variant's values and the checked controls name different hands, leg finishes or sizes. A checked size
+    /// that is another of the group's `variants`' values, and none of this one's, disagrees whatever the variant's name
+    /// calls it: "Queen" in a name says no more of itself than "Oak" does (decision 2023).
+    static func disagrees(
+        _ values: [String], _ controls: [ProductPage.SelectedControl], variants: [[String]] = []
+    ) -> Bool {
+        let own = Set(values.map(sizeName))
+        let others = Set(variants.joined().map(sizeName))
         let checked = controls.map { control in
             let group = ListingParser.clean(control.group)
             return (role: role(name: group.isEmpty ? nil : group, value: control.value), value: control.value)
         }
         for (role, value) in checked {
+            let name = sizeName(value)
+            if role == .size || !namedSizes(name).isEmpty, others.contains(name), !own.contains(name) { return true }
             switch role {
             case .configuration:
                 let hand = Handedness.read(value)
@@ -129,17 +143,20 @@ enum SelectionReader {
     /// else by its SKU; with no such parameter, the one variant whose address is this page's own, as a site that gives
     /// each size a page writes it (decision 1860); `nil` when none does.
     static func selectedVariant(page: ProductPage, product: [String: Any]) -> [String: Any]? {
-        let variants = ListingParser.flatten(product["hasVariant"] ?? [Any]())
-        guard let wanted = queryValue("variant", in: page.finalURL), !wanted.isEmpty else {
-            guard let own = ListingParser.imageKey(page.finalURL, base: page.finalURL) else { return nil }
+        selectedVariant(address: page.finalURL, variants: ListingParser.flatten(product["hasVariant"] ?? [Any]()))
+    }
+
+    static func selectedVariant(address: String, variants: [[String: Any]]) -> [String: Any]? {
+        guard let wanted = queryValue("variant", in: address), !wanted.isEmpty else {
+            guard let own = ListingParser.imageKey(address, base: address) else { return nil }
             // Variants that share the page's path differ in their queries, which say nothing here.
             let here = variants.filter { node in
-                addresses(of: node).contains { ListingParser.imageKey($0, base: page.finalURL) == own }
+                addresses(of: node).contains { ListingParser.imageKey($0, base: address) == own }
             }
             return here.count == 1 && variants.count > 1 ? here[0] : nil
         }
         let byAddress = variants.first { node in
-            addresses(of: node).contains { queryValue("variant", in: $0, base: page.finalURL) == wanted }
+            addresses(of: node).contains { queryValue("variant", in: $0, base: address) == wanted }
         }
         return byAddress ?? variants.first { ListingParser.text($0["sku"]) == wanted }
     }
@@ -224,6 +241,47 @@ enum SelectionReader {
         "standard", "seat", "seats", "seater", "piece", "pieces",
     ]
 
+    /// The words that name one size of a bed or a rug among several.
+    private static let sizeNameWords: Set<String> = [
+        "twin", "full", "queen", "king", "california", "small", "medium", "large", "xl", "xxl",
+    ]
+
+    /// `text`'s lowercased words, "Cal King" as "california king", and "full grain" or "full length", which name no size,
+    /// left out.
+    static func words(_ text: String) -> String {
+        ListingParser.words(text).replacing(#/\bcal\b/#, with: "california")
+            .replacing(#/\bfull (grain|length|aniline|service)\b/#, with: "")
+    }
+
+    /// An option's or a heading's words as a page's list of sizes names them: "King Size", "King (76" x 80")" and "King -
+    /// $1,299" are "king", and `84 in` is "84" (decision 2022).
+    static func sizeName(_ value: String) -> String {
+        let bare = value.replacing(#/[+–-]?\s*[$€£]\s*[0-9][0-9.,]*/#, with: " ")
+        let outside = bare.replacing(#/\([^)]*\)/#, with: " ")
+        let all = words(outside.contains { $0.isLetter || $0.isNumber } ? outside : bare).split(separator: " ")
+        let telling = all.filter { !plainSizeWords.contains(String($0)) }
+        return (telling.isEmpty ? all : telling).joined(separator: " ")
+    }
+
+    private static let plainSizeWords: Set<String> = [
+        "size", "bed", "mattress", "dimensions", "dimension", "overall", "product", "in", "inch", "inches",
+    ]
+
+    /// The names a run's label gives: the whole of it, and each part of "Queen / King" or "Queen & King".
+    static func sizeNames(inLabel label: String) -> [String] {
+        ([label] + label.split { "/&,:".contains($0) }.map(String.init)).map(sizeName).filter { !$0.isEmpty }
+    }
+
+    /// The size words among `name`'s words, `sizeName`'s or `words`': "california king" gives both.
+    static func namedSizes(_ name: String) -> Set<String> {
+        Set(name.split(separator: " ").map(String.init)).intersection(sizeNameWords)
+    }
+
+    /// Whether `name` is size words and nothing else.
+    static func isOnlySizes(_ name: String) -> Bool {
+        !name.isEmpty && name.split(separator: " ").allSatisfy { sizeNameWords.contains(String($0)) }
+    }
+
     /// Whether `value` may be the fabric the fallback takes (decision 564): not a code or a grade, and naming no kind
     /// of product and no size ("Queen", "Large", "3-Seat Sofa"; decision 604).
     static func mayBeFabric(_ value: String) -> Bool {
@@ -248,6 +306,15 @@ enum SelectionReader {
     }
 
     // MARK: The address
+
+    /// Whether an address's `key` or its value names an option: the key is a word of a control's group on the page or one
+    /// that names a role ("color", "legs"), or the value alone is a hand, a leg finish or a size. Anything else, a
+    /// search engine's code or a currency, is the site's own business (decision 2029).
+    static func namesOption(_ key: String, _ value: String, groups: [String]) -> Bool {
+        let words = ListingParser.words(key)
+        if words.count >= 3, groups.contains(where: { " \($0) ".contains(" \(words) ") }) { return true }
+        return role(name: key, value: "") != .other || role(name: nil, value: value) != .other
+    }
 
     /// The address's query values that are words (a letter, no run of six digits), with their keys as names.
     static func addressOptions(_ address: String) -> [(String, String)] {

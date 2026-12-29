@@ -116,8 +116,8 @@ public enum SuggestionNormalizer {
                 product.photoURL = record.photoURLs.first
                 product.size = size(of: record, kind: product.kind)
             }
-            addSighting(record, to: &product, seenAt: seenAt)
-            if product.variants != nil { upsertVariant(record, ref: ref, into: &product) }
+            let price = addSighting(record, ref: ref, to: &product, seenAt: seenAt)
+            if product.variants != nil { upsertVariant(record, ref: ref, price: price, into: &product) }
             for (field, value) in record.evidence { product.evidence["\(source).\(field)"] = value }
             applying(stamp, to: &product, ref: ref)
             // Only what this record brought is new to the lookup.
@@ -180,15 +180,14 @@ public enum SuggestionNormalizer {
             affiliateURL: product.affiliateURL)
     }
 
-    /// `record`'s variant in place of any earlier one of its entry, in the order of the product's sources (decision
-    /// 1141).
+    /// `record`'s variant, at `price`, in place of any earlier one of its entry, in the order of the product's sources
+    /// (decision 1141).
     private static func upsertVariant(
-        _ record: FeedRecord, ref: ProductSourceRef, into product: inout SuggestionProduct
+        _ record: FeedRecord, ref: ProductSourceRef, price: PriceSighting?, into product: inout SuggestionProduct
     ) {
         let variant = ProductVariant(
-            entry: ref, name: record.name, size: size(of: record, kind: product.kind),
-            price: product.prices.last { $0.pageURL == record.pageURL }, pageURL: record.pageURL,
-            affiliateURL: record.affiliateURL)
+            entry: ref, name: record.name, size: size(of: record, kind: product.kind), price: price,
+            pageURL: record.pageURL, affiliateURL: record.affiliateURL)
         var variants = (product.variants ?? []).filter { $0.entry != ref }
         variants.append(variant)
         let order = product.sources
@@ -210,17 +209,32 @@ public enum SuggestionNormalizer {
             identifiers: record.identifiers, name: record.name, maker: record.maker, category: record.category,
             kindReading: reading, size: size(of: record, kind: reading.kind), prices: [], pageURL: record.pageURL,
             photoURL: record.photoURLs.first, affiliateURL: record.affiliateURL)
-        addSighting(record, to: &product, seenAt: seenAt)
+        addSighting(record, ref: product.sources[0], to: &product, seenAt: seenAt)
         for (field, value) in record.evidence { product.evidence["\(record.source).\(field)"] = value }
         return product
     }
 
-    private static func addSighting(_ record: FeedRecord, to product: inout SuggestionProduct, seenAt: Date) {
-        guard let price = record.price else { return }
-        let last = product.prices.last { $0.pageURL == record.pageURL }
-        if last?.price != price {
-            product.prices.append(PriceSighting(price: price, seenAt: seenAt, pageURL: record.pageURL))
+    /// Adds `record`'s price to the product's sightings when it changed, and returns the sighting its entry now has.
+    /// An entry alone on its page has the last price seen there, though the record gives none. Entries that share a page
+    /// are told apart by their variants: each is compared with its own variant's price, and one whose record gives no
+    /// price has none, since a price seen on the page may be another size's (decision 1976).
+    @discardableResult
+    private static func addSighting(
+        _ record: FeedRecord, ref: ProductSourceRef, to product: inout SuggestionProduct, seenAt: Date
+    ) -> PriceSighting? {
+        let variants = product.variants ?? []
+        let sharesPage = variants.contains { $0.entry != ref && $0.pageURL == record.pageURL }
+        let last: PriceSighting?
+        if let own = variants.first(where: { $0.entry == ref }), own.pageURL == record.pageURL {
+            last = own.price
+        } else {
+            last = sharesPage ? nil : product.prices.last { $0.pageURL == record.pageURL }
         }
+        guard let price = record.price else { return sharesPage ? nil : last }
+        if let last, last.price == price { return last }
+        let sighting = PriceSighting(price: price, seenAt: seenAt, pageURL: record.pageURL)
+        product.prices.append(sighting)
+        return sighting
     }
 
     /// `product` with a proposed kind: the kind, marked proposed with where it came from, and its size held out again

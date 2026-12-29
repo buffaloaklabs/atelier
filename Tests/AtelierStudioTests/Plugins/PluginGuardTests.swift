@@ -1,3 +1,4 @@
+import AtelierTestSupport
 import Foundation
 import Testing
 
@@ -12,11 +13,8 @@ struct PluginGuardTests {
             .deletingLastPathComponent().appending(path: "Sources/AtelierStudio/Plugins", directoryHint: .isDirectory)
     }
 
-    static func files() throws -> [(name: String, text: String)] {
-        let names = try FileManager.default.contentsOfDirectory(atPath: pluginSources.path)
-            .filter { $0.hasSuffix(".swift") }.sorted()
-        return try names.map { ($0, try String(contentsOf: pluginSources.appending(path: $0), encoding: .utf8)) }
-    }
+    /// Every Swift file in the folder, at any depth, by its path from there.
+    static func files() throws -> [(path: String, text: String)] { try SwiftSource.files(under: pluginSources) }
 
     @Test func noPluginCodeNamesTheNetworkOrAProcess() throws {
         let files = try Self.files()
@@ -38,11 +36,22 @@ struct PluginGuardTests {
         let allowed: Set = ["Foundation", "AtelierCore", "Synchronization"]
         var found: [String] = []
         for (name, text) in try Self.files() {
-            for line in text.split(separator: "\n") where line.hasPrefix("import ") {
-                let module = line.dropFirst("import ".count).trimmingCharacters(in: .whitespaces)
-                if !allowed.contains(module) { found.append("\(name): import \(module)") }
+            for module in SwiftSource.importedModules(in: text) where !allowed.contains(module) {
+                found.append("\(name): import \(module)")
             }
         }
         #expect(found.isEmpty, "\(found)")
+    }
+
+    /// The guard reads files in subfolders, so moving one there does not take it out of the guard.
+    @Test func aFileInASubfolderIsRead() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "plugin-guard-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let nested = folder.appending(path: "Nested/Deeper")
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        try Data("@preconcurrency import CFNetwork\n".utf8).write(to: nested.appending(path: "Hidden.swift"))
+        let files = try SwiftSource.files(under: folder)
+        #expect(files.map(\.path) == ["Nested/Deeper/Hidden.swift"])
+        #expect(files.flatMap { SwiftSource.importedModules(in: $0.text) } == ["CFNetwork"])
     }
 }

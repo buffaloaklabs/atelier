@@ -134,6 +134,9 @@ public enum PieceCaptureError: Error, Sendable, Equatable, CustomStringConvertib
         switch self {
         case .notACapture(let name):
             "\(name) is not an object capture, a folder of photos or a .usdz model."
+                + (PieceCapture.photoExtensions.contains((name as NSString).pathExtension.lowercased())
+                    ? " To make a model from one photo, choose Add from Product Page… and add the photo there with "
+                        + "Your Photo…." : "")
         case .noImages(let name):
             "\(name) has no images folder, so there is nothing to build a model from."
         case .tooFewPhotos(let name, let count):

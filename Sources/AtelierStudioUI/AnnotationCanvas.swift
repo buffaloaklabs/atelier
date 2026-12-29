@@ -27,6 +27,8 @@
                     checklist: state.checklist, selected: state.selectedRow, proposals: state.proposals,
                     preview: state.preview, title: state.room.name, caption: "Filling in",
                     proposedClosets: sheet?.preview.map { [$0] } ?? [], newDoor: sheet?.previewDoor)
+            } else if let update = model.roomUpdate, let review = update.review, let scene = update.scene {
+                UpdatedRoomPlan(plan: review.plan, scene: scene)
             } else if let review = model.importReview {
                 let subject = FoundSubject(importID: review.record.id, index: review.selectedRoom)
                 plan(

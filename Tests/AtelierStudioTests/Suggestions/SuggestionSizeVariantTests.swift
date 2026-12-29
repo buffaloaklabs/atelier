@@ -109,6 +109,126 @@ struct SuggestionSizeVariantTests {
         #expect(rug.pageURL.hasSuffix("size=R-5-8") && rug.usdPrice?.amount == 300)
     }
 
+    // MARK: Sizes that share one page (decision 1976)
+
+    static let sharedPage = "https://rugs.example.com/products/example-rug"
+
+    /// One size of the rug, on the page every size shares; `price` nil for a row that gives none in US dollars.
+    static func sharedLine(_ itemID: String, _ size: String, price: Decimal?) -> FeedRecord {
+        var line = rugLine(itemID, size, price: price ?? 1)
+        line.pageURL = sharedPage
+        if price == nil { line.price = nil }
+        return line
+    }
+
+    static func normalized(
+        _ lines: [FeedRecord], into products: [SuggestionProduct] = [], seenAt: Date = seen
+    ) -> [SuggestionProduct] {
+        SuggestionNormalizer.normalize(lines, source: "example-rugs", into: products, seenAt: seenAt)
+    }
+
+    @Test func anUnpricedSizeTakesNoPriceFromAnotherOnItsPage() throws {
+        let lines = [
+            Self.sharedLine("R-5-8", "5' X 8'", price: 300), Self.sharedLine("R-93-13", "9'3\" X 13'", price: nil),
+        ]
+        var products = Self.normalized(lines)
+        for _ in 0..<2 {
+            let rug = try #require(products.first)
+            #expect(products.count == 1)
+            #expect(rug.variants?.map { $0.price?.price.amount } == [300, nil])
+            #expect(rug.prices.count == 1)
+            let query = SuggestionQuery(
+                item: Self.rugItem(width: 3.9, depth: 2.8), profile: nil, budget: Money(amount: 400, currency: "USD"))
+            let list = SuggestionMatcher.candidates(query, products: products, judgments: [:])
+            #expect(list.candidates.isEmpty && list.hidden.unpriced == 1)
+            products = Self.normalized(lines, into: products)
+        }
+    }
+
+    @Test func pricesOnASharedPageAreAddedOnlyWhenTheyChange() throws {
+        let lines = [
+            Self.sharedLine("R-5-8", "5' X 8'", price: 300), Self.sharedLine("R-93-13", "9'3\" X 13'", price: 800),
+        ]
+        let first = Self.normalized(lines)
+        let again = Self.normalized(lines, into: first, seenAt: Self.seen.addingTimeInterval(86_400))
+        let rug = try #require(again.first)
+        #expect(rug.prices.count == 2)
+        #expect(rug.variants?.map { $0.price?.price.amount } == [300, 800])
+        #expect(rug.variants?.allSatisfy { $0.price?.seenAt == Self.seen } == true)
+        // A price that did change is added once, for its own size.
+        var dearer = lines
+        dearer[0] = Self.sharedLine("R-5-8", "5' X 8'", price: 350)
+        let changed = try #require(Self.normalized(dearer, into: again).first)
+        #expect(changed.prices.count == 3)
+        #expect(changed.variants?.map { $0.price?.price.amount } == [350, 800])
+    }
+
+    /// An index an earlier build wrote gave the unpriced size the other's price; the next pass takes it away and keeps
+    /// the price that was seen.
+    @Test func aPriceAnEarlierBuildGaveTheWrongSizeIsTakenAway() throws {
+        let lines = [
+            Self.sharedLine("R-5-8", "5' X 8'", price: 300), Self.sharedLine("R-93-13", "9'3\" X 13'", price: nil),
+        ]
+        var stored = Self.normalized(lines)
+        let other = stored[0].variants?[0].price
+        stored[0].variants?[1].price = other
+        let rug = try #require(Self.normalized(lines, into: stored).first)
+        #expect(rug.variants?.map { $0.price?.price.amount } == [300, nil])
+        #expect(rug.prices.map(\.price.amount) == [300])
+    }
+
+    /// A size alone on its page keeps the last price seen there though its row gives none, as before.
+    @Test func aSizeWithItsOwnPageKeepsItsPrice() throws {
+        var lines = Array(Self.lines.prefix(2))
+        let stored = Self.normalized(lines)
+        lines[1].price = nil
+        let rug = try #require(Self.normalized(lines, into: stored).first)
+        #expect(rug.variants?.map { $0.price?.price.amount } == [300, 420])
+        #expect(rug.prices.count == 2)
+    }
+
+    /// With no size to match by, the product is shown as its first entry, with that entry's price.
+    @Test func aProductWithNoReadableSizeShowsItsFirstEntrysPrice() throws {
+        let rug = try #require(
+            Self.normalized([
+                Self.sharedLine("R-A", "Small", price: 300), Self.sharedLine("R-B", "Large", price: 800),
+            ]).first)
+        #expect(rug.sizeVariants.isEmpty && rug.usdPrice?.amount == 300)
+        #expect(rug.shownEntry?.itemID == "R-A")
+        let unpriced = try #require(
+            Self.normalized([
+                Self.sharedLine("R-A", "Small", price: nil), Self.sharedLine("R-B", "Large", price: 800),
+            ]).first)
+        #expect(unpriced.latestPrice == nil)
+    }
+
+    /// The size chosen shows its own price and entry, whichever sizes share its page.
+    @Test func theChosenSizeOfASharedPageShowsItsOwnPrice() throws {
+        let products = Self.normalized([
+            Self.sharedLine("R-5-8", "5' X 8'", price: 300), Self.sharedLine("R-93-13", "9'3\" X 13'", price: 800),
+        ])
+        let candidate = try #require(
+            SuggestionMatcher.candidates(
+                SuggestionQuery(item: Self.rugItem(width: 3.9, depth: 2.8), profile: nil), products: products,
+                judgments: [:]
+            ).candidates.first)
+        #expect(candidate.product.usdPrice?.amount == 800)
+        #expect(candidate.product.shownEntry?.itemID == "R-93-13")
+        let encoded = String(decoding: try ContractCoding.encoder.encode(products), as: UTF8.self)
+        #expect(!encoded.contains("presentedEntry"))
+    }
+
+    /// A size that goes takes its price with it though another size has its page.
+    @Test func aDroppedSizeLeavesNoPriceOnThePageItShared() throws {
+        let small = Self.sharedLine("R-5-8", "5' X 8'", price: 300)
+        let both = Self.normalized([small, Self.sharedLine("R-93-13", "9'3\" X 13'", price: 800)])
+        let left = try #require(Self.normalized([small], into: both).first)
+        #expect(left.variants == nil && left.prices.map(\.price.amount) == [300])
+        let unpriced = Self.sharedLine("R-93-13", "9'3\" X 13'", price: nil)
+        let other = try #require(Self.normalized([unpriced], into: Self.normalized([small, unpriced])).first)
+        #expect(other.latestPrice == nil)
+    }
+
     // MARK: Entries a list may not show (decision 1586)
 
     /// One rug listed by two sources: 5' x 8' by `first`, 6' x 9' by `other`, whose entry expires at `otherExpiresAt`.
@@ -409,5 +529,17 @@ struct SuggestionSizeVariantTests {
         #expect(SuggestionText.sizeChoice(rug) == "6′ 0″ × 9′ 0″ · 1 of 6 sizes")
         #expect(rug.product.pageURL.hasSuffix("?size=6x9"))
         #expect(SuggestionText.price(rug.product).hasPrefix("$460.00"))
+    }
+
+    /// A page that lists its sizes in feet and inches offers each, the round one as round (decision 2025).
+    @Test func aPagesListInFeetAndInchesIsEverySize() throws {
+        let listing = ListingParser.parse(
+            ProductPage(
+                finalURL: "https://rugs.example.com/products/page-rug",
+                visibleText: "4' x 6'\n5'3\" x 7'7\"\n7'10\" x 10'\n8' Round"))
+        let record = try #require(
+            SuggestionPageSizeReading.record(from: listing, product: Self.product(.rug), readAt: Self.seen))
+        #expect(record.options?.count == 4)
+        #expect(record.options?.filter { $0.isRound == true }.count == 1)
     }
 }

@@ -1,3 +1,4 @@
+import AtelierTestSupport
 import Foundation
 import Testing
 
@@ -30,11 +31,8 @@ struct PluginHostGuardTests {
         let files = try Self.files(under: "AtelierPluginHost")
         #expect(!files.isEmpty)
         for (path, text) in files {
-            for line in text.split(separator: "\n") {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                guard trimmed.hasPrefix("import ") else { continue }
-                let module = String(trimmed.dropFirst("import ".count))
-                if !allowed.contains(module) { found.append("\(path): import \(module)") }
+            for module in SwiftSource.importedModules(in: text) where !allowed.contains(module) {
+                found.append("\(path): import \(module)")
             }
             for word in forbidden where text.contains(word) { found.append("\(path): \(word)") }
         }

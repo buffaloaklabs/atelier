@@ -1,6 +1,7 @@
 #if os(macOS)
     import AtelierCore
     import AtelierStudio
+    import AtelierTestSupport
     import AtelierUSD
     import Foundation
     import Synchronization
@@ -256,7 +257,7 @@
             let (model, viewer) = try await onAir()
             viewer.holdsSends = true
             await nudge(model)
-            while viewer.sent.count < 2 { await Task.yield() }
+            try await Wait.until("the edit to be sent") { viewer.sent.count >= 2 }
             let sender = try #require(model.anchoredSender)
             viewer.releaseSends(failing: 1)
             await sender.waitUntilIdle()
@@ -299,12 +300,12 @@
             #expect(viewer.stops == 0 && viewer.sent.count == 1)
         }
 
-        @Test func aHangingConnectionCanBeCanceled() async {
+        @Test func aHangingConnectionCanBeCanceled() async throws {
             let (model, _) = await open(viewer: .hanging)
             let send = Task { await model.sendToVisionPro() }
-            while model.sendState?.phase != .connecting { await Task.yield() }
+            try await Wait.until("the send to connect") { model.sendState?.phase == .connecting }
             model.cancelSend()
-            await send.value
+            try await Wait.value(of: send, "the canceled send to end")
             #expect(model.sendState?.phase == .canceled)
             #expect(model.anchoredSession == nil)
         }
@@ -391,13 +392,17 @@
         @Test func anchoredWordsAreTheSheets() {
             #expect(SendSheetText.applesViewer == "In Apple's viewer")
             #expect(SendSheetText.anchored == "Anchored in the room")
-            #expect(SendSheetText.pairingPrompt == "Enter the six-digit code Drawing Room shows on your Vision Pro.")
+            #expect(
+                SendSheetText.pairingPrompt
+                    == "In Drawing Room on your Vision Pro, choose Pair with a Mac, or Pair with Another Mac. Then type "
+                    + "the six-digit code it shows.")
             #expect(
                 SendSheetText.wrongCode == "That code did not match. Check the code on the Vision Pro and try again.")
             #expect(SendSheetText.malformedCode == "Type the six digits Drawing Room shows on your Vision Pro.")
             #expect(
                 SendSheetText.pairingNotOffered
-                    == "The Vision Pro is not offering pairing. Choose Pair with a Mac in Drawing Room on it.")
+                    == "The Vision Pro is not offering pairing. In Drawing Room on it, choose Pair with a Mac, or Pair with "
+                    + "Another Mac.")
             #expect(
                 SendSheetText.noAnchoredHeadset
                     == "No Vision Pro running Drawing Room was found on this network. Open Drawing Room on your Vision Pro."

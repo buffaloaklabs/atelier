@@ -12,6 +12,7 @@
 
         var body: some View {
             VStack(alignment: .leading, spacing: 0) {
+                if let back = model.importReturn, model.annotation != nil { backRow(back) }
                 header
                 if let notice = model.notice {
                     Text(ProblemText.inFeet(notice.message))
@@ -43,6 +44,25 @@
             .sheet(item: $model.addRoomForm) { form in
                 AddRoomSheet(model: model, form: form)
             }
+        }
+
+        /// The way back to the import's other rooms (decision 2061).
+        private func backRow(_ back: StudioModel.ImportReturn) -> some View {
+            VStack(alignment: .leading, spacing: 2) {
+                Button(ImportText.back, systemImage: "chevron.left") { model.returnToImport() }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(colors.accent)
+                    .disabled(model.isAnswering)
+                    .help(ImportText.backHelp(back.sourceName))
+                if let more = ImportText.moreToUpdate(back.updatable, source: back.sourceName) {
+                    Text(more)
+                        .font(.caption)
+                        .foregroundStyle(colors.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
         }
 
         private var header: some View {
@@ -331,7 +351,7 @@
                 if !plan.unmapped.isEmpty {
                     group(
                         "No matching kind, not added", plan.unmapped,
-                        note: "Nothing is guessed: these are added once the type table names them.")
+                        note: ImportText.noMatchingKind)
                 }
                 if !plan.notFurniture.isEmpty {
                     group("Not furniture, not added", plan.notFurniture, note: nil)

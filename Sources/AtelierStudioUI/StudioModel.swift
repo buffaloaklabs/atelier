@@ -626,6 +626,8 @@
         var importProblems: [HouseFileProblem] = []
         /// The record shown in the import mode, with its selected room; `nil` when a house room is annotated.
         var importReview: ImportReview?
+        /// The import the FILL IN list shown was reached from, which Back to Import opens again (decision 2061).
+        var importReturn: ImportReturn?
         /// The furniture of the MagicPlan import shown, as owned pieces (decision 577).
         var importFurniture: ImportFurniture?
         /// The furniture read `openImport` started (decision 582).
@@ -678,6 +680,8 @@
         /// drag, Compare All, a sheet or another room or layout clears it.
         var pendingMountedKind: FurnitureKind?
 
+        /// How many times every room was read again, which the tests read.
+        @ObservationIgnored var roomsReloadCount = 0
         /// The house's catalog, read when the house opens and after each change.
         var pieces: [Piece] = []
         /// Where each piece is placed, by piece ID: read off the main actor when the house opens; after a `setPiece`
@@ -690,6 +694,8 @@
         var pieceSheet: PieceSheetState?
         /// The piece whose deletion the confirmation asks about; `nil` when it is down (decision 660).
         var pendingPieceDeletion: String?
+        /// Whether this Mac's product catalog has the model of the piece asked about (decision 2013).
+        var pieceDeletionHasSavedModel = false
         /// Whether a piece is being deleted: its layouts cleared, then its entry and models removed.
         var isDeletingPiece = false
         /// The room Delete Room… asked about, with its confirmation's words (decision 722); `nil` when none is.
@@ -705,6 +711,8 @@
         @ObservationIgnored let pieceExtractor: (any PieceExtracting)?
         @ObservationIgnored var modelCheckCache: [String: ModelCheckEntry] = [:]
         @ObservationIgnored var placementsTask: Task<Void, Never>?
+        /// The rooms whose placements wait to be read again, so several changes to one room read it once (decision 2036).
+        @ObservationIgnored var roomsAwaitingPlacements: Set<String> = []
         @ObservationIgnored var modelChecksTask: Task<Void, Never>?
         /// The Read Description call running for the piece sheet, which closing the sheet cancels.
         @ObservationIgnored var extractionTask: Task<Result<PieceFormProposal, PieceExtractionError>, Never>?
@@ -1125,6 +1133,8 @@
         /// The models being copied into the house for a piece.
         /// Observed, so the menu items it turns off come back on (decision 1935).
         var attachesUnderWay = 0
+        /// The newest of them for each piece, which ends after the piece's earlier ones (decision 2012).
+        var attaches: [String: (token: UUID, task: Task<Void, Never>)] = [:]
         /// The images being stored for a rug on the plan, up to the piece that takes each.
         var rugImagesUnderWay = 0
         /// The house is being copied into another folder (`moveHouse(to:)`).
@@ -1231,11 +1241,14 @@
         @ObservationIgnored var room3DGeneration = 0
         /// Bumped when the view hides, so a change watched before then asks for nothing.
         @ObservationIgnored var room3DWatch = 0
+        /// The export being written, which the next one waits for (decision 2038).
+        @ObservationIgnored var room3DExport: Task<Room3DExport, Never>?
         /// How many exports the 3D view has started, which the tests read.
         @ObservationIgnored var room3DExportCount = 0
         /// How long a change waits for the next before the 3D view exports again.
         @ObservationIgnored var room3DDebounce: Duration = .milliseconds(350)
-        /// The temporary folder the 3D view's exports go in, never the house's `exports/`.
+        /// The temporary folder the 3D view's exports and its models' copies go in, never the house's `exports/`. Hiding
+        /// the view keeps the copies in it (decision 2040).
         @ObservationIgnored var room3DFolder: URL?
         /// Bumped when an image the scene drew in its color arrives in the house's `images/`, which exports it again.
         var room3DImageArrivals = 0
@@ -1285,6 +1298,7 @@
         // MARK: Rooms and variants
 
         func reloadRooms() {
+            roomsReloadCount += 1
             do {
                 rooms = try house.rooms().map(StudioModel.entry)
             } catch {
@@ -1294,6 +1308,18 @@
             unlistedRooms = house.unlistedRooms()
             refreshConflictCopies()
             refreshFloorGroups()
+            refreshBuiltInsProblems()
+        }
+
+        /// The sidebar's row of the room `slug` read again, the others kept: two files, where `reloadRooms()` reads every
+        /// room's (decision 2035). A room the sidebar does not list reads them all.
+        func reloadRoom(_ slug: String) {
+            guard let index = rooms.firstIndex(where: { $0.id == slug }) else {
+                reloadRooms()
+                return
+            }
+            let read = StudioModel.entry(house.room(listedAs: slug))
+            if read != rooms[index] { rooms[index] = read }
             refreshBuiltInsProblems()
         }
 
@@ -2676,7 +2702,7 @@
                 // Products checks its products in the new room (decision 1231).
                 productsLayoutChanged()
             }
-            reloadRooms()
+            reloadRoom(slug)
         }
 
         /// Whether the layout's edits are off: in Compare All, Products or the import mode, or while the piece picker
@@ -2696,8 +2722,8 @@
         }
 
         /// Gives every other open session of the room `slug` the room-type event of the session `key` (the type it left
-        /// and the step on or off its undo), and the open room the type `roomType`, and reads the sidebar's rooms again
-        /// for its type and gap count.
+        /// and the step on or off its undo), and the open room the type `roomType`, and reads the sidebar's row of the room
+        /// again for its type and gap count.
         private func roomTypeChanged(
             _ event: RoomEvent, to roomType: RoomType, slug: String, committedBy key: String
         ) {
@@ -2706,7 +2732,7 @@
                 session.adopt(event)
                 sessions[other] = session
             }
-            reloadRooms()
+            reloadRoom(slug)
         }
 
         /// `layout` without its proposed finishes or coverings and, when `reference` is given, with `reference`'s

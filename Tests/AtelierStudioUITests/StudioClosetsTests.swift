@@ -469,10 +469,11 @@
             let before = try room("bedroom-closets")
             model.annotateRoom("bedroom-closets", row: "closet-closet-2")
             // The other layout holds a dresser in it, though the one shown does not.
-            #expect(model.annotation?.closetItems == ["closet-2": 1])
+            let held = ClosetHoldings(count: 1, layouts: ["dresser-in-walk-in"])
+            #expect(model.annotation?.closetItems == ["closet-2": held])
             await model.removeCloset("closet-2", ofRoom: "bedroom-closets")
             let walkIn = try #require(before.closet("closet-2"))
-            #expect(model.notice?.message == ClosetText.holdsItems(walkIn, 1))
+            #expect(model.notice?.message == ClosetText.holdsItems(walkIn, held))
             #expect(try room("bedroom-closets") == before)
         }
 
@@ -809,7 +810,7 @@
                 layOut(StudioWindow(model: model))
             }
             let kept = try #require(model.annotation?.room.closets?.first)
-            layOut(ClosetEditor(closet: kept, itemCount: 2) {})
+            layOut(ClosetEditor(closet: kept, held: ClosetHoldings(count: 2, layouts: ["good"])) {})
             model.endImport()
             model.selectRoom("bedroom-closets")
             model.selectVariant("dresser-in-walk-in")

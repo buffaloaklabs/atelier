@@ -229,8 +229,10 @@ public struct PieceCatalog: Sendable {
     /// model kept beside an earlier one, and the outline traced from it, are removed, since they no longer match
     /// (decision 421).
     @discardableResult
-    public func attachModel(from source: URL, to id: String) throws(PieceCatalogError) -> Piece {
-        try copyModel(from: source, to: id, full: false)
+    public func attachModel(
+        from source: URL, to id: String, clearingFinishes: Bool = false
+    ) throws(PieceCatalogError) -> Piece {
+        try copyModel(from: source, to: id, full: false, clearingFinishes: clearingFinishes)
     }
 
     /// Copies a full-detail USDZ in as `models/<id>.full.usdz` beside the piece's working model and sets
@@ -264,7 +266,9 @@ public struct PieceCatalog: Sendable {
         try write(list)
     }
 
-    private func copyModel(from source: URL, to id: String, full: Bool) throws(PieceCatalogError) -> Piece {
+    private func copyModel(
+        from source: URL, to id: String, full: Bool, clearingFinishes: Bool = false
+    ) throws(PieceCatalogError) -> Piece {
         try checkHouse()
         guard try piece(id) != nil else { throw .unknownPiece(id) }
         try PieceCatalog.checkModelSource(source)
@@ -284,7 +288,7 @@ public struct PieceCatalog: Sendable {
             // Read again after the copy, which can take seconds, so a piece saved meanwhile is kept (the review's M2);
             // the read and the write hold the catalog's lock (decision 579).
             return try withLock { () throws(PieceCatalogError) -> Piece in
-                try placeModel(temporary, as: name, of: id, full: full)
+                try placeModel(temporary, as: name, of: id, full: full, clearingFinishes: clearingFinishes)
             }
         } catch {
             try? FileManager.default.removeItem(at: temporary)
@@ -297,7 +301,7 @@ public struct PieceCatalog: Sendable {
     /// written, and the catalog is put back when it cannot; the first model of a piece goes in before the catalog names
     /// it, and comes out again when the catalog cannot be written.
     private func placeModel(
-        _ temporary: URL, as name: String, of id: String, full: Bool
+        _ temporary: URL, as name: String, of id: String, full: Bool, clearingFinishes: Bool
     ) throws(PieceCatalogError) -> Piece {
         let earlier = try list()
         guard let index = earlier.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
@@ -314,6 +318,7 @@ public struct PieceCatalog: Sendable {
             hadFullModel = list.pieces[index].fullModelFile != nil
             list.pieces[index].fullModelFile = nil
             list.pieces[index].planOutline = nil
+            if clearingFinishes { list.pieces[index].clearFinishes() }
         }
         if replaces {
             try write(list)
@@ -373,7 +378,8 @@ public struct PieceCatalog: Sendable {
         }
     }
 
-    /// Clears `modelFile`, `fullModelFile` and `planOutline`, which was traced from the model, then removes
+    /// Clears `modelFile`, `fullModelFile`, `planOutline`, which was traced from the model, and what the piece said of
+    /// the model's finish and mirror (decision 2010), then removes
     /// `models/<id>.usdz` and `models/<id>.full.usdz`. The catalog goes first, as in `remove(_:)`, so a model that
     /// cannot be removed is left as a file no piece names, never a piece whose model is gone (decision 1567).
     public func detachModel(from id: String) throws(PieceCatalogError) {
@@ -386,6 +392,7 @@ public struct PieceCatalog: Sendable {
         list.pieces[index].modelFile = nil
         list.pieces[index].fullModelFile = nil
         list.pieces[index].planOutline = nil
+        list.pieces[index].clearFinishes()
         try write(list)
         removeModelFile(Piece.modelFileName(for: id))
         removeModelFile(Piece.fullModelFileName(for: id))
@@ -664,5 +671,15 @@ public enum PieceCatalogError: Error, Sendable, Equatable, CustomStringConvertib
         case .unwritable(let path, let reason):
             "\(path) could not be written: \(reason)"
         }
+    }
+}
+
+extension Piece {
+    /// Forgets what was done to a model the piece no longer has: its mirror, the finishes baked onto it and its
+    /// retexture (decision 2010). Retexture with Tripo… reads them to know that the piece's model is the product's.
+    fileprivate mutating func clearFinishes() {
+        mirrored = nil
+        finishes = nil
+        retexture = nil
     }
 }

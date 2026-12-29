@@ -1,6 +1,7 @@
 #if os(macOS)
     import AtelierCore
     import AtelierStudio
+    import AtelierTestSupport
     import AtelierUSD
     import Foundation
     import SceneKit
@@ -183,18 +184,183 @@
             #expect(!model.showsRoom3D)
         }
 
-        @Test func hidingRemovesTheTemporaryFolder() async throws {
+        /// What the 3D view's folder holds beside the models' copies.
+        private func exports(in folder: URL) -> [String] {
+            ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
+                .filter { $0 != Room3DModels.folderName }
+        }
+
+        /// Hiding the view removes its exports, and letting the window go removes its folder.
+        @Test func hidingRemovesTheExports() async throws {
             let (model, _) = await open()
             model.showRoom3D()
             await model.waitForRoom3D()
             let folder = try #require(model.room3DFolder)
-            #expect(FileManager.default.fileExists(atPath: folder.path))
+            #expect(exports(in: folder) == ["room-1.usdz"])
             model.hideRoom3D()
+            #expect(exports(in: folder).isEmpty)
+            model.removeRoom3DFolder()
             #expect(model.room3DFolder == nil)
             #expect(!FileManager.default.fileExists(atPath: folder.path))
         }
 
-        @Test func anExportLandingAfterHideLeavesNoFolder() async throws {
+        /// Opens the 3D view's house with a made-up chair's model on `armchair-1`.
+        private func openWithAModel() async throws -> StudioModel {
+            let (model, _) = await open()
+            let file = directory.appending(path: "made-up-chair.usdz")
+            try SyntheticPieceModel.write(SyntheticPieceModel.chair, to: file)
+            await model.attachModel(from: file, to: "reading-lounge-chair")
+            let piece = try #require(model.pieces.first { $0.id == "reading-lounge-chair" })
+            try #require(piece.modelFile != nil)
+            await model.apply(.setPiece(itemID: "armchair-1", piece: PieceAssignment(piece)))
+            return model
+        }
+
+        /// Each file under the 3D folder's `models/`, with the number the file system gives it, which a file written
+        /// again does not keep.
+        private func copies(in folder: URL) throws -> [String: UInt64] {
+            let models = folder.appending(path: Room3DModels.folderName)
+            var found: [String: UInt64] = [:]
+            for name in try FileManager.default.contentsOfDirectory(atPath: models.path) {
+                let attributes = try FileManager.default.attributesOfItem(atPath: models.appending(path: name).path)
+                found[name] = (attributes[.systemFileNumber] as? NSNumber)?.uint64Value
+            }
+            return found
+        }
+
+        /// The models' copies outlive the view, so showing the room in 3D again writes none, and they go with the
+        /// window's house (decision 2040).
+        @Test func showingTheRoomAgainReusesTheModelsCopies() async throws {
+            let model = try await openWithAModel()
+            model.showRoom3D()
+            await model.waitForRoom3D()
+            #expect(model.room3D.scene?.notes == [])
+            let folder = try #require(model.room3DFolder)
+            let first = try copies(in: folder)
+            #expect(first.count == 1)
+            model.hideRoom3D()
+            model.showRoom3D()
+            await model.waitForRoom3D()
+            #expect(model.room3DFolder == folder)
+            #expect(try copies(in: folder) == first)
+            #expect(model.room3D.scene.map { FileManager.default.fileExists(atPath: $0.file.path) } == true)
+            model.tearDownForSwitch()
+            #expect(!FileManager.default.fileExists(atPath: folder.path))
+        }
+
+        /// A model replaced leaves no copy of the one before it.
+        @Test func aChangedModelsOldCopyGoes() async throws {
+            let source = directory.appending(path: "chair.usdz")
+            try SyntheticPieceModel.write(SyntheticPieceModel.chair, to: source)
+            let folder = directory.appending(path: "views", directoryHint: .isDirectory)
+            let old = try #require(Room3DModels.previewCopies(of: ["chair": source], in: folder)["chair"])
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSinceNow: 60)], ofItemAtPath: source.path)
+            let new = try #require(Room3DModels.previewCopies(of: ["chair": source], in: folder)["chair"])
+            #expect(new != old)
+            #expect(try copies(in: folder).keys.sorted() == [new.lastPathComponent])
+        }
+
+        /// A crash's folder goes at the next launch, and a running copy of the app keeps its own (decision 2040).
+        @Test func foldersOfProcessesThatAreGoneAreSwept() throws {
+            let uuid = UUID().uuidString
+            let prefix = StudioModel.room3DFolderPrefix
+            let gone = "\(prefix)4242-\(uuid)"
+            let running = "\(prefix)4343-\(uuid)"
+            let mine = StudioModel.newRoom3DFolderName()
+            let earlier = "\(prefix)\(UUID().uuidString)"
+            let earlierAndOld = "\(prefix)\(UUID().uuidString)"
+            let other = "keep-me"
+            let temporary = directory.appending(path: "temporary", directoryHint: .isDirectory)
+            for name in [gone, running, mine, earlier, earlierAndOld, other] {
+                try FileManager.default.createDirectory(
+                    at: temporary.appending(path: name).appending(path: Room3DModels.folderName),
+                    withIntermediateDirectories: true)
+            }
+            for name in [running, mine, earlierAndOld, other] {
+                try FileManager.default.setAttributes(
+                    [.modificationDate: Date(timeIntervalSinceNow: -7 * 3600)],
+                    ofItemAtPath: temporary.appending(path: name).path)
+            }
+            let own = ProcessInfo.processInfo.processIdentifier
+            StudioModel.sweepRoom3DFolders(in: temporary, isRunning: { $0 == 4343 || $0 == own })
+            let left = try FileManager.default.contentsOfDirectory(atPath: temporary.path)
+            #expect(Set(left) == [running, mine, earlier, other])
+            // This process is one that runs.
+            StudioModel.sweepRoom3DFolders(in: temporary)
+            #expect(try FileManager.default.contentsOfDirectory(atPath: temporary.path).contains(mine))
+        }
+
+        /// The layouts a stand-in writer was asked for, the first held until `release`.
+        private final class HeldWriter: Sendable {
+            private let state = Mutex((layouts: [Layout](), released: false, running: 0, most: 0))
+            var layouts: [Layout] { state.withLock { $0.layouts } }
+            /// The most exports that were being written at once.
+            var most: Int { state.withLock { $0.most } }
+            func release() { state.withLock { $0.released = true } }
+
+            func write(_ layout: Layout, to url: URL) -> Result<[String], StudioModel.WriteFailure> {
+                state.withLock {
+                    $0.layouts.append(layout)
+                    $0.running += 1
+                    $0.most = max($0.most, $0.running)
+                }
+                defer { state.withLock { $0.running -= 1 } }
+                // At most a minute, so a failed test still ends.
+                let deadline = Date().addingTimeInterval(60)
+                while !state.withLock({ $0.released }), Date() < deadline { usleep(5_000) }
+                guard (try? Data("made up".utf8).write(to: url)) != nil else {
+                    return .failure(StudioModel.WriteFailure(words: "Not written."))
+                }
+                return .success([])
+            }
+        }
+
+        /// Changes made while an export runs make one more between them, of the newest state, after it (decision 2038).
+        @Test func changesDuringAnExportMakeOneMore() async throws {
+            let (model, _) = await open()
+            model.room3DDebounce = .milliseconds(20)
+            let held = HeldWriter()
+            model.room3DWriter = { _, layout, url, _ in held.write(layout, to: url) }
+            model.showRoom3D()
+            for _ in 0..<1000 where held.layouts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            for _ in 0..<3 {
+                await moved(model, by: 0.05)
+                try await Task.sleep(for: .milliseconds(150))
+            }
+            #expect(model.isDrawingRoom3D)
+            held.release()
+            await model.waitForRoom3D()
+            #expect(held.most == 1)
+            #expect(held.layouts.count == 2)
+            #expect(held.layouts.last == model.session?.layout)
+            let folder = try #require(model.room3DFolder)
+            #expect(model.room3D.scene.map { [$0.file.lastPathComponent] } == exports(in: folder))
+            #expect(!model.room3D.isGenerating)
+        }
+
+        /// The room shown in 3D again while the last export of the view before it still runs waits for it, and says it
+        /// is drawing meanwhile.
+        @Test func theViewShownAgainWaitsForTheLastExport() async throws {
+            let (model, _) = await open()
+            let held = HeldWriter()
+            model.room3DWriter = { _, layout, url, _ in held.write(layout, to: url) }
+            model.showRoom3D()
+            for _ in 0..<1000 where held.layouts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            model.hideRoom3D()
+            #expect(!model.isDrawingRoom3D)
+            model.showRoom3D()
+            for _ in 0..<200 where !model.isDrawingRoom3D { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(model.isDrawingRoom3D)
+            #expect(held.layouts.count == 1)
+            held.release()
+            await model.waitForRoom3D()
+            #expect(held.most == 1)
+            #expect(held.layouts.count == 2)
+            #expect(model.room3D.scene != nil && model.room3D.failure == nil)
+        }
+
+        @Test func anExportLandingAfterHideLeavesNoFile() async throws {
             let (model, _) = await open()
             let started = Mutex(false)
             let released = Mutex(false)
@@ -208,13 +374,34 @@
                 return writer(room, layout, url, options)
             }
             model.showRoom3D()
-            while !started.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(20)) }
+            try await Wait.until("the 3D export to start") { started.withLock { $0 } }
             let folder = try #require(model.room3DFolder)
             model.hideRoom3D()
             released.withLock { $0 = true }
-            while !finished.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(20)) }
+            try await Wait.until("the 3D export to end") { finished.withLock { $0 } }
             // The export's own end, on the main actor, after the writer returns.
             try await Task.sleep(for: .milliseconds(300))
+            #expect(exports(in: folder).isEmpty)
+        }
+
+        /// The window let go during an export: the folder the export made again goes too.
+        @Test func anExportLandingAfterTheWindowLeavesNoFolder() async throws {
+            let (model, _) = await open()
+            let held = HeldWriter()
+            model.room3DWriter = { _, layout, url, _ in
+                let result = held.write(layout, to: url)
+                try? FileManager.default.createDirectory(
+                    at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                return result
+            }
+            model.showRoom3D()
+            for _ in 0..<1000 where held.layouts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            let folder = try #require(model.room3DFolder)
+            let export = try #require(model.room3DTask)
+            model.hideRoom3D()
+            model.removeRoom3DFolder()
+            held.release()
+            await export.value
             #expect(!FileManager.default.fileExists(atPath: folder.path))
         }
 

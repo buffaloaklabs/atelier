@@ -19,9 +19,10 @@ public struct PiecesCommand: AsyncParsableCommand {
 
     public init() {}
 
-    /// What builds models from photos: the live processor on macOS. Tests replace it, so no test runs photogrammetry
+    /// What builds models from photos: unbound by default, the live processor on macOS through
+    /// `AtelierCommand.withLiveParts`. Tests bind a stand-in, so no test runs photogrammetry
     /// (`noTestRunsPhotogrammetry`).
-    @TaskLocal public static var processor: (any CaptureProcessing)? = PiecesCommand.liveProcessor
+    @TaskLocal public static var processor: (any CaptureProcessing)? = nil
 
     static var liveProcessor: (any CaptureProcessing)? {
         #if os(macOS)
@@ -89,7 +90,9 @@ public struct PiecesCommand: AsyncParsableCommand {
                 made[.medium] = url
             case .objectCapture, .photos:
                 guard let processor = PiecesCommand.processor else {
-                    print("Object Capture runs only on macOS.", to: &standardError)
+                    print(
+                        "Object Capture is not available (it runs only on macOS, or none is bound).",
+                        to: &standardError)
                     throw ExitCode.failure
                 }
                 var outputs: [CaptureDetail: URL] = [.medium: work.appending(path: "medium.usdz")]

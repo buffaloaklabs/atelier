@@ -34,7 +34,16 @@
             var scene: PlanScene
             var marks: AnnotationMarks
             /// How many items stand in each closet, over all the room's layouts (decision 1325).
-            var closetItems: [String: Int] = [:]
+            var closetItems: [String: ClosetHoldings] = [:]
+        }
+
+        /// The import a room's checklist was reached from, by adding or updating one of its rooms (decision 2061).
+        struct ImportReturn: Equatable {
+            var id: String
+            var sourceName: String
+            var selectedRoom: Int
+            /// How many other rooms of it update a room of the house.
+            var updatable: Int
         }
 
         /// Whether a file may be imported: no drag, repair or improvement under way, not in Compare All, and no import
@@ -58,8 +67,10 @@
             refreshBuiltInsProblems()
         }
 
-        /// Reads `url` (a `plan.xml`, its folder, or a capture) off the main actor into a new record and shows it.
-        func importFile(at url: URL) async {
+        /// Reads `url` (a `plan.xml`, its folder, or a capture) off the main actor into a new record and shows it. With
+        /// `updating`, a house room's slug, the found room that updates it is selected, or the notice says that none does
+        /// for certain (decision 2060).
+        func importFile(at url: URL, updating slug: String? = nil) async {
             guard canImport else { return }
             leaveEditing()
             isReadingImport = true
@@ -73,6 +84,13 @@
             case .success(let record):
                 reloadImports()
                 openImport(record.id)
+                if let slug, importReview?.record.id == record.id {
+                    if let match = updateMatches.first(where: { $0.slug == slug }) {
+                        selectFoundRoom(match.foundIndex)
+                    } else {
+                        notice = Notice(message: ImportText.noMatch(roomName(slug)))
+                    }
+                }
                 await importFurnitureRead?.value
             case .failure(let error):
                 notice = Notice(message: "The file could not be imported: \(error.description)")
@@ -242,7 +260,16 @@
                 notice = Notice("Room '\(slug)' cannot be opened: ", unread: error)
                 return
             }
-            if mode != .importing { importEntryRoom = selectedRoom }
+            if mode != .importing {
+                importEntryRoom = selectedRoom
+                importReturn = nil
+            } else if let review = importReview {
+                importReturn = ImportReturn(
+                    id: review.record.id, sourceName: review.record.sourceName, selectedRoom: review.selectedRoom,
+                    updatable: updateMatches.filter {
+                        $0.slug != slug && review.record.rooms[$0.foundIndex].status == .pending
+                    }.count)
+            }
             leaveEditing()
             importReview = nil
             addRoomForm = nil
@@ -254,6 +281,14 @@
                 unconfirmed: pending.unconfirmed, selectedRow: nil, preview: nil,
                 closetItems: closetItems(ofRoom: slug, in: room))
             if let row { selectRow(row) }
+        }
+
+        /// Back to Import: shows the import the checklist was reached from, with the room selected there then.
+        func returnToImport() {
+            guard let importReturn, annotation != nil, !isAnswering else { return }
+            openImport(importReturn.id)
+            guard importReview?.record.id == importReturn.id else { return }
+            selectFoundRoom(importReturn.selectedRoom)
         }
 
         /// Selects the checklist's row `id`, whose editor opens; a door MagicPlan proposed a swing for is drawn with it.
@@ -435,6 +470,7 @@
             let slug = annotation?.slug ?? importEntryRoom
             mode = .edit
             importReview = nil
+            importReturn = nil
             annotation = nil
             addRoomForm = nil
             closeClosetSheet()
@@ -549,7 +585,8 @@
 
         static func annotationState(
             slug: String, recordID: String?, room: Room, proposals: MagicPlanProposals,
-            unconfirmed: [UnconfirmedValue], selectedRow: String?, preview: Room?, closetItems: [String: Int] = [:]
+            unconfirmed: [UnconfirmedValue], selectedRow: String?, preview: Room?,
+            closetItems: [String: ClosetHoldings] = [:]
         ) -> AnnotationState {
             let drawn = preview ?? room
             return AnnotationState(

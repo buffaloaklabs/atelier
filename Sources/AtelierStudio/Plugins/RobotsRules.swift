@@ -39,8 +39,9 @@ struct RobotsRules: Sendable, Equatable {
         return components.url
     }
 
-    /// The rules of a `robots.txt` body.
+    /// The rules of a `robots.txt` body. A byte order mark before the first line is no part of it (decision 1975).
     init(parsing text: String) {
+        let text = text.hasPrefix("\u{FEFF}") ? text.dropFirst() : text[...]
         var groups: [(agents: [String], rules: [Rule])] = []
         var inAgents = false
         for rawLine in text.split(whereSeparator: \.isNewline) {

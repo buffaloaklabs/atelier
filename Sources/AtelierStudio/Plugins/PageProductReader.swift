@@ -26,7 +26,8 @@ enum PageProductReader {
             nodes.append(contentsOf: ListingParser.flatten(object))
         }
         let canonical = Optional(pageURL.absoluteString).flatMap(ProductIdentifier.canonicalURL)
-        return ListingParser.chooseProductNode(nodes: nodes, canonical: canonical)
+        return ListingParser.chooseProductNode(
+            nodes: nodes, canonical: canonical, address: pageURL.absoluteString)
     }
 
     /// `read(html:…)` over the page's JSON-LD blocks already extracted, as a captured page holds them (decision 999).
@@ -64,7 +65,8 @@ enum PageProductReader {
 
         var offers: [CatalogOffer] = []
         let price =
-            ListingParser.offerPrice(product["offers"]) ?? ListingParser.lowestPrice(variants.map { $0["offers"] })
+            ListingParser.recordPrice(product, address: pageURL.absoluteString)
+            ?? ListingParser.lowestPrice(variants.map { $0["offers"] })
         if let money = price?.value, Money.isCurrencyCode(money.currency) {
             offers.append(
                 CatalogOffer(

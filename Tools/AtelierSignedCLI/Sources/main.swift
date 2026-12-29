@@ -2,4 +2,4 @@
 // entitlement.
 import AtelierCLIKit
 
-await AtelierCommand.start()
+await AtelierCommand.withLiveParts { await AtelierCommand.start() }

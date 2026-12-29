@@ -41,7 +41,7 @@
 
         static func run(
             _ arguments: [String], data: URL, model: ScriptedLanguageModel? = nil,
-            transport: StandInTransport = StandInTransport()
+            transport: StandInTransport? = StandInTransport()
         ) async throws -> CapturedConsole {
             // `ATELIER_DATA_DIR` is `data`, a temporary folder; every model is `model` or refused.
             let environment = BakeoffCommandSupport.environment(
@@ -158,6 +158,18 @@
                 transport: transport)
             #expect(transport.requests.first?.url.absoluteString == "https://img.example.com/made-up/MU-0001.jpg")
             #expect(transport.requests.count == 3)
+        }
+
+        /// With no transport bound, a real judge's pass refuses rather than judge every product from its text alone
+        /// (decision 2050).
+        @Test func aPassWithNoTransportRefusesBeforeAnyCall() async throws {
+            let data = try Self.dataDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let model = Self.model(profiles: try BakeoffCommandSupport.profileIDs(data: data))
+            await #expect(throws: ExitCode(1)) {
+                _ = try await Self.run(["index", "made-up"], data: data, model: model, transport: nil)
+            }
+            #expect(model.requests.isEmpty)
         }
 
         /// A judgments file torn by two writers (decision 1350): the pass and `status` read past it, say on standard

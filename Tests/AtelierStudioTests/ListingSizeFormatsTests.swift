@@ -162,4 +162,59 @@ struct ListingSizeFormatsTests {
         }
         #expect(ListingParser.visibleDimensions("Packaging Dimensions (WxHxD): 63\" x 38\" x 7\"") == nil)
     }
+
+    private static func listing(_ text: String, size: String?) -> ProductListing {
+        ListingParser.parse(
+            ProductPage(
+                finalURL: "https://shop.example.com/products/made-up-bed", visibleText: text,
+                selectedControls: size.map { [ProductPage.SelectedControl(group: "Size", value: $0)] }))
+    }
+
+    private static func width(_ listing: ProductListing) -> Double? {
+        listing.dimensions.width.map { ($0.value / inch * 100).rounded() / 100 }
+    }
+
+    static let beds =
+        "Queen: 65\"W x 85\"D x 48\"H\nKing: 81\"W x 85\"D x 48\"H\nCalifornia King: 77\"W x 89\"D x 48\"H"
+
+    /// Of several named sizes, the chosen one's is read (decision 2022).
+    @Test(
+        arguments: [
+            ("King", 81), ("Queen", 65), ("Cal King", 77), ("King Size - $1,299", 81), (nil, 65),
+        ] as [(String?, Double)])
+    func theChosenSizesRunIsRead(_ size: String?, _ expected: Double) {
+        #expect(Self.width(Self.listing(Self.beds, size: size)) == expected)
+    }
+
+    @Test func aHeadingOrALengthNamesTheChosenSize() {
+        let headed = "Queen\n65\"W x 85\"D x 48\"H\nKing\n81\"W x 85\"D x 48\"H"
+        #expect(Self.width(Self.listing(headed, size: "King")) == 81)
+        let sofas = "72\" Sofa: 72\"W x 38\"D x 34\"H\n84\" Sofa: 84\"W x 38\"D x 34\"H"
+        #expect(Self.width(Self.listing(sofas, size: "84\"")) == 84)
+    }
+
+    /// A chosen size the page's list leaves out gives none of the others (decision 2022).
+    @Test func aChosenSizeNotListedGivesNone() {
+        let listing = Self.listing(Self.beds, size: "Twin")
+        #expect(listing.dimensions.width == nil)
+        #expect(listing.notes.contains { $0.contains("none of them is the one chosen on it, Twin") })
+        // One size under no name is still the page's.
+        #expect(Self.width(Self.listing("Overall: 81\"W x 85\"D x 48\"H", size: "Twin")) == 81)
+    }
+
+    static let rugs = "4' x 6'\n5'3\" x 7'7\"\n7'10\" x 10'\n8' Round"
+
+    /// A list in feet and inches gives all its sizes (decision 2025).
+    @Test func aRugListInFeetAndInchesGivesEverySize() throws {
+        let none = Self.listing(Self.rugs, size: nil)
+        #expect(none.footprints?.count == 4)
+        #expect(none.footprint == nil)
+        #expect(none.notes.contains { $0.hasPrefix("The page lists 4 sizes") })
+        let chosen = try #require(Self.listing(Self.rugs, size: "5'3\" x 7'7\"").footprint)
+        #expect(abs(chosen.shorter - 63 * Self.inch) < 1e-6 && abs(chosen.longer - 91 * Self.inch) < 1e-6)
+        // The chosen size is read though the page lists only another.
+        let other = try #require(Self.listing("4' x 6'", size: "5'3\" x 7'7\"").footprint)
+        #expect(abs(other.longer - 91 * Self.inch) < 1e-6)
+        #expect(Self.listing("8' x 10' Rug Pad\nFits rooms 9'6\" x 12' and up", size: nil).footprints == nil)
+    }
 }

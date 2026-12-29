@@ -136,6 +136,12 @@ struct PluginSharedLogicTests {
 
     @Test func aPlainSettingMayNotHoldALineBreak() throws {
         #expect(try PluginSettingEntry.checkedPlain("store 12", key: "storeID") == "store 12")
+        // Return in a field nobody typed in keeps what is saved (decision 1977).
+        #expect(PluginSettingEntry.plainToSave(typed: nil, saved: "store 12") == nil)
+        #expect(PluginSettingEntry.plainToSave(typed: "store 12", saved: "store 12") == nil)
+        #expect(PluginSettingEntry.plainToSave(typed: "", saved: nil) == nil)
+        #expect(PluginSettingEntry.plainToSave(typed: "store 13", saved: "store 12") == "store 13")
+        #expect(PluginSettingEntry.plainToSave(typed: "", saved: "store 12") == "")
         #expect(throws: PluginSettingsError.invalidValue("storeID")) {
             try PluginSettingEntry.checkedPlain("a\nb", key: "storeID")
         }

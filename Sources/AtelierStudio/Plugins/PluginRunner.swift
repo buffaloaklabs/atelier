@@ -162,7 +162,8 @@ public struct PluginRunner: Sendable {
             gate: URLGate(hosts: manifest.network.hosts), redactor: redactor,
             secretHeaderNames: Self.secretHeaderNames(feed, settings: settings, manifest: manifest), now: now,
             limit: limit, fetchedAt: fetchedAt)
-        fetcher.previousPages = Set(previous.products.map(\.pageURL))
+        fetcher.previousPages = Dictionary(
+            previous.products.map { ($0.pageURL, $0.itemID) }, uniquingKeysWith: { first, _ in first })
         let result = try await fetcher.fetch()
         return try writeSnapshot(
             id: id, manifest: manifest, terms: terms, result: result, limit: limit, fetchedAt: fetchedAt,

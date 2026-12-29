@@ -18,7 +18,11 @@ public struct ListingCommand: AsyncParsableCommand {
         subcommands: [Read.self, Model.self, Generate.self, Isolate.self, EditPhoto.self]
     )
 
-    /// What finds a photo's objects and cuts them out: Vision on macOS when unbound (decision 1332). Tests bind a
+    // Every service below that reaches outside the data directory is unbound by default, and a command that needs one
+    // refuses without it. The executable binds the live ones with `AtelierCommand.withLiveParts`, and tests bind
+    // stand-ins, so a test that forgets one fails and pays for nothing (decision 2050).
+
+    /// What finds a photo's objects and cuts them out: Vision on macOS (decision 1332). Tests bind a
     /// `StandInSubjectFinder`, so no test runs Vision without `ATELIER_VISION_TESTS=1`.
     @TaskLocal public static var subjectFinder: (any PhotoSubjectFinding)? = nil
 
@@ -34,11 +38,11 @@ public struct ListingCommand: AsyncParsableCommand {
 
     /// What loads pages: the offscreen web view on macOS. Tests bind a stand-in, so no test loads a real page
     /// (`noTestLoadsARealPage`).
-    @TaskLocal public static var pageLoader: (any ProductPageLoading)? = ListingCommand.livePageLoader
+    @TaskLocal public static var pageLoader: (any ProductPageLoading)? = nil
 
     /// What downloads models: `URLSessionTransport` on macOS. Tests bind a `StandInTransport`
     /// (`noTestUsesTheLiveTransport`).
-    @TaskLocal public static var transport: (any HTTPTransport)? = ListingCommand.liveTransport
+    @TaskLocal public static var transport: (any HTTPTransport)? = nil
 
     static var liveTransport: (any HTTPTransport)? {
         #if os(macOS)
@@ -52,11 +56,12 @@ public struct ListingCommand: AsyncParsableCommand {
     /// (`noTestCallsTripo`).
     @TaskLocal public static var generator: (any ModelGenerating)? = nil
 
-    /// What makes the editor of photos for a model's name: Tripo on macOS when unbound, with the key in `secrets`
-    /// (decision 1338). Tests bind one over a stand-in (`noTestEditsAPhotoForReal`).
+    /// What makes the editor of photos for a model's name: Tripo on macOS, with the key in `secrets` (decision 1338).
+    /// Tests bind one over a stand-in (`noTestEditsAPhotoForReal`).
     @TaskLocal public static var editor: (@Sendable (String) -> any PhotoEditing)? = nil
 
-    /// Where the Tripo key is kept: the Keychain when unbound (decision 447). Tests bind an `InMemorySecretStore`
+    /// Where the Tripo key is kept: the Keychain on macOS (decision 447). While a store is bound, a paid command refuses
+    /// unless it holds a key. Tests bind an `InMemorySecretStore`, or none beside a stand-in that needs no key
     /// (`noTestReachesTheKeychain`).
     @TaskLocal public static var secrets: (any SecretStore)? = nil
 
@@ -64,8 +69,54 @@ public struct ListingCommand: AsyncParsableCommand {
     /// directory when unbound, which does nothing when no dataset is indexed.
     @TaskLocal public static var datasets: (any DatasetLooking)? = nil
 
-    /// What caps generation in dollars: the budget ledger in the data directory when unbound.
+    /// What caps generation in dollars: the budget ledger in `CommandEnvironment`'s data directory when unbound.
     @TaskLocal public static var spending: (any GenerationSpending)? = nil
+
+    /// Runs `body` with the live page loader, network, Tripo, Keychain and Vision bound: part of the executable's entry
+    /// (`AtelierCommand.withLiveParts`). Making them reads no key and sends nothing.
+    static func withLiveParts<Result: Sendable>(_ body: @Sendable () async -> Result) async -> Result {
+        await $subjectFinder.withValue(liveSubjectFinder) {
+            await $pageLoader.withValue(livePageLoader) {
+                await $transport.withValue(liveTransport) {
+                    await $secrets.withValue(liveSecrets) {
+                        await $generator.withValue(liveGenerator) {
+                            await $editor.withValue(liveEditor) { await body() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    static var liveSecrets: (any SecretStore)? {
+        #if os(macOS)
+            KeychainSecretStore()
+        #else
+            nil
+        #endif
+    }
+
+    static var liveGenerator: (any ModelGenerating)? {
+        #if os(macOS)
+            TripoClient.live(secrets: KeychainSecretStore())
+        #else
+            nil
+        #endif
+    }
+
+    /// An edit resumed is only downloaded, so a model this build does not know gets the default's client; a new edit
+    /// with one is refused before this is asked (`EditPhoto.validate`).
+    static var liveEditor: (@Sendable (String) -> any PhotoEditing)? {
+        #if os(macOS)
+            return { model in
+                TripoClient.live(
+                    secrets: KeychainSecretStore(),
+                    editModel: TripoClient.EditModel(rawValue: model) ?? TripoClient.editModel)
+            }
+        #else
+            return nil
+        #endif
+    }
 
     /// Asks a person a yes-or-no question on the terminal; `nil` when there is no terminal to ask on.
     @TaskLocal public static var confirm: @Sendable (String) -> Bool? = ListingCommand.askOnTerminal
@@ -78,15 +129,18 @@ public struct ListingCommand: AsyncParsableCommand {
     }
 
     #if os(macOS)
-        /// Where the Tripo key is, once one is saved; refused before a price is shown, so nothing is asked or reserved
-        /// without a key to use.
-        static func secretsWithTripoKey(console: Console) throws -> any SecretStore {
-            let secrets = ListingCommand.secrets ?? KeychainSecretStore()
-            guard secrets.hasSecret(for: .tripo) else {
+        /// `part`, the generator or editor bound; refused when there is none, or when the secret store bound holds no
+        /// Tripo key. Asked before a price is shown, so nothing is asked or reserved without them.
+        static func paidPart<Part>(_ part: Part?, named name: String, console: Console) throws -> Part {
+            guard let part else {
+                console.error("No \(name) is available (none on this platform, or none bound).")
+                throw ExitCode(2)
+            }
+            if let secrets = ListingCommand.secrets, !secrets.hasSecret(for: .tripo) {
                 console.error(SecretError.missing(.tripo).description)
                 throw ExitCode(2)
             }
-            return secrets
+            return part
         }
     #endif
 
@@ -120,10 +174,22 @@ public struct ListingCommand: AsyncParsableCommand {
 
     static var livePageLoader: (any ProductPageLoading)? {
         #if os(macOS)
-            OffscreenPageLoader.live
+            PagesAndFiles(web: OffscreenPageLoader.live, file: OffscreenPageLoader(policy: .offline))
         #else
             nil
         #endif
+    }
+
+    /// `web` for an address, and `file`, which blocks every request, for a saved page (decision 2075).
+    struct PagesAndFiles: ProductPageLoading {
+        let web: any ProductPageLoading
+        let file: any ProductPageLoading
+
+        func load(_ url: URL, progress: @escaping @Sendable (PageLoadProgress) -> Void) async throws(PageLoadError)
+            -> ProductPage
+        {
+            try await (url.isFileURL ? file : web).load(url, progress: progress)
+        }
     }
 
     /// `atelier listing isolate` (decision 1332).
@@ -178,8 +244,8 @@ public struct ListingCommand: AsyncParsableCommand {
         }
 
         func execute(console: Console) async throws {
-            guard let finder = ListingCommand.subjectFinder ?? ListingCommand.liveSubjectFinder else {
-                throw ValidationError("Finding a photo's objects needs macOS.")
+            guard let finder = ListingCommand.subjectFinder else {
+                throw ValidationError("No object finder is available (none on this platform, or none bound).")
             }
             let photoURL = URL(fileURLWithPath: photo)
             guard FileManager.default.fileExists(atPath: photoURL.path) else {
@@ -281,7 +347,7 @@ public struct ListingCommand: AsyncParsableCommand {
                 }
             }
             guard let loader = ListingCommand.pageLoader else {
-                throw ValidationError("Reading pages needs macOS.")
+                throw ValidationError("No page loader is available (none on this platform, or none bound).")
             }
             let folder = URL(fileURLWithPath: output)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -414,12 +480,8 @@ public struct ListingCommand: AsyncParsableCommand {
         func execute(console: Console) async throws {
             #if os(macOS)
                 let variables = CommandEnvironment.current.variables
-                let generator: any ModelGenerating
-                if let bound = ListingCommand.generator {
-                    generator = bound
-                } else {
-                    generator = TripoClient.live(secrets: try ListingCommand.secretsWithTripoKey(console: console))
-                }
+                let generator = try ListingCommand.paidPart(
+                    ListingCommand.generator, named: "model generator", console: console)
                 let spending = ListingCommand.spending ?? LedgerGenerationSpending.live(environment: variables)
                 let catalog = LocalProductCatalog(url: LocalProductCatalog.standardURL(environment: variables))
                 let pending: PendingGeneration
@@ -639,8 +701,11 @@ public struct ListingCommand: AsyncParsableCommand {
                 }
                 var web: (any HTTPTransport)?
                 if needsWeb {
-                    guard let live = ListingCommand.transport else { throw ValidationError("Downloading needs macOS.") }
-                    web = live
+                    guard let bound = ListingCommand.transport else {
+                        throw ValidationError(
+                            "No network transport is available (none on this platform, or none bound).")
+                    }
+                    web = bound
                 }
                 let transport = FilesOrWeb(files: files, web: web)
                 let prepared: PreparedPageModel

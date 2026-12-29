@@ -47,6 +47,18 @@ final class PiecePlacementsTests {
         #expect(PiecePlacements.summary([]) == "Not placed")
     }
 
+    /// A reading that was replaced stops at its next room (decision 2037).
+    @Test func aCanceledReadingStops() async throws {
+        try choose("harbor-sofa", on: "sofa-1", in: "good")
+        let house = house
+        let reading = Task.detached {
+            while !Task.isCancelled { await Task.yield() }
+            return PiecePlacements.read(house: house).byPiece
+        }
+        reading.cancel()
+        #expect(await reading.value.isEmpty)
+    }
+
     @Test func anUnreadableRoomIsListedNotThrown() throws {
         try choose("harbor-sofa", on: "sofa-1", in: "good")
         let package = try house.store(forRoom: "bedroom-rect").url

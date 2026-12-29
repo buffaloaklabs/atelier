@@ -296,9 +296,14 @@
             #expect(abs(try #require(plan.room.opening("passage-1")).height - (magicPlans - 0.05)) < 1e-6)
             #expect(plan.proposals.isEmpty && RoomUpdateText.hasFeatureChoices(plan))
             #expect(RoomUpdateText.removals(plan).map(\.isRemoved) == [true])
-            let host = NSHostingView(rootView: RoomUpdateSheet(model: model, state: try #require(model.roomUpdate)))
-            host.frame = CGRect(x: 0, y: 0, width: 560, height: 700)
-            host.layoutSubtreeIfNeeded()
+            // As tall as its sections, and no taller than a short window (decision 2079).
+            let sheet = RoomUpdateSheet(model: model, state: try #require(model.roomUpdate))
+            func height(_ room: CGFloat) -> CGFloat {
+                NSHostingView(rootView: sheet.environment(\.sheetRoom, room)).fittingSize.height
+            }
+            let whole = height(2000)
+            #expect(whole == height(3000) && whole > 380, "\(whole)")
+            #expect(height(380) <= 380)
             model.setRoomUpdateRemoval("baseCabinet-1", removed: false)
             await model.waitForRoomUpdate()
             plan = try self.plan(model)
@@ -876,6 +881,56 @@
                     try StudioLaunchOptions.parse(["app", "--house", "/tmp/h"] + arguments)
                 }
             }
+        }
+
+        // MARK: Finding an update, and the way back (decisions 2060 to 2062)
+
+        @Test func updatingARoomFromItsMenuSelectsItsFoundRoom() async throws {
+            let (model, slug) = try await importing()
+            await model.importFile(at: after, updating: slug)
+            #expect(model.importReview?.selectedRoom == 0 && model.notice == nil)
+            await model.importFile(at: after, updating: "living-rect")
+            #expect(model.notice?.message == ImportText.noMatch(model.roomName("living-rect")))
+            // A plan of two rooms opens on its first; the room asked for is its second.
+            let folder = try temporaryDirectory().appending(path: "two-rooms")
+            let rooms = try ["living-rect", "bedroom-rect"].map { try fixtureCatalog.room($0).validated() }
+            try SyntheticMagicPlanExport.row(of: rooms).write(to: folder)
+            await model.importFile(at: folder)
+            #expect(model.importReview?.selectedRoom == 0)
+            await model.addFoundRoom(1, name: "Made-up Bedroom", ceilingHeight: 2.44, roomType: .bedroom)
+            let bedroom = try #require(model.annotation?.slug)
+            await model.importFile(at: folder, updating: bedroom)
+            #expect(model.importReview?.selectedRoom == 1 && model.notice == nil)
+        }
+
+        @Test func theChecklistLeadsBackToTheImport() async throws {
+            let (model, slug) = try await importing()
+            let record = try #require(model.importReview?.record.id)
+            model.annotateRoom(slug)
+            #expect(model.importReview == nil && model.importReturn?.id == record)
+            // The room shown is not one more to update.
+            #expect(model.importReturn?.updatable == 0)
+            // Another room's list, opened from this one, still leads back.
+            model.annotateRoom("living-rect")
+            #expect(model.importReturn?.id == record)
+            model.returnToImport()
+            #expect(model.annotation == nil && model.importReview?.record.id == record)
+            model.endImport()
+            #expect(model.importReturn == nil)
+            model.annotateRoom("living-rect")
+            #expect(model.importReturn == nil)
+        }
+
+        @Test func theUpdatedRoomIsDrawnBehindTheReview() async throws {
+            let (model, slug) = try await importing()
+            model.openRoomUpdate(foundRoom: 0, slug: slug, how: .sourceUID)
+            await model.waitForRoomUpdate()
+            let plan = try #require(model.roomUpdate?.review?.plan)
+            #expect(model.roomUpdate?.scene != nil)
+            let changed = RoomUpdateText.changedOnPlan(plan)
+            #expect(!changed.isEmpty)
+            #expect(changed.allSatisfy { plan.room.wall($0) != nil || plan.room.opening($0) != nil })
+            #expect(UpdatedRoomPlan.changes(in: plan).count == changed.count)
         }
     }
 #endif

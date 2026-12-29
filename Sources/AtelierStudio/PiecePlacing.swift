@@ -52,7 +52,7 @@ public enum PiecePlacing {
         case refused(String)
     }
 
-    /// The topmost item of the piece's kind whose footprint holds `point` (`ItemHitTest` among those items alone), so
+    /// The topmost item of the piece's kind under `point` on the plan (`ItemHitTest` among those items alone), so
     /// a lamp dropped on another lamp's table finds that lamp, and a sofa dropped over a rug under a sofa finds the
     /// sofa. Compatible means of the piece's kind, as the piece picker reads it (`PieceFit.target`).
     public static func target(for piece: Piece, at point: Vec2, in layout: Layout) -> String? {

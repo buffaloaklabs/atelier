@@ -56,29 +56,32 @@ public enum ProductDimensions {
     /// the field its letter or word names (W or width; D, depth, L or length for depth; H or height), case ignored. A
     /// length with no unit takes the unit another length in the run names. Feet and inches together (`7'6"W`) are one
     /// length (decision 1612). A run with no letters yields nothing, since the order of an unlettered run is the
-    /// page's to say.
+    /// page's to say. The length is the number beside its letter, never one in the words before it (`65-Inch TV Stand:
+    /// 70"W`), and one named as a part's in the middle of a run is passed over (`Width: 30", Seat Height: 18"`;
+    /// decision 2020).
     public static func overall(_ text: String) -> (width: Double?, depth: Double?, height: Double?) {
         let normalized = normalize(text)
         if let ordered = labeledOrder(normalized) { return ordered }
-        let segments = normalized.split { "xX×,;".contains($0) }.map(String.init)
-        let runUnit = segments.lazy.compactMap(unitWord(in:)).first
+        let segments = runSegments(normalized.replacing(axisOrder, with: " ").replacing(inclusionNote, with: ""))
+        let runUnit = segments.lazy.compactMap { unitWord(in: $0.text) }.first
         var width: Double?
         var depth: Double?
         var height: Double?
+        // A part named once, "Seat: 20"W x 18"D x 17"H", owns the lengths after it that no other words name.
+        var isInPart = false
         for segment in segments {
-            guard let match = segment.firstMatch(of: letterPattern),
-                let number = segment.firstMatch(of: numberPattern)
-            else { continue }
-            let letter = match.output.1.lowercased()
-            let written: String
-            if let inches = number.output.inches {
-                written = "\(number.output.number) ft \(inches) in"
-            } else {
-                guard let unit = number.output.unit.map({ String($0).lowercased() }) ?? runUnit else { continue }
-                written = "\(number.output.number) \(unit == "\"" ? "in" : unit)"
+            guard let length = RunLength(segment.text) else {
+                if segment.text.contains(where: \.isLetter) { isInPart = false }
+                continue
             }
-            guard let meters = Length.parse(written).flatMap(checked) else { continue }
-            switch letter {
+            if length.isPart {
+                isInPart = length.partOwnsWhatFollows
+                continue
+            }
+            if isInPart, !length.isLabeled, segment.followsAnX || length.isNumberFirst { continue }
+            isInPart = false
+            guard let meters = length.meters(runUnit: runUnit).flatMap(checked) else { continue }
+            switch length.axis {
             case "w", "width": if width == nil { width = meters }
             case "d", "depth", "l", "length": if depth == nil { depth = meters }
             case "h", "height": if height == nil { height = meters }
@@ -86,6 +89,163 @@ public enum ProductDimensions {
             }
         }
         return (width, depth, height)
+    }
+
+    /// The words a line gives before its first lettered length: `Queen: ` in `Queen: 65"W x 85"D`, `72" Sofa: ` in
+    /// `72" Sofa: 72"W`; empty when it starts with one. Where a page lists several sizes, they say which one the line is
+    /// (decision 2022).
+    public static func runLabel(_ line: String) -> String {
+        let text = normalize(line).replacing(axisOrder, with: " ").replacing(inclusionNote, with: "")
+        let starts = [
+            text.firstMatch(of: numberThenAxis)?.range.lowerBound,
+            text.firstMatch(of: axisThenNumber)?.range.lowerBound,
+        ].compactMap { $0 }
+        if let start = starts.min() { return String(text[..<start]) }
+        if let colon = text.lastIndex(of: ":") { return String(text[..<colon]) }
+        return String(text.prefix { !$0.isNumber })
+    }
+
+    /// A label's axis order in parentheses, `(W x D x H)`, whose letters name no length beside them.
+    nonisolated(unsafe) private static let axisOrder =
+        /(?i)\(\s*[wdhl]\s*[x×*]\s*[wdhl](?:\s*[x×*]\s*[wdhl])?\s*\)/
+
+    /// A run split at its commas, semicolons and x's, each part with whether it follows an x. An x inside a word ("Box",
+    /// "Extra", "XL") parts nothing.
+    private static func runSegments(_ text: String) -> [(text: String, followsAnX: Bool)] {
+        let characters = Array(text)
+        var segments: [(text: String, followsAnX: Bool)] = []
+        var current = ""
+        var followsAnX = false
+        func partsLengths(at index: Int) -> Bool {
+            let word = String(characters[..<index].reversed().prefix { $0.isLetter }.reversed()).lowercased()
+            let next = index + 1 < characters.count ? characters[index + 1] : " "
+            if next.isNumber { return true }
+            if next.isLetter {
+                // `30 xD: 20`, and not "XL" or "Extra".
+                let after = index + 2 < characters.count ? characters[index + 2] : " "
+                return word.isEmpty && "wdhWDH".contains(next) && !after.isLetter
+            }
+            return word.count <= 1 || ["in", "cm", "mm", "ft"].contains(word)
+        }
+        for (index, character) in characters.enumerated() {
+            let isX = character == "×" || ("xX".contains(character) && partsLengths(at: index))
+            guard isX || character == "," || character == ";" else {
+                current.append(character)
+                continue
+            }
+            segments.append((current, followsAnX))
+            current = ""
+            followsAnX = isX
+        }
+        segments.append((current, followsAnX))
+        return segments
+    }
+
+    /// The one lettered length of a run's part: its axis and the number beside it (decision 2020).
+    private struct RunLength {
+        /// The axis's letter or word, lowercased.
+        let axis: String
+        private let number: Written
+        /// The unit written beside the length when the number has none of its own: a range's, on its far end.
+        private let nearbyUnit: String?
+        /// Whether the number stands before its axis (`84"W`), not after it (`W: 84"`).
+        let isNumberFirst: Bool
+        /// Whether words of its own say what the length is.
+        let isLabeled: Bool
+        /// Whether those words name a part of the product or its package.
+        let isPart: Bool
+        /// Whether the part was named for all that follows (`Seat: 20"W x 18"D`), not for one axis (`Seat Height: 18"`).
+        let partOwnsWhatFollows: Bool
+
+        /// A number as the run writes it.
+        private struct Written {
+            var range: Range<String.Index>
+            var number: String
+            var inches: String?
+            var unit: String?
+
+            var isMeasured: Bool { inches != nil || unit != nil }
+
+            func meters(unit fallback: String?) -> Double? {
+                if let inches { return Length.parse("\(number) ft \(inches) in") }
+                guard let unit = unit ?? fallback else { return nil }
+                return Length.parse("\(number) \(unit == "\"" ? "in" : unit)")
+            }
+        }
+
+        /// `nil` when `text` has no axis or no number.
+        init?(_ text: String) {
+            let numbers = text.matches(of: ProductDimensions.numberPattern).map { match in
+                Written(
+                    range: match.range, number: String(match.output.number),
+                    inches: match.output.inches.map(String.init),
+                    unit: match.output.unit.map { $0.lowercased() })
+            }
+            let axes = text.matches(of: ProductDimensions.letterPattern).map(\.range)
+            func isBare(_ range: Range<String.Index>) -> Bool {
+                !text[range].contains { $0.isLetter || $0.isNumber }
+            }
+            /// The number an axis names, and whether nothing but marks stands between them.
+            func number(for axis: Range<String.Index>) -> (index: Int, isBeside: Bool)? {
+                let before = numbers.lastIndex { $0.range.upperBound <= axis.lowerBound }
+                let after = numbers.firstIndex { $0.range.lowerBound >= axis.upperBound }
+                let besideBefore = before.flatMap {
+                    isBare(numbers[$0].range.upperBound..<axis.lowerBound) ? $0 : nil
+                }
+                let besideAfter = after.flatMap { isBare(axis.upperBound..<numbers[$0].range.lowerBound) ? $0 : nil }
+                if let besideBefore, let besideAfter {
+                    // "Size 1 Width: 30"" has a number on each side: the one with a unit, else the one after a colon.
+                    if numbers[besideBefore].isMeasured { return (besideBefore, true) }
+                    let isAnnounced = text[axis.upperBound..<numbers[besideAfter].range.lowerBound].contains {
+                        $0 == ":" || $0 == "="
+                    }
+                    return (numbers[besideAfter].isMeasured || isAnnounced ? besideAfter : besideBefore, true)
+                }
+                if let beside = besideBefore ?? besideAfter { return (beside, true) }
+                let measuredAfter = numbers.firstIndex { $0.range.lowerBound >= axis.upperBound && $0.isMeasured }
+                return (before ?? measuredAfter ?? after).map { ($0, false) }
+            }
+            let named = axes.compactMap { axis in number(for: axis).map { (axis: axis, number: $0) } }
+            guard let chosen = named.first(where: { $0.number.isBeside }) ?? named.first else { return nil }
+
+            // One length in two units, or a range, is read by its first number, as it always was.
+            var index = chosen.number.index
+            var nearbyUnit: String?
+            while index > 0 {
+                let earlier = numbers[index - 1]
+                let later = numbers[index]
+                let unit = later.unit ?? nearbyUnit
+                let link = text[earlier.range.upperBound..<later.range.lowerBound].filter { !$0.isWhitespace }
+                guard ["(", "/", "-", "–", "to"].contains(link.lowercased()),
+                    let first = earlier.meters(unit: unit), let second = later.meters(unit: unit), first > 0, second > 0
+                else { break }
+                let isSameLength = earlier.unit != later.unit && abs(first - second) <= 0.02 * max(first, second)
+                let isRange = link != "(" && first <= second && first >= second / 2
+                guard isSameLength || isRange else { break }
+                nearbyUnit = unit
+                index -= 1
+            }
+            let read = numbers[index]
+            self.number = read
+            self.nearbyUnit = nearbyUnit
+            axis = text[chosen.axis].lowercased()
+            isNumberFirst = read.range.lowerBound < chosen.axis.lowerBound
+
+            let start = min(read.range.lowerBound, chosen.axis.lowerBound)
+            let between =
+                isNumberFirst
+                ? text[numbers[chosen.number.index].range.upperBound..<chosen.axis.lowerBound]
+                : text[chosen.axis.upperBound..<read.range.lowerBound]
+            let labelStart = numbers.last { $0.range.upperBound <= start }?.range.upperBound ?? text.startIndex
+            // The rest of a counted word is no label: "Seat" in "3-Seat Sofa", "Drawer" in "6-Drawer: 60"W".
+            let label = String(text[labelStart..<start]).replacing(/^-\p{L}+/, with: "")
+            isLabeled = label.contains(where: \.isLetter) || between.contains(where: \.isLetter)
+            isPart = [label, String(between), text].contains { ProductDimensions.owner(of: $0) == .part }
+            partOwnsWhatFollows = isNumberFirst ? !between.contains(where: \.isLetter) : label.contains(":")
+        }
+
+        /// The length in meters, a number with no unit taking the run's.
+        func meters(runUnit: String?) -> Double? { number.meters(unit: nearbyUnit ?? runUnit) }
     }
 
     /// A run whose label gives its axes' order: `Dimensions (WxHxD): 56.7" x 32.5" x 1.0"` (decision 1859). `nil` when the
@@ -295,6 +455,31 @@ public enum ProductDimensions {
         }
         return found.count == 1 ? found[0] : nil
     }
+
+    /// The plan size a listed line or a chosen option is, as a rug's page writes one to a line: `5'3" x 7'7"`,
+    /// `8' Round`, `Size: 2'6" x 8' Runner - $199` (decision 2025). The line starts with the size, after a label if it has
+    /// one, and what follows it, a note in parentheses, a price or whether it is in stock aside, says only its shape;
+    /// a line that says more ("8' x 10' Rug Pad") is not one.
+    public static func planSize(leading line: String) -> NamedPlanSize? {
+        guard line.count <= 80, owner(of: line) != .part else { return nil }
+        var text = normalize(line).replacing(/\([^)]*\)/, with: " ")
+        if let label = text.prefixMatch(of: /(?i)\s*[a-z][a-z ]{0,20}:/) { text.removeSubrange(label.range) }
+        let ends = [
+            text.firstMatch(of: /[,;$€£|+]/)?.range.lowerBound, text.firstMatch(of: /\s[-–—]\s/)?.range.lowerBound,
+        ]
+        if let end = ends.compactMap({ $0 }).min() { text = String(text[..<end]) }
+        text = text.trimmingCharacters(in: .whitespaces)
+        guard text.first?.isNumber == true else { return nil }
+        let words = text.lowercased().split { !$0.isLetter }.map(String.init)
+        guard words.allSatisfy(planLineWords.contains), var size = planSize(inName: text) else { return nil }
+        if words.contains("round"), abs(size.first - size.second) < 0.001 { size.isRound = true }
+        return size
+    }
+
+    private static let planLineWords: Set<String> = [
+        "x", "in", "inch", "inches", "ft", "feet", "cm", "mm", "m", "round", "diameter", "dia", "runner", "rectangle",
+        "rectangular", "square", "oval", "octagon", "area", "rug", "sold", "out", "of", "stock", "unavailable",
+    ]
 
     /// The unit a name's length is written in: `ft` for feet, with or without inches after; `nil` with none.
     private static func unitOf(_ length: String) -> String? {

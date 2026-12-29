@@ -1,4 +1,5 @@
 import AtelierCore
+import AtelierTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -123,9 +124,9 @@ struct ConversationJobTests {
     @Test func aCanceledJobSaysOnlyThat() async throws {
         let parser = StandInParser(.edits([.lock(itemID: "sofa-1")], dropped: []), holds: true)
         let job = Task { try await parser.run("Lock the sofa") }
-        while parser.requests.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        try await Wait.until("the parser to be asked") { !parser.requests.isEmpty }
         job.cancel()
-        let turn = try await job.value
+        let turn = try await Wait.value(of: job, "the canceled request to end")
         #expect(turn.answer == .failed(ConversationText.canceled))
         #expect(ConversationText.canceled == "Canceled.")
     }

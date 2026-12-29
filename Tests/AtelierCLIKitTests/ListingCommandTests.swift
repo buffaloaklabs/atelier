@@ -14,6 +14,17 @@ struct ListingCommandTests {
         return try JSONDecoder().decode(ProductPage.self, from: Data(contentsOf: url))
     }
 
+    /// A saved page goes to the loader that blocks every request, and an address to the web's (decision 2075).
+    @Test func aSavedPageIsNotReadAsAnAddress() async throws {
+        let loader = ListingCommand.PagesAndFiles(
+            web: StandInPageLoader(result: .failure(.blocked(site: "shop.example.com", status: 403))),
+            file: StandInPageLoader(result: .success(try Self.page("jsonld-product-3dmodel"))))
+        _ = try await loader.load(URL(fileURLWithPath: "/made-up/page.html")) { _ in }
+        await #expect(throws: PageLoadError.blocked(site: "shop.example.com", status: 403)) {
+            try await loader.load(#require(URL(string: "https://shop.example.com/p"))) { _ in }
+        }
+    }
+
     @Test func readsASavedPage() async throws {
         let folder = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -134,24 +145,27 @@ struct ListingCommandTests {
             #expect(captured.errorText.contains("--yes"))
         }
 
-        /// With no key saved, the live generator is refused before the price is asked about (decision 447).
+        /// With no key saved, a generation is refused before the price is asked about (decision 447).
         @Test func refusesWithoutAKey() async throws {
             let setup = try GenerateSetup()
             defer { try? FileManager.default.removeItem(at: setup.folder) }
+            let generator = StandInGenerator(.done(model: setup.model))
             let spending = StandInSpending()
             let captured = CapturedConsole()
             await #expect(throws: ExitCode(2)) {
                 try await CommandEnvironment.$current.withValue(setup.environment) {
                     try await ListingCommand.$secrets.withValue(InMemorySecretStore()) {
-                        try await ListingCommand.$spending.withValue(spending) {
-                            try await ListingCommand.Generate.parse([
-                                setup.photo.path, "--output", setup.folder.appending(path: "out").path, "--yes",
-                            ]).execute(console: captured.console)
+                        try await ListingCommand.$generator.withValue(generator) {
+                            try await ListingCommand.$spending.withValue(spending) {
+                                try await ListingCommand.Generate.parse([
+                                    setup.photo.path, "--output", setup.folder.appending(path: "out").path, "--yes",
+                                ]).execute(console: captured.console)
+                            }
                         }
                     }
                 }
             }
-            #expect(spending.reservations == 0)
+            #expect(spending.reservations == 0 && generator.submitCount == 0)
             #expect(captured.errorText.contains("No Tripo API key is saved. Enter one in Drawing Room's Settings."))
             #expect(!captured.outputText.contains("costs"))
         }

@@ -22,9 +22,9 @@ public struct SuggestionsCommand: AsyncParsableCommand {
 
     public init() {}
 
-    /// What downloads products' photos while indexing: `URLSessionTransport` on macOS. Tests bind a
-    /// `StandInTransport` (`everySuggestionsIndexTestBindsTheTransport`).
-    @TaskLocal public static var transport: (any HTTPTransport)? = ListingCommand.liveTransport
+    /// What downloads products' photos while indexing: unbound by default, `URLSessionTransport` on macOS through
+    /// `AtelierCommand.withLiveParts`. Tests bind a `StandInTransport` (`everySuggestionsIndexTestBindsTheTransport`).
+    @TaskLocal public static var transport: (any HTTPTransport)? = nil
 
     /// The pause between two photo downloads while indexing; tests bind zero.
     @TaskLocal public static var photoPause: Duration = .seconds(1)

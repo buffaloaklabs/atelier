@@ -38,8 +38,11 @@ public struct ListedFootprint: Codable, Sendable, Equatable {
     public var first: Double
     public var second: Double
     public var quote: String
+    /// A round rug's size, its diameter as both lengths (decision 2025).
+    public var isRound: Bool?
 
-    public init(first: Double, second: Double, quote: String) {
+    public init(first: Double, second: Double, quote: String, isRound: Bool? = nil) {
+        self.isRound = isRound
         self.first = first
         self.second = second
         self.quote = quote
@@ -48,9 +51,10 @@ public struct ListedFootprint: Codable, Sendable, Equatable {
     public var longer: Double { max(first, second) }
     public var shorter: Double { min(first, second) }
 
-    /// Both lengths within a millimeter of `other`'s, in either order.
+    /// Both lengths within a millimeter of `other`'s, in either order, and the same shape.
     public func isSameSize(as other: ListedFootprint) -> Bool {
-        abs(longer - other.longer) < 0.001 && abs(shorter - other.shorter) < 0.001
+        (isRound == true) == (other.isRound == true) && abs(longer - other.longer) < 0.001
+            && abs(shorter - other.shorter) < 0.001
     }
 }
 

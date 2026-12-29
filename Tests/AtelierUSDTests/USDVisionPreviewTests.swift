@@ -1,5 +1,6 @@
 #if os(macOS) && canImport(SpatialPreview)
     import AtelierCore
+    import AtelierTestSupport
     import Foundation
     import SpatialPreview
     import Synchronization
@@ -320,7 +321,7 @@
         }
 
         func waitUntilStarted() async throws {
-            while !started { try await Task.sleep(for: .milliseconds(10)) }
+            try await Wait.until("the preview session to start") { started }
         }
     }
 #endif

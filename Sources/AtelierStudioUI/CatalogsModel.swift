@@ -71,6 +71,8 @@
         @ObservationIgnored var onChange: (@MainActor () -> Void)?
 
         private var plan: PluginInstallPlan?
+        /// The plan the owner is reading; handed over when it is applied, so an update still being applied never
+        /// touches the next one's (decision 1979).
         private var updatePlan: PluginUpdatePlan?
         private var updateTask: Task<Void, Never>?
         private var task: Task<Void, Never>?
@@ -263,13 +265,13 @@
                 case .failure(let error):
                     self.update?.phase = .failed(Self.refusalWords(error, name: name, id: id))
                 case .success(let plan):
-                    self.updatePlan = plan
                     if plan.isUnchanged && plan.dataLoss.isEmpty {
                         // Nothing to read or accept: what an interrupted update left is finished, and it says so.
                         self.update?.phase = .applying
                         await self.apply(plan, id: id, name: name)
                         return
                     }
+                    self.updatePlan = plan
                     let widens =
                         !plan.changes.hostsAdded.isEmpty || plan.reasons.contains(.tier)
                         || plan.reasons.contains(.program)
@@ -304,6 +306,7 @@
             guard let plan = updatePlan, let state = update, case .asking(_, let blocked, _, _) = state.phase,
                 !blocked
             else { return }
+            updatePlan = nil
             update?.phase = .applying
             updateTask = Task { [weak self] in
                 await self?.apply(plan, id: state.id, name: state.name)
@@ -331,7 +334,6 @@
                     return .failure(error)
                 }
             }.value
-            updatePlan = nil
             // The row keeps what happened even when the sheet was closed while the swap ran.
             let showing = update?.id == id
             switch result {

@@ -377,7 +377,7 @@
             }
             let payload = SendPayload(
                 room: room, layout: layout, options: options, file: file,
-                name: "\(state.roomSlug) – \(layoutName(state.variant, inRoom: state.roomSlug))")
+                name: "\(roomName(state.roomSlug)) – \(layoutName(state.variant, inRoom: state.roomSlug))")
             lastSendPayload = payload
             await deliver(payload, to: nil)
         }

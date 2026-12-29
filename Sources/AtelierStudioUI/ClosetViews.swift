@@ -196,7 +196,8 @@
     /// cannot be removed while a layout has items in it.
     struct ClosetEditor: View {
         let closet: Closet
-        let itemCount: Int
+        /// What stands in it over all the layouts; `nil` for nothing.
+        let held: ClosetHoldings?
         /// Opens the closet sheet; `nil` where there is none to open.
         var change: (@MainActor () -> Void)?
         let remove: @MainActor () async -> Void
@@ -204,8 +205,8 @@
         @Environment(\.launchQuestion) private var launchQuestion
 
         var body: some View {
-            if itemCount > 0 {
-                Text(ClosetText.holdsItems(closet, itemCount))
+            if let held {
+                Text(ClosetText.holdsItems(closet, held))
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)

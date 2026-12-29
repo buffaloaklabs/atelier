@@ -74,6 +74,15 @@ final class PieceCaptureTests {
         #expect(try PieceCapture.read(url) == .model(url.resolvingSymlinksInPath()))
     }
 
+    /// One photo is not enough here, and the owner is told where it is (decision 2071).
+    @Test func onePhotoIsSentToTheProductPage() {
+        let photo = PieceCaptureError.notACapture("Chair.HEIC").description
+        #expect(photo.contains("Add from Product Page…") && photo.hasSuffix("Your Photo…."))
+        #expect(
+            PieceCaptureError.notACapture("notes.txt").description
+                == "notes.txt is not an object capture, a folder of photos or a .usdz model.")
+    }
+
     @Test func otherThingsAreRefusedWithASentence() throws {
         let text = directory.appending(path: "notes.txt")
         try Data("x".utf8).write(to: text)

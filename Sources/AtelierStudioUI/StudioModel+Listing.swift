@@ -196,9 +196,7 @@
         /// says so in the sheet.
         @discardableResult
         func readListing(address: String) -> UUID? {
-            let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let url = URL(string: trimmed), url.scheme == "https" || url.scheme == "http", url.host() != nil
-            else {
+            guard let url = Self.webAddress(address) else {
                 if listingAddress != nil {
                     listingAddress?.problem = PageLoadError.notAWebAddress.description
                 } else {
@@ -213,15 +211,35 @@
             return id
         }
 
+        /// The web address typed as `text`; `nil` when it is not one.
+        private static func webAddress(_ text: String) -> URL? {
+            guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+                url.scheme == "https" || url.scheme == "http", url.host() != nil
+            else { return nil }
+            return url
+        }
+
         func cancelListingAddress() {
             listingAddress = nil
         }
 
-        /// The piece sheet's Read Page: closes the sheet and adds the page's row.
+        /// The piece sheet's Read Page, on a new piece: adds the page's row and closes the sheet, whose fields the
+        /// import replaces. A sheet with a model or picture not saved yet, or an address that is not one, keeps the sheet
+        /// and says why (decision 2008).
         func readListingFromPieceSheet(address: String) {
-            guard listingServices != nil, pieceSheet?.pieceID == nil else { return }
+            guard listingServices != nil, let sheet = pieceSheet, sheet.pieceID == nil else { return }
+            if let reason = sheet.readPageBlock {
+                pieceSheet?.pageProblem = reason
+                return
+            }
+            guard let url = Self.webAddress(address) else {
+                pieceSheet?.pageProblem = PageLoadError.notAWebAddress.description
+                return
+            }
+            guard let row = startListing(url: url) else { return }
+            // Shrunk while the sheet is still up, as the address sheet is (decision 700).
+            importSheetWentDown(.added, row: row)
             dismissPieceSheet()
-            readListing(address: address)
         }
 
         /// Adds a row for `url` and reads the page in the background; given a `pageLoader` for a page captured in
@@ -1187,15 +1205,16 @@
         /// the placing step over the entry's model, returning to the piece's sheet, whose Save attaches it.
         func useSavedModel() {
             guard canImportCapture, let state = pieceSheet, let id = state.pieceID, state.pendingModel == nil,
+                !isAttachingModel(to: id),
                 let entry = state.savedModel, let services = listingServices,
                 services.catalog.modelURL(for: entry) != nil
             else { return }
             let piece = pieces.first { $0.id == id }
-            closePieceSheetForCapture()
+            let returnTo = closePieceSheetForCapture() ?? state
             let folder = StudioModel.newListingFolder()
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             placeSavedModel(
-                entry, services: services, returnTo: state, workFolder: folder, selection: piece?.selection,
+                entry, services: services, returnTo: returnTo, workFolder: folder, selection: piece?.selection,
                 listing: nil)
         }
 

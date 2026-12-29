@@ -295,8 +295,7 @@
         func removeCloset(_ closetID: String, ofRoom slug: String) async {
             guard let state = annotation, state.slug == slug, let closet = state.room.closet(closetID) else { return }
             await waitForQueuedCommits()
-            let held = closetItems(ofRoom: slug, in: state.room)[closetID] ?? 0
-            guard held == 0 else {
+            if let held = closetItems(ofRoom: slug, in: state.room)[closetID] {
                 if annotation?.slug == slug { refreshAnnotation(slug: slug, keeping: annotation?.selectedRow) }
                 notice = Notice(message: ClosetText.holdsItems(closet, held))
                 return
@@ -331,7 +330,7 @@
         }
 
         /// How many items stand in each closet of `room`, over all the layouts of the house room `slug`.
-        func closetItems(ofRoom slug: String, in room: Room) -> [String: Int] {
+        func closetItems(ofRoom slug: String, in room: Room) -> [String: ClosetHoldings] {
             guard room.closets?.isEmpty == false, let store = try? house.store(forRoom: slug) else { return [:] }
             return RoomUpdater.closetItems(store, in: room)
         }

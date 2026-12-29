@@ -1,3 +1,3 @@
 import AtelierCLIKit
 
-await PluginsCommand.withLiveParts { await AtelierCommand.start() }
+await AtelierCommand.withLiveParts { await AtelierCommand.start() }

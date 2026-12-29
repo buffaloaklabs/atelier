@@ -148,16 +148,15 @@ extension ListingCommand {
         }
 
         #if os(macOS)
-            /// The editor for `model`: the one bound, else Tripo's with the key saved.
+            /// The bound editor for `model`.
             private func editor(_ model: String, console: Console) throws -> any PhotoEditing {
                 // An edit resumed is only downloaded, so its model's price does not matter.
-                let known = TripoClient.EditModel(rawValue: model)
-                guard let editModel = resume == nil ? known : known ?? TripoClient.editModel else {
+                guard resume != nil || TripoClient.EditModel(rawValue: model) != nil else {
                     throw ValidationError("The price of \"\(model)\" is not known.")
                 }
-                if let make = ListingCommand.editor { return make(model) }
-                return TripoClient.live(
-                    secrets: try ListingCommand.secretsWithTripoKey(console: console), editModel: editModel)
+                let make = try ListingCommand.paidPart(
+                    ListingCommand.editor, named: "photo editor", console: console)
+                return make(model)
             }
 
             /// The pending edit `taskID` names, when its task can be waited for.

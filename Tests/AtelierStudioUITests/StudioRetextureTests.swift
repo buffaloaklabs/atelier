@@ -367,6 +367,98 @@
             #expect(model.notice?.message.contains("the next time you retexture this piece") == true)
         }
 
+        // MARK: Another model on a finished piece (decisions 2009 to 2012)
+
+        private func otherModel() throws -> URL {
+            let url = directory.appending(path: "made-up-other.usdz")
+            try SyntheticPieceModel.write([SyntheticPieceModel.chair[0]], to: url)
+            return url
+        }
+
+        /// A model dropped on a finished piece, or none, is not the product's, so nothing paid is offered for it.
+        @Test(arguments: [true, false])
+        func aPieceWithAnotherModelIsNotRetextured(dropped: Bool) async throws {
+            guard let (model, _, entry) = try await finishedPlacing() else { return }
+            try await save(model)
+            let id = try #require(model.pieces.first { $0.catalogEntryID == entry.id }).id
+            model.openPiece(id)
+            #expect(model.canRetexturePiece(id))
+            if dropped {
+                let drop = Task.immediate { await model.attachModel(from: try self.otherModel(), to: id) }
+                #expect(!model.canRetexturePiece(id))
+                try await drop.value
+            } else {
+                try model.detachModel(from: id)
+            }
+            let piece = try #require(model.pieces.first { $0.id == id })
+            #expect((piece.modelFile != nil) == dropped)
+            #expect(piece.finishes == nil && piece.mirrored == nil && piece.retexture == nil)
+            #expect(!model.canRetexturePiece(id))
+        }
+
+        /// A drop while the saved model is still baked would be replaced when the bake lands, so it is refused.
+        @Test func aDropWaitsForTheModelBeingBaked() async throws {
+            guard let (model, scripted, entry) = try await finishedPlacing() else { return }
+            await model.finishCapture()
+            model.updateForm { form in
+                form.set(.name, to: "Made-Up Lounge Chair")
+                form.setKind(.armchair)
+                for field in form.proposed { form.confirm(field) }
+            }
+            let finisher = GatedFinisher(base: try #require(scripted.services.finisher))
+            model.listingServices?.finisher = finisher
+            try model.savePiece()
+            await finisher.started.wait()
+            let id = try #require(model.pieces.first { $0.catalogEntryID == entry.id }).id
+            model.openPiece(id)
+            #expect(model.isAttachingModel(to: id) && !model.canRetexturePiece(id))
+            let other = try otherModel()
+            await model.attachModel(from: other, to: id)
+            #expect(model.notice?.message == PieceSheetText.stillAttaching)
+            #expect(model.pieceSheet?.isAttaching == false)
+            finisher.released.open()
+            await model.waitForPendingAttach()
+            var piece = try #require(model.pieces.first { $0.id == id })
+            #expect(piece.finishes?.isEmpty == false)
+            #expect(try Data(contentsOf: model.pieceCatalog.modelURL(for: piece).get()) != Data(contentsOf: other))
+            // Once it is in, the drop takes its place.
+            await model.attachModel(from: other, to: id)
+            piece = try #require(model.pieces.first { $0.id == id })
+            #expect(try Data(contentsOf: model.pieceCatalog.modelURL(for: piece).get()) == Data(contentsOf: other))
+            #expect(piece.finishes == nil)
+        }
+
+        /// Save, pressed while the retexture kept is prepared, waits: the sheet stays with the model to save.
+        @Test func savingWhileAKeptRetextureIsPreparedWaits() async throws {
+            guard let (model, _, entry) = try await finishedPlacing() else { return }
+            try await save(model)
+            _ = try await offerForSavedPiece(model, entry)
+            model.confirmRetexture()
+            await model.waitForRetexture()
+            let keeping = Task.immediate { await model.keepRetexture() }
+            #expect(model.pieceSheet?.isAttaching == true)
+            await model.savePieceSheet()
+            await keeping.value
+            #expect(model.pieceSheet?.isAttaching == false)
+            #expect(model.pieceSheet?.pendingModel?.listing?.retexture != nil)
+        }
+
+        /// The sheet closed meanwhile: the owner is told how to get what was paid for, and it is still there.
+        @Test func closingTheSheetWhileAKeptRetextureIsPreparedSaysHowToGetIt() async throws {
+            guard let (model, scripted, entry) = try await finishedPlacing() else { return }
+            try await save(model)
+            _ = try await offerForSavedPiece(model, entry)
+            model.confirmRetexture()
+            await model.waitForRetexture()
+            let keeping = Task.immediate { await model.keepRetexture() }
+            model.dismissPieceSheet()
+            await keeping.value
+            #expect(model.pieceSheet == nil)
+            #expect(model.notice?.message == RetextureText.sheetClosedLine)
+            let offer = try #require(try await offerForSavedPiece(model, entry))
+            #expect(offer.earlier?.canRetry == true && scripted.spending.reservations == 1)
+        }
+
         /// While an import retextures an entry, the piece's sheet is told so: not that an answer was lost, and nothing
         /// to discard or pay for again (decision 1616).
         @Test func aRetextureUnderWayInAnImportIsNotOfferedAgain() async throws {
@@ -454,6 +546,23 @@
             _ task: SubmittedGeneration, into folder: URL, progress: @escaping @Sendable (GenerationProgress) -> Void
         ) async throws(GenerationError) -> GeneratedModel {
             try await base.waitForRetexture(task, into: folder, progress: progress)
+        }
+    }
+
+    /// Finishes only once released.
+    private final class GatedFinisher: ModelFinishing {
+        let started = StepGate()
+        let released = StepGate()
+        private let base: any ModelFinishing
+
+        init(base: any ModelFinishing) { self.base = base }
+
+        func finish(working: URL, full: URL?, request: FinishRequest, workFolder: URL)
+            async throws(ModelFinishError) -> FinishedModel
+        {
+            started.open()
+            await released.wait()
+            return try await base.finish(working: working, full: full, request: request, workFolder: workFolder)
         }
     }
 

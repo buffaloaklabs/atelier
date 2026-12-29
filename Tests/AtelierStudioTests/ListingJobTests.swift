@@ -1,4 +1,5 @@
 import AtelierCore
+import AtelierTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -406,7 +407,7 @@ final class ListingJobTests {
         let left = try #require(offer.photos.indices.first { offer.match(at: $0)?.photoHand == .left })
         let consent = try #require(await firstJob.confirm(photo: left))
         let running = Task { try await firstJob.generate(consent) }
-        while first.generator.waitCount == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try await Wait.until("the first import's generation to run") { first.generator.waitCount > 0 }
         running.cancel()
         _ = try? await running.value
         #expect(catalog.pendingGenerations(now: Date()).map(\.photoHand) == [.left])
@@ -455,7 +456,7 @@ final class ListingJobTests {
         _ = await job.findModel()
         let consent = try #require(await job.confirm(photo: 1))
         let running = Task { try await job.generate(consent) }
-        while setup.generator.waitCount == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try await Wait.until("the generation to run") { setup.generator.waitCount > 0 }
         running.cancel()
         await #expect(throws: ListingFailure.canceledAfterCharge) { _ = try await running.value }
         #expect(catalog.pendingGenerations(now: Date()).count == 1)
@@ -471,7 +472,7 @@ final class ListingJobTests {
         _ = await firstJob.findModel()
         let consent = try #require(await firstJob.confirm(photo: 1))
         let running = Task { try await firstJob.generate(consent) }
-        while first.generator.waitCount == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try await Wait.until("the first import's generation to run") { first.generator.waitCount > 0 }
         running.cancel()
         _ = try? await running.value
         let second = try setup(page: .success(page))
@@ -496,7 +497,7 @@ final class ListingJobTests {
         _ = await firstJob.findModel()
         let consent = try #require(await firstJob.confirm(photo: 1))
         let running = Task { try await firstJob.generate(consent) }
-        while first.generator.waitCount == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try await Wait.until("the first import's generation to run") { first.generator.waitCount > 0 }
         // An offer made before the other import paid is refused at the consent.
         let third = try setup(page: .success(page))
         let thirdJob = job(third)
@@ -657,7 +658,7 @@ final class ListingJobTests {
         _ = await firstJob.findModel()
         let consent = try #require(await firstJob.confirm(photo: 1))
         let running = Task { try await firstJob.generate(consent) }
-        while first.generator.waitCount == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try await Wait.until("the first import's generation to run") { first.generator.waitCount > 0 }
         running.cancel()
         _ = try? await running.value
         let second = try setup(page: .success(page))
@@ -853,7 +854,7 @@ final class ListingJobTests {
         _ = await job.findModel()
         let consent = try #require(await job.confirm(photo: 1))
         let running = Task { try await job.generate(consent) }
-        while !preparer.hasStarted { try await Task.sleep(for: .milliseconds(5)) }
+        try await Wait.until("the model's preparation to start") { preparer.hasStarted }
         running.cancel()
         preparer.release()
         await #expect(throws: ListingFailure.canceledAfterCharge) { _ = try await running.value }

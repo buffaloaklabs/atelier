@@ -124,6 +124,88 @@
             #expect(model.pieceSheet?.art?.crop == ArtworkFinder.find(in: poster).crop)
         }
 
+        // MARK: Save while a photo is read (decision 2009)
+
+        /// Save waits for the photo: a new piece is not saved without it, nor with the photo it replaces.
+        @Test(arguments: [false, true])
+        func saveWaitsForAPhotoStillBeingRead(overAnother: Bool) async throws {
+            let model = model()
+            let preparer = GatedArtPreparer(holding: "slow.png")
+            model.surfaceImagePreparer = preparer
+            newWallArtSheet(model, width: "24", height: "36")
+            if overAnother { await model.setPieceSheetArt(from: try photoSource()) }
+            let before = try catalogPieces().count
+            let poster = MadeUpArtwork.poster(size: (400, 500))
+            let slow = SurfaceImageSource.data(try bytes(poster), name: "slow.png")
+            let reading = Task { await model.setPieceSheetArt(from: slow) }
+            await preparer.waitUntilHeld()
+            await model.savePieceSheet()
+            #expect(model.pieceSheet?.saveProblem == PieceSheetText.photoStillRead)
+            #expect(try catalogPieces().count == before && storedImages().isEmpty)
+            preparer.release()
+            await reading.value
+            #expect(model.pieceSheet?.art?.candidates.first?.name == "slow")
+            await model.savePieceSheet()
+            #expect(model.pieceSheet == nil)
+            #expect(try catalogPieces().first { $0.name == "Made-up Harbor Print" }?.surfaceImage != nil)
+        }
+
+        private func newRugSheet(_ model: StudioModel) {
+            model.openNewPiece()
+            model.updateForm {
+                $0.name = "Made-up Wool Rug"
+                $0.kind = .rug
+                $0.width = "96"
+                $0.depth = "120"
+                $0.height = "0.5"
+            }
+        }
+
+        @Test func saveWaitsForARugsPhotoToo() async throws {
+            let model = model()
+            let preparer = GatedArtPreparer(holding: "slow.png")
+            model.surfaceImagePreparer = preparer
+            newRugSheet(model)
+            let slow = SurfaceImageSource.data(try bytes(photo), name: "slow.png")
+            let reading = Task { await model.setPieceSheetImage(from: slow) }
+            await preparer.waitUntilHeld()
+            await model.savePieceSheet()
+            #expect(model.pieceSheet?.saveProblem == PieceSheetText.photoStillRead)
+            preparer.release()
+            await reading.value
+            #expect(model.pieceSheet?.surfaceImage != nil && model.pieceSheet?.artRequest == nil)
+            await model.savePieceSheet()
+            #expect(try catalogPieces().first { $0.name == "Made-up Wool Rug" }?.surfaceImage != nil)
+        }
+
+        /// The rug's newer photo stays when an older one is read more slowly.
+        @Test func aRugsNewerPhotoWinsOverASlowerOlderOne() async throws {
+            let model = model()
+            let preparer = GatedArtPreparer(holding: "older.png")
+            model.surfaceImagePreparer = preparer
+            newRugSheet(model)
+            let slow = SurfaceImageSource.data(try bytes(photo), name: "older.png")
+            let older = Task { await model.setPieceSheetImage(from: slow) }
+            await preparer.waitUntilHeld()
+            let poster = MadeUpArtwork.poster(size: (400, 500))
+            await model.setPieceSheetImage(from: .data(try bytes(poster), name: "newer.png"))
+            let newer = try #require(model.pieceSheet?.surfaceImage)
+            preparer.release()
+            await older.value
+            #expect(model.pieceSheet?.surfaceImage == newer)
+        }
+
+        /// A rug's photo a capture set aside is read again when the sheet is back, so Save does not wait forever.
+        @Test func aRugsPhotoSetAsideByACaptureIsReadAgain() async throws {
+            let model = model()
+            newRugSheet(model)
+            model.pieceSheet?.artRequest = UUID()
+            model.pieceSheet?.artSource = try photoSource()
+            model.resumePieceSheetArt()
+            await model.artResumeTask?.value
+            #expect(model.pieceSheet?.surfaceImage != nil && model.pieceSheet?.artRequest == nil)
+        }
+
         @Test func aPhotoEnteredAsAnImageOnWallArtTakesTheArtPath() async throws {
             let model = model()
             newWallArtSheet(model)

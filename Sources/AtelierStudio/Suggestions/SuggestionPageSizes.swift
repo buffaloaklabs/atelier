@@ -210,7 +210,10 @@ public enum SuggestionPageSizeReading {
         }
         if rug {
             for footprint in listing.footprints ?? [] {
-                add(PageSizeOption(width: footprint.longer, depth: footprint.shorter, label: footprint.quote))
+                add(
+                    PageSizeOption(
+                        width: footprint.longer, depth: footprint.shorter, label: footprint.quote,
+                        isRound: footprint.isRound))
             }
         }
         // A variant's own page on another host than the page read is not taken: the page read is opened instead.
@@ -223,15 +226,25 @@ public enum SuggestionPageSizeReading {
         }
         var record = record(
             from: listing.dimensions, footprint: listing.footprint, product: product, readAt: readAt)
+        var isRound = listing.footprint?.isRound
         if record == nil, let first = options.first, let ref = product.sources.first {
             record = PageSizeRecord(
                 source: ref.source, itemID: ref.itemID, productID: product.id, width: first.width, depth: first.depth,
                 height: first.height, pageURL: product.pageURL, readAt: readAt)
+            isRound = first.isRound
         }
         guard var found = record else { return nil }
-        if options.count > 1 {
+        // One round size is kept too, since only an option says that a size is round (decision 2025).
+        if options.count > 1 || options.first?.isRound == true {
             // The size the page is read as is one of its options.
-            let primary = PageSizeOption(width: found.width, depth: found.depth, height: found.height)
+            let round = options.contains {
+                $0.isRound == true
+                    && isSame(
+                        $0, PageSizeOption(width: found.width, depth: found.depth, isRound: true))
+            }
+            let primary = PageSizeOption(
+                width: found.width, depth: found.depth, height: found.height,
+                isRound: round && isRound == true ? true : nil)
             if !options.contains(where: { isSame($0, primary) }) { options.insert(primary, at: 0) }
             found.options = options
         }

@@ -88,6 +88,17 @@ enum ProgramFixture {
 struct ProgramSessionTests {
     typealias Fixture = ProgramFixture
 
+    /// What a program says reaches the terminal as one line it does not obey (decision 1980).
+    @Test func aProgramsWordsHoldNoControlCharacters() async throws {
+        let problem = #"{"type":"problem","id":1,"message":"made\u001b[2K up\nExample: $1"}"#
+        let host = Fixture.host(after: [
+            problem, Fixture.product("EX-1", name: #"Sofa\u001b[1A"#), Fixture.done(count: 1),
+        ])
+        let outcome = await Fixture.session(host: host).run(.read(limit: nil, offline: false))
+        #expect(outcome.problems.contains("The program: made [2K up Example: $1"), "\(outcome.problems)")
+        #expect(outcome.products.map(\.name) == ["Sofa [1A"])
+    }
+
     @Test func aGoodRunWithAFetchReadsEveryProductAndEndsComplete() async throws {
         let fetch =
             #"{"type":"fetch","id":"f1","method":"GET","url":"https://api.example.com/v1/items?store={storeID}","headers":{"Authorization":"Bearer {apiKey}"}}"#

@@ -42,7 +42,7 @@ public struct ProgramOutcome: Sendable, Equatable {
 
     /// Adds a problem line, up to `maximumProblems`; a program that sends a million bad products does not make a million lines.
     mutating func note(_ text: String) {
-        if problems.count < Self.maximumProblems { problems.append(text) }
+        if problems.count < Self.maximumProblems { problems.append(PlainText.oneLine(text)) }
     }
 
     static let maximumProblems = 1_000
@@ -137,7 +137,7 @@ public struct ProgramSession: Sendable {
             return maxRecords
         }()
 
-        func fail(_ text: String) { if failure == nil { failure = redactor.redact(text) } }
+        func fail(_ text: String) { if failure == nil { failure = PlainText.oneLine(redactor.redact(text)) } }
         var transcript: [String] = []
         var writeFailed = false
         var replyBytes = 0
@@ -215,7 +215,7 @@ public struct ProgramSession: Sendable {
                         fail("the program sent a check reply nobody asked for")
                         break
                     }
-                    outcome.checked = (ok, text.map { redactor.redact($0) })
+                    outcome.checked = (ok, text.map { PlainText.oneLine(redactor.redact($0)) })
                     sawDone = true
                     doneComplete = true
                 case .fetch(let id, let method, let url, let headers, let body):
@@ -287,10 +287,13 @@ public struct ProgramSession: Sendable {
                     }
                     sawDone = true
                     if count != outcome.rows {
-                        outcome.note("The program counted \(count) records; the host read \(outcome.rows).")
+                        outcome.note(
+                            "The program counted \(count) \(count == 1 ? "record" : "records"); the host read \(outcome.rows)."
+                        )
                     } else if fetches != outcome.fetches {
                         outcome.note(
-                            "The program counted \(fetches) responses; the host sent \(outcome.fetches).")
+                            "The program counted \(fetches) \(fetches == 1 ? "response" : "responses"); the host sent "
+                                + "\(outcome.fetches).")
                     } else {
                         doneComplete = complete
                     }

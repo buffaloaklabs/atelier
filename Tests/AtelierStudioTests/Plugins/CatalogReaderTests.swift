@@ -51,6 +51,15 @@ struct CatalogReaderTests {
         #expect(result.problems[2].contains("colour"))
     }
 
+    /// A file a program or an earlier build wrote is read with a name of one line (decision 1980).
+    @Test func aNamesControlCharactersAreDropped() throws {
+        let line = Self.product("EX-1", extra: #","maker":"Example\u009b2J Co""#)
+            .replacingOccurrences(of: "Example Sofa EX-1", with: #"Example\u001b[1A Sofa\n9. Another"#)
+        let result = Self.read([Self.header, line])
+        let product = try #require(result.products.first)
+        #expect(product.name == "Example [1A Sofa 9. Another" && product.maker == "Example 2J Co")
+    }
+
     @Test func aNewerFormatVersionReadsNothing() {
         let newer = Self.header.replacingOccurrences(of: "\"formatVersion\":1", with: "\"formatVersion\":2")
         let result = Self.read([newer, Self.product("EX-1")])

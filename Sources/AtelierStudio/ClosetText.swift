@@ -63,12 +63,15 @@ public enum ClosetText {
         "In \(title(closet))"
     }
 
-    /// Why the closet cannot be removed: "closet-1 holds 2 items. Move them into the room before removing it."
-    public static func holdsItems(_ closet: Closet, _ count: Int) -> String {
-        count == 1
-            ? "\(title(closet)) holds 1 item. Move it into the room before removing it."
-            : "\(title(closet)) holds \(count) items. Move them into the room before removing it."
+    /// Why the closet cannot be removed: "closet-1 holds 2 items, in good and winter. Move them into the room before
+    /// removing it." The layouts are named, since the one shown may have nothing in it (decision 2077).
+    public static func holdsItems(_ closet: Closet, _ held: ClosetHoldings) -> String {
+        let layouts = held.layouts.count > 3 ? "\(held.layouts.count) layouts" : RoomUpdateText.list(held.layouts)
+        return "\(title(closet)) holds \(itemCount(held.count)), in \(layouts). "
+            + "Move \(held.count == 1 ? "it" : "them") into the room before removing it."
     }
+
+    public static let removeButton = "Remove…"
 
     /// "Remove closet-1 from the room?"
     public static func removeQuestion(_ closet: Closet) -> String {
@@ -290,12 +293,13 @@ public enum ClosetText {
     }
 
     public static let addHelp =
-        "Draw a closet behind one of the room's walls. This can't be undone, but the closet can be removed."
+        "Draw a closet behind one of the room's walls. This can't be undone, but "
+        + "Change… can remove the closet."
     public static let leftNote = "Seen from inside the room, facing the closet."
     /// Under a new door's fields: "The new door is 6′ 8″ tall. It stays in the room if the closet is removed later. …"
     static func newDoorNote(height: Double) -> String {
         "The new door is \(Length.feetAndInches(height)) tall. It stays in the room if the closet is removed later. Say "
-            + "how it opens on the room's checklist."
+            + "how it opens with Fill In… in the inspector."
     }
 
     /// Under a new door's fields: "baseCabinet-3 and wallCabinet-3 would stand in front of the new door."
@@ -423,4 +427,17 @@ public enum ClosetText {
 
     /// Why the sheet does not open now.
     public static let editBeingSaved = "An edit is still being saved. Open the closet again in a moment."
+}
+
+/// What stands in a closet over all its room's layouts (decision 1324).
+public struct ClosetHoldings: Sendable, Equatable {
+    /// How many items: one in several layouts, by its ID, is one.
+    public var count: Int
+    /// What the layouts that have any are called, in the room's order.
+    public var layouts: [String]
+
+    public init(count: Int, layouts: [String]) {
+        self.count = count
+        self.layouts = layouts
+    }
 }

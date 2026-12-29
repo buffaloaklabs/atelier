@@ -14,6 +14,8 @@
             var room: Room
             /// The closet being changed; `nil` while adding.
             var closetID: String?
+            /// What stands in it, over all the room's layouts, as the sheet opened: with anything it stays.
+            var held: ClosetHoldings?
             /// The door Add starts behind.
             var openingID: String?
             /// The wall a new door starts on.
@@ -46,7 +48,9 @@
         /// another room, whose closet of that ID is not the one meant, or when the room has no such closet.
         func openClosetSheet(changing closetID: String, ofRoom slug: String) {
             guard let (open, room) = roomForClosetSheet(), open == slug, room.closet(closetID) != nil else { return }
-            closetSheet = ClosetSheetState(id: UUID(), slug: slug, room: room, closetID: closetID)
+            closetSheet = ClosetSheetState(
+                id: UUID(), slug: slug, room: room, closetID: closetID,
+                held: closetItems(ofRoom: slug, in: room)[closetID])
         }
 
         /// The room a closet sheet opens over: the checklist's in the import mode, else the open one; `nil` while no
@@ -124,6 +128,16 @@
                         }
                         reloadImports()
                     }
+                }
+                // As the FILL IN list's Remove does: the next closet to take the ID must not find this one's attachment
+                // (decision 1322).
+                if case .removeCloset(let closetID) = answer {
+                    do {
+                        try importLibrary.detach([closetID], fromRoom: slug)
+                    } catch {
+                        notice = Notice(message: error.description)
+                    }
+                    reloadImports()
                 }
                 await takeClosetRoom(prepared, slug: slug)
                 if closetSheet?.id == state.id { closeClosetSheet() }

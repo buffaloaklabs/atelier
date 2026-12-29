@@ -91,7 +91,7 @@ struct USDWorkTests {
     /// or Model I/O is inside `USDWork.exclusively`.
     @Test func noStageIsOpenedOutsideATurn() throws {
         let inACallersTurn: Set = [
-            "AtelierUSD/USDExporter.swift: makeStage", "AtelierUSD/USDExporter.swift: addModel",
+            "AtelierUSD/USDExporter.swift: makeStage", "AtelierUSD/USDExporter.swift: model",
             "AtelierUSD/USDEnvironment.swift: ",
         ]
         let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

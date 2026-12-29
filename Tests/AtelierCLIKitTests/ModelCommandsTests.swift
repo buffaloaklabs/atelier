@@ -70,7 +70,12 @@ struct ModelCommandsTests {
         #if os(macOS)
             // The real registry lists the bake-off's models with their billing.
             let real = CapturedConsole()
-            try await ModelsCommand.List.parse([]).run(console: real.console)
+            let registry = CommandEnvironment(
+                variables: ["ATELIER_DATA_DIR": data.path], knownModels: ModelRegistry.knownNames,
+                resolveModel: { try ModelRegistry.descriptor(named: $0, environment: [:]) })
+            try await CommandEnvironment.$current.withValue(registry) {
+                try await ModelsCommand.List.parse([]).run(console: real.console)
+            }
             let opus = try #require(
                 real.outputText.split(separator: "\n").first { $0.hasPrefix("claude-code:claude-opus-5-5") })
             #expect(opus.contains("subscription"))

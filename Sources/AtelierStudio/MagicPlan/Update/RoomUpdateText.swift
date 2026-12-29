@@ -245,11 +245,11 @@ public enum RoomUpdateText {
         }
         parts += plan.walls.map { change -> String in
             switch change {
-            case .moved(let id, let by): "\(id) moved \(Length.feetAndInches(by))"
-            case .split(let id, let into): "\(id) split into \(list(into))"
-            case .merged(let ids, let into): "\(list(ids)) merged into \(into)"
-            case .added(let id): "\(id) added"
-            case .removed(let id): "\(id) removed"
+            case .moved(let id, let by): "\(named(wall: id, in: plan.room)): moved \(Length.feetAndInches(by))"
+            case .split(let id, let into): "\(named(wall: id, in: plan.before)): split into \(list(into))"
+            case .merged(let ids, let into): "\(list(ids)): merged into \(named(wall: into, in: plan.room))"
+            case .added(let id): "\(named(wall: id, in: plan.room)): added"
+            case .removed(let id): "\(named(wall: id, in: plan.before)): removed"
             }
         }
         return parts.isEmpty ? ["unchanged"] : parts
@@ -257,17 +257,19 @@ public enum RoomUpdateText {
 
     static func openings(_ plan: RoomUpdatePlan) -> [String] {
         let parts = plan.openings.map { change -> String in
-            switch change {
-            case .moved(let id, let by): "\(id) moved \(Length.feetAndInches(by))"
+            func named(_ id: String) -> String { self.named(opening: id, in: plan.room) }
+            return switch change {
+            case .moved(let id, let by): "\(named(id)): moved \(Length.feetAndInches(by))"
             case .resized(let id, let from, let to):
-                "\(id) \(Length.feetAndInches(from)) → \(Length.feetAndInches(to)) wide"
-            case .added(let id, _, let needsSwing): "\(id) added" + (needsSwing ? " (needs its swing)" : "")
+                "\(named(id)): \(Length.feetAndInches(from)) → \(Length.feetAndInches(to)) wide"
+            case .added(let id, _, let needsSwing): "\(named(id)): added" + (needsSwing ? " (needs its swing)" : "")
             case .cut(let id, let from, let to):
-                "\(id) is \(Length.feetAndInches(to)) tall: MagicPlan's \(Length.feetAndInches(from)) is cut to fit under "
-                    + "the ceiling"
-            case .removed(let id, _, let why): "\(id) removed" + (why.map { " (\($0))" } ?? "")
+                "\(named(id)): \(Length.feetAndInches(to)) tall, since MagicPlan's \(Length.feetAndInches(from)) is cut "
+                    + "to fit under the ceiling"
+            case .removed(let id, _, let why):
+                "\(self.named(opening: id, in: plan.before)): removed" + (why.map { " (\($0))" } ?? "")
             case .kindChanged(let id, let from, let to):
-                "\(id) is now a \(RoomUpdatePlan.noun(to)), not a \(RoomUpdatePlan.noun(from))"
+                "\(named(id)): now a \(RoomUpdatePlan.noun(to)), not a \(RoomUpdatePlan.noun(from))"
             }
         }
         return parts.isEmpty ? ["unchanged"] : parts

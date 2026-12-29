@@ -10,6 +10,7 @@
         let model: StudioModel
         let state: StudioModel.ClosetSheetState
         @State private var form: ClosetForm
+        @State private var isRemoving = false
         @Environment(\.studioColors) private var colors
 
         init(model: StudioModel, state: StudioModel.ClosetSheetState) {
@@ -65,6 +66,8 @@
                         .disabled(problem != nil || !model.canEditClosets)
                 }
                 .disabled(model.isAnswering)
+            } leading: {
+                removeButton.disabled(model.isAnswering)
             }
             .frame(width: 700)
             .onChange(of: form, initial: true) {
@@ -102,6 +105,26 @@
                         .foregroundStyle(colors.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if let closet = changed, let held = state.held { note(ClosetText.holdsItems(closet, held)) }
+            }
+        }
+
+        /// The closet being changed; `nil` while adding.
+        private var changed: Closet? { state.closetID.flatMap { room.closet($0) } }
+
+        /// Takes the closet out, on the terms the room's FILL IN list has (decision 2066).
+        @ViewBuilder private var removeButton: some View {
+            if let closet = changed {
+                Button(ClosetText.removeButton, role: .destructive) { isRemoving = true }
+                    .disabled(state.held != nil || !model.canEditClosets)
+                    .confirmationDialog(ClosetText.removeQuestion(closet), isPresented: $isRemoving) {
+                        Button("Remove", role: .destructive) {
+                            Task { await model.saveCloset(.removeCloset(closetID: closet.id)) }
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text(ClosetText.removeNote(closet))
+                    }
             }
         }
 
