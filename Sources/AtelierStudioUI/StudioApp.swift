@@ -650,6 +650,7 @@
                     model.openSuggestions()
                     await model.waitForSuggestions()
                     if options.suggestPhoto { model.openFirstSuggestedPhoto() }
+                    if let count = options.notInterested { await model.markSuggestionsNotInterested(count) }
                     // Over the listing script's made-up page; the read is not waited for, since a hanging page never
                     // ends (decision 986).
                     if let item = options.suggestReadSize, let sheet = model.suggestionSheet,
@@ -689,6 +690,7 @@
                     await previous?.value
                     await model.waitForVariants()
                     await model.openProducts(for: options.products)
+                    if let count = options.notInterested { await model.markProductsNotInterested(count) }
                 }
             }
             if let itemID = options.piecePicker {

@@ -155,7 +155,9 @@
                 switch event.kind {
                 case .discarded(_, let recorded): return recorded == run
                 case .kept(_, let recorded): return orKept && recorded == run
-                case .handEdited, .rated, .suggestionUsed, .suggestionDismissed, .pieceStyleChosen: return false
+                case .handEdited, .rated, .suggestionUsed, .suggestionDismissed, .suggestionShownAgain,
+                    .pieceStyleChosen:
+                    return false
                 }
             }
         }
@@ -686,19 +688,18 @@
 
         // MARK: Products and pieces
 
-        /// A suggested product dismissed: its kind, its maker and the profiles it was judged typical of.
+        /// A suggested product dismissed or shown again: its kind, its maker and the profiles it was judged typical of.
         func recordDismissal(_ event: TasteEvent) {
             writeTaste { try $0.append(event) }
         }
 
-        /// What `recordDismissal(_:)` records once the dismissal is written, in the room open as it was chosen.
-        func dismissalEvent(of candidate: SuggestionCandidate) -> TasteEvent? {
+        /// What `recordDismissal(_:)` records once the choice is written, in the room open as it was chosen.
+        func dismissalEvent(of candidate: SuggestionCandidate, shownAgain: Bool = false) -> TasteEvent? {
             guard let kind = candidate.product.kind else { return nil }
             let typical = (candidate.judgment?.verdicts ?? [:]).filter { $0.value == .typical }.keys.sorted()
+            let product = TasteEvent.Product(kind: kind, maker: candidate.product.maker, typicalOf: typical)
             return tastePlace(room: openRoom?.slug ?? "", type: openRoom?.room.room.roomType ?? .unspecified)
-                .event(
-                    .suggestionDismissed(
-                        TasteEvent.Product(kind: kind, maker: candidate.product.maker, typicalOf: typical)))
+                .event(shownAgain ? .suggestionShownAgain(product) : .suggestionDismissed(product))
         }
 
         /// A suggested product's piece put on its item. Its styles are the piece's own, the owner's choice first, since

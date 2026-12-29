@@ -197,7 +197,8 @@
         }
     }
 
-    /// Under the rows: reading sizes on their own and the setting that turns it off, and every source's credit once.
+    /// Under the rows: the products marked Not Interested (decision 2100), reading sizes on their own and the setting
+    /// that turns it off, and every source's credit once.
     struct ProductsFooter: View {
         @Environment(\.studioColors) private var colors
         let model: StudioModel
@@ -205,6 +206,12 @@
 
         var body: some View {
             VStack(alignment: .leading, spacing: 6) {
+                NotInterestedLine(
+                    products: state.plan?.dismissed ?? [], profile: state.profile, outOfDate: state.outOfDate,
+                    credits: state.credits, thumbnails: state.thumbnails, cache: model.suggestionThumbnails,
+                    isEnabled: !state.awaitsPlan,
+                    isShown: Binding(get: { state.showsDismissed }, set: { model.setDismissedProductsShown($0) }),
+                    showAgain: { model.showProductAgain($0) })
                 if model.listingServices != nil {
                     AutoSizeReadToggle(model: model)
                     AutoSizeReadLine(model: model)

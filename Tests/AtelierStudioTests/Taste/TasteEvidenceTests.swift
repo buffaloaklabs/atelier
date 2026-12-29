@@ -131,6 +131,31 @@ struct TasteEvidenceTests {
     }
 
     /// Sorted by digest, whatever the log's order.
+    /// A product shown again takes back the dismissal of its kind and maker, the one judged as it is first (decision
+    /// 2101).
+    @Test func aProductShownAgainTakesItsDismissalBack() {
+        func product(_ maker: String?, _ typicalOf: [String] = []) -> TasteEvent.Product {
+            TasteEvent.Product(kind: .sofa, maker: maker, typicalOf: typicalOf)
+        }
+        let dismissals = [
+            Self.event(.suggestionDismissed(product("Made-Up A", ["japandi"])), hour: 1),
+            Self.event(.suggestionDismissed(product("Made-Up A")), hour: 2),
+            Self.event(.suggestionDismissed(product("Made-Up B")), hour: 3),
+        ]
+        func left(_ again: TasteEvent) -> [TasteEvent.Product] {
+            TasteEvidence.dismissedProducts(from: dismissals + [again])
+        }
+        #expect(
+            left(Self.event(.suggestionShownAgain(product("Made-Up A", ["japandi"])), hour: 4, house: "other"))
+                == [product("Made-Up A"), product("Made-Up B")])
+        // Judged again in between, or shown again before it was dismissed, or never dismissed.
+        #expect(
+            left(Self.event(.suggestionShownAgain(product("Made-Up B", ["retro"])), hour: 4))
+                == [product("Made-Up A", ["japandi"]), product("Made-Up A")])
+        #expect(left(Self.event(.suggestionShownAgain(product("Made-Up B")), hour: 0)).count == 3)
+        #expect(left(Self.event(.suggestionShownAgain(product("Made-Up C")), hour: 4)).count == 3)
+    }
+
     @Test func samplesAreSortedByDigest() {
         let events = ["d", "a", "c", "b", "e"].map { Self.rated($0, 4, hour: 0) }
         #expect(TasteEvidence.samples(from: events).map(\.digest) == ["a", "b", "c", "d", "e"])

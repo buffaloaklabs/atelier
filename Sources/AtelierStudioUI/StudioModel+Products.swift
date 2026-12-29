@@ -28,6 +28,8 @@
             var expanded: Set<String> = []
             /// The rows whose size-unknown products are shown.
             var shownSizeUnknown: Set<String> = []
+            /// Whether the products marked Not Interested are shown (decision 2100).
+            var showsDismissed = false
             /// What Import All asks about while its question is up: what it starts on a yes (decision 1233).
             var importAllAsked: [ImportAllItem]?
             /// How many rows Import All last asked about, kept while its question goes away, so its title does not
@@ -331,12 +333,14 @@
                 state.now = build.now
                 state.problem = nil
                 showProducts(build.plan, onCardOf: variant, room: slug, builtFrom: build.source)
+                if build.plan.dismissed.isEmpty { state.showsDismissed = false }
                 if let selected = state.selectedRowID, !build.plan.rows.contains(where: { $0.id == selected }) {
                     state.selectedRowID = nil
                 }
                 removeStalePins(of: build, room: slug, variant: variant)
             case .failure(let error):
                 state.plan = nil
+                state.showsDismissed = false
                 state.thumbnails = [:]
                 state.credits = [:]
                 state.outOfDate = []
@@ -487,14 +491,16 @@
                     shown.append(candidate.product)
                 }
             }
-            for product in shown where build.credits[product.id] == nil {
+            // The hidden products are listed on their own, each with its credit, photo and price (decision 2100).
+            let listed = shown + plan.dismissed.map(\.product).filter { !seen.contains($0.id) }
+            for product in listed where build.credits[product.id] == nil {
                 build.credits[product.id] = SuggestionAttribution.credits(
                     for: product, registry: registry)
             }
             build.outOfDateLine = SuggestionSheetText.outOfDate(
                 SuggestionAttribution.outOfDateSources(of: shown, registry: registry, now: now))
             build.outOfDate = Set(
-                shown.filter { SuggestionAttribution.isOutOfDate($0, now: now, registry: registry) }.map(\.id))
+                listed.filter { SuggestionAttribution.isOutOfDate($0, now: now, registry: registry) }.map(\.id))
             if !shown.isEmpty {
                 build.footer = SuggestionSheetText.footer(
                     sources: SuggestionAttribution.sourceNames(of: shown, registry: registry),
@@ -506,7 +512,7 @@
                 plan.rows.flatMap { $0.sizeUnknown.map(\.product) }, registry: registry)
             if let hosts = context.hosts {
                 build.thumbnails = SuggestionThumbnailPolicy.requests(
-                    for: shown, registry: registry, now: now, hosts: hosts, scripted: context.scripted)
+                    for: listed, registry: registry, now: now, hosts: hosts, scripted: context.scripted)
             }
             return build
         }
@@ -654,7 +660,7 @@
             guard let state = products, !state.awaitsPlan, let store = suggestionStore, let layout = session?.layout
             else { return }
             let taste = state.plan?.rows.lazy.flatMap { StudioModel.candidates(of: $0) }
-                .first { $0.product.id == productID }.flatMap(dismissalEvent(of:))
+                .first { $0.product.id == productID }.flatMap { dismissalEvent(of: $0) }
             cancelSizeRead(productID)
             let profileID = productsProfile(for: layout)?.id
             let date = Date()
@@ -669,6 +675,37 @@
                 case .failure(let error):
                     model.productChoiceFailed(error, room: state.roomSlug, variant: state.variant)
                 }
+            }
+            rebuildProductPlan()
+        }
+
+        /// Shows or hides the products marked Not Interested (decision 2100).
+        func setDismissedProductsShown(_ shown: Bool) {
+            products?.showsDismissed = shown
+        }
+
+        /// The first `count` products proposed marked Not Interested, one plan after another, and the list of them
+        /// opened, for `--not-interested`.
+        func markProductsNotInterested(_ count: Int) async {
+            for _ in 0..<count {
+                guard let row = products?.plan?.rows.first(where: { !StudioModel.candidates(of: $0).isEmpty }),
+                    let first = StudioModel.candidates(of: row).first
+                else { break }
+                dismissProduct(first.product.id)
+                await waitForProductPlan()
+            }
+            setDismissedProductsShown(true)
+        }
+
+        /// Show Again, as Suggest…'s: the dismissal taken back under the layout's profile, and the plan built again
+        /// with the product in it.
+        func showProductAgain(_ productID: String) {
+            guard let state = products, !state.awaitsPlan, let store = suggestionStore, let layout = session?.layout,
+                let candidate = state.plan?.dismissed.first(where: { $0.product.id == productID })
+            else { return }
+            products?.choiceProblem = nil
+            writeShowAgain(candidate, profileID: productsProfile(for: layout)?.id, in: store) { model, error in
+                model.productChoiceFailed(error, room: state.roomSlug, variant: state.variant)
             }
             rebuildProductPlan()
         }

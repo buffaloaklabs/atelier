@@ -22,6 +22,11 @@
                 list
                 Divider()
                 sizeUnknownSection
+                NotInterestedLine(
+                    products: state.dismissed, profile: state.profile, outOfDate: state.outOfDate,
+                    credits: state.credits, thumbnails: state.thumbnails, cache: model.suggestionThumbnails,
+                    isShown: Binding(get: { state.showsDismissed }, set: { model.setDismissedShown($0) }),
+                    showAgain: { model.showSuggestionAgain($0) })
                 Divider()
                 HStack {
                     if let footer = SuggestionSheetText.footer(
@@ -110,7 +115,8 @@
                             FindingSizesRow(words: finding).padding(.vertical, 10)
                             Divider()
                         }
-                        let hidden = SuggestionText.hidden(state.hidden, includingSizeUnknown: false)
+                        let hidden = SuggestionText.hidden(
+                            state.hidden, includingSizeUnknown: false, includingDismissed: false)
                         if !hidden.isEmpty {
                             Text("Hidden: \(hidden).")
                                 .font(.caption)

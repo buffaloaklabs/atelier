@@ -24,6 +24,7 @@ struct TasteLogTests {
         .rated(TasteEvent.Rating(stars: nil, note: "", snapshot: snapshot, evalRun: "made-up-run")),
         .suggestionUsed(product),
         .suggestionDismissed(TasteEvent.Product(kind: .rug, maker: nil, typicalOf: [])),
+        .suggestionShownAgain(TasteEvent.Product(kind: .rug, maker: nil, typicalOf: [])),
         .pieceStyleChosen(
             TasteEvent.PieceStyleChoice(kind: .armchair, typical: ["japandi"], compatible: ["scandinavian"])),
     ]

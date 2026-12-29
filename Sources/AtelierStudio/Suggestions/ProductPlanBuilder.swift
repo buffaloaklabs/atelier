@@ -68,13 +68,16 @@ public enum ProductPlanBuilder {
             if let chosen = works[index].chosen { taken.insert(chosen.product.id) }
         }
 
+        var listed: Set<String> = []
+        let dismissed = works.flatMap { $0.dismissed(input: input, products: products) }
+            .filter { listed.insert($0.product.id).inserted }
         rows += works.map { $0.row(input: input, products: products, fitCheck: fitCheck) }
         let order = Dictionary(
             input.layout.items.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         rows.sort { (order[$0.id] ?? 0) < (order[$1.id] ?? 0) }
         return ProductPlan(
             variant: input.variant, rows: rows, notCovered: notCovered, stalePins: stalePins,
-            dormantPins: dormantPins, total: total(of: rows, budget: input.roomBudget))
+            dormantPins: dormantPins, dismissed: dismissed, total: total(of: rows, budget: input.roomBudget))
     }
 
     /// The sum of the current US dollar prices, and what it leaves out, the pieces the owner has already among it
@@ -239,10 +242,10 @@ private struct GroupWork {
 
     /// Which of the matcher's filters keeps `product` out of the group's candidates: its count for that product alone.
     private func hiddenReason(_ product: SuggestionProduct, input: ProductPlanInput) -> InactivePin.Reason {
+        if query.dismissed.contains(product.id) { return .dismissed }
         let hidden = SuggestionMatcher.candidates(
             query, products: [product], judgments: input.judgments, pageSizes: input.pageSizes
         ).hidden
-        if hidden.dismissed > 0 { return .dismissed }
         if hidden.offStyle > 0 { return .offStyle }
         if hidden.overBudget > 0 { return .overBudget }
         if hidden.unpriced > 0 { return .unpriced }
@@ -364,6 +367,18 @@ private struct GroupWork {
         return ProductPlanRow(
             itemIDs: group.itemIDs, kind: group.kind, itemSize: first.size, content: content,
             sizeUnknown: list.sizeUnknown, resize: resize, inactivePins: inactivePins(input: input, products: products))
+    }
+
+    /// The dismissed products the row would otherwise show: those only the dismissal hides, and, with nothing else to
+    /// propose, those that would be the nearest. A locked row proposes nothing, so of its products only those with no
+    /// known size are among them.
+    func dismissed(input: ProductPlanInput, products: [SuggestionProduct]) -> [SuggestionCandidate] {
+        guard !query.dismissed.isEmpty else { return [] }
+        if locked { return list.dismissed.filter { $0.product.size?.isMatchable != true } }
+        guard chosen == nil, checked == 0, takenByOthers == 0 else { return list.dismissed }
+        return list.dismissed
+            + SuggestionMatcher.dismissedNearest(
+                query, products: products, judgments: input.judgments, pageSizes: input.pageSizes)
     }
 
     /// The first that holds: nothing of the kind, a locked item, nothing checked fits, every product of the size

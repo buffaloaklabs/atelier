@@ -129,16 +129,36 @@ public enum SuggestionText {
     }
 
     /// What the filters hid, "2 in another size, 1 off the style"; empty when nothing was. Without
-    /// `includingSizeUnknown`, the products whose size is unknown are left out, for a list that shows them apart.
-    public static func hidden(_ hidden: SuggestionHiddenCounts, includingSizeUnknown: Bool = true) -> String {
+    /// `includingSizeUnknown`, the products whose size is unknown are left out, for a list that shows them apart, and
+    /// without `includingDismissed` those marked Not Interested, for one that says so on a line of its own.
+    public static func hidden(
+        _ hidden: SuggestionHiddenCounts, includingSizeUnknown: Bool = true, includingDismissed: Bool = true
+    ) -> String {
         var reasons: [String] = []
         if hidden.sizeMismatch > 0 { reasons.append("\(hidden.sizeMismatch) in another size") }
         if includingSizeUnknown, hidden.sizeUnknown > 0 { reasons.append("\(hidden.sizeUnknown) size unknown") }
         if hidden.offStyle > 0 { reasons.append("\(hidden.offStyle) off the style") }
         if hidden.overBudget > 0 { reasons.append("\(hidden.overBudget) over budget") }
         if hidden.unpriced > 0 { reasons.append("\(hidden.unpriced) unpriced") }
-        if hidden.dismissed > 0 { reasons.append("\(hidden.dismissed) dismissed") }
+        if includingDismissed, hidden.dismissed > 0 { reasons.append("\(hidden.dismissed) marked Not Interested") }
         return reasons.joined(separator: ", ")
+    }
+
+    // MARK: Products marked Not Interested (decision 2100)
+
+    /// The quiet line under a list: "3 products hidden as Not Interested"; `nil` with none.
+    public static func notInterested(_ count: Int) -> String? {
+        switch count {
+        case ..<1: nil
+        case 1: "1 product hidden as Not Interested"
+        default: "\(count) products hidden as Not Interested"
+        }
+    }
+
+    /// What Show Again does, over the hidden products: the style they are hidden under, since each style has its own.
+    public static func notInterestedNote(profile: DesignProfile?) -> String {
+        let layouts = profile.map { "under \(PieceStyleText.title(of: $0, starts: false))" } ?? "with no style"
+        return "Hidden in every layout \(layouts). Show Again puts a product back."
     }
 
     /// Why a list is empty, from what was hidden: "Your catalogs have no sofas. Add a catalog in …", or the filters that hid them. Without

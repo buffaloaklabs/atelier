@@ -53,6 +53,43 @@ struct SuggestionBudgetsTests {
         #expect(try store.dismissed(profileID: "mid-century-modern").isEmpty)
     }
 
+    /// Show Again adds a line and holds under its own style alone; a later dismissal hides the product once more
+    /// (decision 2100).
+    @Test func aProductShownAgainIsHiddenNoLonger() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        try store.dismiss(productID: "made-up-1", profileID: "japandi")
+        try store.dismiss(productID: "made-up-1", profileID: nil)
+        try store.dismiss(productID: "made-up-2", profileID: "japandi")
+        let before = try Data(contentsOf: store.feedbackFile)
+        try store.showAgain(productID: "made-up-1", profileID: "japandi")
+        #expect(try store.dismissed(profileID: "japandi") == ["made-up-2"])
+        #expect(try store.dismissed(profileID: nil) == ["made-up-1"])
+        #expect(try Data(contentsOf: store.feedbackFile).starts(with: before))
+        try store.dismiss(productID: "made-up-1", profileID: "japandi")
+        #expect(try store.dismissed(profileID: "japandi") == ["made-up-1", "made-up-2"])
+    }
+
+    /// A build from before Show Again reads its line as the dismissal made twice: the file is not refused, no other
+    /// line is lost, and the product stays hidden there.
+    @Test func anOlderBuildReadsShowAgainAsADismissal() throws {
+        struct OlderLine: Codable {
+            var schemaVersion: Int
+            var productID: String
+            var profileID: String
+            var date: Date
+        }
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        try store.dismiss(productID: "made-up-1", profileID: nil)
+        try store.showAgain(productID: "made-up-1", profileID: nil)
+        try store.dismiss(productID: "made-up-2", profileID: nil)
+        let read = try JSONLines.reading(OlderLine.self, from: store.feedbackFile)
+        #expect(read.lines.map(\.productID) == ["made-up-1", "made-up-1", "made-up-2"])
+        #expect(read.skippedLines.isEmpty)
+        // A dismissal's own line is what it was.
+        let first = String(decoding: try Data(contentsOf: store.feedbackFile), as: UTF8.self).split(separator: "\n")[0]
+        #expect(!first.contains("shownAgain"))
+    }
+
     static let good = SuggestionLayoutKey(house: "h", room: "living-rect", variant: "good")
 
     @Test func aRoomBudgetIsKeptPerLayoutAndClearedWithNil() throws {

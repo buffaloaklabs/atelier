@@ -326,6 +326,8 @@ mac-app-shots:
         shot living-rect-suggest --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest sofa-1
         # The first suggestion's photo opened larger beside its row, drawn at launch (decision 1540).
         shot living-rect-suggest-photo --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest sofa-1 --suggest-photo
+        # Three products marked Not Interested, and the list Show… opens to show any of them again (decision 2100).
+        shot living-rect-suggest-not-interested --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest sofa-1 --not-interested 3
         # Suggest… over rug-1: a made-up rug sold in six sizes, each only in its name, suggested at the size closest to
         # the item with that size's price and page, "6′ 0″ × 9′ 0″ · 1 of 6 sizes" (decisions 1140 and 1141).
         shot living-rect-suggest-rug-sizes --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest rug-1
@@ -352,6 +354,8 @@ mac-app-shots:
         products_shot living-rect-products --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json"
         products_shot living-rect-products-budget --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --catalogs-demo --pin-product armchair-1=example-furniture-ce148fd94c --room-budget 4000 --products-select armchair-1
         products_shot living-rect-products-import-all --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --listing-script "$auto_read" --products-import-all
+        # Products marked Not Interested, listed from the footer with Show Again (decision 2100).
+        products_shot living-rect-products-not-interested --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --not-interested 3
         # See the Room with These (decision 1891): the one question, each product offered a made-up generation, then the
         # room in 3D with the products in it, the page's free made-up model on those of its shape and boxes for the rest.
         products_shot living-rect-products-preview --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --listing-script "$PWD/Fixtures/studio/listing-script-offer.json" --products-preview ask

@@ -62,6 +62,7 @@
                 case .rated: "rated"
                 case .suggestionUsed: "suggestionUsed"
                 case .suggestionDismissed: "suggestionDismissed"
+                case .suggestionShownAgain: "suggestionShownAgain"
                 case .pieceStyleChosen: "pieceStyleChosen"
                 }
             }
@@ -1183,6 +1184,29 @@
                     .suggestionDismissed(
                         TasteEvent.Product(kind: .sofa, maker: candidate.product.maker, typicalOf: typical))
                 ])
+        }
+
+        /// Show Again takes the dismissal back in the log, once it is written (decision 2101).
+        @Test func aProductShownAgainNoLongerCountsAgainstIt() async throws {
+            let model = await open("good", taste: log)
+            let suggestions = SuggestionStore(dataDirectory: try temporaryDirectory())
+            try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
+                .install(into: suggestions, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
+            model.suggestionStore = suggestions
+            model.pieceFitChecker = CheckedProfiles().checker
+            model.selectedItemID = "sofa-1"
+            model.openSuggestions()
+            await model.waitForSuggestions()
+            let id = try #require(model.suggestionSheet?.candidates.first).product.id
+            model.dismissSuggestion(id)
+            await model.waitForChoices()
+            await model.waitForTasteWrites()
+            #expect(TasteEvidence.dismissedProducts(from: log.appended).count == 1)
+            model.showSuggestionAgain(id)
+            await model.waitForChoices()
+            await model.waitForTasteWrites()
+            #expect(names(log.appended) == ["suggestionDismissed", "suggestionShownAgain"])
+            #expect(TasteEvidence.dismissedProducts(from: log.appended).isEmpty)
         }
 
         @Test func aDismissalAndAUseAreRecordedWithoutNames() async throws {

@@ -82,6 +82,21 @@
             #expect(options.suggestPhoto)
         }
 
+        /// `--not-interested` marks products of the script's index alone (decision 2100).
+        @Test func notInterestedNeedsSuggestOrProducts() throws {
+            let mark = ["--not-interested", "2"]
+            let flag = "--not-interested"
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting(flag, "without --suggest or --products")) {
+                try StudioLaunchOptions.parse(["app"] + house + script + room + mark)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue(flag, "0")) {
+                try StudioLaunchOptions.parse(["app"] + house + script + room + ["--suggest", "sofa-1", flag, "0"])
+            }
+            for list in [["--suggest", "sofa-1"], ["--layout", "good", "--products"]] {
+                #expect(try StudioLaunchOptions.parse(["app"] + house + script + room + list + mark).notInterested == 2)
+            }
+        }
+
         /// `--suggest-auto-read` reads on its own over the listing script's made-up robots.txt and page alone (decision
         /// 1132).
         @Test func autoReadNeedsSuggestAndTheListingScript() throws {

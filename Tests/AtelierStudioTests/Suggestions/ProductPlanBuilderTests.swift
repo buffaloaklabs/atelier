@@ -340,6 +340,34 @@ struct ProductPlanBuilderTests {
         Self.expectDormant(input, setting, because: .dismissed)
     }
 
+    /// The plan lists what Not Interested keeps out of its rows, the product a row with nothing closer would name among
+    /// it, and not one that Show Again would not bring back (decision 2100).
+    @Test func theDismissedProductsTheRowsWouldShowAreListed() throws {
+        let setting = try Self.setting()
+        var input = setting.input(Self.sofas(["P", "s1"], in: setting.layout))
+        input.dismissed = ["P"]
+        #expect(
+            ProductPlanBuilder.build(input, fitCheck: setting.stub().check).dismissed.map(\.product.id) == ["P"])
+
+        let sofa = try #require(setting.layout.item("sofa-1"))
+        let near = Self.product("near", like: sofa, width: sofa.size.width + 0.5)
+        let far = Self.product("far", like: sofa, width: sofa.size.width + 1)
+        input = setting.input([near, far])
+        input.dismissed = ["near"]
+        let plan = ProductPlanBuilder.build(input, fitCheck: setting.stub().check)
+        guard case .noneWithinTolerance(let nearest)? = Self.gap(plan, "sofa-1") else {
+            Issue.record("sofa-1 has no nearest product")
+            return
+        }
+        #expect(nearest.product.id == "far")
+        #expect(plan.dismissed.map(\.product.id) == ["near"])
+
+        // With a sofa of the right size proposed, no near miss is shown, so none is listed.
+        input = setting.input([near] + Self.sofas(["s1"], in: setting.layout))
+        input.dismissed = ["near"]
+        #expect(ProductPlanBuilder.build(input, fitCheck: setting.stub().check).dismissed.isEmpty)
+    }
+
     @Test func anOffStylePinIsKept() throws {
         let setting = try Self.setting()
         let profile = try #require(

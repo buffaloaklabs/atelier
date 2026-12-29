@@ -384,6 +384,10 @@
         /// `--suggest-auto-read`: with `--suggest` and `--listing-script`, turn on reading sizes on its own and wait until
         /// the first page is being read, over the script's made-up robots.txt and page (decision 1132).
         var suggestAutoRead = false
+        /// `--not-interested <count>`: with `--suggest` or `--products`, mark that many of the products listed Not
+        /// Interested, the first first, and open the list of them (decision 2100). The script's index is made up, so
+        /// nothing is hidden from the owner.
+        var notInterested: Int?
         /// `--catalogs-demo`: two made-up catalog plugins installed in a temporary data directory, their products
         /// indexed there (beside the suggestion script's when both are given), so no launch reads or writes the
         /// owner's plugins and none reaches the network (decision 954).
@@ -821,6 +825,9 @@
                 if suggest == nil { throw .conflicting("--suggest-read-size", "without --suggest") }
                 if listingScript == nil { throw .conflicting("--suggest-read-size", "without --listing-script") }
             }
+            if notInterested != nil, suggest == nil, !products.opens {
+                throw .conflicting("--not-interested", "without --suggest or --products")
+            }
             if suggestPhoto, suggest == nil { throw .conflicting("--suggest-photo", "without --suggest") }
             if suggestAutoRead {
                 if suggest == nil { throw .conflicting("--suggest-auto-read", "without --suggest") }
@@ -1211,6 +1218,10 @@
                 case "--suggest-read-size": options.suggestReadSize = try value(for: argument)
                 case "--suggest-photo": options.suggestPhoto = true
                 case "--suggest-auto-read": options.suggestAutoRead = true
+                case "--not-interested":
+                    let text = try value(for: argument)
+                    guard let count = Int(text), count > 0 else { throw .invalidValue(argument, text) }
+                    options.notInterested = count
                 case "--catalogs-demo": options.catalogsDemo = true
                 case "--catalogs-pane": options.catalogsPane = true
                 case "--catalogs-install": options.catalogsInstall = try fileURL(for: argument)

@@ -65,7 +65,7 @@ public struct TasteEvent: Codable, Sendable, Equatable {
         }
     }
 
-    /// A suggested product used or dismissed, without its name.
+    /// A suggested product used, dismissed or shown again, without its name.
     public struct Product: Codable, Sendable, Equatable {
         public var kind: FurnitureKind
         public var maker: String?
@@ -103,6 +103,9 @@ public struct TasteEvent: Codable, Sendable, Equatable {
         case rated(Rating)
         case suggestionUsed(Product)
         case suggestionDismissed(Product)
+        /// A dismissed product shown again, which takes its dismissal back (`TasteEvidence.dismissedProducts(from:)`,
+        /// decision 2101).
+        case suggestionShownAgain(Product)
         case pieceStyleChosen(PieceStyleChoice)
     }
 
@@ -144,6 +147,7 @@ extension TasteEvent.Kind: Codable {
         case rated
         case suggestionUsed
         case suggestionDismissed
+        case suggestionShownAgain
         case pieceStyleChosen
     }
 
@@ -162,6 +166,7 @@ extension TasteEvent.Kind: Codable {
         case .rated: self = .rated(try TasteEvent.Rating(from: decoder))
         case .suggestionUsed: self = .suggestionUsed(try TasteEvent.Product(from: decoder))
         case .suggestionDismissed: self = .suggestionDismissed(try TasteEvent.Product(from: decoder))
+        case .suggestionShownAgain: self = .suggestionShownAgain(try TasteEvent.Product(from: decoder))
         case .pieceStyleChosen: self = .pieceStyleChosen(try TasteEvent.PieceStyleChoice(from: decoder))
         }
     }
@@ -185,6 +190,7 @@ extension TasteEvent.Kind: Codable {
         case .rated(let rating): try encode(.rated, rating)
         case .suggestionUsed(let product): try encode(.suggestionUsed, product)
         case .suggestionDismissed(let product): try encode(.suggestionDismissed, product)
+        case .suggestionShownAgain(let product): try encode(.suggestionShownAgain, product)
         case .pieceStyleChosen(let choice): try encode(.pieceStyleChosen, choice)
         }
     }

@@ -15,6 +15,8 @@
                 case budget(Money?, key: String)
                 /// Not Interested under a style, or under none.
                 case dismissal(productID: String, profileID: String?)
+                /// Show Again under a style, or under none (decision 2100).
+                case shownAgain(productID: String, profileID: String?)
                 /// Pins set or cleared, or a deleted layout's choices forgotten.
                 case other
             }
@@ -63,13 +65,16 @@
             return nil
         }
 
-        /// The products whose dismissal under `profileID` is not written yet.
-        func pendingDismissals(profileID: String?) -> Set<String> {
-            Set(
-                pendingChoices.compactMap { choice in
-                    guard case .dismissal(let productID, profileID) = choice.kind else { return nil }
-                    return productID
-                })
+        /// The products whose dismissal under `profileID`, or whose showing again, is not written yet: `true` for one
+        /// last dismissed, `false` for one last shown again.
+        func pendingDismissals(profileID: String?) -> [String: Bool] {
+            pendingChoices.reduce(into: [:]) { pending, choice in
+                switch choice.kind {
+                case .dismissal(let productID, profileID): pending[productID] = true
+                case .shownAgain(let productID, profileID): pending[productID] = false
+                case .dismissal, .shownAgain, .budget, .other: break
+                }
+            }
         }
 
         /// The budget kept for `item`: the one last asked for, else the stored one.
