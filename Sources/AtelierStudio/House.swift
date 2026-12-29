@@ -129,16 +129,20 @@ public struct House: Sendable {
 
     /// Every listed room in order; a package that cannot be read is listed with its `problem`.
     public func rooms() throws(HouseError) -> [HouseRoom] {
-        try manifest().rooms.map { slug -> HouseRoom in
-            let packageURL = packageURL(slug)
-            do throws(ProjectStoreError) {
-                let name = try ProjectStore(url: packageURL, coordinator: coordinator).manifest().name
-                return HouseRoom(slug: slug, name: name, url: packageURL, problem: nil)
-            } catch {
-                let problem = HouseFileProblem(error)
-                return HouseRoom(
-                    slug: slug, name: slug, url: packageURL, problem: problem.words, problemDetail: problem.detail)
-            }
+        try manifest().rooms.map(room(listedAs:))
+    }
+
+    /// The room `slug` as `rooms()` gives it, for a caller that knows `house.json` lists it: one `project.json` read,
+    /// not every room's (decision 2035).
+    public func room(listedAs slug: String) -> HouseRoom {
+        let packageURL = packageURL(slug)
+        do throws(ProjectStoreError) {
+            let name = try ProjectStore(url: packageURL, coordinator: coordinator).manifest().name
+            return HouseRoom(slug: slug, name: name, url: packageURL, problem: nil)
+        } catch {
+            let problem = HouseFileProblem(error)
+            return HouseRoom(
+                slug: slug, name: slug, url: packageURL, problem: problem.words, problemDetail: problem.detail)
         }
     }
 

@@ -104,8 +104,10 @@ public enum USDExporter {
     }
 
     /// The stage, noting each model drawn as a box and why, and each referenced through its first root prim with a mesh.
+    /// Each model file is read once in `models`, however many items it fills (decision 2039).
     static func makeStage(
-        room: Room, layout: Layout?, options: USDExportOptions, notes: inout [String]
+        room: Room, layout: Layout?, options: USDExportOptions, notes: inout [String],
+        models: ExportedModels = ExportedModels()
     ) throws -> USDStage {
         let stage = USDStage()
         stage.upAxis = USDToken("Y")
@@ -364,7 +366,7 @@ public enum USDExporter {
                 let imageWins = item.kind == .wallArt && item.pieceID.flatMap { options.pieceImages[$0] } != nil
                 try addItem(
                     item, at: "/Room/Items/\(name)", lift: rugLifts[item.id] ?? 0, writer: writer,
-                    models: imageWins ? [:] : options.pieceModels,
+                    models: imageWins ? [:] : options.pieceModels, read: models,
                     image: pieceImages[item.id], notes: &notes)
             }
         }
@@ -377,7 +379,7 @@ public enum USDExporter {
     /// that fills the gap (decision 1783).
     private static func addItem(
         _ item: PlacedItem, at path: String, lift: Double, writer: StageWriter, models: [String: URL],
-        image: SurfaceImageUse?, notes: inout [String]
+        read: ExportedModels, image: SurfaceImageUse?, notes: inout [String]
     ) throws {
         let pose = ItemPose(item: item)
         let prim = writer.define(path, type: "Xform", displayName: item.id)
@@ -390,7 +392,7 @@ public enum USDExporter {
         place(raisedBy: lift)
         prim.attribute(named: USDToken("xformOp:rotateY")).setValue(pose.yawDegrees)
         if let pieceID = item.pieceID, let model = models[pieceID] {
-            switch addModel(model, of: item, at: path, writer: writer) {
+            switch addModel(model, of: item, at: path, writer: writer, read: read) {
             case .success(let note):
                 if let note { notes.append(note) }
                 if lift > 0 {
@@ -398,7 +400,7 @@ public enum USDExporter {
                     _ = addModel(
                         model, of: item, at: path, named: "Underlay",
                         size: RugStack.underlay(of: item.size, lift: lift),
-                        loweredBy: lift, writer: writer)
+                        loweredBy: lift, writer: writer, read: read)
                 }
                 return
             case .failure(let error):
@@ -478,24 +480,19 @@ public enum USDExporter {
     /// and centered, over `Asset`, which references the model. A note when the model has no `defaultPrim`.
     private static func addModel(
         _ url: URL, of item: PlacedItem, at path: String, named name: String = "Model", size: ItemSize? = nil,
-        loweredBy drop: Double = 0, writer: StageWriter
+        loweredBy drop: Double = 0, writer: StageWriter, read: ExportedModels
     ) -> Result<String?, PieceModelError> {
-        let measured:
-            (
-                min: SIMD3<Double>, max: SIMD3<Double>, bounds: ItemSize, zUp: Bool, root: USDLayer.Path,
-                usedFirstRoot: Bool, triangles: Int
-            )
-        do throws(PieceModelError) {
-            measured = try PieceModelCheck.measure(modelAt: url)
-        } catch {
-            return .failure(error)
+        let measured: ExportedModels.Model
+        switch read.model(at: url) {
+        case .success(let model): measured = model
+        case .failure(let error): return .failure(error)
         }
         let target = measured.root
         let usedRoot = measured.usedFirstRoot
         guard let fit = ModelFit.fill(size: size ?? item.size, min: measured.min, max: measured.max) else {
             return .failure(.noMeshes)
         }
-        let metersPerUnit = (try? USDStage.open(url).metersPerUnit).flatMap { $0 > 0 && $0.isFinite ? $0 : nil } ?? 1
+        let metersPerUnit = measured.metersPerUnit
         let scale = fit.scale
         let translate = fit.translation
         let model = writer.define("\(path)/\(name)", type: "Xform")
@@ -525,6 +522,41 @@ public enum USDExporter {
 
     private static func box(width: Double, depth: Double, centerZ: Double) -> OrientedBox {
         OrientedBox(center: Vec2(x: 0, z: centerZ), width: width, depth: depth, yawDegrees: 0)
+    }
+}
+
+/// The model files one export has read, each once: its bounds and turn, its unit and the prim to reference, or why it
+/// cannot be drawn (decision 2039). It lives as long as one stage is being made, so a file changed since is read again.
+final class ExportedModels {
+    struct Model {
+        var min: SIMD3<Double>
+        var max: SIMD3<Double>
+        var zUp: Bool
+        var root: USDLayer.Path
+        var usedFirstRoot: Bool
+        var metersPerUnit: Double
+    }
+
+    private var models: [URL: Result<Model, PieceModelError>] = [:]
+    /// How many files have been read, for tests.
+    private(set) var readCount = 0
+
+    func model(at url: URL) -> Result<Model, PieceModelError> {
+        if let known = models[url] { return known }
+        readCount += 1
+        let read: Result<Model, PieceModelError>
+        do throws(PieceModelError) {
+            let measured = try PieceModelCheck.measure(modelAt: url)
+            let unit = (try? USDStage.open(url).metersPerUnit).flatMap { $0 > 0 && $0.isFinite ? $0 : nil } ?? 1
+            read = .success(
+                Model(
+                    min: measured.min, max: measured.max, zUp: measured.zUp, root: measured.root,
+                    usedFirstRoot: measured.usedFirstRoot, metersPerUnit: unit))
+        } catch {
+            read = .failure(error)
+        }
+        models[url] = read
+        return read
     }
 }
 
