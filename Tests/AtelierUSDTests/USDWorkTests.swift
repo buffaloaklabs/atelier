@@ -59,6 +59,33 @@ struct USDWorkTests {
         #expect(label == "com.buffaloak.Atelier.usd")
     }
 
+    #if os(macOS)
+        /// A process that ends while another thread writes a stage waits for it: USD's own registries go as the process
+        /// exits, and a stage still open then reads them (decision 1907). Without the wait most of these end
+        /// with signal 11.
+        @Test(.usesUSD, arguments: 1...8) func aProcessThatEndsWaitsForTheStageBeingWritten(_ round: Int) async {
+            await #expect(processExitsWith: .success) {
+                let written = DispatchSemaphore(value: 0)
+                for _ in 0..<3 {
+                    Thread.detachNewThread {
+                        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+                        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                        while true {
+                            try? SyntheticPieceModel.write(
+                                SyntheticPieceModel.sectional, to: folder.appending(path: "model.usdz"))
+                            written.signal()
+                        }
+                    }
+                }
+                Thread.detachNewThread {
+                    for _ in 0..<5 { written.wait() }
+                    exit(EXIT_SUCCESS)
+                }
+                try await Task.sleep(for: .seconds(60))
+            }
+        }
+    #endif
+
     /// Every line under `Sources/` that opens a stage or a layer comes after `USDWork.begin()` in its own function, or
     /// is in one of the places named here, which only run in a caller's turn; and every load of a USDZ through SceneKit
     /// or Model I/O is inside `USDWork.exclusively`.
