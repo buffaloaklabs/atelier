@@ -86,6 +86,7 @@
             let before = pieces
             do {
                 pieces = try pieceCatalog.pieces()
+                anchoredPiecesChanged()
             } catch {
                 pieces = []
                 notice = Notice(unread: error)
@@ -490,8 +491,6 @@
             reloadPieces(readingPlacements: false)
             // A piece just saved is never hidden by an earlier search (decision 1416).
             if !PieceSearch.matches(saved, pieceSearch) { pieceSearch = "" }
-            // A rug piece's image changed in the sheet is sent to the headset again (decision 846).
-            anchoredPiecesChanged()
             if let queued = state.queuedListingID { removeWaitingListing(queued) }
             if let row = state.listingRowID { listingPlacingEnded(row, saved: true, piece: saved) }
             if let pending = state.pendingModel {

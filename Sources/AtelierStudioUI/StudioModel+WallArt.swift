@@ -333,7 +333,6 @@
                     notice = Notice(message: error.description)
                 }
                 reloadPieces(readingPlacements: false)
-                anchoredPiecesChanged()
             }
         }
 

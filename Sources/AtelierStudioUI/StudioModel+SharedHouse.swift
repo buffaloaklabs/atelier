@@ -130,7 +130,10 @@
             }
             // Another Mac's new name for a layout changes nothing else (decision 1865).
             if let titles = try? openRoom?.store.manifest().titles, titles != layoutTitles { layoutTitles = titles }
-            guard openRoomChangedOnDisk else { return false }
+            guard openRoomChangedOnDisk else {
+                if let activeVariant { anchoredLayoutChanged(room: slug, variant: activeVariant) }
+                return false
+            }
             readOpenRoomAgain()
             reloadRooms()
             return true
