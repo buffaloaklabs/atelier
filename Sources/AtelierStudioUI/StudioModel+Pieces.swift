@@ -56,10 +56,13 @@
             var art: ArtCropState?
             /// Save is cropping and storing `art`, or reading where the piece stands after a change of kind.
             var isSaving = false
-            /// The latest photo being read for `art`: a slower, older read that finishes after it is dropped.
+            /// The latest photo being read for `art`, or for a rug's `surfaceImage`: a slower, older read that finishes
+            /// after it is dropped, and Save waits for it (decision 2009).
             var artRequest: UUID?
             /// The photo `artRequest` reads, so a read the capture set aside is read again (decision 1199).
             var artSource: SurfaceImageSource?
+            /// Why Read Page did not start (decision 2008).
+            var pageProblem: String?
             /// The catalog entry the piece is linked to, when it has a model the piece lacks: Use the Saved Model…
             /// places it (decision 835).
             var savedModel: CatalogEntry?
@@ -526,7 +529,9 @@
             reloadPieces(readingPlacements: false)
         }
 
-        /// Copies a dropped model in and checks it, both off the main actor (the plan review's M9).
+        /// Copies a dropped model in and checks it, both off the main actor (the plan review's M9). It is not a page's
+        /// model, so what the piece said of the earlier one's finish and mirror goes (decision 2010). Refused while a model
+        /// is still being added to the piece, which would replace this one when it lands (decision 2012).
         func attachModel(from url: URL, to id: String) async {
             // A save under way would stop at a sheet that is attaching (decision 1539).
             if pieceSheet?.pieceID == id, pieceSheet?.isSaving == true {
@@ -534,14 +539,20 @@
                 return
             }
             guard !refusesWhileHouseMoves() else { return }
-            let catalog = pieceCatalog
-            attachesUnderWay += 1
-            defer { attachesUnderWay -= 1 }
+            guard !isAttachingModel(to: id), pieceSheet?.pieceID != id || pieceSheet?.isAttaching != true else {
+                notice = Notice(message: PieceSheetText.stillAttaching)
+                return
+            }
             if pieceSheet?.pieceID == id { pieceSheet?.isAttaching = true }
+            await attach(to: id) { [self] in await copyDroppedModel(from: url, to: id) }.value
+        }
+
+        private func copyDroppedModel(from url: URL, to id: String) async {
+            let catalog = pieceCatalog
             let outcome = await Task.detached(executorPreference: USDWork.executor, priority: .userInitiated) {
                 () -> Result<(Piece, Result<PieceModelCheck, PieceModelError>), PieceCatalogError> in
                 do throws(PieceCatalogError) {
-                    let piece = try catalog.attachModel(from: url, to: id)
+                    let piece = try catalog.attachModel(from: url, to: id, clearingFinishes: true)
                     guard case .success(let file) = catalog.modelURL(for: piece) else {
                         return .success((piece, .failure(.unreadable("the copied model could not be found"))))
                     }
@@ -600,7 +611,8 @@
 
         /// Asks to delete the piece: the confirmation comes up, naming it and where it is placed.
         func requestPieceDeletion(_ id: String) {
-            guard canDeletePiece(id) else { return }
+            guard canDeletePiece(id), let piece = pieces.first(where: { $0.id == id }) else { return }
+            pieceDeletionHasSavedModel = hasSavedModel(for: piece)
             pendingPieceDeletion = id
         }
 
@@ -609,20 +621,30 @@
             guard let id = pendingPieceDeletion, let piece = pieces.first(where: { $0.id == id }) else { return nil }
             return (
                 PieceDeletionText.question(piece),
-                PieceDeletionText.message(piece, placements: piecePlacements[id] ?? [])
+                PieceDeletionText.message(
+                    piece, placements: piecePlacements[id] ?? [], hasSavedModel: pieceDeletionHasSavedModel)
             )
+        }
+
+        /// Whether this Mac's product catalog has the model of the product `piece` was made from. The catalog is each
+        /// Mac's own, while the house may be shared (decision 2013).
+        private func hasSavedModel(for piece: Piece) -> Bool {
+            guard let entryID = piece.catalogEntryID, let catalog = listingServices?.catalog,
+                let entry = (try? catalog.entries())?.first(where: { $0.id == entryID })
+            else { return false }
+            return catalog.modelURL(for: entry) != nil
         }
 
         /// Deletes the piece (decision 660): each open layout that names it is cleared through its own session as one
         /// undoable step, "Clear <name>"; then, off the main actor, every other layout of the house is cleared with its
         /// history, and the piece and its models leave the catalog. When a layout cannot be cleared the piece is kept
-        /// and the notice names the layout. A model still being attached to a piece just saved lands first.
+        /// and the notice names the layout. A model still being added to the piece lands first.
         func deletePiece(_ id: String) async {
             pendingPieceDeletion = nil
             guard canDeletePiece(id), let piece = pieces.first(where: { $0.id == id }) else { return }
             isDeletingPiece = true
             defer { isDeletingPiece = false }
-            await pendingAttach?.value
+            while let attach = attaches[id] { await attach.task.value }
             if pieceSheet?.pieceID == id { dismissPieceSheet() }
             await waitForQueuedCommits()
             let name = PieceDeletion.stepName(pieceName: piece.name)
@@ -684,6 +706,14 @@
     }
 
     extension StudioModel.PieceSheetState {
+        /// Why Read Page may not take this new piece's sheet away: a finished capture's model or a picture would go with it
+        /// (decision 2008). `nil` when it may.
+        var readPageBlock: String? {
+            if pendingModel != nil { return PieceSheetText.pageWouldReplaceModel }
+            if art != nil || artRequest != nil || surfaceImage != nil { return PieceSheetText.pageWouldReplacePicture }
+            return nil
+        }
+
         /// Takes from `stored`, the piece as it is on disk, what changed since the sheet opened and the sheet did not
         /// change, and returns, in words, what both changed to different values. The sheet then stands over `stored`,
         /// so the next Save writes its own values for those (decision 1564).

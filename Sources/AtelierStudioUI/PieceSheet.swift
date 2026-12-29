@@ -99,7 +99,9 @@
                         .disabled(state.isSaving)
                     Button("Save") { Task { await model.savePieceSheet() } }
                         .keyboardShortcut(.defaultAction)
-                        .disabled(!problems.isEmpty || state.isExtracting || state.isAttaching || state.isSaving)
+                        .disabled(
+                            !problems.isEmpty || state.isExtracting || state.isAttaching || state.isSaving
+                                || state.artRequest != nil)
                 }
             }
             .padding(20)
@@ -123,6 +125,13 @@
                     }
                 } else {
                     storedImage
+                }
+                if state.artRequest != nil {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text(PieceSheetText.readingPhoto).font(.caption).foregroundStyle(colors.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
         }
@@ -297,15 +306,31 @@
                     .help("One counted model call; every value it proposes stays marked until you confirm it")
                     if state.isExtracting { ProgressView().controlSize(.small) }
                 }
-                if model.listingServices != nil {
+                // A saved piece's page is not read again from its sheet (decision 2008).
+                if model.listingServices != nil, state.pieceID == nil {
                     HStack {
                         TextField("Product page", text: $pageAddress, prompt: Text("https://"))
                             .textFieldStyle(.roundedBorder)
                             .controlSize(.small)
+                            .onChange(of: pageAddress) {
+                                if model.pieceSheet?.pageProblem != nil { model.pieceSheet?.pageProblem = nil }
+                            }
                         Button("Read Page") { model.readListingFromPieceSheet(address: pageAddress) }
                             .controlSize(.small)
-                            .disabled(pageAddress.trimmingCharacters(in: .whitespaces).isEmpty)
-                            .help("Reads the page for its fields and its model (Add from Product Page)")
+                            .disabled(
+                                state.readPageBlock != nil
+                                    || pageAddress.trimmingCharacters(in: .whitespaces).isEmpty
+                            )
+                            .help(
+                                "Reads the page for its fields and its model, as Add from Product Page… does. The import "
+                                    + "takes this sheet's place, and what you typed here is not kept.")
+                    }
+                    if let block = state.readPageBlock {
+                        Text(block).font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if let problem = state.pageProblem {
+                        Text(problem).font(.caption).foregroundStyle(colors.hard)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 ForEach(state.extractionNotes, id: \.self) { note in
@@ -347,9 +372,12 @@
                     }
                 } else if let id = state.pieceID {
                     let piece = model.pieces.first { $0.id == id }
+                    // A model a save or a drop is still adding counts, whichever sheet started it (decision 2012).
+                    let isAttaching = state.isAttaching || model.isAttachingModel(to: id)
                     VStack(spacing: 4) {
-                        if state.isAttaching {
+                        if isAttaching {
                             ProgressView().controlSize(.small)
+                            Text(PieceSheetText.attaching).font(.caption).foregroundStyle(.secondary)
                         } else if piece?.modelFile != nil {
                             Label(piece?.modelFile ?? "", systemImage: "cube")
                         } else {
@@ -399,11 +427,11 @@
                         if isKept {
                             Button("Try Again") { model.retryAttach(of: id) }
                                 .controlSize(.small)
-                                .disabled(model.attachesUnderWay > 0 || state.isAttaching)
+                                .disabled(model.attachesUnderWay > 0 || isAttaching)
                                 .help("Attach the captured model again; it is kept until Drawing Room quits")
                         }
                     }
-                    if state.savedModel != nil, piece?.modelFile == nil, !state.isAttaching {
+                    if state.savedModel != nil, piece?.modelFile == nil, !isAttaching {
                         Text(PieceSheetText.savedModelLine).font(.caption).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                         Button("Use the Saved Model…") { model.useSavedModel() }
@@ -422,6 +450,7 @@
                         }
                         HStack(spacing: 8) {
                             Button("Remove Model") { try? model.detachModel(from: id) }
+                                .disabled(isAttaching)
                             if model.canRetexturePiece(id) {
                                 Button("Retexture with Tripo…") { model.retexturePiece(id) }
                                     .help("Not right? Have Tripo paint the textures instead, paid, and compare the two")
@@ -658,6 +687,28 @@
 
     /// The piece sheet's words for a model imported from a capture (decision 427).
     enum PieceSheetText {
+        /// What a sheet back from a capture says of a description that was being read (decision 2007).
+        static let readingStopped =
+            "The description was not read: placing the model stopped it. Paste it again and choose Read Description."
+
+        /// Why Read Page waits on a new piece with a model or a picture (decision 2008).
+        static let pageWouldReplaceModel =
+            "This sheet has a model that is not saved yet, and the page's import would replace it. Save the piece first."
+        static let pageWouldReplacePicture =
+            "This sheet has a picture that is not saved yet, and the page's import would replace it. Save the piece first, "
+            + "or remove the picture."
+
+        /// A photo entered and not read yet, which Save waits for (decision 2009).
+        static let readingPhoto = "Reading the photo. Save waits for it."
+        static let photoStillRead = "The photo is still being read. Save again in a moment."
+
+        /// A model being added to the piece, which another one waits for (decision 2012).
+        static let attaching = "Adding a model. Drop another once it is in."
+
+        /// Why a model dropped on a piece is refused while another is being added to it (decision 2012).
+        static let stillAttaching =
+            "A model is still being added to this piece. Drop this one again once that one is in."
+
         /// Why the style judge gave no reading (decision 1062).
         static func judgeFailure(_ kind: JudgeErrorKind) -> String {
             switch kind {

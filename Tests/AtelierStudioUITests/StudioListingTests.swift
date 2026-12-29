@@ -84,6 +84,46 @@
             #expect(model.listingSheet == nil)
         }
 
+        // MARK: Read Page in a new piece's sheet (decision 2008)
+
+        @Test func readPageTakesANewPiecesSheetToARow() async throws {
+            let (model, _) = try model(ListingScript(page: StudioListingTests.page))
+            model.openNewPiece()
+            model.readListingFromPieceSheet(address: "  \(StudioListingTests.url.absoluteString) ")
+            #expect(model.pieceSheet == nil)
+            #expect(model.listingRows.map(\.url) == [StudioListingTests.url])
+            await model.waitForListing()
+        }
+
+        @Test func readPageKeepsTheSheetOverAnAddressThatIsNotOne() throws {
+            let (model, _) = try model(ListingScript(page: StudioListingTests.page))
+            model.openNewPiece()
+            model.updateForm { $0.name = "Made-up Chair" }
+            model.readListingFromPieceSheet(address: "made-up chair")
+            #expect(model.pieceSheet?.form.name == "Made-up Chair")
+            #expect(model.pieceSheet?.pageProblem == PageLoadError.notAWebAddress.description)
+            #expect(model.listingRows.isEmpty)
+        }
+
+        /// A finished capture is minutes of work, so a page never takes its sheet away.
+        @Test func readPageKeepsASheetWithAModelOrAPictureNotSaved() throws {
+            let (model, _) = try model(ListingScript(page: StudioListingTests.page))
+            let folder = directory.appending(path: "made-up-capture", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            model.openNewPiece()
+            model.pieceSheet?.pendingModel = StudioModel.PendingModel(
+                working: assets.model, size: ItemSize(width: 1, depth: 1, height: 1), isPhoneModel: false,
+                workFolder: folder)
+            model.readListingFromPieceSheet(address: StudioListingTests.url.absoluteString)
+            #expect(model.pieceSheet?.pageProblem == PieceSheetText.pageWouldReplaceModel)
+            #expect(FileManager.default.fileExists(atPath: folder.path))
+            model.pieceSheet?.pendingModel = nil
+            model.pieceSheet?.artRequest = UUID()
+            model.readListingFromPieceSheet(address: StudioListingTests.url.absoluteString)
+            #expect(model.pieceSheet?.pageProblem == PieceSheetText.pageWouldReplacePicture)
+            #expect(model.listingRows.isEmpty)
+        }
+
         @Test func pageModelFlowSavesAPiece() async throws {
             let (model, scripted) = try model(ListingScript(page: StudioListingTests.page))
             #expect(model.canAddFromProductPage)

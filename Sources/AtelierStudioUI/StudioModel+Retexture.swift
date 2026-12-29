@@ -77,7 +77,8 @@
         /// earlier, and its catalog entry is known.
         func canRetexturePiece(_ id: String) -> Bool {
             guard listingServices?.retexturer != nil, let piece = pieces.first(where: { $0.id == id }),
-                piece.catalogEntryID != nil, piece.modelFile != nil, pieceSheet?.pendingModel == nil
+                piece.catalogEntryID != nil, piece.modelFile != nil, pieceSheet?.pendingModel == nil,
+                pieceSheet?.isAttaching != true, !isAttachingModel(to: id)
             else { return false }
             return !(piece.finishes ?? []).isEmpty || piece.retexture != nil
         }
@@ -365,7 +366,8 @@
         /// Keep Tripo's: in the placing step, the service's model placed at the same turn in place of the Mac's
         /// finish, which is cleared; in a piece's sheet, the service's model becomes the pending model, scaled to the
         /// piece's size when the piece is saved. Its pending record goes only once the piece has the model, so a sheet
-        /// closed without saving, or a model that cannot be read, loses nothing (decision 1610).
+        /// closed without saving, or a model that cannot be read, loses nothing (decision 1610). The sheet is attaching
+        /// until the model is ready, so Save waits for it (decision 2011).
         func keepRetexture() async {
             guard let state = retexture, case .comparing(let comparison) = state.phase else { return }
             retexture = nil
@@ -388,8 +390,15 @@
                     working: comparison.working, full: comparison.full, isPhoneModel: false, skippedPhotos: 0,
                     startingYaw: state.yawDegrees)
             case .piece(let id):
+                let sheet = pieceSheet?.id
+                let folder = state.workFolder
                 guard let services = listingServices, let original = services.catalog.modelURL(for: state.entry)
-                else { return }
+                else {
+                    try? FileManager.default.removeItem(at: folder)
+                    pieceSheet?.modelProblem = RetextureText.originalGoneLine
+                    return
+                }
+                pieceSheet?.isAttaching = true
                 var attachment = ListingAttachment(
                     entryID: state.entry.id, sourceWorking: comparison.working, sourceFull: comparison.full,
                     yawDegrees: state.yawDegrees, originalWorking: original,
@@ -400,7 +409,6 @@
                 attachment.mirrored = state.mirrored
                 attachment.retexture = comparison.record
                 attachment.retexturePending = comparison.pending
-                let folder = state.workFolder
                 let pending = await Task.detached(executorPreference: USDWork.executor, priority: .userInitiated) {
                     () -> PendingModel? in
                     let working = folder.appending(path: "piece.usdz")
@@ -416,10 +424,12 @@
                         isPhoneModel: false, workFolder: folder, triangles: shape?.triangles.count ?? 0,
                         listing: attachment)
                 }.value
-                guard pieceSheet?.pieceID == id else {
+                guard let sheet, pieceSheet?.id == sheet else {
                     try? FileManager.default.removeItem(at: folder)
+                    notice = Notice(message: RetextureText.sheetClosedLine)
                     return
                 }
+                pieceSheet?.isAttaching = false
                 guard let pending else {
                     try? FileManager.default.removeItem(at: folder)
                     pieceSheet?.modelProblem =
@@ -491,6 +501,16 @@
         static let canceledLine =
             "Tripo charges for this retexture; Drawing Room downloads it the next time you retexture this piece the same "
             + "way, within 7 days."
+
+        /// What is said when the piece's sheet closed while the model kept was being prepared (decision 2011).
+        static let sheetClosedLine =
+            "The piece's sheet closed before Tripo's model was ready, so the piece was not changed. Retexture with "
+            + "Tripo… in the piece's sheet downloads the model again without paying again, within 7 days of paying for it."
+
+        /// What the piece's sheet says when the product's saved model is gone, so the retexture kept cannot be placed.
+        static let originalGoneLine =
+            "The product's saved model could not be found, so Tripo's model was not used. Once the saved model is back, "
+            + "Retexture with Tripo… downloads Tripo's again without paying again, within 7 days of paying for it."
 
         /// Why the same retexture is not offered beside an import's (decision 1616).
         static let underWayLine =

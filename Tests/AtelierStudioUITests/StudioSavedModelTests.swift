@@ -87,6 +87,24 @@
             }
         }
 
+        /// Deleting promises a free model only when this Mac's product catalog has it (decision 2013).
+        @Test func deletingPromisesASavedModelOnlyWhenThisMacHasIt() async throws {
+            let (model, _, entry) = try await cataloged()
+            let piece = try linkedPiece(to: entry, in: model, withModel: true)
+            model.requestPieceDeletion(piece.id)
+            #expect(model.pieceDeletionText?.message.contains("at no charge") == true)
+            model.pendingPieceDeletion = nil
+
+            // Another Mac's catalog, which lacks the product.
+            let elsewhere = try ScriptedListingServices(
+                script: ListingScript(page: Self.page), fixtures: try FixtureCatalog(), assets: assets,
+                catalogURL: directory.appending(path: "other-catalog"))
+            model.listingServices = elsewhere.services
+            model.requestPieceDeletion(piece.id)
+            #expect(model.pendingPieceDeletion == piece.id)
+            #expect(model.pieceDeletionText?.message.contains("at no charge") == false)
+        }
+
         // MARK: The cause
 
         /// The owner's case, made up: the piece's width and depth stretch the page's model at its turn past the bound,

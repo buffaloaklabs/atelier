@@ -39,6 +39,10 @@ struct LengthTests {
         ("8′ 6½″", 2.6035),
         ("30 in", 0.762),
         ("1200mm", 1.2),
+        ("8’ 6”", 2.5908),
+        ("8‘ 6“", 2.5908),
+        ("102”", 2.5908),
+        ("8’", 2.4384),
     ])
     func parseAcceptsCommonForms(text: String, meters: Double) throws {
         let parsed = try #require(Length.parse(text))

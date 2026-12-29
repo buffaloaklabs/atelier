@@ -105,8 +105,9 @@ public enum PieceDeletionText {
         "Delete the piece “\(piece.name)”?"
     }
 
-    /// Where the piece stands and what deleting it does, as one paragraph.
-    public static func message(_ piece: Piece, placements: [PiecePlacement]) -> String {
+    /// Where the piece stands and what deleting it does, as one paragraph. `hasSavedModel`: this Mac's product catalog
+    /// has the product's model, so adding the product again costs nothing (decision 2013).
+    public static func message(_ piece: Piece, placements: [PiecePlacement], hasSavedModel: Bool) -> String {
         var sentences: [String] = []
         if placements.isEmpty {
             sentences.append("It isn't placed in any layout.")
@@ -124,7 +125,7 @@ public enum PieceDeletionText {
         }
         let model = piece.modelFile != nil ? " and its model" : ""
         sentences.append("The piece\(model) will be removed from the house, and this can't be undone.")
-        if piece.catalogEntryID != nil {
+        if hasSavedModel {
             sentences.append("Adding the product again reuses its saved model at no charge.")
         }
         return sentences.joined(separator: " ")

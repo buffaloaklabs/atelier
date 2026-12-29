@@ -959,17 +959,9 @@ struct SceneBuilder {
         ]
     }
 
-    /// The box an item is drawn and labeled as. A wall-mounted item is a bar along its wall, starting at the wall
-    /// stroke's face on the room side and at least 4 px deep, so the wall line never hides it; anything else is its
-    /// footprint.
+    /// The box an item is drawn and labeled as (`PlanScene.drawnBox`).
     func drawnBox(of item: PlacedItem) -> OrientedBox {
-        let box = item.footprint
-        guard item.mount == .wall else { return box }
-        let face = PlanScene.wallThickness / 2 / scale
-        let depth = max(box.depth, 4 / scale)
-        let back = box.center - box.forward * (box.depth / 2)
-        return OrientedBox(
-            center: back + box.forward * (face + depth / 2), width: box.width, depth: depth, yawDegrees: box.yawDegrees)
+        PlanScene.drawnBox(of: item, pixelsPerMeter: scale)
     }
 
     /// A thick line along the front edge and a small triangle pointing out of it; in the blueprint look the triangle

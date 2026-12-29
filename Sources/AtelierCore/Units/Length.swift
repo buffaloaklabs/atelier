@@ -39,7 +39,7 @@ public enum Length {
     /// Parses a length typed by a person and returns meters, or `nil` when the text is not a length.
     ///
     /// Accepts feet and inches (`8'`, `8' 6"`, `8ft 6in`, `102"`, `8′ 6½″`, `6¼ inches`,
-    /// `8 ¾″`) and a single metric value (`2.5m`, `250 cm`, `1200mm`). Every number needs a unit.
+    /// `8 ¾″`), with curly quotes as with straight ones (`8’ 6”`; decision 2006), and a single metric value (`2.5m`, `250 cm`, `1200mm`). Every number needs a unit.
     public static func parse(_ text: String) -> Double? {
         var scanner = Substring(text)
         var feet: Double?
@@ -79,8 +79,8 @@ public enum Length {
 
         init?(_ text: String) {
             switch text {
-            case "'", "′", "ft", "foot", "feet": self = .feet
-            case "\"", "″", "in", "inch", "inches": self = .inches
+            case "'", "′", "’", "‘", "ft", "foot", "feet": self = .feet
+            case "\"", "″", "”", "“", "in", "inch", "inches": self = .inches
             case "m", "meter", "meters": self = .meters(scale: 1)
             case "cm": self = .meters(scale: 0.01)
             case "mm": self = .meters(scale: 0.001)

@@ -211,6 +211,32 @@ public struct PlanScene: Sendable, Equatable {
     /// How thick walls are drawn, in scene units.
     public static let wallThickness = 6.0
 
+    /// The box an item is drawn as at `pixelsPerMeter`, in room meters. A wall-mounted item is a bar along its wall,
+    /// starting at the wall stroke's face on the room side and at least 4 scene units deep, so the wall line never
+    /// hides it; anything else is its footprint.
+    public static func drawnBox(of item: PlacedItem, pixelsPerMeter: Double) -> OrientedBox {
+        let box = item.footprint
+        guard item.mount == .wall else { return box }
+        let face = wallThickness / 2 / pixelsPerMeter
+        let depth = max(box.depth, 4 / pixelsPerMeter)
+        let back = box.center - box.forward * (box.depth / 2)
+        return OrientedBox(
+            center: back + box.forward * (face + depth / 2), width: box.width, depth: depth, yawDegrees: box.yawDegrees)
+    }
+
+    /// The box a click, a drop or a selection rectangle on the plan finds an item by: its footprint and what is drawn
+    /// of it (decision 2005). A wall-mounted item's bar is drawn off its footprint, so its box runs from the
+    /// footprint's back to the bar's front, over the wall's stroke between them.
+    public static func hitBox(of item: PlacedItem, pixelsPerMeter: Double) -> OrientedBox {
+        let box = item.footprint
+        guard item.mount == .wall else { return box }
+        let drawn = drawnBox(of: item, pixelsPerMeter: pixelsPerMeter)
+        let back = box.center - box.forward * (box.depth / 2)
+        let front = drawn.center + drawn.forward * (drawn.depth / 2)
+        return OrientedBox(
+            center: (back + front) * 0.5, width: box.width, depth: (front - back).length, yawDegrees: box.yawDegrees)
+    }
+
     /// The box every element covers but those of `leftOut` (a text block by `textBox`, a stroke by half the wall
     /// thickness beyond its points), or `nil` when none is left: the drawing without the canvas's empty margin, which a
     /// view fits to its pane (decision 298).
