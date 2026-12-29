@@ -68,7 +68,7 @@
                             Spacer()
                             Button("Download the Edit") { model.downloadListingEdit() }
                                 .controlSize(.small).fixedSize()
-                            Button("Discard", role: .destructive) { model.discardListingEdit() }
+                            DestructiveButton("Discard") { model.discardListingEdit() }
                                 .controlSize(.small).fixedSize()
                                 .help("Gives this edit up; it stays counted as charged")
                         }

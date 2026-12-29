@@ -61,7 +61,7 @@
                 HStack {
                     Spacer()
                     Button("Cancel") { model.cancelRemove() }.keyboardShortcut(.cancelAction)
-                    Button("Remove", role: .destructive) { model.confirmRemove() }
+                    DestructiveButton("Remove") { model.confirmRemove() }
                 }
             }
         }
@@ -75,7 +75,7 @@
                 HStack {
                     Spacer()
                     Button("Cancel") { model.cancelTighten() }.keyboardShortcut(.cancelAction)
-                    Button("Delete and Tighten", role: .destructive) { model.confirmTighten() }
+                    DestructiveButton("Delete and Tighten") { model.confirmTighten() }
                 }
             }
         }
@@ -351,22 +351,16 @@
             .interactiveDismissDisabled(state.phase == .applying)
         }
 
-        /// The button that accepts the update. Its role alone colors it only in an alert, not in a sheet, so a destructive
-        /// one's words are red (decision 2088).
+        /// The button that accepts the update, red when it deletes stored data.
         struct ConfirmButton: View {
             let words: String
             let isDestructive: Bool
             let isBlocked: Bool
             let action: () -> Void
-            @Environment(\.studioColors) private var colors
 
             var body: some View {
-                Button(role: isDestructive ? .destructive : nil, action: action) {
-                    if isDestructive, !isBlocked {
-                        Text(words).foregroundStyle(colors.hard)
-                    } else {
-                        Text(words)
-                    }
+                Group {
+                    if isDestructive { DestructiveButton(words, action: action) } else { Button(words, action: action) }
                 }
                 .disabled(isBlocked)
                 .help("Accept what changed")

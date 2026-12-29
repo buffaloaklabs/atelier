@@ -147,7 +147,7 @@
                     HStack {
                         Spacer()
                         Button("Cancel") { model.cancelDelete() }.keyboardShortcut(.cancelAction)
-                        Button("Delete", role: .destructive) {
+                        DestructiveButton("Delete") {
                             Task { await model.deleteHistory(includingLearned: model.alsoRemovesTargets) }
                         }
                     }

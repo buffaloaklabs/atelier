@@ -49,11 +49,12 @@
             guard !NSScreen.screens.isEmpty else { return }
             #expect(red > 40, "red pixels: \(red)")
             #expect(try redPixels(destructive: false) == 0)
+            #expect(try redPixels(destructive: true, blocked: true) == 0)
         }
 
-        private func redPixels(destructive: Bool) throws -> Int {
+        private func redPixels(destructive: Bool, blocked: Bool = false) throws -> Int {
             let button = PluginUpdateSheet.ConfirmButton(
-                words: "Delete and Update", isDestructive: destructive, isBlocked: false
+                words: "Delete and Update", isDestructive: destructive, isBlocked: blocked
             ) {}
             let window = window(
                 button.padding(20).environment(\.studioColors, Self.light), size: CGSize(width: 240, height: 80))

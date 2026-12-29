@@ -73,7 +73,7 @@
                     .keyboardShortcut(.cancelAction)
                 if !removed.isEmpty {
                     // Not the default action: Return does not remove a room's worth of cabinets.
-                    Button(BuiltInText.removeAllButton(removed.count), role: .destructive) {
+                    DestructiveButton(BuiltInText.removeAllButton(removed.count)) {
                         Task { await model.saveBuiltIns(BuiltInChanges.removal(of: removed, in: state.room)) }
                     }
                     .disabled(!model.canEditBuiltIns)
