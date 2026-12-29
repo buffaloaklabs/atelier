@@ -50,6 +50,9 @@ public enum TileText {
 
     public static let unconfirmed = "Counted from the swatch: check it, then Accept."
 
+    /// Beside the finish sheet's Save while an image is made or stored for one of its forms (decision 1947).
+    public static let saveWaits = "Save waits for the image to be stored…"
+
     /// The page's repeat and the swatch's differ in shape by `percent`: the page's size is kept.
     public static func aspectDisagrees(percent: Int) -> String {
         "The page's repeat and the swatch's differ in shape by \(percent)%. Drawing Room kept the page's size; "

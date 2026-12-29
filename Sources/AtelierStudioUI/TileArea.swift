@@ -53,6 +53,8 @@
         let room: Room
         /// The form's image now.
         let image: SurfaceImage?
+        /// The form's own, which a tile being made for it is begun with, so Save waits for it (decision 1947).
+        let ticket: FinishSheetState.FormTicket
         /// Puts a stored tiled image on the form's row as it stands then; whether the row still took it.
         let enterImage: (SurfaceImage) -> Bool
         /// The page the sheet was opened to read, taken once.
@@ -67,7 +69,8 @@
         @State private var pixels: SwatchImage?
         @State private var shown: CGImage?
         @State private var problem: String?
-        @State private var isWorking = false
+        /// How many proposals, stores and reopenings run.
+        @State private var working = 0
         @State private var isTargeted = false
         @State private var showsCorrection = false
         /// The direction last chosen, so a wall in line with another reads back as the one chosen.
@@ -77,6 +80,8 @@
         /// How many proposals have been made, so each new one is scrolled into view.
         @State private var proposals = 0
         @Environment(\.studioColors) private var colors
+
+        private var isWorking: Bool { working > 0 }
 
         /// The side of a candidate's thumbnail and the swatch preview's longest side, in points.
         static let thumbnailSide: CGFloat = 44
@@ -130,8 +135,8 @@
                 if model.finishLaunchTileRead(), form != nil, pixels != nil { showsCorrection = true }
             }
             .onChange(of: image?.tile == nil) { _, untiled in
-                // The image removed, or replaced by a stretched one: the tile is gone with it.
-                if untiled, !isWorking { forgetProposal() }
+                // The image removed, or replaced by a stretched one: the tile is gone with it, and any being stored.
+                if untiled { forgetProposal() }
             }
             .sheet(isPresented: $showsCorrection) {
                 if let form, let pixels {
@@ -139,8 +144,7 @@
                         form: form, original: shown, pixelSize: (pixels.width, pixels.height),
                         onDone: { corrected in
                             showsCorrection = false
-                            self.form = corrected
-                            Task { await store() }
+                            store(corrected)
                         },
                         onCancel: { showsCorrection = false })
                 }
@@ -258,7 +262,7 @@
                 HStack(spacing: 6) {
                     ForEach(Array(read.candidates.enumerated()), id: \.offset) { index, candidate in
                         Button {
-                            Task { await choose(candidate) }
+                            Task.immediate { await choose(candidate) }
                         } label: {
                             thumbnail(index < thumbnails.count ? thumbnails[index] : nil)
                                 .overlay {
@@ -328,7 +332,7 @@
             panel.allowedContentTypes = [.image]
             panel.allowsMultipleSelection = false
             guard !isWorking, panel.runModal() == .OK, let url = panel.url else { return }
-            Task { await propose(.file(url)) }
+            Task.immediate { await propose(.file(url)) }
         }
 
         // MARK: Proposing and storing
@@ -336,34 +340,51 @@
         /// Proposes a tile from one of the newest read's candidates; one from an earlier read is never proposed.
         private func choose(_ candidate: SwatchCandidate) async {
             guard !isWorking, reads.holds(candidate), let read = reads.read else { return }
-            isWorking = true
-            defer { isWorking = false }
-            chosen = candidate
-            await take(
-                await model.proposeTile(from: candidate, reading: read.reading, page: read.page, surface: surface))
+            await making { work in
+                chosen = candidate
+                await take(
+                    await model.proposeTile(from: candidate, reading: read.reading, page: read.page, surface: surface),
+                    as: work)
+            }
         }
 
         /// Proposes a tile from a dropped swatch, read with the page's reading when there is one.
         private func propose(_ source: SurfaceImageSource) async {
             guard !isWorking else { return }
-            isWorking = true
-            defer { isWorking = false }
-            chosen = nil
-            await take(
-                await model.proposeTile(
-                    from: source, reading: reads.read?.reading, page: reads.read?.page, surface: surface))
+            await making { work in
+                chosen = nil
+                await take(
+                    await model.proposeTile(
+                        from: source, reading: reads.read?.reading, page: reads.read?.page, surface: surface),
+                    as: work)
+            }
         }
 
-        /// Takes a proposal, while the caller holds `isWorking`, and stores it.
-        private func take(_ result: Result<(TileForm, SwatchImage), SurfaceImageError>) async {
+        /// Runs `body` as a tile begun for the form, which the sheet's Save waits for; nothing when the form is gone.
+        private func making(_ body: (FinishSheetState.ImageWork) async -> Void) async {
+            guard let work = model.finishSheet?.beginImage(for: ticket) else { return }
+            working += 1
+            defer {
+                working -= 1
+                model.finishSheet?.endImage(work)
+            }
+            await body(work)
+        }
+
+        /// Takes a proposal and stores it.
+        private func take(
+            _ result: Result<(TileForm, SwatchImage), SurfaceImageError>, as work: FinishSheetState.ImageWork
+        ) async {
             switch result {
             case .success(let (proposed, original)):
+                // The image was removed, or another chosen, while the swatch was read.
+                guard model.finishSheet?.takes(work) == true else { return }
                 form = proposed
                 pixels = original
                 shown = await Self.drawn(original)
                 problem = nil
                 proposals += 1
-                await storeNow()
+                await storeNow(proposed, original: original, as: work)
             case .failure(let error):
                 problem = error.description
             }
@@ -371,8 +392,8 @@
 
         /// A stored tile opened again: its form and its original's pixels, so it can be accepted, turned or adjusted.
         private func reopen(_ tile: SurfaceTile) async {
-            isWorking = true
-            defer { isWorking = false }
+            working += 1
+            defer { working -= 1 }
             switch await model.originalPixels(of: tile) {
             case .success(let original):
                 let surface = self.surface
@@ -386,24 +407,28 @@
             }
         }
 
-        private func store() async {
-            guard !isWorking else { return }
-            isWorking = true
-            defer { isWorking = false }
-            await storeNow()
+        /// Shows `changed`, the form as the owner left it, and stores it. It is begun at once, so a Save pressed next waits
+        /// for it, and it is stored though an earlier one still is: the newest stands (decision 1947).
+        private func store(_ changed: TileForm) {
+            form = changed
+            guard let pixels else { return }
+            Task.immediate { await making { await storeNow(changed, original: pixels, as: $0) } }
         }
 
         /// Stores the form's unit and puts the tiled image on the form; a form that makes no tile yet says why and
         /// stores nothing.
-        private func storeNow() async {
-            guard let form, let pixels else { return }
+        private func storeNow(_ form: TileForm, original: SwatchImage, as work: FinishSheetState.ImageWork) async {
             if case .failure = form.tile() { return }
-            switch await model.storeTiledImage(form, original: pixels) {
+            switch await model.storeTile(form, original: original, as: work, enter: enterImage) {
             case .success(let image):
-                let isTaken = enterImage(image)
+                guard let image else {
+                    // Removed, or replaced by a stretched image: the proposal goes too, unless it is a newer one.
+                    if self.form == form { forgetProposal() }
+                    return
+                }
                 problem = nil
                 // A tile from a page sent from Safari: a Save holding it removes the page (decision 1191).
-                if isTaken, let sentID { model.noteSentPageTile(sentID, image: image) }
+                if let sentID { model.noteSentPageTile(sentID, image: image) }
             case .failure(let error):
                 problem = error.description
             }
@@ -459,8 +484,9 @@
             HStack(spacing: 6) {
                 if form.widthSource == .counted || form.heightSource == .counted {
                     Button("Accept") {
-                        self.form?.accept()
-                        Task { await store() }
+                        var accepted = form
+                        accepted.accept()
+                        store(accepted)
                     }
                 }
                 Button("Adjust…") { showsCorrection = true }
@@ -491,8 +517,9 @@
                     set: { wallID in
                         guard let choice = choices.first(where: { $0.wallID == wallID }) else { return }
                         chosenDirection = choice
-                        self.form?.directionDegrees = choice.degrees
-                        Task { await store() }
+                        var turned = form
+                        turned.directionDegrees = choice.degrees
+                        store(turned)
                     })
             ) {
                 ForEach(choices, id: \.wallID) { choice in

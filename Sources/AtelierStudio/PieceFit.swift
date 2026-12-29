@@ -28,6 +28,9 @@ public struct PieceFitCell: Sendable, Equatable {
         case doesNotFit(RuleFinding)
         /// Repair stopped at `evaluationCap` before it could say; the finding placed as it is.
         case notCheckedFully(RuleFinding)
+        /// Placed as it is, the piece's top is this many meters above the ceiling of the room, or of the closet its item
+        /// stands in. No rule checks it, so the report may still be valid (decision 1999).
+        case tooTall(by: Double)
         /// The layout fails a hard rule naming an item other than the piece's before the piece goes in; no repair runs.
         case layoutAlreadyFails
         /// The layout has no item of the piece's kind.
@@ -76,9 +79,9 @@ public enum PieceFit {
         report.softScoreWithoutDeferrals ?? report.softScore
     }
 
-    /// One cell: `setPiece` through `EditApplier`, judged by the hard rules under `profile`; when that fails, one
-    /// `LayoutRepairer.repairCounting` with the item locked (and unlocked again after), `snapsRugs` and `extraYaws`
-    /// from the profile as the inspector's repair sets them, and the options' cap and batch size.
+    /// One cell: `setPiece` through `EditApplier`, held to the ceiling, then judged by the hard rules under
+    /// `profile`; when they fail, one `LayoutRepairer.repairCounting` with the item locked (and unlocked again
+    /// after), `snapsRugs` and `extraYaws` from the profile as the inspector's repair sets them, and the options' cap and batch size.
     public static func check(
         _ piece: Piece, in layout: Layout, variant: String, room: PreparedRoom, profile: DesignProfile?,
         preferring preferredItemID: String?, options: PieceFitOptions = .standard
@@ -115,6 +118,10 @@ public enum PieceFit {
             return cell(verdict, itemID: itemID, layout: layout)
         }
         let placedReport = RuleCatalog.standard.evaluate(prepared: room, layout: placed, mode: .full, profile: profile)
+        // No move of another item makes room for it, so no repair runs.
+        if let item = placed.item(itemID), let passed = Stacking.ceilingPassed(by: item, in: room.room) {
+            return cell(.tooTall(by: passed.depth), itemID: itemID, layout: placed, report: placedReport)
+        }
         if placedReport.isValid {
             return cell(
                 .fits(plainScore: plainScore(placedReport)), itemID: itemID, layout: placed, report: placedReport)

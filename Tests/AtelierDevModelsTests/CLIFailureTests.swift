@@ -196,6 +196,47 @@
             #expect(claudeStderr.failureKind == .transport)
         }
 
+        /// The wordings the installed `claude` holds, none of them seen arriving in a call (decision 1995).
+        @Test(arguments: [
+            "You've hit your session limit · resets 8pm", "You’ve hit your session limit · resets 8pm",
+            "You've hit your monthly spend limit. See Usage in Settings or switch models to continue this chat.",
+            "You've hit your limit · resets 8pm", "You've hit your usage limit",
+            "You've reached your Fable limit for this week. Switch models?", "You've reached your Opus 5.6 limit",
+            "You're out of usage credits. Run /usage-credits to keep using Claude Code", "You're out of extra usage",
+            "Your organization is out of usage credits. Contact your admin to add more.",
+            "Your org is out of usage · contact your admin", "spend limit reached · resets Monday",
+        ])
+        func everyClaudeLimitWordingStopsTheModel(message: String) async throws {
+            for status in ["", #""api_error_status":429,"#] {
+                let event =
+                    #"{"type":"result","subtype":"success","is_error":true,\#(status)"result":"\#(message)"}"#
+                let error = try #require(await claudeFailure(claudeInit + "\n" + event + "\n", status: 1))
+                #expect(error.failureKind == .limit, "\(event)")
+                #expect(error.precedesModelCall, "\(event)")
+            }
+        }
+
+        /// A rate limit passes in seconds, and a limit in another sentence is not the one that was reached.
+        @Test(arguments: [
+            "Rate limit reached for claude-sonnet-5. Please try again in 20s.",
+            "You've hit your rate limit. Please try again in 20s.",
+            "The upload may have reached your organization. The size limit is 20 MB.",
+        ])
+        func aPassingClaudeLimitStaysATransportFailure(message: String) async throws {
+            let event =
+                #"{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"result":"\#(message)"}"#
+            let error = try #require(await claudeFailure(claudeInit + "\n" + event + "\n", status: 1))
+            #expect(error.failureKind == .transport)
+        }
+
+        /// An answer that only talks of a limit is an answer.
+        @Test func aClaudeAnswerThatNamesALimitIsNoLimit() async throws {
+            let event =
+                #"{"type":"result","subtype":"success","is_error":false,"result":"You've hit your session limit"}"#
+            let error = try #require(await claudeFailure(claudeInit + "\n" + event + "\n", status: 0))
+            #expect(error.failureKind == .answer)
+        }
+
         /// A CLI too old to know a flag stops before it starts a session: no event, a usage error on stderr.
         @Test func aCLIThatRejectsAnArgumentNeverReachedTheModel() async throws {
             let claude = try #require(

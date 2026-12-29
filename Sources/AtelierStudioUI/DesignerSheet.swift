@@ -83,7 +83,9 @@
                     }
                     if !sheet.lockedItems.isEmpty {
                         Toggle(
-                            DesignerText.keepLine(count: sheet.lockedItems.count, layout: sheet.layoutName),
+                            DesignerText.keepLine(
+                                count: sheet.lockedItems.count - sheet.supportCount, layout: sheet.layoutName,
+                                withSupports: sheet.supportCount > 0),
                             isOn: binding(\.keepsLockedPieces, in: sheet))
                     }
                     Toggle("Show the model the plan", isOn: binding(\.attachPlanImage, in: sheet))
@@ -163,9 +165,11 @@
             (suggesting ? "\(suggestNeedsAppearance) " : "") + "Includes the finishes of cabinets and other built-ins."
         }
 
-        /// "Keep the 1 locked piece of good".
-        static func keepLine(count: Int, layout: String) -> String {
+        /// "Keep the 1 locked piece of good", or "Keep the 2 locked pieces of good, and what they stand on" when an
+        /// unlocked piece is kept for a locked one on it (decision 1996).
+        static func keepLine(count: Int, layout: String, withSupports: Bool = false) -> String {
             "Keep the \(count) locked piece\(count == 1 ? "" : "s") of \(layout)"
+                + (withSupports ? ", and what \(count == 1 ? "it stands" : "they stand") on" : "")
         }
 
         /// A card's stage in words: "Asking <model> · 0:42", "Placing with the solver", "Saved · INVALID", ….

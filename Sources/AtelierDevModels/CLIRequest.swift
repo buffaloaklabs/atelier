@@ -105,14 +105,24 @@
         /// error events and on stderr, with either apostrophe.
         static let codexLimitPhrases = ["you've hit your usage limit", "you’ve hit your usage limit"]
 
-        /// Lowercased phrases of a `claude` usage-limit message, matched only in a `result` event that carries an error.
-        /// No such message has been observed from the installed `claude`; these follow the wordings Claude Code is
-        /// known to have used ("Claude AI usage limit reached|<reset time>", "You've hit your limit · resets 8pm").
+        /// Lowercased phrases of a `claude` usage-limit message, beside the ones `isClaudeLimit(_:)` reads as a sentence.
         static let claudeLimitPhrases = [
-            "usage limit reached", "you've hit your usage limit", "you’ve hit your usage limit",
-            "you've hit your limit",
-            "you’ve hit your limit",
+            "usage limit reached", "spend limit reached", "out of usage", "out of extra usage",
         ]
+
+        /// Whether `message`, from a `result` event that carries an error, says that a `claude` limit is spent: one of
+        /// `claudeLimitPhrases`, or "hit your" or "reached your" and then "limit" in the same sentence. A rate limit is
+        /// not one, since it passes in seconds.
+        ///
+        /// No such message has been seen arriving in a call. The wordings are strings read from the installed `claude`
+        /// 2.1.358 on 2026-12-28 (decision 1995): "You've hit your session limit", "You've hit your monthly spend
+        /// limit", "You've reached your Fable limit for this week", "spend limit reached · resets …", "You're out of
+        /// usage credits", "Your org is out of usage" and "You're out of extra usage"; and the older "Claude AI usage
+        /// limit reached|<reset time>".
+        static func isClaudeLimit(_ message: String) -> Bool {
+            mentions(message, claudeLimitPhrases)
+                || message.lowercased().contains(#/(?:hit|reached) your (?:(?!rate limit|[.!?]\s).)*?limit/#)
+        }
 
         /// Lowercased phrases of an `agy` usage limit, matched in a failed result's error and on stderr. Seen in a real
         /// eval run on 2026-12-11: "Individual quota reached. Please upgrade your subscription to increase your limit…"

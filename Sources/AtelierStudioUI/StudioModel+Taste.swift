@@ -681,13 +681,7 @@
                 refreshThumbnails()
                 await waitForVariants()
             }
-            if mode == .compareAll {
-                let pinned = pinnedVariants
-                await enterCompareAll()
-                if mode == .compareAll, let columns = comparison?.columns.map(\.id) {
-                    pinnedVariants = pinned.filter(columns.contains)
-                }
-            }
+            await rebuildComparison()
         }
 
         // MARK: Products and pieces

@@ -92,7 +92,7 @@
                 let message = event["result"] as? String ?? errors ?? "\(event)"
                 let status = event["api_error_status"] as? Int
                 let kind: GenerationRecord.Failure.Kind =
-                    CLIModelError.mentions(message, CLIModelError.claudeLimitPhrases)
+                    CLIModelError.isClaudeLimit(message)
                     ? .limit : CLIModelError.classify(subtype: subtype, message: message, apiStatus: status)
                 throw CLIModelError.reported(
                     kind: kind, subtype: subtype, message: status.map { "API status \($0): \(message)" } ?? message)

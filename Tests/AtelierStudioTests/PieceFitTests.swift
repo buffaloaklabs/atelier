@@ -69,6 +69,50 @@ struct PieceFitTests {
         #expect(PieceFitText.verdict(cell).hasPrefix("Does not fit: "))
     }
 
+    /// Decision 1999: no rule compares a top with the ceiling, so the check does.
+    @Test(arguments: [(2.44, false), (2.6, true)])
+    func aPieceTallerThanTheCeilingIsTooTall(height: Double, isTooTall: Bool) throws {
+        let piece = Piece(
+            id: "made-up-shelf", name: "Made-up Shelf", kind: .bookshelf,
+            size: ItemSize(width: 0.9, depth: 0.35, height: height), status: .considering)
+        let cell = PieceFit.check(
+            piece, in: try fixtureCatalog.layout(room: "living-rect", variant: "good"), variant: "good",
+            room: try PreparedRoom(fixtureCatalog.room("living-rect")), profile: nil, preferring: "bookshelf-1")
+        #expect(SuggestionFitCheck.fits(cell) == !isTooTall)
+        // The rules are as they were: the layout itself stays valid.
+        #expect(cell.report.isValid)
+        guard isTooTall else { return }
+        guard case .tooTall(let depth) = cell.verdict else {
+            Issue.record("\(cell.verdict)")
+            return
+        }
+        #expect(abs(depth - 0.16) < 1e-9)
+        #expect(PieceFitText.verdict(cell) == "Too tall: 0′ 6½″ above the ceiling")
+    }
+
+    @Test func aPieceInAClosetIsHeldToTheClosetsCeiling() throws {
+        var room = try fixtureCatalog.room("bedroom-closets")
+        let index = try #require(room.closets?.firstIndex { $0.id == "closet-2" })
+        room.closets?[index].ceilingHeight = 2
+        let layout = try fixtureCatalog.layout(room: "bedroom-closets", variant: "dresser-in-walk-in")
+        let dresser = try #require(layout.item("dresser-2"))
+        let piece = Piece(
+            id: "made-up-dresser", name: "Made-up Dresser", kind: .dresser,
+            size: ItemSize(width: dresser.size.width, depth: dresser.size.depth, height: 2.1), status: .considering)
+        func verdict(_ itemID: String) throws -> PieceFitCell.Verdict {
+            PieceFit.check(
+                piece, in: layout, variant: "dresser-in-walk-in", room: try PreparedRoom(room), profile: nil,
+                preferring: itemID
+            ).verdict
+        }
+        guard case .tooTall(let depth) = try verdict("dresser-2") else {
+            Issue.record("\(try verdict("dresser-2"))")
+            return
+        }
+        #expect(abs(depth - 0.1) < 1e-9)
+        if case .tooTall = try verdict("dresser-1") { Issue.record("The room's ceiling is 2.44 m.") }
+    }
+
     @Test func anInvalidLayoutIsNotRepaired() throws {
         let stored = try fixtureCatalog.layout(room: "living-rect", variant: "walkway-20-inches")
         let cell = try check("harbor-sofa", variant: "walkway-20-inches")

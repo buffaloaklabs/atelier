@@ -87,6 +87,7 @@
         /// Adds the furniture's pieces to the catalog as owned pieces (`PieceCatalog.addFurniture`) off the main actor,
         /// then reads the pieces and the furniture again and says how many were added.
         func addImportFurniture() async {
+            guard !refusesWhileHouseMoves() else { return }
             guard let furniture = importFurniture, !furniture.plan.additions.isEmpty, furniture.catalogProblem == nil,
                 !isAnswering,
                 let record = importReview?.record, record.id == furniture.recordID

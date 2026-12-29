@@ -178,8 +178,12 @@ public struct DesignRunLibrary: Sendable {
     /// Writes the record whole, by an atomic replace, into `<house>/designer/<id>.json`.
     public func save(_ record: DesignRunRecord) throws(DesignRunLibraryError) {
         guard Self.isSafeID(record.id) else { throw .unwritable("'\(record.id)' is not a record's ID") }
+        do throws(HouseError) {
+            try house.createFolder([url.lastPathComponent])
+        } catch {
+            throw .unwritable(error.description)
+        }
         do {
-            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
             var record = record
             if (1...DesignRunRecord.currentSchemaVersion).contains(record.schemaVersion) {
                 record.schemaVersion = record.lowestSchemaVersion

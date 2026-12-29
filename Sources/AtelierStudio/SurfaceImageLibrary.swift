@@ -72,9 +72,12 @@ public enum SurfaceImageError: Error, Sendable, Equatable, CustomStringConvertib
     /// More pixels than `SurfaceImageLibrary.maximumSourcePixels`, refused before it is decoded.
     case tooManyPixels(name: String, width: Int, height: Int)
     case unwritable(path: String, reason: String)
+    /// The house's folder was moved or renamed since it was opened (decision 1936).
+    case house(HouseError)
 
     public var description: String {
         switch self {
+        case .house(let error): error.description
         case .unreadable(let name, let reason): "\(name) can't be read: \(reason)"
         case .notAnImage(let name): "\(name) isn't an image Drawing Room can read."
         case .tooLarge(let name, let bytes):
@@ -124,15 +127,20 @@ public struct SurfaceImageLibrary: Sendable {
     public let url: URL
     /// What every write runs inside: the house's, so a shared house never uploads half an image.
     public let coordinator: any FileCoordinating
+    /// The house the folder is in, which must still be where it was opened for an image to be stored (decision 1936);
+    /// `nil` for a folder given directly.
+    private let house: House?
 
     /// The images of `house`, written through the house's coordinator.
     public init(house: House) {
+        self.house = house
         url = house.url.appending(path: SurfaceImageLibrary.folderName)
         coordinator = house.coordinator
     }
 
     /// An `images/` folder given directly, as `atelier export usdz --images` gives it.
     public init(url: URL, coordinator: any FileCoordinating = UncoordinatedFiles()) {
+        house = nil
         self.url = url
         self.coordinator = coordinator
     }
@@ -141,14 +149,12 @@ public struct SurfaceImageLibrary: Sendable {
     public func store(_ prepared: PreparedSurfaceImage) throws(SurfaceImageError) -> SurfaceImage {
         let image = SurfaceImage(digest: SHA256Digest.hex(of: prepared.bytes), fileExtension: prepared.fileExtension)
         let target = url.appending(path: image.fileName)
+        if let house {
+            do throws(HouseError) { try house.checkFolder() } catch { throw .house(error) }
+        }
         switch PieceCatalog.FileKind.of(url) {
         case .directory: break
-        case .missing:
-            do {
-                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-            } catch {
-                throw .unwritable(path: url.path, reason: error.localizedDescription)
-            }
+        case .missing: try createFolder()
         case .regular, .other: throw .unwritable(path: url.path, reason: "images/ is not a real folder")
         }
         if PieceCatalog.FileKind.of(target) == .regular { return image }
@@ -174,6 +180,23 @@ public struct SurfaceImageLibrary: Sendable {
             throw failure
         }
         return image
+    }
+
+    /// Creates `images/`: in a house, never the house's own folder.
+    private func createFolder() throws(SurfaceImageError) {
+        if let house {
+            do throws(HouseError) {
+                try house.createFolder([SurfaceImageLibrary.folderName])
+            } catch {
+                throw .house(error)
+            }
+            return
+        }
+        do {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        } catch {
+            throw .unwritable(path: url.path, reason: error.localizedDescription)
+        }
     }
 
     /// The image's file, checked: only `images/<fileName>`, `images/` a real directory and the file a regular file.

@@ -40,13 +40,18 @@ public final class PhoneModel {
     /// The house chosen, shown or not yet.
     public private(set) var chosenHouse: URL?
     public private(set) var house: HouseIndex?
+    /// Why the house's list of rooms no longer follows the Mac (decision 1987); `nil` when it does.
+    public private(set) var houseProblem: String?
     /// The room selected in the list.
     public private(set) var selectedRoom: String?
     public private(set) var open: OpenRoom?
     /// Why the selected room cannot be shown; `nil` when it can.
     public private(set) var roomProblem: String?
-    /// Why the layout chosen is not the one shown (decision 1627); `nil` when it is.
+    /// Why the layout chosen is not the one shown (decision 1627), or why the one shown is not as the Mac has it now
+    /// (decision 1987); `nil` when neither.
     public private(set) var layoutProblem: String?
+    /// Whether another layout than the one shown is still asked for, a choice that can be taken back.
+    public var awaitsAnotherLayout: Bool { chosenVariant != nil && chosenVariant != open?.variant }
     /// The open room's rug images that are on this device, for the plan.
     public private(set) var pictures: Set<URL> = []
     public private(set) var look = Look.plan
@@ -60,7 +65,7 @@ public final class PhoneModel {
     @ObservationIgnored private let writeScene: SceneWriter
     @ObservationIgnored private var started = false
     /// The layout asked for; `nil` follows the room's active one.
-    @ObservationIgnored private var chosenVariant: String?
+    private var chosenVariant: String?
     @ObservationIgnored private var reloading: Task<Void, Never>?
     @ObservationIgnored private var reloadAgain = false
     @ObservationIgnored private var opening: Task<Void, Never>?
@@ -149,6 +154,7 @@ public final class PhoneModel {
         else {
             chosenHouse = nil
             house = nil
+            houseProblem = nil
             closeRoom()
             phase = .noHouse
             return
@@ -186,13 +192,20 @@ public final class PhoneModel {
         case .success(let index):
             if house?.url != url { closeRoom() }
             house = index
+            houseProblem = nil
             phase = .ready
             if defaults.string(forKey: Self.houseKey) == nil {
                 defaults.set(Self.name(of: url), forKey: Self.houseKey)
             }
         case .failure(let error):
-            // A house already shown stays: a read can land between two of iCloud's writes.
-            if house?.url != url { fail(error) }
+            // A house already shown stays: a read can land between two of iCloud's writes. One a newer Drawing Room
+            // wrote stays unread, and the room open says so too.
+            if house?.url != url {
+                fail(error)
+            } else if NewerDrawingRoom.wrote(error) {
+                houseProblem = NewerDrawingRoom.house
+                readRoom()
+            }
             return
         }
         if selectedRoom == nil, let last = defaults.string(forKey: Self.roomKey) { selectedRoom = last }
@@ -202,6 +215,7 @@ public final class PhoneModel {
 
     private func fail(_ error: any Error) {
         house = nil
+        houseProblem = nil
         closeRoom()
         phase = .failed(String(describing: error))
     }
@@ -293,6 +307,8 @@ public final class PhoneModel {
                         try? OpenRoom.read(house: house.url, slug: slug, variant: open.variant, absent: absent)
                     }.value
                     if let shown, !Task.isCancelled { show(shown) }
+                } else if NewerDrawingRoom.wrote(error) {
+                    layoutProblem = NewerDrawingRoom.room
                 }
             }
         }

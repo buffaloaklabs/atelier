@@ -66,6 +66,10 @@
         /// owner can say a piece is compatible only or typical of nothing (decision 1074). Only
         /// `clearPieceStyleChoice(of:)` removes a choice. A catalog edit with no undo.
         func setPieceStyleChoice(typical: [String], compatible: [String], of id: String) {
+            guard !isMovingHouse else {
+                pieceStyleNotes[id] = StudioModel.houseMoving
+                return
+            }
             let choice = PieceStyle.Choice(
                 typical: typical, compatible: compatible.filter { !typical.contains($0) }, date: Date())
             do {
@@ -106,6 +110,10 @@
 
         /// Clears the owner's choice for piece `id`, so the judge's reading, if any, shows again.
         func clearPieceStyleChoice(of id: String) {
+            guard !isMovingHouse else {
+                pieceStyleNotes[id] = StudioModel.houseMoving
+                return
+            }
             do {
                 try pieceCatalog.setStyleChoice(nil, of: id)
                 pieceStyleNotes[id] = nil
@@ -144,6 +152,7 @@
             guard pieceStyleJudge != nil else { return "No style judge is available in this launch." }
             guard let piece = pieces.first(where: { $0.id == id }) else { return "The piece is not in the catalog." }
             if judgingPieceIDs.contains(id) { return "The piece is being judged." }
+            if isMovingHouse { return StudioModel.houseMoving }
             if piece.catalogEntryID == nil, piece.modelFile == nil {
                 return "The piece has no photo and no model to judge its style from."
             }
@@ -182,7 +191,8 @@
         /// Runs the pass over piece `id` off the main actor, drawing a model-only piece with `ModelPreview`.
         @discardableResult
         private func startJudging(_ id: String, modelName: String, rejudge: Bool) -> Task<Void, Never>? {
-            guard !isStoppingToQuit, let judge = pieceStyleJudge, !judgingPieceIDs.contains(id) else { return nil }
+            guard !isStoppingToQuit, !isMovingHouse, let judge = pieceStyleJudge, !judgingPieceIDs.contains(id)
+            else { return nil }
             judgingPieceIDs.insert(id)
             pieceStyleNotes[id] = nil
             let pass = PieceStyleJudgingPass(
