@@ -11,15 +11,20 @@ import USDKit
 /// free to move. The mesh is written back with vertex-interpolated coordinates and normals; materials, bindings,
 /// textures and transforms are untouched, so the simplified model keeps the same textures and UVs. A mesh with
 /// `GeomSubset` children (materials bound per face) is kept whole, since its subsets name faces by index, and the
-/// other meshes share what is left of the target (decision 457). So is a mesh whose material reads more than one of its
+/// other meshes share what is left of the target (decision 457), but never less than `leastShare` of what they would
+/// have had if nothing were kept (decision 1945). So is a mesh whose material reads more than one of its
 /// values, or one that is not texture coordinates; every other value of the old points and faces is cleared
 /// (decision 1603).
 public enum MeshSimplifier {
     /// What a simplification did.
     public typealias Result = SimplificationResult
 
+    /// The least the simplified meshes get between them, as a share of what they would have had with nothing kept whole:
+    /// half (decision 1945). Changeable.
+    static let leastShare = 0.5
+
     /// Simplifies the layer at `root` (a folder `ModelConverter.extract` wrote) to about `target` triangles, saving it
-    /// in place. A model at or under the target is left as it is.
+    /// in place. A model at or under the target is left as it is; one with meshes kept whole may stay over it.
     public static func simplify(extractedRoot root: URL, toTriangles target: Int) throws(ModelConversionError)
         -> Result
     {
@@ -55,12 +60,14 @@ public enum MeshSimplifier {
         guard before > target, simplifiable > 0 else {
             return Result(before: before, after: before, relativeError: 0, keptWhole: keptWhole)
         }
-        let budget = max(0, target - keptTriangles)
+        // What the meshes kept whole leave could be nothing, which ruined the rest (decision 1945).
+        let fairShare = Double(target) * Double(simplifiable) / Double(before)
+        let budget = max(Double(target - keptTriangles), fairShare * leastShare)
         var after = keptTriangles
         var worst = 0.0
         for (prim, input) in meshes {
             let share = Double(input.triangleCount) / Double(simplifiable)
-            let meshTarget = max(4, Int((Double(budget) * share).rounded(.down)))
+            let meshTarget = max(4, Int((budget * share).rounded(.down)))
             let output = input.simplified(toTriangles: meshTarget)
             worst = max(worst, output.error)
             after += output.indices.count / 3

@@ -59,6 +59,17 @@ struct TileFormTests {
         #expect(abs((form.repeatWidth?.value ?? 0) - 0.5334) < 1e-9)
     }
 
+    /// A motif four times across the roll: the roll width is no repeat of it, so the width is counted (decision 1946).
+    @Test func aRollOfSeveralRepeatsIsNotTheHorizontalRepeat() throws {
+        let square = MadeUpSwatches.lattice(cell: (width: 40, height: 40), shear: 1, across: 6, down: 6)
+        let form = try proposed(
+            square, SurfacePageReading(product: .wallpaper, repeatHeight: 0.13335, rollWidth: 0.5207))
+        #expect(abs((form.repeatWidth?.value ?? 0) - 0.13335) < 0.005, "\(String(describing: form.repeatWidth))")
+        #expect(form.repeatHeight?.value == 0.13335)
+        #expect(form.widthSource == .counted && form.heightSource == .page)
+        #expect(form.notes.isEmpty, "\(form.notes)")
+    }
+
     @Test func anAspectDisagreementKeepsThePageAndSaysSo() throws {
         let form = try proposed(
             Self.halfDrop, SurfacePageReading(product: .wallpaper, repeatWidth: 0.6858, repeatHeight: 0.6858))
