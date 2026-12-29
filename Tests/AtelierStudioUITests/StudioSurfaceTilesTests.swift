@@ -231,6 +231,81 @@
             #expect(stored.width < pixels.width || stored.height < pixels.height)
         }
 
+        /// A second correction begun while the first is stored stands, though the first ends last (decision 1947).
+        @Test func aSecondCorrectionStandsWhenTheFirstEndsLast() async throws {
+            let model = await openGood(transport: try wallpaperTransport())
+            model.openFinishSheet(.room, .walls)
+            var blank = FinishForm(nil)
+            blank.name = "Made-up paper"
+            model.finishSheet?.draft.walls = blank
+            let read = await model.readSurfacePage(try page("surface-wallpaper-half-drop"), kind: nil)
+            defer { model.discardSurfaceRead() }
+            let (proposed, pixels) = try await model.proposeTile(
+                from: try #require(read.candidates.first), reading: read.reading, page: read.page, surface: .wall
+            ).get()
+            var (first, second) = (proposed, proposed)
+            first.typed(width: "20 in", height: nil)
+            second.typed(width: "22 in", height: nil)
+            let ticket = try #require(model.finishSheet?.ticket(row: nil))
+            let begun = [
+                model.finishSheet?.beginImage(for: ticket), model.finishSheet?.beginImage(for: ticket),
+            ]
+            let firstWork = try #require(begun[0])
+            let secondWork = try #require(begun[1])
+            func enter(_ image: SurfaceImage) -> Bool {
+                model.finishSheet?.draft.walls?.image = image
+                return true
+            }
+            let kept = try await model.storeTile(second, original: pixels, as: secondWork, enter: enter).get()
+            model.finishSheet?.endImage(secondWork)
+            #expect(model.saveOpenFinishSheet() == nil)
+            let dropped = try await model.storeTile(first, original: pixels, as: firstWork, enter: enter).get()
+            model.finishSheet?.endImage(firstWork)
+            #expect(dropped == nil)
+            #expect(kept?.tile == (try second.tile().get()))
+            #expect(model.finishSheet?.draft.walls?.image == kept)
+            await model.saveOpenFinishSheet()?.value
+            #expect(try house.store(forRoom: "living-rect").room().surfaces?.walls?.image == kept)
+        }
+
+        /// Remove pressed while a tile is being stored stands: the tile does not come back when the store ends
+        /// (decision 1947).
+        @Test(arguments: [nil, "wall-1"])
+        func aRemovedImageStaysRemovedWhenAStoreEnds(row: String?) async throws {
+            let model = await openGood(transport: try wallpaperTransport())
+            model.openFinishSheet(.room, .walls)
+            let earlier = SurfaceImage(digest: String(repeating: "1a", count: 32), fileExtension: .png)
+            var form = FinishForm(nil)
+            form.name = "Made-up paper"
+            form.image = earlier
+            model.finishSheet?.draft.walls = form
+            model.finishSheet?.draft.own["wall-1"] = form
+            let read = await model.readSurfacePage(try page("surface-wallpaper-half-drop"), kind: nil)
+            defer { model.discardSurfaceRead() }
+            let (tile, pixels) = try await model.proposeTile(
+                from: try #require(read.candidates.first), reading: read.reading, page: read.page, surface: .wall
+            ).get()
+            let ticket = try #require(model.finishSheet?.ticket(row: row))
+            let begun = model.finishSheet?.beginImage(for: ticket)
+            let work = try #require(begun)
+            model.finishSheet?.removeImage(for: ticket)
+            let stored = try await model.storeTile(tile, original: pixels, as: work) { image in
+                if let row {
+                    model.finishSheet?.draft.own[row]?.image = image
+                } else {
+                    model.finishSheet?.draft.walls?.image = image
+                }
+                return true
+            }.get()
+            model.finishSheet?.endImage(work)
+            #expect(stored == nil)
+            let draft = try #require(model.finishSheet?.draft)
+            // The removed row's image is gone, and the other row's stays.
+            #expect(draft.walls?.image == (row == nil ? nil : earlier))
+            #expect(draft.own["wall-1"]?.image == (row == nil ? earlier : nil))
+            #expect(draft.walls != nil && draft.own["wall-1"] != nil)
+        }
+
         @Test func aFormThatMakesNoTileStoresNothing() async throws {
             let model = await openGood(transport: try wallpaperTransport())
             let read = await model.readSurfacePage(try page("surface-wallpaper-half-drop"), kind: nil)

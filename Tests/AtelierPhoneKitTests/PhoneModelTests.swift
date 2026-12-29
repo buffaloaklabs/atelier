@@ -44,6 +44,14 @@ struct PhoneModelTests {
         return try catalog.modelURL(for: try #require(try catalog.piece(piece.id))).get()
     }
 
+    /// Marks `file` as written by a build newer than one that reads `version`.
+    private func makeNewer(_ file: URL, than version: Int) throws {
+        var object = try #require(
+            try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        object["schemaVersion"] = version + 1
+        try JSONSerialization.data(withJSONObject: object).write(to: file)
+    }
+
     @Test func listsTheHousesRooms() async throws {
         let model = model()
         await model.start()
@@ -348,6 +356,90 @@ struct PhoneModelTests {
         #expect(model.layoutProblem?.hasPrefix("no-lamps can’t be shown") == true)
         model.select(room: "bedroom-rect")
         #expect(model.layoutProblem == nil)
+    }
+
+    /// The layout shown, saved by a newer Drawing Room than this one reads, stays and says it is out of date, with no
+    /// layout to stay on; it goes on once it can be read (decision 1987).
+    @Test func aLayoutFromANewerDrawingRoomSaysSo() async throws {
+        let model = model()
+        await model.start()
+        model.select(room: "living-rect")
+        await model.settle()
+        let shown = try #require(model.open)
+        let file = try house.store(forRoom: "living-rect").url.appending(path: "designs/good.json")
+        let readable = try Data(contentsOf: file)
+        try Data("{".utf8).write(to: file)
+        source.onChange?()
+        await model.settle()
+        #expect(model.layoutProblem == nil)
+        try readable.write(to: file)
+        try makeNewer(file, than: Layout.currentSchemaVersion)
+        source.onChange?()
+        await model.settle()
+        #expect(model.open == shown)
+        #expect(model.layoutProblem?.contains("newer Drawing Room") == true)
+        #expect(!model.awaitsAnotherLayout)
+        try readable.write(to: file)
+        source.onChange?()
+        await model.settle()
+        #expect(model.layoutProblem == nil)
+    }
+
+    /// A room or a house a newer Drawing Room wrote says so too, over what was read before it (decision 1987).
+    @Test func aRoomOrHouseFromANewerDrawingRoomSaysSo() async throws {
+        let model = model()
+        await model.start()
+        model.select(room: "living-rect")
+        await model.settle()
+        let shown = try #require(model.open)
+        let file = try house.store(forRoom: "living-rect").url.appending(path: "room.json")
+        let readable = try Data(contentsOf: file)
+        try makeNewer(file, than: Room.currentSchemaVersion)
+        source.onChange?()
+        await model.settle()
+        #expect(model.open == shown)
+        #expect(model.layoutProblem?.contains("newer Drawing Room") == true)
+        #expect(model.houseProblem == nil)
+        try readable.write(to: file)
+        source.onChange?()
+        await model.settle()
+        #expect(model.layoutProblem == nil)
+
+        let list = house.url.appending(path: "house.json")
+        let readableList = try Data(contentsOf: list)
+        try makeNewer(list, than: HouseManifest.currentSchemaVersion)
+        source.onChange?()
+        await model.settle()
+        #expect(model.phase == .ready)
+        #expect(model.open == shown)
+        #expect(model.houseProblem?.contains("newer Drawing Room") == true)
+        #expect(model.layoutProblem?.contains("newer Drawing Room") == true)
+        try readableList.write(to: list)
+        source.onChange?()
+        await model.settle()
+        #expect(model.houseProblem == nil)
+        #expect(model.layoutProblem == nil)
+    }
+
+    /// A catalog that is here and cannot be read is not said to lack the pieces (decision 1988).
+    @Test(arguments: [true, false]) func aCatalogThatCannotBeReadSaysSo(isNewer: Bool) async throws {
+        _ = try await placeModel()
+        let catalog = house.url.appending(path: "pieces/catalog.json")
+        if isNewer {
+            try makeNewer(catalog, than: PieceList.currentSchemaVersion)
+        } else {
+            try Data("{".utf8).write(to: catalog)
+        }
+        let model = model()
+        await model.start()
+        model.select(room: "living-rect")
+        model.show(.room3D)
+        await model.settle()
+        let notes = try #require(model.scene?.notes)
+        #expect(!notes.contains { $0.contains("which the catalog does not hold") })
+        #expect(notes.filter { $0.contains("pieces cannot be read") }.count == 1)
+        #expect(notes.contains { $0.contains("newer Drawing Room") } == isNewer)
+        #expect(model.scene?.awaitsModels == false)
     }
 
     /// A model that arrives after its fetch gave up, while the scene is being written, is drawn without waiting for

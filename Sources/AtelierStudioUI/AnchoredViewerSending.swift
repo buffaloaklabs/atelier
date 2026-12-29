@@ -6,11 +6,26 @@
     /// the model of each piece the layout names, by piece ID, and what the headset paints (decision 846): the files of
     /// the layout's proposed wall images and rug pieces' images, by file name, and the rug pieces' images, by piece ID.
     public struct AnchoredPayload: Sendable, Equatable {
+        /// What tells a file from the one it replaced under the same name, as `ModelDigests` does.
+        struct FileVersion: Sendable, Equatable {
+            var byteCount: Int?
+            var modified: Date?
+
+            init(of file: URL) {
+                let attributes = try? FileManager.default.attributesOfItem(atPath: file.path)
+                byteCount = (attributes?[.size] as? NSNumber)?.intValue
+                modified = attributes?[.modificationDate] as? Date
+            }
+        }
+
         public var room: Room
         public var layout: Layout
         public var name: String
         public var invalidSummary: String?
-        public var pieceModels: [String: URL]
+        public let pieceModels: [String: URL]
+        /// Each model file's version when the payload was made: a piece's model keeps its name when it is replaced, so
+        /// only this tells (decision 1986). An image's name is its digest.
+        let modelVersions: [String: FileVersion]
         public var imageFiles: [String: URL]
         public var rugImages: [String: SurfaceImage]
 
@@ -23,6 +38,7 @@
             self.name = name
             self.invalidSummary = invalidSummary
             self.pieceModels = pieceModels
+            modelVersions = pieceModels.mapValues(FileVersion.init(of:))
             self.imageFiles = imageFiles
             self.rugImages = rugImages
         }

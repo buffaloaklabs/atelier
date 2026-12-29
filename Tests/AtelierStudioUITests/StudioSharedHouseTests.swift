@@ -1,6 +1,8 @@
 #if os(macOS)
     import AtelierCore
     import Foundation
+    import Observation
+    import Synchronization
     import Testing
 
     @testable import AtelierStudio
@@ -283,6 +285,123 @@
             #expect(model.variants.contains { $0.id == "from-other-mac" })
         }
 
+        /// Writes `room.json` of `living-rect` as a newer build would, at a version this one refuses, and returns the file
+        /// and what it held.
+        private func otherMacWritesANewerRoom() throws -> (file: URL, before: Data) {
+            let file = try otherMac().url.appending(path: "room.json")
+            let before = try Data(contentsOf: file)
+            var object = try #require(try JSONSerialization.jsonObject(with: before) as? [String: Any])
+            object["schemaVersion"] = 99
+            try JSONSerialization.data(withJSONObject: object).write(to: file)
+            return (file, before)
+        }
+
+        /// A room file this Mac cannot read leaves the open room, its layout and its undo as they were, and the notice
+        /// says why (decision 1966).
+        @Test func aRoomThatCannotBeReadKeepsTheOpenOne() async throws {
+            let model = try await openLivingRect()
+            try await moveArmchair(in: model)
+            let shown = try #require(model.session?.layout)
+            let (file, before) = try otherMacWritesANewerRoom()
+            await post(.room(slug: "living-rect"), to: model)
+            #expect(model.session?.layout == shown)
+            #expect(model.session?.canUndo == true)
+            let notice = try #require(model.notice)
+            #expect(notice.message.hasPrefix(StudioModel.unreadRoomOpening("living-rect")))
+            #expect(notice.message.contains("Update Drawing Room"))
+            #expect(model.rooms.first { $0.id == "living-rect" }?.problem != nil)
+            // Readable again, and unchanged: nothing says otherwise any more.
+            try before.write(to: file)
+            await post(.room(slug: "living-rect"), to: model)
+            #expect(model.session?.canUndo == true)
+            #expect(model.notice == nil)
+            #expect(model.rooms.first { $0.id == "living-rect" }?.problem == nil)
+        }
+
+        /// So does Done, when the file changed while the room's checklist was up.
+        @Test func aRoomThatCannotBeReadDuringTheChecklistKeepsTheOpenOne() async throws {
+            let model = try await openLivingRect()
+            try await moveArmchair(in: model)
+            model.annotateRoom("living-rect")
+            _ = try otherMacWritesANewerRoom()
+            await post(.room(slug: "living-rect"), to: model)
+            model.endImport()
+            #expect(model.mode == .edit && model.activeVariant == "good")
+            #expect(model.session?.canUndo == true)
+            #expect(model.notice?.message.hasPrefix(StudioModel.unreadRoomOpening("living-rect")) == true)
+        }
+
+        /// Only Done leaves the import mode: Compare All would show the room from before another Mac's change, and
+        /// leave no layout open (decision 1967).
+        @Test func compareAllWaitsForTheImportToEnd() async throws {
+            let model = try await openLivingRect()
+            #expect(model.canCompareAll)
+            model.annotateRoom("living-rect")
+            #expect(!model.canCompareAll)
+            let saved = try otherMacRemovesThePlant()
+            await post(
+                .room(slug: "living-rect"), .variant(slug: "living-rect", variant: "good"), to: model)
+            await model.enterCompareAll()
+            #expect(model.mode == .importing && model.comparison == nil)
+            model.endImport()
+            #expect(model.canCompareAll)
+            #expect(model.session?.layout == saved)
+        }
+
+        /// Returns once `condition` holds, or after 10 s.
+        private func wait(until condition: () -> Bool) async throws {
+            for _ in 0..<1000 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+        }
+
+        /// An answer still being written when Compare All opens left it at "Checking every layout…" (decision 1967).
+        @Test func anAnswerLandingInCompareAllBuildsTheTableAgain() async throws {
+            let model = try await openLivingRect()
+            let ceiling = try #require(model.session?.room.room.ceilingHeight) + 0.1
+            let store = try house.store(forRoom: "living-rect")
+            model.annotateRoom("living-rect")
+            await model.waitForQueuedCommits()
+            let answer = Task.immediate { await model.answer(.ceilingHeight(ceiling)) }
+            // The main actor is held here, so the window cannot take the answer before Done and Compare All.
+            for _ in 0..<2000 where (try? store.room().ceilingHeight) != ceiling { usleep(5000) }
+            model.endImport()
+            await model.enterCompareAll()
+            await answer.value
+            await model.waitForHouseChanges()
+            try await wait { model.comparison != nil }
+            #expect(model.mode == .compareAll && model.comparison != nil)
+            #expect(model.openRoom?.room.room.ceilingHeight == ceiling)
+        }
+
+        /// The same answer landing once the table is up, the order the test above cannot promise (decision 1967).
+        @Test func aRoomChangedUnderCompareAllsTableBuildsItAgain() async throws {
+            let model = try await openLivingRect()
+            await model.enterCompareAll()
+            #expect(model.comparison != nil)
+            let room = try #require(model.openRoom?.room.room)
+            let ceiling = room.ceilingHeight + 0.1
+            await model.roomChanged(
+                to: try PreparedRoom(try room.answering(.ceilingHeight(ceiling))), slug: "living-rect")
+            try await wait { model.comparison != nil }
+            #expect(model.mode == .compareAll && model.comparison != nil)
+            #expect(model.openRoom?.room.room.ceilingHeight == ceiling)
+        }
+
+        /// Compare All's table takes a layout another Mac changed, the pins as they were (decision 1969).
+        @Test func anotherMacsChangeReachesCompareAll() async throws {
+            let model = try await openLivingRect()
+            await model.enterCompareAll()
+            let kept = try #require(model.comparison?.columns.map(\.id).last { $0 != "good" })
+            model.pinnedVariants = [kept, "good"]
+            let saved = try otherMacRemovesThePlant()
+            #expect(model.comparisonLayouts["good"] != saved)
+            await post(.variant(slug: "living-rect", variant: "good"), to: model)
+            try await wait { model.comparison != nil && model.comparisonLayouts["good"] == saved }
+            #expect(model.comparisonLayouts["good"] == saved)
+            try await wait { model.pinnedVariants == [kept, "good"] }
+            #expect(model.pinnedVariants == [kept, "good"])
+            #expect(model.mode == .compareAll && model.session?.layout == saved)
+        }
+
         /// The save of a room left meanwhile comes back from the watcher as the window's own (decision 1561).
         @Test func leavingARoomSoonAfterAnEditKeepsItsUndo() async throws {
             let model = try await openLivingRect()
@@ -340,6 +459,11 @@
             await model.moveHouse(to: destination)
             #expect(model.notice == nil)
             #expect(switched?.url == destination)
+            // The next window says what to do on another Mac and what stayed behind (decision 1939).
+            let said = try #require(model.nextWindowNotice?.message)
+            #expect(said == StudioModel.houseMoved(to: destination))
+            #expect(said.contains("On another Mac, choose File > Open House Folder…"))
+            #expect(said.contains("stay on this Mac"))
             #expect(try switched?.rooms().map(\.slug) == house.rooms().map(\.slug))
             #expect(location.chosenURL?.resolvingSymlinksInPath() == destination.resolvingSymlinksInPath())
             // The window that moved stops watching the old folder; the new window watches the new one.
@@ -467,7 +591,20 @@
             #expect(switched == nil)
         }
 
-        /// "This Mac's House" opens the house on this Mac, made when missing, forgets the chosen folder, and is never
+        /// The menu says the house on this Mac is another one, not the shared house as this Mac has it (decision 1939).
+        @Test func theHouseOnThisMacIsSaidToBeSeparate() async throws {
+            let model = try await openLivingRect()
+            let local = house.url.deletingLastPathComponent().appending(path: "This Mac")
+            model.thisMacsHouseURL = local
+            #expect(StudioModel.thisMacsHouseTitle == "The House Kept Only on This Mac")
+            #expect(model.thisMacsHouseHelp == StudioModel.separateHouse(at: local))
+            #expect(model.thisMacsHouseHelp.contains("a separate one, in \(StudioModel.shortPath(local))"))
+            #expect(model.thisMacsHouseHelp.contains("the old copy, or an empty house if you deleted that"))
+            model.thisMacsHouseURL = house.url
+            #expect(model.thisMacsHouseHelp == StudioModel.shortPath(house.url))
+        }
+
+        /// "The House Kept Only on This Mac" opens the house on this Mac, made when missing, forgets the chosen folder, and is never
         /// listed as recent.
         @Test func thisMacsHouseIsOpenedAndTheChoiceForgotten() async throws {
             let (location, recent, cleanup) = try madeUpRecents()
@@ -559,6 +696,181 @@
             #expect(!model.canSwitchHouse)
             model.listingRows = []
             #expect(model.canSwitchHouse)
+        }
+
+        /// What is still being written into the house's pieces would land in the folder left (decision 1935).
+        @Test func switchingWaitsForThePiecesBeingWritten() async throws {
+            let model = try await openLivingRect()
+            model.attachesUnderWay = 1
+            #expect(!model.canSwitchHouse)
+            await model.moveHouse(to: house.url.deletingLastPathComponent().appending(path: "Elsewhere"))
+            #expect(model.notice?.message == StudioModel.houseBusy)
+            model.attachesUnderWay = 0
+            #expect(model.canSwitchHouse)
+            model.rugImagesUnderWay = 1
+            #expect(!model.canSwitchHouse)
+            model.rugImagesUnderWay = 0
+            model.isDeletingPiece = true
+            #expect(!model.canSwitchHouse)
+            model.isDeletingPiece = false
+            #expect(model.canSwitchHouse)
+        }
+
+        /// File > Move House to Folder… comes back on when the attach ends, so its end must be observed.
+        @Test func theMenuHearsThatAnAttachEnded() async throws {
+            let model = try await openLivingRect()
+            model.attachesUnderWay = 1
+            let changes = Mutex(0)
+            withObservationTracking {
+                _ = model.canSwitchHouse
+            } onChange: {
+                changes.withLock { $0 += 1 }
+            }
+            model.attachesUnderWay = 0
+            #expect(changes.withLock { $0 } == 1)
+        }
+
+        /// Nothing that writes into the house starts while it moves, and each says why (decision 1935).
+        @Test func nothingWritesIntoTheHouseWhileItMoves() async throws {
+            let model = try await openLivingRect()
+            let room = try otherMac().room()
+            let pieces = try PieceCatalog(house: house).pieces()
+            let piece = try #require(pieces.first)
+            let source = house.url.deletingLastPathComponent().appending(path: "dropped.usdz")
+            try (Data([0x50, 0x4B, 0x03, 0x04]) + Data(repeating: 1, count: 60)).write(to: source)
+            #expect(model.canOpenNewPiece && model.canImportCapture && model.canImport)
+            model.isMovingHouse = true
+            #expect(!model.canOpenNewPiece && !model.canImportCapture && !model.canImport)
+            #expect(model.sheetBlock(besides: nil) == StudioModel.houseMoving)
+            #expect(!model.canSend)
+
+            func refused(_ name: String) {
+                #expect(model.notice?.message == StudioModel.houseMoving, "\(name)")
+                model.notice = nil
+            }
+            try model.setStatus(piece.status == .owned ? .considering : .owned, of: piece.id)
+            refused("setStatus")
+            await model.attachModel(from: source, to: piece.id)
+            refused("attachModel")
+            try model.detachModel(from: piece.id)
+            refused("detachModel")
+            await model.deleteVariant("no-lamps")
+            refused("deleteVariant")
+            await model.addImportFurniture()
+            refused("addImportFurniture")
+            #expect(model.startListing(url: URL(string: "https://example.com/chair")!) == nil)
+            refused("startListing")
+            #expect(model.listingRows.isEmpty)
+
+            #expect(try PieceCatalog(house: house).pieces() == pieces)
+            #expect(try otherMac().manifest().variants.contains { $0.name == "no-lamps" })
+            #expect(try otherMac().room() == room)
+        }
+
+        /// A sheet up when the move began keeps what was typed and says why Save did nothing.
+        @Test func aPieceIsNotSavedWhileTheHouseMoves() async throws {
+            let model = try await openLivingRect()
+            let pieces = try PieceCatalog(house: house).pieces()
+            model.openPiece(try #require(pieces.first).id)
+            model.pieceSheet?.form.name = "Renamed Meanwhile"
+            model.isMovingHouse = true
+            await model.savePieceSheet()
+            #expect(model.pieceSheet?.saveProblem == StudioModel.houseMoving)
+            #expect(model.pieceSheet?.form.name == "Renamed Meanwhile")
+            #expect(try PieceCatalog(house: house).pieces() == pieces)
+            model.isMovingHouse = false
+            await model.savePieceSheet()
+            #expect(try PieceCatalog(house: house).pieces().first?.name == "Renamed Meanwhile")
+        }
+
+        /// An answer on a room's checklist is refused as well.
+        @Test func noAnswerIsWrittenWhileTheHouseMoves() async throws {
+            let model = try await openLivingRect()
+            let before = try otherMac().room()
+            model.annotateRoom("living-rect")
+            model.isMovingHouse = true
+            await model.answer(.ceilingHeight(before.ceilingHeight + 0.1))
+            #expect(model.notice?.message == StudioModel.houseMoving)
+            #expect(try otherMac().room() == before)
+        }
+
+        // MARK: Choices of products kept by the house's folder name (decision 1937)
+
+        private func dollars(_ amount: Double) -> Money { Money(amount: Decimal(amount), currency: "USD") }
+
+        /// The pins and budgets are keyed by the folder's name, so they follow the house to its new one.
+        @Test func pinsAndBudgetsFollowAMovedHouse() async throws {
+            let (location, cleanup) = try madeUpLocation()
+            defer { cleanup() }
+            let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+            let old = SuggestionLayoutKey(house: "house", room: "living-rect", variant: "good")
+            #expect(house.url.lastPathComponent == old.house)
+            try store.setPin("MU-0001", for: old.item("sofa-1"), keepingItems: ["sofa-1"])
+            try store.setBudget(dollars(900), for: old.item("rug-1"))
+            try store.setRoomBudget(dollars(6000), for: old)
+            let model = try await openLivingRect()
+            model.houseLocation = location
+            model.suggestionStore = store
+            var switched: House?
+            var pinsAtSwitch: [String: String]?
+            let new = SuggestionLayoutKey(house: "House", room: "living-rect", variant: "good")
+            model.switchHouse = {
+                switched = $0
+                pinsAtSwitch = try? store.pins(for: new)
+            }
+            let destination = house.url.deletingLastPathComponent().appending(path: "Shared/House")
+            await model.moveHouse(to: destination)
+            #expect(switched?.url == destination)
+            #expect(model.notice == nil)
+            // In place before the new window reads them.
+            #expect(pinsAtSwitch == ["sofa-1": "MU-0001"])
+            #expect(try store.budget(for: new.item("rug-1")) == dollars(900))
+            #expect(try store.roomBudget(for: new) == dollars(6000))
+            #expect(try store.pins(for: old).isEmpty)
+        }
+
+        /// Pins that could not be kept with the house are said in the next window, and the house has moved.
+        @Test func pinsThatCannotFollowAreSaid() async throws {
+            let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+            let old = SuggestionLayoutKey(house: "house", room: "living-rect", variant: "good")
+            try store.setPin("MU-0001", for: old.item("sofa-1"), keepingItems: ["sofa-1"])
+            try Data("not JSON".utf8).write(to: store.pinsFile)
+            let model = try await openLivingRect()
+            model.suggestionStore = store
+            var switched: House?
+            model.switchHouse = { switched = $0 }
+            await model.moveHouse(to: house.url.deletingLastPathComponent().appending(path: "Our House"))
+            #expect(switched?.url.lastPathComponent == "Our House")
+            let said = try #require(model.nextWindowNotice?.message)
+            #expect(said.contains("Some pinned products and budgets couldn't be kept"))
+        }
+
+        /// A move that is refused leaves them where they are.
+        @Test func pinsStayWhenTheMoveIsRefused() async throws {
+            let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+            let old = SuggestionLayoutKey(house: "house", room: "living-rect", variant: "good")
+            try store.setPin("MU-0001", for: old.item("sofa-1"), keepingItems: ["sofa-1"])
+            let model = try await openLivingRect()
+            model.suggestionStore = store
+            let destination = house.url.deletingLastPathComponent().appending(path: "Full")
+            try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+            try Data("keep".utf8).write(to: destination.appending(path: "notes.txt"))
+            await model.moveHouse(to: destination)
+            #expect(try store.pins(for: old) == ["sofa-1": "MU-0001"])
+        }
+
+        /// A piece saved after the house's folder was renamed in Finder says so and stays in the sheet, and nothing is
+        /// made at the old place (decision 1936).
+        @Test func aPieceSavedAfterTheFolderWasRenamedSaysSo() async throws {
+            let model = try await openLivingRect()
+            let id = try #require(model.pieces.first).id
+            model.openPiece(id)
+            try FileManager.default.moveItem(
+                at: house.url, to: house.url.deletingLastPathComponent().appending(path: "Renamed"))
+            await model.savePieceSheet()
+            #expect(model.pieceSheet?.pieceID == id)
+            #expect(model.pieceSheet?.saveProblem == HouseError.folderMoved(path: house.url.path).description)
+            #expect(!FileManager.default.fileExists(atPath: house.url.path))
         }
 
         /// Another Mac's piece is read again once the window is idle (decision 757).

@@ -124,4 +124,65 @@ struct ProductPinsTests {
         let store = SuggestionStore(dataDirectory: try temporaryDirectory())
         #expect(store.pinsFile == store.root.appending(path: "plans.json"))
     }
+
+    // MARK: A house moved to a folder of another name (decision 1937)
+
+    private func dollars(_ amount: Int) -> Money { Money(amount: Decimal(amount), currency: "USD") }
+
+    @Test func choicesFollowTheHousesFolderName() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let new = SuggestionLayoutKey(house: "H", room: "living-rect", variant: "good")
+        let unlisted = SuggestionLayoutKey(house: "h", room: "living-rect-2", variant: "good")
+        let another = SuggestionLayoutKey(house: "hh", room: "living-rect", variant: "good")
+        for key in [Self.good, unlisted, another] {
+            try store.setPin("MU-0001", for: key.item("sofa-1"), keepingItems: ["sofa-1"])
+            try store.setBudget(dollars(900), for: key.item("sofa-1"))
+            try store.setRoomBudget(dollars(6000), for: key)
+        }
+        try store.moveChoices(fromHouse: "h", to: "H", rooms: ["living-rect"])
+        for key in [new, unlisted, another] {
+            #expect(try store.pins(for: key) == ["sofa-1": "MU-0001"], "\(key.key)")
+            #expect(try store.budget(for: key.item("sofa-1")) == dollars(900), "\(key.key)")
+            #expect(try store.roomBudget(for: key) == dollars(6000), "\(key.key)")
+        }
+        #expect(try store.pins(for: Self.good).isEmpty)
+        #expect(try store.budget(for: Self.good.item("sofa-1")) == nil)
+        #expect(try store.roomBudget(for: Self.good) == nil)
+    }
+
+    /// Another house of the new name chose first: its choices stay, and the moved house's stay where they were.
+    @Test func aChoiceUnderTheNewNameIsNeverReplaced() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let new = SuggestionLayoutKey(house: "H", room: "living-rect", variant: "good")
+        try store.setPin("MU-0001", for: Self.good.item("sofa-1"), keepingItems: ["sofa-1", "rug-1"])
+        try store.setPin("MU-0002", for: Self.good.item("rug-1"), keepingItems: ["sofa-1", "rug-1"])
+        try store.setPin("MU-0009", for: new.item("sofa-1"), keepingItems: ["sofa-1"])
+        try store.setRoomBudget(dollars(6000), for: Self.good)
+        try store.setRoomBudget(dollars(100), for: new)
+        try store.moveChoices(fromHouse: "h", to: "H", rooms: ["living-rect"])
+        #expect(try store.pins(for: new) == ["sofa-1": "MU-0009", "rug-1": "MU-0002"])
+        #expect(try store.pins(for: Self.good) == ["sofa-1": "MU-0001"])
+        #expect(try store.roomBudget(for: new) == dollars(100))
+        #expect(try store.roomBudget(for: Self.good) == dollars(6000))
+    }
+
+    /// One file that cannot be read is said and left, and the other is moved.
+    @Test func anUnreadablePinsFileDoesNotKeepTheBudgets() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let new = SuggestionLayoutKey(house: "H", room: "living-rect", variant: "good")
+        try store.setRoomBudget(dollars(6000), for: Self.good)
+        try Data("not JSON".utf8).write(to: store.pinsFile)
+        #expect(throws: SuggestionStoreError.self) {
+            try store.moveChoices(fromHouse: "h", to: "H", rooms: ["living-rect"])
+        }
+        #expect(try store.roomBudget(for: new) == dollars(6000))
+        #expect(try Data(contentsOf: store.pinsFile) == Data("not JSON".utf8))
+    }
+
+    @Test func aMoveWithNothingChosenWritesNothing() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        try store.moveChoices(fromHouse: "h", to: "H", rooms: ["living-rect"])
+        #expect(!FileManager.default.fileExists(atPath: store.pinsFile.path))
+        #expect(!FileManager.default.fileExists(atPath: store.budgetsFile.path))
+    }
 }

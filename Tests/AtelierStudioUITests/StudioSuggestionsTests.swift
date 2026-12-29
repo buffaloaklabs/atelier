@@ -99,6 +99,23 @@
             #expect(state.candidates.contains { $0.product.name == "Harbor & Pine Low Linen Sofa" })
         }
 
+        /// Next Layout and Next Room reached the window under the sheet, whose fits were then checked in a layout it does
+        /// not name (decision 1965).
+        @Test func theLayoutStaysWhileSuggestIsUp() async throws {
+            let (model, _) = try await openGood()
+            #expect(model.canChooseLayout && !model.isPresentingSheet)
+            model.openSuggestions()
+            await model.waitForSuggestions()
+            #expect(model.suggestionSheet != nil)
+            #expect(model.isPresentingSheet && !model.canChooseLayout && model.sheetBlock(besides: nil) != nil)
+            model.selectAdjacentVariant(1)
+            #expect(model.activeVariant == "good")
+            #expect(model.houseChangesWait)
+            model.closeSuggestions()
+            model.selectAdjacentVariant(1)
+            #expect(model.activeVariant != "good")
+        }
+
         @Test func aBudgetIsKeptForTheItemAndFilters() async throws {
             let (model, store) = try await openGood()
             model.openSuggestions()

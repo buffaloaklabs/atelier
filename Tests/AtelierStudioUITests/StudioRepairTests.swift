@@ -138,5 +138,47 @@
                 model.notice?.message
                     == "The layout changed while repair ran, so its result was dropped; repair it again.")
         }
+
+        /// `openBroken()` with a repair under way that ends once `gate` opens.
+        private func openRepairing(until gate: StepGate) async throws -> (StudioModel, Task<Void, Never>) {
+            let model = try await openBroken()
+            let repairer = model.repairer
+            model.repairer = { room, layout, profile, options in
+                await gate.wait()
+                return await repairer(room, layout, profile, options)
+            }
+            let repair = Task.immediate { await model.proposeRepair() }
+            #expect(model.isRepairing)
+            return (model, repair)
+        }
+
+        /// A repair that ends in Compare All proposes nothing: its sheet would open over the table (decision 1968).
+        @Test func aRepairThatEndsInCompareAllIsDropped() async throws {
+            let gate = StepGate()
+            let (model, repair) = try await openRepairing(until: gate)
+            await model.enterCompareAll()
+            #expect(model.mode == .compareAll)
+            gate.open()
+            await repair.value
+            #expect(!model.isRepairing && model.repairProposal == nil)
+            model.leaveCompareAll()
+            #expect(model.repairProposal == nil && model.canRepair)
+        }
+
+        /// One that ends under another sheet would open once that sheet closes; it is dropped, and says so.
+        @Test func aRepairThatEndsUnderASheetIsDroppedAndSaysSo() async throws {
+            let gate = StepGate()
+            let (model, repair) = try await openRepairing(until: gate)
+            model.openNewPiece()
+            #expect(model.pieceSheet != nil)
+            gate.open()
+            await repair.value
+            #expect(model.repairProposal == nil)
+            #expect(
+                model.notice?.message
+                    == "A sheet was open when repair finished, so its result was dropped; repair it again.")
+            model.pieceSheet = nil
+            #expect(model.canRepair)
+        }
     }
 #endif

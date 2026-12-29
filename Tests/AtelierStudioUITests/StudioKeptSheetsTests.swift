@@ -190,6 +190,58 @@
             #expect(try store.room().fixedFeature("baseCabinet-1")?.bodyFinish?.name == "Typed")
         }
 
+        // MARK: While an image is stored
+
+        /// Save writes nothing while an image is being stored for a form, and writes that image once it is (decision 1947).
+        @Test func aSaveWaitsForTheImageBeingStored() async throws {
+            let model = try await open()
+            let earlier = SurfaceImage(digest: String(repeating: "1a", count: 32), fileExtension: .png)
+            let corrected = SurfaceImage(digest: String(repeating: "2b", count: 32), fileExtension: .png)
+            let store = try house.store(forRoom: "living-rect")
+            let before = try store.room()
+            model.openFinishSheet(.room, .walls)
+            var form = FinishForm(sage)
+            form.image = earlier
+            model.finishSheet?.draft.walls = form
+            let ticket = try #require(model.finishSheet?.ticket(row: nil))
+            let begun = model.finishSheet?.beginImage(for: ticket)
+            let work = try #require(begun)
+            #expect(model.finishSheet?.isStoringImage == true)
+            #expect(model.saveOpenFinishSheet() == nil)
+            #expect(model.finishSheet?.isSaving == false)
+            #expect(try store.room() == before)
+            model.finishSheet?.draft.walls?.image = corrected
+            model.finishSheet?.endImage(work)
+            await model.saveOpenFinishSheet()?.value
+            #expect(model.finishSheet == nil)
+            #expect(try store.room().surfaces?.walls?.image == corrected)
+        }
+
+        /// The newest image begun for a row is the one it takes; another row's, a cleared form's and another sheet's are
+        /// apart (decision 1947).
+        @Test func onlyTheNewestImageOfARowIsTaken() async throws {
+            let model = try await open()
+            model.openFinishSheet(.room, .walls)
+            var sheet = try #require(model.finishSheet)
+            let (all, one) = (sheet.ticket(row: nil), sheet.ticket(row: "wall-1"))
+            let begun = [sheet.beginImage(for: all), sheet.beginImage(for: one), sheet.beginImage(for: all)]
+            let first = try #require(begun[0])
+            let wall = try #require(begun[1])
+            let second = try #require(begun[2])
+            #expect(!sheet.takes(first) && sheet.takes(second) && sheet.takes(wall))
+            sheet.endImage(second)
+            #expect(!sheet.takes(first) && sheet.isStoringImage)
+            sheet.noteCleared(row: "wall-1")
+            let afterClearing = sheet.beginImage(for: one)
+            #expect(!sheet.takes(wall) && afterClearing == nil)
+            sheet.endImage(first)
+            sheet.endImage(wall)
+            #expect(!sheet.isStoringImage)
+            var other = FinishSheetState(target: .room, surface: .walls)
+            let elsewhere = other.beginImage(for: all)
+            #expect(elsewhere == nil)
+        }
+
         // MARK: While a save runs
 
         @Test func aSecondPressAndCancelDoNothingDuringASave() async throws {

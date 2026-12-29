@@ -100,15 +100,11 @@
         static let sendCeilingKey = "SendIncludesCeiling"
         static let sendSeeThroughKey = "SendSeeThroughWalls"
 
-        /// Whether the layouts may be chosen in the Layout menu: they are listed, no drag is under way, the style gallery
-        /// is not up, the window is not in Compare All, whose table and pinned plans choose what they show, and the
-        /// Send sheet, which names the layout it sent, and the finish and covering sheets, whose forms belong to the
-        /// layout they opened over, and the closets' two sheets are down (decisions 398, 768, 888, 1325 and 1440).
+        /// Whether the layouts may be chosen in the Layout menu: they are listed, no drag is under way, the window is not
+        /// in Compare All, whose table and pinned plans choose what they show, and no sheet is up, since a sheet speaks
+        /// of the layout it opened over and does not stop the menu bar's keys (decisions 398 and 1965).
         var canChooseLayout: Bool {
-            !variants.isEmpty && !isDragging && mode == .edit && !showsStyleGallery && sendState == nil
-                && finishSheet == nil && coveringSheet == nil && closetAttachRequest == nil && foundClosetRequest == nil
-                && closetSheet == nil
-                && builtInSheet == nil && !showsLayoutSheet
+            !variants.isEmpty && !isDragging && mode == .edit && !isSheetUp()
         }
 
         /// A layout is open, the terms of `canChangeStyle` hold, and no other sheet is up.
@@ -346,6 +342,8 @@
                 sendState?.phase = .exportFailed("The layout is no longer open.")
                 return
             }
+            let house = self.house
+            let folder = [VisionExport.exportsURL(of: house).lastPathComponent, state.roomSlug]
             let room = session.room.room
             let layout = session.layout
             await downloadImages(room: room, layout: layout)
@@ -359,11 +357,10 @@
             let generation = sendGeneration
             if quickLookURL == file { quickLookURL = nil }
             let result = await Task.detached(executorPreference: USDWork.executor) {
-                do {
-                    try FileManager.default.createDirectory(
-                        at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                do throws(HouseError) {
+                    try house.createFolder(folder)
                 } catch {
-                    return Result<[String], WriteFailure>.failure(WriteFailure(words: error.localizedDescription))
+                    return Result<[String], WriteFailure>.failure(WriteFailure(words: error.description))
                 }
                 return StudioModel.write(room: room, layout: layout, to: file, options: options)
             }.value
