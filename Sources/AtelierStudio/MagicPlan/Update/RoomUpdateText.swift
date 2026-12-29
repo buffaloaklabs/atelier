@@ -74,6 +74,39 @@ public enum RoomUpdateText {
         return parts.joined(separator: " · ")
     }
 
+    /// What to check before updating a room matched only by the floor and name of an earlier import (decision 2090): how
+    /// many of its openings agree, and its size in the house and in the plan, with no judgment of either; `nil` for any
+    /// other match.
+    public static func nameMatch(_ review: RoomUpdateReview) -> String? {
+        guard !review.isRereading, review.plan.match.how == .importRecord else { return nil }
+        let (old, new) = (review.plan.before, review.plan.room)
+        var parts = [
+            "Check that this is the right room.",
+            "It was matched by its floor and name, not by MagicPlan's room ID.",
+        ]
+        let count = old.openings.filter { $0.sourceUID != nil }.count
+        let agree = review.plan.openingAgreement.agree
+        if count == 0 || !new.openings.contains(where: { $0.sourceUID != nil }) {
+            parts.append("Its openings have no MagicPlan IDs to compare.")
+        } else if agree == 0 {
+            parts.append("None of its openings agrees with the plan, so it may be another room.")
+        } else {
+            parts.append("\(agree) of its \(count) opening\(count == 1 ? "" : "s") agree\(agree == 1 ? "s" : "").")
+        }
+        if let here = size(old), let there = size(new) {
+            parts.append(
+                here == there ? "It is \(here) here and in the plan." : "It is \(here) here and \(there) in the plan.")
+        }
+        return parts.joined(separator: " ")
+    }
+
+    /// The outline's bounding box, "14′ 0″ × 16′ 0″".
+    private static func size(_ room: Room) -> String? {
+        let (xs, zs) = (room.outline.map(\.x), room.outline.map(\.z))
+        guard let minX = xs.min(), let maxX = xs.max(), let minZ = zs.min(), let maxZ = zs.max() else { return nil }
+        return "\(Length.feetAndInches(maxX - minX)) × \(Length.feetAndInches(maxZ - minZ))"
+    }
+
     /// Whether the match line wants the owner's eye: a kept opening's uid disagrees, or the match came from the import
     /// record or the owner's choice rather than MagicPlan's room ID.
     public static func matchNeedsAttention(_ review: RoomUpdateReview) -> Bool {

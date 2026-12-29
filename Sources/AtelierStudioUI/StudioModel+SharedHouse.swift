@@ -143,6 +143,7 @@
         /// again.
         private func roomFilesChanged(_ slug: String) -> Bool {
             refreshConflictCopies(of: slug)
+            if slug == openRoom?.slug { refreshUnlistedLayouts() }
             settleProposalsOfDeletedLayouts(inRoom: slug)
             if slug == selectedRoom, openRoomCannotBeRead() {
                 reloadRoom(slug)

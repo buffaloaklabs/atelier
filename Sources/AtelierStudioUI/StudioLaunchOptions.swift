@@ -111,6 +111,20 @@
         var newLayout = false
         /// `--rename-layout`: open the Rename Layout sheet over `--layout` (decision 1865).
         var renameLayout = false
+        /// `--delete-layout <name>@<ask|deleted|put-back|restore>`: with `--fixture-house` and `--layout` another layout,
+        /// the question; the layout deleted into a folder that stands in for the Trash, with its notice; its file put back
+        /// as Finder does; and the Restore a Deleted Layout sheet over it (decision 2096).
+        var deleteLayout: LayoutDeletionShot?
+
+        struct LayoutDeletionShot: Equatable, Sendable {
+            enum Stop: String, Sendable {
+                case ask, deleted
+                case putBack = "put-back"
+                case restore
+            }
+            var name: String
+            var stop: Stop
+        }
         /// `--generation-settings`: show Settings' Generation pane as a sheet over the window, so a screenshot, which
         /// writes the studio's window alone, shows it (decision 451).
         var generationSettings = false
@@ -208,6 +222,14 @@
         var updateFrom: URL?
         /// `--apply-update`: with `--update-from`, press Update Room once the review is read, showing the checklist after.
         var applyUpdate = false
+        /// `--update-rooms <offered|first|second|done>`: with `--update-from`, a plan of several rooms (decision 2092).
+        /// `offered` stops at the import with its Update button; `first` opens the first room's review; `second` updates
+        /// it and shows the next one's; `done` then skips that one and stops at the one after, with the notice. `named`,
+        /// which needs `--fixture-house`, first takes MagicPlan's ID off every room added but the first, as rooms added
+        /// before rooms kept it are, and shows the review of the first matched by name.
+        var updateRooms: UpdateRoomsStop?
+
+        enum UpdateRoomsStop: String, Sendable { case offered, first, second, done, named }
         /// `--find-built-ins <slug>`: open Find Built-Ins in Its Plan…'s review of a room `--add-found` added (decision
         /// 1378).
         var findBuiltIns: String?
@@ -625,6 +647,14 @@
             if updateFrom != nil && attachRoom != nil { throw .conflicting("--update-from", "--attach-room") }
             if updateFrom != nil && answerRow != nil { throw .conflicting("--update-from", "--answer-row") }
             if applyUpdate && updateFrom == nil { throw .conflicting("--apply-update", "without --update-from") }
+            if updateRooms != nil {
+                if updateFrom == nil { throw .conflicting("--update-rooms", "without --update-from") }
+                if updateRooms == .named, fixtureHouse == nil {
+                    throw .conflicting("--update-rooms named", "without --fixture-house")
+                }
+                if applyUpdate { throw .conflicting("--update-rooms", "--apply-update") }
+                if !checkFeatures.isEmpty { throw .conflicting("--update-rooms", "--check-feature") }
+            }
         }
 
         /// The fixed objects' options (decision 1378). `--accept-features` and `--find-built-ins` go with `--add-found`,
@@ -1001,6 +1031,13 @@
                 case "--rename-house": options.renameHouse = true
                 case "--new-layout": options.newLayout = true
                 case "--rename-layout": options.renameLayout = true
+                case "--delete-layout":
+                    let text = try value(for: argument)
+                    let parts = text.split(separator: "@", maxSplits: 1).map(String.init)
+                    guard parts.count == 2, let stop = LayoutDeletionShot.Stop(rawValue: parts[1]) else {
+                        throw .invalidValue(argument, text)
+                    }
+                    options.deleteLayout = LayoutDeletionShot(name: parts[0], stop: stop)
                 case "--generation-settings": options.generationSettings = true
                 case "--account-settings": options.accountSettings = true
                 case "--reshow-sidebar": options.reshowsSidebar = true
@@ -1111,6 +1148,10 @@
                 case "--annotate": options.annotate = try value(for: argument)
                 case "--update-from": options.updateFrom = try fileURL(for: argument)
                 case "--apply-update": options.applyUpdate = true
+                case "--update-rooms":
+                    let text = try value(for: argument)
+                    guard let stop = UpdateRoomsStop(rawValue: text) else { throw .invalidValue(argument, text) }
+                    options.updateRooms = stop
                 case "--select-furniture": options.selectFurniture = true
                 case "--add-furniture": options.addFurniture = true
                 case "--answer-row": options.answerRow = try value(for: argument)
@@ -1317,6 +1358,13 @@
                 if options.newLayout { throw .conflicting("--rename-layout", "--new-layout") }
                 if options.renameHouse { throw .conflicting("--rename-layout", "--rename-house") }
                 if options.compareAll { throw .conflicting("--rename-layout", "--compare-all") }
+            }
+            if options.deleteLayout != nil {
+                if options.fixtureHouse == nil { throw .conflicting("--delete-layout", "without --fixture-house") }
+                if options.layout == nil { throw .conflicting("--delete-layout", "without --layout") }
+                if options.newLayout { throw .conflicting("--delete-layout", "--new-layout") }
+                if options.renameLayout { throw .conflicting("--delete-layout", "--rename-layout") }
+                if options.compareAll { throw .conflicting("--delete-layout", "--compare-all") }
             }
             if options.newLayout {
                 if options.layout == nil { throw .conflicting("--new-layout", "without --layout") }

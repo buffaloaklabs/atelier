@@ -159,6 +159,12 @@
                     if let sheet = model.layoutRename { RenameLayoutSheet(model: model, layout: sheet.layout) }
                 }
             }
+            // Restore a Deleted Layout (decision 2094).
+            .background {
+                Color.clear.sheet(isPresented: restoreLayoutPresented) {
+                    if let sheet = model.layoutRestore { RestoreLayoutSheet(model: model, state: sheet) }
+                }
+            }
             // Rename House (decision 417).
             .background {
                 Color.clear.sheet(isPresented: renameHousePresented) {
@@ -321,6 +327,10 @@
 
         private var renameLayoutPresented: Binding<Bool> {
             Binding(get: { model.layoutRename != nil }, set: { if !$0 { model.dismissRenameLayout() } })
+        }
+
+        private var restoreLayoutPresented: Binding<Bool> {
+            Binding(get: { model.layoutRestore != nil }, set: { if !$0 { model.dismissRestoreLayout() } })
         }
 
         private var newLayoutPresented: Binding<Bool> {

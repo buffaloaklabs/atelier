@@ -191,12 +191,38 @@
             let library = DesignRunLibrary(house: house)
             writeTaste { taste in
                 guard let run = Self.run(savedAs: deletion.variant, room: deletion.slug, in: library),
-                    !Self.isRecorded(
-                        run: run, variant: deletion.variant, at: place, in: try taste.events().events, orKept: false)
+                    !Self.isDiscarded(run: run, variant: deletion.variant, at: place, in: try taste.events().events)
                 else { return }
                 let snapshot = try TasteSnapshot.make(room: deletion.room, layout: deletion.layout)
                 try taste.append(place.event(.discarded(snapshot, run: run), variant: deletion.variant))
             }
+        }
+
+        /// The layout first named `name` was brought back, as `restored`: `kept` when a run made it and its last event says
+        /// it was discarded, so a deletion taken back is not held against it (decision 2095).
+        func recordRestoration(of name: String, as restored: String, room slug: String) {
+            guard taste != nil, let store = try? house.store(forRoom: slug), let room = try? store.room(),
+                let layout = try? store.layout(variant: restored)
+            else { return }
+            let place = tastePlace(room: slug, type: room.roomType)
+            let library = DesignRunLibrary(house: house)
+            writeTaste { taste in
+                guard let run = Self.run(savedAs: name, room: slug, in: library),
+                    Self.isDiscarded(run: run, variant: name, at: place, in: try taste.events().events)
+                else { return }
+                let snapshot = try TasteSnapshot.make(room: room, layout: layout)
+                try taste.append(place.event(.kept(snapshot, run: run), variant: name))
+            }
+        }
+
+        /// Whether the last of `events` about `run`'s result `variant` says it was discarded.
+        private nonisolated static func isDiscarded(
+            run: String, variant: String, at place: TastePlace, in events: [TasteEvent]
+        ) -> Bool {
+            let last = events.last {
+                isRecorded(run: run, variant: variant, at: place, in: [$0], orKept: true)
+            }
+            return last.map { isRecorded(run: run, variant: variant, at: place, in: [$0], orKept: false) } ?? false
         }
 
         /// Records as kept the open room's designer results that have been there for a day (`TasteSweep`), each measured

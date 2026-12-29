@@ -53,6 +53,12 @@
     "name" : {
       "type" : "string"
     },
+    "removed" : {
+      "items" : {
+        "$ref" : "#/$defs/VariantInfo"
+      },
+      "type" : "array"
+    },
     "schemaVersion" : {
       "type" : "integer"
     },

@@ -767,6 +767,7 @@
             refused("attachModel")
             try model.detachModel(from: piece.id)
             refused("detachModel")
+            model.roomTrash = try temporaryTrash()
             await model.deleteVariant("no-lamps")
             refused("deleteVariant")
             await model.addImportFurniture()

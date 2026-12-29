@@ -381,6 +381,27 @@ struct CaptureMagicPlanCommandTests {
         }
     }
 
+    /// A floor of four rooms for a turn through a plan's updates (decision 2092).
+    @Test func severalRoomsWritesFourRooms() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (before, after) = (directory.appending(path: "before"), directory.appending(path: "after"))
+        let arguments = [
+            "capture", "synthesize-magicplan", "--room", "living-rect", "--several-rooms", "--output", before.path,
+        ]
+        var command = try AtelierCommand.parseAsRoot(
+            arguments + ["--after", after.path, "--fixtures", fixtures.path])
+        try command.run()
+        for folder in [before, after] {
+            let rooms = try MagicPlanImporter(capturedAt: Date()).importPlan(
+                planXML: MagicPlanImporter.planData(at: folder)
+            ).rooms
+            #expect(rooms.map(\.sourceLabel) == SyntheticMagicPlanUpdate.severalNames)
+            #expect(Set(rooms.compactMap(\.extracted.room.sourceUID)).count == 4)
+        }
+        #expect(throws: (any Error).self) { try AtelierCommand.parseAsRoot(arguments) }
+    }
+
     /// Each found room's floor type is printed; a closet written inside another room's file has none there.
     @Test func theFloorTypesArePrinted() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

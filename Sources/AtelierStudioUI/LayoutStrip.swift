@@ -59,24 +59,41 @@
                     strip(cardWidth: LayoutStrip.cardWidth(toFill: geometry.size.width))
                 }
                 // Outside the scroll view, so it is there however many layouts the room has (decision 1863).
-                Button("New Layout…", systemImage: "plus") { model.openNewLayout() }
-                    .labelStyle(.iconOnly)
-                    .disabled(!model.canAddLayout)
-                    .help("Add a layout: a copy of this one, or an empty room")
+                addButton
             }
             // Gutters outside the scroll view's clip, so no card shows a sliver at either end.
             .padding(.horizontal, 10)
             .frame(height: LayoutStrip.height + (model.stripHoldsProducts ? LayoutStrip.productsLineHeight : 0))
             .background(colors.toolbar)
             .confirmationDialog(
-                "Delete the layout “\(model.pendingVariantDeletion.map { model.layoutName($0) } ?? "")”?",
+                LayoutDeletionText.question(model.pendingVariantDeletion.map { model.layoutName($0) } ?? ""),
                 isPresented: deletionPresented,
                 presenting: model.pendingVariantDeletion
             ) { name in
                 Button("Delete", role: .destructive) { Task { await model.deleteVariant(name) } }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
-                Text(LayoutNaming.deletionNote)
+                Text(LayoutDeletionText.note)
+            }
+        }
+
+        /// The +: New Layout…, and with a deleted layout's file in the room's folder a menu that offers it too (decision
+        /// 2094).
+        @ViewBuilder private var addButton: some View {
+            if model.unlistedLayouts.layouts.isEmpty {
+                Button("New Layout…", systemImage: "plus") { model.openNewLayout() }
+                    .labelStyle(.iconOnly)
+                    .disabled(!model.canAddLayout)
+                    .help("Add a layout: a copy of this one, or an empty room")
+            } else {
+                Menu("Add a Layout", systemImage: "plus") {
+                    Button("New Layout…") { model.openNewLayout() }
+                    Button(LayoutDeletionText.restoreCommand) { model.openRestoreLayout() }
+                }
+                .labelStyle(.iconOnly)
+                .fixedSize()
+                .disabled(!model.canAddLayout)
+                .help("Add a layout, or restore a deleted one")
             }
         }
 
@@ -128,7 +145,7 @@
                                     model.pendingVariantDeletion = variant.id
                                 }
                                 .disabled(deletionBlock != nil)
-                                .help(deletionBlock ?? "Delete this layout's file from the room")
+                                .help(deletionBlock ?? "Move this layout to the Trash")
                             }
                         }
                         // The run's calls, until each one's layout is listed above (decision 376).

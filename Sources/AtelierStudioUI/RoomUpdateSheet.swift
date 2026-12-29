@@ -13,8 +13,12 @@
         let state: StudioModel.RoomUpdateSheetState
         @Environment(\.sheetRoom) private var room
 
-        /// What the title, the line, the buttons and the padding take of the sheet's height, with a problem's two lines.
-        private static var chrome: CGFloat { 220 }
+        /// What the title, the line, the buttons and the padding take of the sheet's height, with a problem's two lines,
+        /// and a name match's three.
+        private var chrome: CGFloat { nameMatch == nil ? 220 : 290 }
+
+        /// What to check of a room matched only by its floor and name (decision 2090).
+        private var nameMatch: String? { state.review.flatMap(RoomUpdateText.nameMatch) }
 
         private var isRereading: Bool { state.builtInsRoom != nil }
 
@@ -31,8 +35,10 @@
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .scrollBounceBehavior(.basedOnSize)
-                    .frame(maxHeight: max(160, room - Self.chrome))
+                    .frame(maxHeight: max(160, room - chrome))
                     .fixedSize(horizontal: false, vertical: true)
+                    // The next room of a turn starts at its top.
+                    .id(state.id)
                     // Where the review ends, or is cut off to scroll (decision 2079).
                     Divider()
                 } else if state.isChecking {
@@ -57,10 +63,19 @@
 
         private var header: some View {
             VStack(alignment: .leading, spacing: 2) {
-                SectionHeading(isRereading ? "Find built-ins" : "Update from MagicPlan")
+                HStack {
+                    SectionHeading(isRereading ? "Find built-ins" : "Update from MagicPlan")
+                    if let turn = state.turn {
+                        Spacer()
+                        Text(turn.position)
+                            .font(.callout.weight(.medium).monospacedDigit())
+                            .foregroundStyle(colors.secondaryText)
+                    }
+                }
                 Text(
                     state.review.map(RoomUpdateText.title)
-                        ?? state.builtInsRoom.map(RoomUpdateText.builtInsTitle) ?? "Update \(state.slug)"
+                        ?? state.builtInsRoom.map(RoomUpdateText.builtInsTitle)
+                        ?? "Update \(state.turn?.current?.name ?? state.slug)"
                 )
                 .font(.headline)
                 .foregroundStyle(colors.text)
@@ -69,6 +84,20 @@
                         .font(.caption)
                         .foregroundStyle(
                             RoomUpdateText.matchNeedsAttention(review) ? colors.soft : colors.secondaryText)
+                }
+                if let nameMatch {
+                    Label {
+                        Text(nameMatch)
+                            .foregroundStyle(colors.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle").foregroundStyle(colors.soft)
+                    }
+                    .font(.callout)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(colors.soft.opacity(0.15), in: RoundedRectangle(cornerRadius: 6))
+                    .padding(.top, 6)
                 }
             }
         }
@@ -266,12 +295,33 @@
                     .foregroundStyle(colors.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()
-                Button("Cancel", role: .cancel) { model.cancelRoomUpdate() }
-                    .keyboardShortcut(.cancelAction)
-                Button(isRereading ? "Add Built-Ins" : "Update Room") { Task { await model.applyRoomUpdate() } }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(state.review?.canApply != true || state.isChecking || model.isAnswering)
+                if state.turn != nil { turnButtons } else { buttons }
             }
+        }
+
+        /// A turn's (decision 2090). Update Room has no Return key here: held down, it would go on to rooms the owner has
+        /// not looked at.
+        @ViewBuilder
+        private var turnButtons: some View {
+            Button("Stop", role: .cancel) { model.stopRoomUpdates() }
+                .keyboardShortcut(.cancelAction)
+                .disabled(model.isAnswering)
+                .help("Leave the rest of the plan's rooms as they are")
+            Button("Skip") { model.skipRoomUpdate() }
+                .disabled(model.isAnswering)
+                .help("Leave this room as it is and review the next")
+            Button("Update Room") { Task { await model.applyRoomUpdate() } }
+                .buttonStyle(.borderedProminent)
+                .disabled(state.review?.canApply != true || state.isChecking || model.isAnswering)
+        }
+
+        @ViewBuilder
+        private var buttons: some View {
+            Button("Cancel", role: .cancel) { model.cancelRoomUpdate() }
+                .keyboardShortcut(.cancelAction)
+            Button(isRereading ? "Add Built-Ins" : "Update Room") { Task { await model.applyRoomUpdate() } }
+                .keyboardShortcut(.defaultAction)
+                .disabled(state.review?.canApply != true || state.isChecking || model.isAnswering)
         }
     }
 #endif

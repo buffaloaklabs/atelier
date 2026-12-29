@@ -197,6 +197,7 @@ mac-app-shots:
     swift run atelier capture synthesize --room living-l-shaped --source vision --noise standard --seed 1 --output "$PWD/build/import-shot/vision-capture.json" >&2
     # A made-up before and after plan of one room, for the room update's review (decision 1048).
     swift run atelier capture synthesize-magicplan --room living-rect --output "$PWD/build/import-shot/update-before" --after "$PWD/build/import-shot/update-after" >&2
+    swift run atelier capture synthesize-magicplan --room living-rect --several-rooms --output "$PWD/build/import-shot/several-before" --after "$PWD/build/import-shot/several-after" >&2
     # A made-up suite before and after its closets change (decision 1466): one moves, one is deeper, one is gone, one new.
     swift run atelier capture synthesize-magicplan --closets --output "$PWD/build/import-shot/closets-before" --after "$PWD/build/import-shot/closets-after" >&2
     # The same suite with built-ins in its closets (decision 1819).
@@ -233,6 +234,11 @@ mac-app-shots:
         shot living-rect-multi-select --fixture-house "$house" --room living-rect --layout good --select-items sofa-1,coffee-table-1,armchair-1
         shot living-rect-select-rectangle --fixture-house "$house" --room living-rect --layout good --select-rectangle 1.3,1.2:3.6,3.8
         shot living-rect-new-layout --fixture-house "$house" --room living-rect --layout good --new-layout
+        # A layout deleted into a stand-in Trash and brought back (decision 2096).
+        shot living-rect-delete-layout --fixture-house "$house" --room living-rect --layout good --delete-layout no-lamps@ask
+        shot living-rect-deleted-layout --fixture-house "$house" --room living-rect --layout good --delete-layout no-lamps@deleted
+        shot living-rect-restore-layout-menu --fixture-house "$house" --room living-rect --layout good --delete-layout no-lamps@put-back
+        shot living-rect-restore-layout --fixture-house "$house" --room living-rect --layout good --delete-layout no-lamps@restore
         shot living-rect-rename-layout --fixture-house "$house" --room living-rect --layout good --rename-layout
         shot living-rect-group-drag --fixture-house "$house" --room living-rect --layout good --select-items armchair-1,side-table-1 --drag armchair-1@3.35,2.5
         # One piece on another (decisions 1830 to 1838): a stack of three on the plan, the inspector's Stands on row, a drag
@@ -597,6 +603,11 @@ mac-app-shots:
         # A room updated from a newer plan (decision 1048): the review over the made-up after plan, then the checklist after Update Room.
         shot import-update-review --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/update-before" --add-found 0=Made-up-Living --update-from "$PWD/build/import-shot/update-after" --now 2026-12-17T18:00:00Z
         shot import-updated --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/update-before" --add-found 0=Made-up-Living --update-from "$PWD/build/import-shot/update-after" --apply-update --now 2026-12-17T18:00:00Z
+        # A plan's rooms updated one review after another (decisions 2090 to 2092): the button, the second room's review, one of a room matched by name and the notice at the end.
+        shot import-update-rooms --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/several-before" --add-found 0=Made-up-Living --add-found 1=Made-up-Den --add-found 2=Made-up-Office --add-found 3=Made-up-Studio --update-from "$PWD/build/import-shot/several-after" --update-rooms offered --now 2026-12-29T18:00:00Z
+        shot import-update-rooms-second --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/several-before" --add-found 0=Made-up-Living --add-found 1=Made-up-Den --add-found 2=Made-up-Office --add-found 3=Made-up-Studio --update-from "$PWD/build/import-shot/several-after" --update-rooms second --now 2026-12-29T18:00:00Z
+        shot import-update-rooms-named --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/several-before" --add-found 0=Made-up-Living --add-found 1=Made-up-Den --add-found 2=Made-up-Office --add-found 3=Made-up-Studio --update-from "$PWD/build/import-shot/several-after" --update-rooms named --now 2026-12-29T18:00:00Z
+        shot import-update-rooms-done --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/several-before" --add-found 0=Made-up-Living --add-found 1=Made-up-Den --add-found 2=Made-up-Office --add-found 3=Made-up-Studio --update-from "$PWD/build/import-shot/several-after" --update-rooms done --now 2026-12-29T18:00:00Z
         # The suite's closets in the review and after Update Room (decision 1466): the launch adds a closet drawn by hand
         # and puts a bookcase in the closet the after plan no longer has.
         shot import-update-closets --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/closets-before" --add-found 0=Made-up-Suite --update-from "$PWD/build/import-shot/closets-after" --now 2026-12-23T18:00:00Z

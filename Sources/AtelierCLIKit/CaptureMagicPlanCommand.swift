@@ -662,7 +662,8 @@ extension CaptureCommand {
                 (capture magicplan --update). With --cabinets too, the pair has a cabinet that stays, one moved, \
                 one gone and one new, in place of the cabinets --cabinets adds to one plan. With --closets and no \
                 --room, the pair is of a made-up suite instead: one closet moved, one made deeper, one gone and one \
-                new, and with --cabinets, built-ins in two of them.
+                new, and with --cabinets, built-ins in two of them. With --several-rooms, both plans are of a floor \
+                of four such rooms, three of them changed.
                 """
         )
 
@@ -695,6 +696,9 @@ extension CaptureCommand {
         )
         var after: String?
 
+        @Flag(help: "With --after, write a floor of four rooms, each like the --room, of which one does not change.")
+        var severalRooms = false
+
         @Option(help: "The fixtures directory; found from ATELIER_FIXTURES_DIR or the current directory when omitted.")
         var fixtures: String?
 
@@ -702,6 +706,12 @@ extension CaptureCommand {
 
         public func validate() throws {
             guard !closets || !traps else { throw ValidationError("--closets cannot be used with --traps.") }
+            if severalRooms {
+                guard after != nil else { throw ValidationError("--several-rooms needs --after.") }
+                guard !closets, !cabinets else {
+                    throw ValidationError("--several-rooms cannot be used with --closets or --cabinets.")
+                }
+            }
             if closets, after != nil {
                 guard rooms.isEmpty else {
                     throw ValidationError("--closets with --after writes a made-up suite, so it takes no --room.")
@@ -728,7 +738,10 @@ extension CaptureCommand {
             if let after {
                 let pair: (before: SyntheticMagicPlanExport, after: SyntheticMagicPlanExport)
                 do {
-                    pair = try SyntheticMagicPlanUpdate.pair(of: fixtureRooms[0], cabinets: cabinets)
+                    pair =
+                        severalRooms
+                        ? try SyntheticMagicPlanUpdate.severalRooms(of: fixtureRooms[0])
+                        : try SyntheticMagicPlanUpdate.pair(of: fixtureRooms[0], cabinets: cabinets)
                 } catch {
                     var standardError = StandardError()
                     print(error.description, to: &standardError)

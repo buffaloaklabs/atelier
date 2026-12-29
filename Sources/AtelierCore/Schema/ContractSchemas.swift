@@ -685,7 +685,9 @@ extension ProjectManifest: SchemaDescribed {
                 "modifiedAt": .date,
                 "activeVariant": .text,
                 "variants": .array(items: VariantInfo.reference, minItems: nil),
+                "removed": .array(items: VariantInfo.reference, minItems: nil),
             ],
+            optional: ["removed"],
             description: "project.json in a <Name>.atelier project package.")
     }
 }

@@ -589,6 +589,14 @@
                     if options.newLayout { model.openNewLayout() } else { model.openRenameLayout() }
                 }
             }
+            if let shot = options.deleteLayout {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.waitForVariants()
+                    await StudioLaunch.deleteLayout(shot, model: model)
+                }
+            }
             if let rectangle = options.selectRectangle {
                 model.gestureMoved(rectangle.a, from: rectangle.a, to: rectangle.b)
             }
@@ -1410,7 +1418,9 @@
             for (name, layout) in layouts {
                 _ = try? store.addVariant(named: name, layout: layout)
             }
+            if options.updateRooms == .named { forgetRoomIDs(model: model) }
             await model.importFile(at: after)
+            if let stop = options.updateRooms { return await updateRooms(to: stop, model: model) }
             guard let match = model.updateMatches.first else {
                 model.notice = .init(message: "The newer plan matches no room of the house.")
                 return
@@ -1420,6 +1430,60 @@
             await model.waitForRoomUpdate()
             await checkFeatures(options, model: model)
             if options.applyUpdate { await model.applyRoomUpdate() }
+        }
+
+        /// `--delete-layout` (decision 2096).
+        @MainActor static func deleteLayout(
+            _ shot: StudioLaunchOptions.LayoutDeletionShot, model: StudioModel
+        ) async {
+            guard shot.stop != .ask else {
+                model.pendingVariantDeletion = shot.name
+                return
+            }
+            await model.deleteVariant(shot.name)
+            guard shot.stop != .deleted, let removed = model.notice?.undoes?.removed, let file = removed.movedTo,
+                let store = model.openRoom?.store
+            else { return }
+            do {
+                try FileManager.default.moveItem(at: file, to: store.url.appending(path: removed.info.file))
+            } catch {
+                model.notice = .init(message: "The layout was not put back: \(error.localizedDescription)")
+                return
+            }
+            model.notice = nil
+            model.refreshUnlistedLayouts()
+            await model.waitForUnlistedLayouts()
+            if shot.stop == .restore { model.openRestoreLayout() }
+        }
+
+        /// `--update-rooms named`: takes MagicPlan's ID off every room an import added to the made-up house but the first.
+        @MainActor private static func forgetRoomIDs(model: StudioModel) {
+            let slugs = model.imports.flatMap(\.rooms).compactMap(\.status.slug)
+            for slug in slugs.dropFirst() {
+                guard let store = try? model.house.store(forRoom: slug), var room = try? store.room() else { continue }
+                room.sourceUID = nil
+                try? ContractCoding.encoder.encode(room).write(to: store.url.appending(path: "room.json"))
+            }
+        }
+
+        /// `--update-rooms` (decision 2092).
+        @MainActor private static func updateRooms(
+            to stop: StudioLaunchOptions.UpdateRoomsStop, model: StudioModel
+        ) async {
+            guard stop != .offered else { return }
+            model.openRoomUpdates()
+            await model.waitForRoomUpdate()
+            guard stop != .first else { return }
+            if stop == .named {
+                model.skipRoomUpdate()
+                return await model.waitForRoomUpdate()
+            }
+            await model.applyRoomUpdate()
+            await model.waitForRoomUpdate()
+            guard stop != .second else { return }
+            model.skipRoomUpdate()
+            await model.waitForRoomUpdate()
+            model.stopRoomUpdates()
         }
 
         /// `--answer-row` and `--preview-swing`: the row selected, and a swing drawn in place of the editor's.
@@ -1576,6 +1640,12 @@
             // A made-up processor under `--capture-processor`, so the launch runs no photogrammetry (decision 428).
             // Deleted rooms go to the Trash (decision 720); the launch's `--delete-room` only asks.
             model.roomTrash = SystemTrash()
+            // `--delete-layout` deletes, into a temporary folder of the launch's own (decision 2096).
+            if options.deleteLayout != nil {
+                let folder = FileManager.default.temporaryDirectory.appending(
+                    path: "atelier-trash-\(UUID().uuidString)")
+                model.roomTrash = StandInTrash(folder: folder)
+            }
             if let mode = options.captureProcessor {
                 model.captureProcessor = StandInCaptureProcessor(mode)
             } else {
@@ -1724,7 +1794,10 @@
                 NotificationCenter.default.addObserver(
                     forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
                 ) { [weak model] _ in
-                    MainActor.assumeIsolated { model?.refreshUnlistedRooms() }
+                    MainActor.assumeIsolated {
+                        model?.refreshUnlistedRooms()
+                        model?.refreshUnlistedLayouts()
+                    }
                 })
             // Made-up style readings for the screenshots, before any sheet opens (decision 1068).
             if let url = options.pieceStyles {
