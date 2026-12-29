@@ -94,7 +94,6 @@
                             .foregroundStyle(FindingRow.badgeColor(change.change, colors: colors))
                     }
                     FindingRow.subjectText(finding, change: change, names: itemNames, colors: colors)
-                        .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
                     if let before = change.before?.score, let after = change.after?.score, change.change != .unchanged {
@@ -148,7 +147,6 @@
                         }
                     }
                     FindingRow.subjectText(finding, change: change, names: itemNames, colors: colors)
-                        .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 4)

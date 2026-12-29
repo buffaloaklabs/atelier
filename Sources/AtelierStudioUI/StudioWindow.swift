@@ -417,7 +417,12 @@
                     LayoutStrip(model: model)
                 }
             } else {
-                ContentUnavailableView("No Room Selected", systemImage: "square.split.2x2")
+                ContentUnavailableView(
+                    model.rooms.isEmpty ? "No Rooms Yet" : "No Room Selected", systemImage: "square.split.2x2",
+                    description: Text(
+                        model.rooms.isEmpty
+                            ? "Choose File > Import… to add rooms from a MagicPlan plan or a scan."
+                            : "Choose a room in the sidebar."))
             }
         }
     }
