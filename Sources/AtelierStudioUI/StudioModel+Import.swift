@@ -34,7 +34,7 @@
             var scene: PlanScene
             var marks: AnnotationMarks
             /// How many items stand in each closet, over all the room's layouts (decision 1325).
-            var closetItems: [String: Int] = [:]
+            var closetItems: [String: ClosetHoldings] = [:]
         }
 
         /// The import a room's checklist was reached from, by adding or updating one of its rooms (decision 2061).
@@ -585,7 +585,8 @@
 
         static func annotationState(
             slug: String, recordID: String?, room: Room, proposals: MagicPlanProposals,
-            unconfirmed: [UnconfirmedValue], selectedRow: String?, preview: Room?, closetItems: [String: Int] = [:]
+            unconfirmed: [UnconfirmedValue], selectedRow: String?, preview: Room?,
+            closetItems: [String: ClosetHoldings] = [:]
         ) -> AnnotationState {
             let drawn = preview ?? room
             return AnnotationState(

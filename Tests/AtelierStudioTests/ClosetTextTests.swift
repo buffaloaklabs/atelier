@@ -88,10 +88,11 @@ struct ClosetTextTests {
 
     @Test func aClosetHoldingItemsSaysSo() {
         #expect(
-            ClosetText.holdsItems(closet, 2)
-                == "closet-1 holds 2 items. Move them into the room before removing it.")
+            ClosetText.holdsItems(closet, ClosetHoldings(count: 2, layouts: ["good", "winter"]))
+                == "closet-1 holds 2 items, in good and winter. Move them into the room before removing it.")
         #expect(
-            ClosetText.holdsItems(closet, 1) == "closet-1 holds 1 item. Move it into the room before removing it.")
+            ClosetText.holdsItems(closet, ClosetHoldings(count: 1, layouts: ["a", "b", "c", "d"]))
+                == "closet-1 holds 1 item, in 4 layouts. Move it into the room before removing it.")
     }
 
     @Test func theNotesReadAsWritten() {

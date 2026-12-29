@@ -14,8 +14,8 @@
             var room: Room
             /// The closet being changed; `nil` while adding.
             var closetID: String?
-            /// How many items stand in it, over all the room's layouts, as the sheet opened: with any it stays.
-            var heldItems = 0
+            /// What stands in it, over all the room's layouts, as the sheet opened: with anything it stays.
+            var held: ClosetHoldings?
             /// The door Add starts behind.
             var openingID: String?
             /// The wall a new door starts on.
@@ -50,7 +50,7 @@
             guard let (open, room) = roomForClosetSheet(), open == slug, room.closet(closetID) != nil else { return }
             closetSheet = ClosetSheetState(
                 id: UUID(), slug: slug, room: room, closetID: closetID,
-                heldItems: closetItems(ofRoom: slug, in: room)[closetID] ?? 0)
+                held: closetItems(ofRoom: slug, in: room)[closetID])
         }
 
         /// The room a closet sheet opens over: the checklist's in the import mode, else the open one; `nil` while no

@@ -18,7 +18,7 @@
         /// Draws an answer on the plan before it is saved; `nil` where there is no plan to draw it on.
         let preview: (@MainActor (RoomAnswer?) -> Void)?
         /// How many items stand in each closet, over the room's layouts.
-        var closetItems: [String: Int] = [:]
+        var closetItems: [String: ClosetHoldings] = [:]
         /// Opens the closet sheet to add a closet behind an opening, or to change a closet; `nil` while fixing a found
         /// room, which has no sheet to open.
         var addCloset: (@MainActor (String) -> Void)?
@@ -87,7 +87,7 @@
             case .closet(let id):
                 if let closet = room.closet(id) {
                     ClosetEditor(
-                        closet: closet, itemCount: closetItems[id] ?? 0,
+                        closet: closet, held: closetItems[id],
                         change: changeCloset.map { change in { change(id) } }
                     ) {
                         await save(.removeCloset(closetID: id))

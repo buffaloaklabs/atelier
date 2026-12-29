@@ -719,7 +719,7 @@
         @Test func theSheetRemovesAnEmptyCloset() async throws {
             let model = await model(room: "bedroom-closets")
             model.openClosetSheet(changing: "closet-1", ofRoom: "bedroom-closets")
-            #expect(model.closetSheet?.heldItems == 0)
+            #expect(model.closetSheet?.held == nil)
             #expect(await model.saveCloset(.removeCloset(closetID: "closet-1")))
             #expect(model.closetSheet == nil)
             #expect(try room("bedroom-closets").closet("closet-1") == nil)
@@ -730,7 +730,7 @@
             let model = await model(room: "bedroom-closets")
             let before = try room("bedroom-closets")
             model.openClosetSheet(changing: "closet-2", ofRoom: "bedroom-closets")
-            #expect(model.closetSheet?.heldItems == 1)
+            #expect(model.closetSheet?.held == ClosetHoldings(count: 1, layouts: ["dresser-in-walk-in"]))
             #expect(await model.saveCloset(.removeCloset(closetID: "closet-2")) == false)
             #expect(try room("bedroom-closets") == before && model.closetSheet != nil)
         }

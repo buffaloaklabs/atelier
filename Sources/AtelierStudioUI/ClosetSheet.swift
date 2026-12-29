@@ -105,7 +105,7 @@
                         .foregroundStyle(colors.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let closet = changed, state.heldItems > 0 { note(ClosetText.holdsItems(closet, state.heldItems)) }
+                if let closet = changed, let held = state.held { note(ClosetText.holdsItems(closet, held)) }
             }
         }
 
@@ -116,7 +116,7 @@
         @ViewBuilder private var removeButton: some View {
             if let closet = changed {
                 Button(ClosetText.removeButton, role: .destructive) { isRemoving = true }
-                    .disabled(state.heldItems > 0 || !model.canEditClosets)
+                    .disabled(state.held != nil || !model.canEditClosets)
                     .confirmationDialog(ClosetText.removeQuestion(closet), isPresented: $isRemoving) {
                         Button("Remove", role: .destructive) {
                             Task { await model.saveCloset(.removeCloset(closetID: closet.id)) }
