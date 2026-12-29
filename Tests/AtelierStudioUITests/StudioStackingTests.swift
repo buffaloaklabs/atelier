@@ -234,6 +234,87 @@
             #expect(again.mount == .surface && again.position.distance(to: stood.position) < 1e-6)
         }
 
+        /// The arrow keys stop at a sofa's back, a foot at once too, and leave it over the front (decision 1921). In
+        /// `good` the sofa faces −z and its back is drawn from z = 4.68 to 4.88.
+        @Test func theArrowKeysStopAtTheBack() async throws {
+            let model = try await openGood()
+            await model.stand("plant-1", on: "sofa-1")
+            let foot = 0.3048
+            await model.nudgeSelected(by: Vec2(x: 0, z: foot))
+            let stopped = try plant(model)
+            #expect(stopped.mount == .surface && abs(stopped.position.z - 4.505) < 1e-9)
+            #expect(model.session?.undoName == "Move plant-1")
+            // Held there, a press writes nothing.
+            let store = try house.store(forRoom: "living-rect")
+            let lines = try store.history().count
+            await model.nudgeSelected(by: Vec2(x: 0, z: 0.0254))
+            #expect(try plant(model) == stopped && store.history().count == lines)
+            // With another item, that one alone moves.
+            let chair = try #require(model.session?.layout.item("armchair-1")).position
+            model.selection = ItemSelection(["plant-1", "armchair-1"])
+            await model.nudgeSelected(by: Vec2(x: 0, z: 0.0254))
+            #expect(try plant(model) == stopped)
+            #expect(model.session?.layout.item("armchair-1")?.position == chair + Vec2(x: 0, z: 0.0254))
+            model.selectedItemID = "plant-1"
+            await model.nudgeSelected(by: Vec2(x: 0, z: -foot))
+            await model.nudgeSelected(by: Vec2(x: 0, z: -foot))
+            #expect(try plant(model).mount == .floor)
+            // A typed place is exact.
+            await model.stand("plant-1", on: "sofa-1")
+            let pressed = Vec2(x: 1.8, z: 4.6)
+            await model.apply(.move(itemID: "plant-1", position: pressed))
+            #expect(try plant(model).position == pressed)
+        }
+
+        /// The arms come from the piece's model, for the arrow keys and a drop alike (decisions 1920 and 1921).
+        @Test func anArmReadFromTheModelStopsAThing() async throws {
+            let model = try await openGood()
+            let file = house.url.appending(path: "chair.usdz")
+            try SyntheticPieceModel.write(SyntheticPieceModel.chair, to: file)
+            _ = try model.pieceCatalog.attachModel(from: file, to: "reading-lounge-chair")
+            model.reloadPieces()
+            let piece = try #require(model.pieces.first { $0.id == "reading-lounge-chair" })
+            await model.apply(
+                .setPiece(
+                    itemID: "reading-chair-1",
+                    piece: PieceAssignment(pieceID: piece.id, kind: piece.kind, size: piece.size)))
+            let chair = try #require(model.session?.layout.item("reading-chair-1"))
+            let seat = try #require(model.seatReadings.seat(of: chair, in: model.pieceCatalog))
+            // 0.10 m in from each side of a model 0.6 m wide.
+            let arm = piece.size.width / 6
+            #expect(abs(seat.leftArm - arm) < 0.02 && abs(seat.rightArm - arm) < 0.02)
+            await model.apply(.resize(itemID: "plant-1", size: ItemSize(width: 0.2, depth: 0.2, height: 0.3)))
+            await model.stand("plant-1", on: "reading-chair-1")
+            let right = Vec2(x: 1, z: 0).rotated(byDegrees: chair.yawDegrees)
+            await model.nudgeSelected(by: right * 0.6)
+            func side() throws -> Double {
+                try #require(try plant(model).footprint.corners.map { ($0 - chair.position).dot(right) }.max())
+            }
+            let inner = chair.size.width / 2 - seat.rightArm
+            #expect(try abs(side() - inner) < 1e-6 && plant(model).mount == .surface)
+            model.beginDrag(itemID: "plant-1", at: try plant(model).position)
+            model.drag(to: chair.position + right * (chair.size.width / 2 - 0.02))
+            await model.endDrag()
+            #expect(try abs(side() - inner) < 1e-6 && plant(model).mount == .surface)
+            // Another model in its place is read again.
+            try FileManager.default.removeItem(at: file)
+            try SyntheticPieceModel.write(SyntheticPieceModel.sectional, to: file)
+            _ = try model.pieceCatalog.attachModel(from: file, to: "reading-lounge-chair")
+            #expect(model.seatReadings.seat(of: chair, in: model.pieceCatalog) == nil)
+        }
+
+        @Test func cushionsAddedToASofaFillARowAndThenTheNext() async throws {
+            let model = try await openGood()
+            for _ in 0..<4 { await model.addCushion(on: "sofa-1") }
+            let layout = try #require(model.session?.layout)
+            let sofa = try #require(layout.item("sofa-1"))
+            let supports = Resting.supports(of: layout.items, tolerance: RuleConstants.standard.restingTolerance)
+            let cushions = layout.items.filter { supports[$0.id] == "sofa-1" }
+            #expect(cushions.count == 4 && model.session?.report.isValid == true)
+            let places = cushions.map { $0.position - sofa.position }
+            #expect(places.filter { abs($0.z) < 1e-9 }.map { ($0.x * 10).rounded() / 10 }.sorted() == [-0.5, 0, 0.5])
+        }
+
         @Test func onlyOptionStands() {
             #expect(CanvasKeys.stands(.option) && CanvasKeys.stands([.option, .shift]))
             #expect(!CanvasKeys.stands(.command) && !CanvasKeys.stands([]))

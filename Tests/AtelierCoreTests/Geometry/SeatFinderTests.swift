@@ -42,6 +42,41 @@ struct SeatFinderTests {
                 in: Self.triangles([(SIMD3(-1, 0, -0.5), SIMD3(1, 0.5, 0.5))]), kind: .bed,
                 size: ItemSize(width: 2, depth: 1, height: 0.5)))
         #expect(backless.backDepth == 0)
+        #expect(backless.leftArm == 0 && backless.rightArm == 0)
+    }
+
+    /// Each arm is measured from its own side, over what is in front of the back (decision 1920).
+    @Test func theArmsBesideTheSeatAreMeasured() throws {
+        func arms(_ boxes: [Box], _ kind: FurnitureKind = .sofa, _ size: ItemSize = Self.size) throws -> (
+            left: Double, right: Double
+        ) {
+            let seat = try #require(SeatFinder.seat(in: Self.triangles(boxes), kind: kind, size: size))
+            return (seat.leftArm, seat.rightArm)
+        }
+        let both = try arms(Self.sofa)
+        #expect(abs(both.left - 0.2) < 0.015 && abs(both.right - 0.2) < 0.015)
+        // As the model is scaled, so are they.
+        let wide = try arms(Self.sofa, .sofa, ItemSize(width: 3, depth: 1, height: 0.8))
+        #expect(abs(wide.left - 0.3) < 0.02)
+        // A chaise longue has one, on its right; local +x.
+        let one = try arms(Array(Self.sofa.dropLast(2)) + [Self.sofa[3]])
+        #expect(one.left == 0 && abs(one.right - 0.2) < 0.015)
+        // An arm that ends short of the front, as many do.
+        let short = try arms(Array(Self.sofa.dropLast(2)) + [(SIMD3(-1, 0, -0.5), SIMD3(-0.8, 0.6, 0.1))])
+        #expect(abs(short.left - 0.2) < 0.015 && short.right == 0)
+        // An open arm, a rail set in from the side of the box its legs fill, counts from the box's side.
+        let rail: [Box] = [
+            (SIMD3(-0.3, 0, -0.3), SIMD3(0.3, 0.7, -0.2)), (SIMD3(-0.2, 0, -0.3), SIMD3(0.2, 0.42, 0.3)),
+            (SIMD3(-0.27, 0.6, -0.3), SIMD3(-0.22, 0.64, 0.3)), (SIMD3(0.22, 0.6, -0.3), SIMD3(0.27, 0.64, 0.3)),
+        ]
+        let open = try arms(rail, .diningChair, ItemSize(width: 0.6, depth: 0.6, height: 0.7))
+        #expect(abs(open.left - 0.08) < 0.01 && abs(open.right - 0.08) < 0.01)
+        // A cushion modeled in the middle is no arm, nor is a seat edge a little higher than its middle.
+        let edged: [Box] = [
+            (SIMD3(-1, 0, -0.5), SIMD3(1, 0.44, 0.5)), (SIMD3(-1, 0, -0.5), SIMD3(-0.8, 0.48, 0.5)),
+        ]
+        let none = try arms(edged, .sofa, ItemSize(width: 2, depth: 1, height: 0.48))
+        #expect(none.left == 0 && none.right == 0)
     }
 
     /// What is asked for in a seat's back comes forward to clear it, whichever way the seat faces, and stays put when it
@@ -56,7 +91,8 @@ struct SeatFinderTests {
                 id: "pillow-1", kind: .other, name: "Pillow", size: ItemSize(width: 0.5, depth: depth, height: 0.4),
                 position: Vec2(x: 0, z: 0), yawDegrees: yaw, placedBy: .user)
             let center = seat.position + forward * along
-            return (Stacking.clearOfBack(rider, at: center, on: seat, backDepth: 0.25) - seat.position).dot(forward)
+            let found = SeatFinder.Seat(height: 0.44, backDepth: 0.25)
+            return (SeatPlacement.clear(rider, at: center, on: seat, found: found) - seat.position).dot(forward)
         }
         #expect(abs(place(0.2, -0.45) - -0.15) < 1e-9)
         #expect(abs(place(0.2, 0.1) - 0.1) < 1e-9)
