@@ -763,7 +763,7 @@
             let row = try #require(model.listingRows.first)
             #expect(row.target == SuggestionTarget(roomSlug: "living-rect", variant: "good", itemID: "armchair-1"))
             #expect(row.origin?.source == "made-up")
-            #expect(row.url.absoluteString == candidate.product.pageURL)
+            #expect(row.url?.absoluteString == candidate.product.pageURL)
             #expect(
                 model.proposalState(proposal)
                     == .importing("Importing \(candidate.product.name); Use for armchair-1 when it is saved."))

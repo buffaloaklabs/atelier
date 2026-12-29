@@ -293,7 +293,7 @@
             model.importProduct(chosen.product.id, row: "armchair-1")
             let listing = try #require(model.listingRows.first)
             #expect(listing.target?.itemIDs == ["armchair-1", "reading-chair-1"])
-            #expect(listing.url.absoluteString == chosen.product.pageURL)
+            #expect(listing.url?.absoluteString == chosen.product.pageURL)
             #expect(listing.origin?.source == "made-up")
             #expect(model.mode == .products)
             await model.waitForListing()
@@ -327,7 +327,7 @@
             #expect(model.listingRows.count == before + expected)
             // Each import remembers every item of its row, so Use for… puts the piece on all of them.
             for item in asked {
-                let listing = model.listingRows.first { $0.url.absoluteString == item.candidate.product.pageURL }
+                let listing = model.listingRows.first { $0.url?.absoluteString == item.candidate.product.pageURL }
                 #expect(listing?.target?.itemIDs == plan.rows.first { $0.id == item.rowID }?.itemIDs)
             }
             #expect(asked.contains { $0.itemIDs == ["armchair-1", "reading-chair-1"] })
@@ -1040,7 +1040,7 @@
             let before = model.listingRows.count
             model.importAllProducts(asked)
             #expect(model.listingRows.count == before + asked.count - 2)
-            #expect(model.listingRows.contains { $0.url.absoluteString == sofa.pageURL })
+            #expect(model.listingRows.contains { $0.url?.absoluteString == sofa.pageURL })
             #expect(!model.listingRows.contains { $0.target?.itemIDs.contains("armchair-1") == true })
             await model.waitForListing()
         }

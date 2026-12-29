@@ -512,8 +512,8 @@
             VStack(alignment: .leading, spacing: 4) {
                 Label(PieceSheetText.pendingLine(pending), systemImage: "cube")
                     .font(.callout)
-                Text("Measures \(PieceText.size(pending.size))")
-                    .font(.caption)
+                // A model made from a photo measures nothing real (decision 2103).
+                if !pending.isFromPhoto { Text("Measures \(PieceText.size(pending.size))").font(.caption) }
                 if let full = pending.fullBytes {
                     Text(
                         "Full-detail model kept for Quick Look and AirDrop: "
@@ -781,6 +781,7 @@
 
         static func pendingLine(_ pending: StudioModel.PendingModel) -> String {
             let size = ByteCountFormatter.string(fromByteCount: pending.workingBytes, countStyle: .file)
+            if pending.isFromPhoto { return "Model from your photo, \(size)" }
             return pending.isPhoneModel ? "The iPhone's model, \(size)" : "Model from the capture, \(size)"
         }
     }

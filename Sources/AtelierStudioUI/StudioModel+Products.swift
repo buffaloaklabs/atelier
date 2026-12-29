@@ -774,7 +774,8 @@
                     target.itemIDs.contains(item.itemIDs[0])
                 else { return false }
                 // Unwrapped: compared directly, the name would mean the enum's case, which normalizes nothing.
-                guard let started = ProductIdentifier.canonicalURL(listing.url.absoluteString) else { return false }
+                guard let started = listing.url.flatMap({ ProductIdentifier.canonicalURL($0.absoluteString) })
+                else { return false }
                 return started == page
             }
         }

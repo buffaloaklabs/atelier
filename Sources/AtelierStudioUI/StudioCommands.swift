@@ -34,6 +34,9 @@
                 Button("Add from Product Page…") { launch.model?.openListing() }
                     .keyboardShortcut("n", modifiers: [.option, .command])
                     .disabled(launch.model?.canAddFromProductPage != true)
+                // The owner's own photo, with no page (decision 2103).
+                Button(PhotoPieceText.command) { launch.model?.openPhotoPiece() }
+                    .disabled(launch.model?.canAddFromProductPage != true)
                 // Every piece without a reading judged, after a question (decision 1396).
                 Button(JudgeAllStylesText.command) {
                     if let model = launch.model { Task { await model.requestJudgeAllStyles() } }

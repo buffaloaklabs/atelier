@@ -239,9 +239,11 @@ extension ListingJob {
         with instructor: any PhotoInstructing
     ) async -> PhotoReadingOutcome? {
         guard let marked = await markedPhoto(of: photo, subjects: subjects) else { return nil }
+        // A photo's file name says nothing of what it shows, so it is not sent.
         let request = Self.instructionRequest(
-            productName: productName, kind: review?.proposal.kind, selection: review?.listing.selection, photo: photo,
-            markedPhoto: marked, numbers: subjects.numbers, instruction: instruction)
+            productName: isFromPhotos ? "" : productName, kind: review?.proposal.kind,
+            selection: review?.listing.selection, photo: photo, markedPhoto: marked, numbers: subjects.numbers,
+            instruction: instruction)
         return await instructor.read(request, modelName: modelName)
     }
 

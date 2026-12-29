@@ -53,10 +53,30 @@ struct CatalogEntryTests {
         #expect(decoded == .ownerScan)
     }
 
+    /// An entry may lack a page only when it is known by the owner's photo, and only at version 2, which an older build
+    /// leaves alone (decision 2102).
+    @Test func onlyAPhotosEntryHasNoPage() throws {
+        let photo = ProductIdentifier.photo(sha256: String(repeating: "a", count: 64)).key
+        func entry(_ identifiers: [String], page: String) -> CatalogEntry {
+            CatalogEntry(
+                id: "my-chair-0123456789", identifiers: identifiers, name: "my-chair", productURL: page,
+                provenance: .ownerScan, modelFile: "model.usdz", createdAt: Self.date, updatedAt: Self.date)
+        }
+        var made = entry([photo], page: "")
+        #expect(made.schemaVersion == 2)
+        #expect(try made.validated() == made)
+        let data = try ContractCoding.encoder.encode(made)
+        #expect(try ContractCoding.decoder.decode(CatalogEntry.self, from: data) == made)
+        made.schemaVersion = 1
+        #expect(throws: ValidationError.self) { try made.validated() }
+        #expect(throws: ValidationError.self) { try entry(["gtin:02001234567893"], page: "").validated() }
+        #expect(entry(["gtin:02001234567893"], page: "https://shop.example.com/p/a").schemaVersion == 1)
+    }
+
     /// Each way to break an entry, and the path its issue names.
     static func breaking(_ index: Int) -> (path: String, change: (inout CatalogEntry) -> Void) {
         switch index {
-        case 0: ("/schemaVersion", { $0.schemaVersion = 2 })
+        case 0: ("/schemaVersion", { $0.schemaVersion = 3 })
         case 1: ("/id", { $0.id = "Not An ID" })
         case 2: ("/identifiers", { $0.identifiers = [] })
         case 3: ("/identifiers/1", { $0.identifiers[1] = "isbn:12" })

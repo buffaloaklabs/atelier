@@ -64,6 +64,14 @@
                         }
                     }
                     .background {
+                        // New Piece from a Photo…'s sheet, whose photos become a row (decision 2103).
+                        Color.clear.sheet(isPresented: photoPiecePresented) {
+                            if let state = model.photoPiece {
+                                PhotoPieceSheet(model: model, state: state)
+                            }
+                        }
+                    }
+                    .background {
                         // The piece sheet's host: the center pane is always there, so the sheet shows with the
                         // sidebar hidden too (the review's I4).
                         Color.clear.sheet(isPresented: pieceSheetPresented) {
@@ -365,6 +373,10 @@
 
         private var listingAddressPresented: Binding<Bool> {
             Binding(get: { model.listingAddress != nil }, set: { if !$0 { model.cancelListingAddress() } })
+        }
+
+        private var photoPiecePresented: Binding<Bool> {
+            Binding(get: { model.photoPiece != nil }, set: { if !$0 { model.cancelPhotoPiece() } })
         }
 
         private var captureSheetPresented: Binding<Bool> {

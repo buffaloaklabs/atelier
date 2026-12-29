@@ -34,6 +34,10 @@ public struct GenerationOffer: Sendable, Equatable {
     public var matches: [SelectionPhotoMatch?]
     /// The indices of the photos the owner added, which are captioned as theirs and never dimmed (decision 1280).
     public var ownPhotos: Set<Int>
+    /// Each photo's SHA-256, and the models made from it before or paid for and waiting, parallel to `photos`; empty for
+    /// a page's offer (decision 2102).
+    public var photoDigests: [String?] = []
+    public var earlierModels: [[EarlierPhotoModel]] = []
 
     public init(
         photos: [URL], stats: [PhotoStats?], preselected: Int?, estimate: Money, monthToDate: Money, cap: Money,
@@ -104,11 +108,14 @@ public struct GenerationConsent: Sendable, Equatable {
     public let photoHand: Handedness?
     /// How `photo` was prepared, when it is a prepared image rather than the photo chosen (decision 1334).
     public let input: GenerationInput?
+    /// What the model is known by when no page names a product: the photo sent (decision 2102).
+    let photoIdentity: [ProductIdentifier]
 
     fileprivate init(
         photo: URL, estimate: Money, options: GenerationOptions, photoHand: Handedness? = nil,
-        input: GenerationInput? = nil
+        input: GenerationInput? = nil, photoIdentity: [ProductIdentifier] = []
     ) {
+        self.photoIdentity = photoIdentity
         self.photo = photo
         self.estimate = estimate
         self.options = options
@@ -195,8 +202,8 @@ public enum ListingFailure: Error, Sendable, Equatable, CustomStringConvertible 
         case .capReached(let sentence): sentence
         case .generation(let error): error.description
         case .canceledAfterCharge:
-            "Tripo finishes this model and charges for it; Drawing Room downloads it the next time you add this product, "
-                + "within 7 days."
+            "Tripo finishes this model and charges for it; Drawing Room downloads it when it next opens, or when you "
+                + "add this piece again, within 7 days."
         case .canceled: "Canceled."
         case .catalog(let reason): reason
         case .modelUnusable(let reason): reason
@@ -218,7 +225,16 @@ public actor ListingJob {
     public static let maximumPhotos = 12
     public static let maximumPhotoBytes: Int64 = 20 * 1024 * 1024
 
-    public let url: URL
+    /// The product's page; `nil` for a job of the owner's photos alone (decision 2102).
+    public let url: URL?
+    /// What such a job's model is called until its piece is named.
+    private let photosName: String?
+    /// What the model consented to last is known by, in such a job.
+    private var photoIdentity: [ProductIdentifier] = []
+    /// The owner's photos copied so far, for an offer that could not be made yet.
+    var ownPhotoFiles: [URL] = []
+    /// The models of the owner's photos the last offer said there were, by `EarlierPhotoModel.id`.
+    var photoModelsShown: Set<String> = []
     let services: ListingServices
     /// The job's work folder, which the placing step's end may move (decision 644).
     private let folder: Mutex<URL>
@@ -253,10 +269,28 @@ public actor ListingJob {
     public init(url: URL, services: ListingServices, workFolder: URL, now: @escaping @Sendable () -> Date = { Date() })
     {
         self.url = url
+        photosName = nil
         self.services = services
         self.folder = Mutex(workFolder)
         self.now = now
     }
+
+    /// A job of the owner's photos, with no page (decision 2102); `identity` for one whose model is paid for already and
+    /// waiting to be downloaded.
+    public init(
+        photosNamed name: String, identity: [ProductIdentifier] = [], services: ListingServices, workFolder: URL,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        url = nil
+        photosName = name
+        photoIdentity = identity
+        self.services = services
+        folder = Mutex(workFolder)
+        self.now = now
+    }
+
+    /// The page's address; empty with no page.
+    private var pageAddress: String { url?.absoluteString ?? "" }
 
     // MARK: Reading
 
@@ -271,6 +305,7 @@ public actor ListingJob {
 
     /// Loads and reads the page, and with a model and an extractor makes the one counted extraction call.
     public func read(extractionModel: String?) async throws(ListingFailure) -> ListingReview {
+        guard let url else { throw .pageUnreadable("There is no page to read.") }
         let page: ProductPage
         do {
             page = try await services.pageLoader.load(url) { _ in }
@@ -373,14 +408,16 @@ public actor ListingJob {
     }
 
     /// The product's identifiers: the page's, else the pasted address's canonical form.
+    /// For the owner's photos, the photo the last generation was consented to.
     public var identifiers: [ProductIdentifier] {
+        if isFromPhotos { return photoIdentity }
         if let found = review?.listing.identifiers, !found.isEmpty { return found }
         if let droppedIdentifiers { return droppedIdentifiers }
-        return ProductIdentifier.canonicalURL(url.absoluteString).map { [$0] } ?? []
+        return ProductIdentifier.canonicalURL(pageAddress).map { [$0] } ?? []
     }
 
     var productName: String {
-        review?.proposal.name ?? review?.listing.name ?? url.host() ?? "Product"
+        review?.proposal.name ?? review?.listing.name ?? url?.host() ?? photosName ?? "Product"
     }
 
     // MARK: Finding a model
@@ -461,13 +498,19 @@ public actor ListingJob {
                 }
             }
         }
+        // A photo has no page, viewer or library to look in: it is offered again.
+        if isFromPhotos {
+            var search = await offerPhotosAgain()
+            search.notes = notes + search.notes
+            return search
+        }
         // 3. The page's own model, or on an IKEA page that lists none, IKEA's 3D viewer's (decision 597).
         var links = review?.listing.pageModels ?? []
         var askedViewer = false
         var mayPass = false
         if let listing = review?.listing, links.isEmpty,
             let product = IKEAViewerModel.product(pageURL: listing.productURL, identifiers: listing.identifiers)
-                ?? IKEAViewerModel.product(pageURL: url.absoluteString, identifiers: listing.identifiers)
+                ?? IKEAViewerModel.product(pageURL: pageAddress, identifiers: listing.identifiers)
         {
             askedViewer = true
             progress("Asking IKEA's 3D viewer for a model…")
@@ -512,7 +555,7 @@ public actor ListingJob {
         // 5. A generation the owner confirms.
         guard services.generator != nil, services.spending != nil else {
             return ModelSearch(
-                result: .none(reason: "Generating a model is not available."), notes: notes, pageModelMayPass: mayPass)
+                result: .none(reason: Self.noGeneratorReason), notes: notes, pageModelMayPass: mayPass)
         }
         let photos = review?.listing.photos ?? []
         guard !photos.isEmpty else {
@@ -576,6 +619,8 @@ public actor ListingJob {
         return ModelSearch(result: .none(reason: Self.noArtPhotoReason), notes: [])
     }
 
+    /// Why a search made no offer: this build has no service to generate with.
+    static let noGeneratorReason = "Generating a model is not available."
     /// Why a search made no offer: none of the page's photos could be downloaded.
     static let noPhotoReason = "None of the page's photos could be downloaded."
     /// Why a search made no offer: the ledger could not be read, so nothing may be spent.
@@ -605,8 +650,8 @@ public actor ListingJob {
     }
 
     private func offerOwnPhotosAlone(_ copies: [URL]) async -> GenerationOffer? {
-        if review?.listing.identifiers.isEmpty ?? true {
-            droppedIdentifiers = ProductIdentifier.canonicalURL(url.absoluteString).map { [$0] } ?? []
+        if !isFromPhotos, review?.listing.identifiers.isEmpty ?? true {
+            droppedIdentifiers = ProductIdentifier.canonicalURL(pageAddress).map { [$0] } ?? []
         }
         return await makeOffer(copies, own: Set(copies))
     }
@@ -670,7 +715,16 @@ public actor ListingJob {
             }
             copies.append(copy)
         }
+        ownPhotoFiles += copies
         return copies
+    }
+
+    /// The owner's photos offered again, those whose files are still there, the photo chosen last kept.
+    func reoffered() async -> GenerationOffer? {
+        let photos = (lastOffer?.photos ?? ownPhotoFiles).filter { FileManager.default.fileExists(atPath: $0.path) }
+        guard !photos.isEmpty else { return nil }
+        let chosen = lastOffer.flatMap { offer in offer.preselected.map { offer.photos[$0] } }
+        return await makeOffer(photos, own: Set(photos), selecting: chosen)
     }
 
     /// An offer of `photos`, those in `own` the owner's; `selecting` is preselected in place of the ranking's choice.
@@ -710,10 +764,11 @@ public actor ListingJob {
         ).map { known[$0].0 }
         let preselected = selecting.flatMap { photos.firstIndex(of: $0) } ?? ranked
         guard let spent = try? await spending.monthToDate(), let cap = try? await spending.cap() else { return nil }
-        let offer = GenerationOffer(
+        var offer = GenerationOffer(
             photos: photos, stats: stats, preselected: preselected, estimate: generator.estimate(GenerationOptions()),
             monthToDate: spent, cap: cap, contents: contents, matches: matches,
             ownPhotos: Set(photos.indices.filter { own.contains(photos[$0]) }))
+        if isFromPhotos { noteEarlierModels(in: &offer) }
         lastOffer = offer
         if entriesKnown == nil { entriesKnown = productEntries() }
         return offer
@@ -750,9 +805,18 @@ public actor ListingJob {
             return nil
         }
         if let prepared, prepared.source != offer.photos[index] { return nil }
+        var identity: [ProductIdentifier] = []
+        if isFromPhotos {
+            // What tells this model from another: nothing is paid for a photo that cannot be known again.
+            guard let digest = prepared?.input.sourceSHA256 ?? digest(of: offer.photos[index]) else { return nil }
+            identity = [.photo(sha256: digest, prepared: prepared?.input.preparedSHA256)]
+            photoIdentity = identity
+            lastOffer?.preselected = index
+        }
         return GenerationConsent(
             photo: prepared?.file ?? offer.photos[index], estimate: generator.estimate(options), options: options,
-            photoHand: offer.match(at: index)?.photoHand, input: prepared?.input)
+            photoHand: offer.match(at: index)?.photoHand, input: prepared?.input,
+            photoIdentity: identity)
     }
 
     /// Generates the model the owner consented to: reserved against the cap, recorded as pending before the task is
@@ -767,6 +831,7 @@ public actor ListingJob {
             throw .generation(.noKey(.missing(.tripo)))
         }
         lastWasSubmitted = false
+        if isFromPhotos { photoIdentity = consent.photoIdentity }
         // Claimed before the record is looked for, since another job of the product writes its own only once its price is
         // reserved (decision 1900).
         guard let claim = services.generations.claim(identifiers) else { throw .alreadyGenerating }
@@ -776,15 +841,17 @@ public actor ListingJob {
         if !identifiers.isEmpty, (try? services.catalog.pending(matching: identifiers, now: now())) != nil {
             throw .alreadyGenerating
         }
+        // Or a model of the owner's photo, sent this way or another, which the offer did not say (decision 2102).
+        if isFromPhotos, identifiers.isEmpty || hasUnseenModel(of: identifiers) { throw .alreadyGenerating }
         // Or it may have been made, downloaded and cataloged since.
-        guard productEntries().isSubset(of: entriesKnown ?? []) else { throw .alreadyGenerating }
+        guard isFromPhotos || productEntries().isSubset(of: entriesKnown ?? []) else { throw .alreadyGenerating }
         let pending: PendingGeneration
         do {
             pending = try await RecordedSubmission.submit(
                 photo: consent.photo, options: consent.options, estimate: consent.estimate,
                 product: RecordedSubmission.Product(
                     identifiers: identifiers, name: productName, maker: review?.listing.maker,
-                    productURL: review?.listing.productURL ?? url.absoluteString, photoHand: consent.photoHand,
+                    productURL: review?.listing.productURL ?? pageAddress, photoHand: consent.photoHand,
                     input: consent.input),
                 generator: generator, spending: spending, catalog: services.catalog, now: now()
             ).pending
@@ -1022,7 +1089,7 @@ public actor ListingJob {
 
     private var priceSighting: PriceSighting? {
         guard let price = review?.proposal.price?.money ?? review?.listing.price?.value else { return nil }
-        return PriceSighting(price: price, seenAt: now(), pageURL: review?.listing.productURL ?? url.absoluteString)
+        return PriceSighting(price: price, seenAt: now(), pageURL: review?.listing.productURL ?? pageAddress)
     }
 
     /// Adds a model to the catalog. Without `withPageDetails` the entry takes no size, price, photos or selection from
@@ -1045,7 +1112,7 @@ public actor ListingJob {
             identifiers: givenIdentifiers ?? identifiers, name: givenName ?? productName,
             maker: givenMaker ?? proposal?.maker ?? review?.listing.maker, dimensions: dimensions,
             price: withPageDetails ? priceSighting : nil,
-            productURL: givenURL ?? review?.listing.productURL ?? url.absoluteString,
+            productURL: givenURL ?? review?.listing.productURL ?? pageAddress,
             photoURLs: (details?.photos ?? []).map(\.absoluteString), provenance: provenance,
             frontTurnDegrees: frontTurn, selection: details?.selection, modelHand: modelHand,
             generationInput: generationInput)

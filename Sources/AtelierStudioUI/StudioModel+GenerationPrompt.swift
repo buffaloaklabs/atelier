@@ -782,6 +782,13 @@
             return .offer(offer, selected: selected)
         }
 
+        /// An offer's phase with its photos' earlier models read again; any other phase as it is (decision 2102).
+        func withEarlierModels(_ earlier: [[EarlierPhotoModel]]) -> Self {
+            guard case .offer(var offer, let selected) = self, offer.photos.count == earlier.count else { return self }
+            offer.earlierModels = earlier
+            return .offer(offer, selected: selected)
+        }
+
         /// An offer's phase with the month's spend and cap read again; any other phase as it is (decision 1820).
         func withMonth(_ month: (spent: Money, cap: Money)) -> Self {
             guard case .offer(var offer, let selected) = withMonthToDate(month.spent) else { return self }

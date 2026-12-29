@@ -85,6 +85,9 @@
         /// `--closet-sheet <closet-id>` or `add[@<opening-id|wall-id>]`: open the closet sheet at launch, to change that
         /// closet or to add one there (decision 1441). Needs `--fixture-house` and `--room`.
         var closetSheet: ClosetSheetLaunch?
+        /// `--photo-piece <choose|offer|made|making|ready|piece|rug>`: New Piece from a Photo… over `--listing-script`'s
+        /// services with a made-up photo, taken that far (decision 2105).
+        var photoPiece: PhotoPieceLaunch?
         /// `--built-in-sheet <feature-id>[@kindInRun|@run]` or `add[@<kind>]`: open the built-in sheet at launch, to
         /// change that built-in, its kind in its run or its run, or to add one (decision 1734). Needs `--fixture-house`
         /// and `--room`.
@@ -1242,6 +1245,10 @@
                     guard let url = URL(string: text), url.scheme == "https" || url.scheme == "http", url.host() != nil
                     else { throw .invalidValue(argument, text) }
                     options.listingURL = url
+                case "--photo-piece":
+                    let text = try value(for: argument)
+                    guard let stop = PhotoPieceLaunch(rawValue: text) else { throw .invalidValue(argument, text) }
+                    options.photoPiece = stop
                 case "--listing-inbox": options.listingInbox = try fileURL(for: argument)
                 case "--listing-rows": options.listingRows = try fileURL(for: argument)
                 case "--open-waiting":
@@ -1379,6 +1386,7 @@
             try options.checkSuggestionOptions()
             try options.checkConversationOptions()
             try options.checkClosetSheetOption()
+            try options.checkPhotoPieceOption()
             try options.checkBuiltInSheetOption()
             return options
         }

@@ -220,6 +220,8 @@ public struct ScriptedListingServices: Sendable {
     public let services: ListingServices
     public let generator: StandInGenerator?
     public let spending: StandInSpending
+    private let busy: URL?
+    private let busyPhotoName: String?
 
     public init(script: ListingScript, fixtures: FixtureCatalog, assets given: Assets, catalogURL: URL) throws {
         self.script = script
@@ -246,6 +248,7 @@ public struct ScriptedListingServices: Sendable {
         // The photos' made-up parts and the reading of each, by file name (decision 1336).
         var parts: [String: PhotoSubjects] = [:]
         var readings: [String: PhotoReading] = [:]
+        var busyName: String?
         if case .success(let loaded) = page {
             if let swatch = assets.swatch {
                 for image in loaded.images { transport.stub(image.url, .file(swatch)) }
@@ -260,6 +263,7 @@ public struct ScriptedListingServices: Sendable {
                 if let subjects = script.subjects, subjects.indices.contains(index) {
                     let found = PhotoSubjects(subjects[index])
                     isBusy = found.subjects.count >= 2
+                    if isBusy, busyName == nil { busyName = photo.lastPathComponent }
                     parts[photo.lastPathComponent] = found
                     readings[photo.lastPathComponent] = script.reading.map {
                         PhotoReading(
@@ -317,6 +321,18 @@ public struct ScriptedListingServices: Sendable {
             services.generator = ScriptedProductGenerator(outcomes: products, model: assets.generatedModel)
         }
         self.services = services
+        busy = assets.busy?.photo
+        busyPhotoName = busyName
+    }
+
+    /// The script's made-up busy photo copied into `folder` under the name of the page's photo whose parts and reading
+    /// the script gives, so a photo of the owner's gets them too (decision 2105); `nil` for a script that names none.
+    public func busyPhoto(into folder: URL) throws -> URL? {
+        guard let busyPhotoName, let busy else { return nil }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let copy = folder.appending(path: "living-room-corner-" + busyPhotoName)
+        try FileManager.default.copyItem(at: busy, to: copy)
+        return copy
     }
 
     /// With `cataloged`, reads the page at `url` and takes its own model into the catalog, as a listing would, so the

@@ -26,6 +26,9 @@
                         Button("Add from Product Page…") { model.openListing() }
                             .disabled(!model.canAddFromProductPage)
                             .help(model.listingServices == nil ? "Not available in this build" : "")
+                        Button(PhotoPieceText.command) { model.openPhotoPiece() }
+                            .disabled(!model.canAddFromProductPage)
+                            .help(model.listingServices == nil ? "Not available in this build" : "")
                         Divider()
                         // Every piece without a reading, after a question (decision 1396).
                         Button(JudgeAllStylesText.command) { Task { await model.requestJudgeAllStyles() } }
@@ -37,7 +40,7 @@
                     .menuIndicator(.hidden)
                     .fixedSize()
                     .foregroundStyle(colors.accent)
-                    .help("New Piece (⇧⌘N), Import Capture… or Add from Product Page (⌥⌘N)")
+                    .help("New Piece (⇧⌘N), Import Capture…, Add from Product Page (⌥⌘N) or New Piece from a Photo…")
                     .accessibilityLabel("Add a Piece")
                 }
                 .padding(.horizontal, 8)

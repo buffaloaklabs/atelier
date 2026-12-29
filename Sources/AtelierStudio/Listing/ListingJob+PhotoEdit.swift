@@ -76,8 +76,9 @@ extension ListingJob {
             PaidPhotoEdit.Request(
                 photo: consent.photo, sha256: digest, sourceURL: address, instruction: consent.instruction,
                 product: RecordedSubmission.Product(
-                    identifiers: identifiers, name: productName, maker: review?.listing.maker,
-                    productURL: review?.listing.productURL ?? url.absoluteString)),
+                    // The owner's photo alone is known by its digest, which the record keeps (decision 2102).
+                    identifiers: isFromPhotos ? [] : identifiers, name: productName, maker: review?.listing.maker,
+                    productURL: review?.listing.productURL ?? url?.absoluteString ?? "")),
             estimate: consent.estimate, editor: editor, spending: spending, catalog: services.catalog,
             into: nextEditFolder(), now: now())
         return try preparedPhoto(

@@ -1012,6 +1012,13 @@
                     await StudioLaunch.runListing(url, options: options, model: model)
                 }
             }
+            if let stop = options.photoPiece {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await StudioLaunch.runPhotoPiece(stop, model: model)
+                }
+            }
             if options.listingRows != nil {
                 let previous = pendingEdit
                 pendingEdit = Task {

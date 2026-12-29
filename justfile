@@ -447,6 +447,19 @@ mac-app-shots:
         # Several imports at once as rows, no sheet up: failed, ready to place, a photo to choose, generating and reading
         # (decision 616).
         ATELIER_DATA_DIR="$PWD/build/listing-shot" TZ=America/Los_Angeles shot listing-rows --fixture-house "$house" --room living-rect --layout good --listing-rows "$PWD/Fixtures/studio/listing-rows.json"
+        # New Piece from a Photo…, with no page, over the same made-up scripts (decision 2105): its sheet, the offer of a
+        # busy photo, the same photo again once its model is made, the finished model, the size asked for, and a rug.
+        photo_shot() {
+            local name="$1" script="$2"
+            shift 2
+            ATELIER_DATA_DIR="$PWD/build/listing-shot" shot "$name" --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-$script.json" --photo-piece "$@"
+        }
+        photo_shot photo-piece-choose offer choose
+        photo_shot photo-piece-offer offer-busy offer
+        photo_shot photo-piece-made generated made
+        photo_shot photo-piece-ready generated ready
+        photo_shot photo-piece-size generated piece
+        photo_shot photo-piece-rug generated rug
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot settings-generation --fixture-house "$house" --room living-rect --layout good --listing-script "$listing.json" --generation-settings
         # Settings' Accounts tab over the made-up Claude account a screenshot launch always reads (decision 1181).
         TZ=America/Los_Angeles shot living-rect-settings-accounts --fixture-house "$house" --room living-rect --layout good --account-settings

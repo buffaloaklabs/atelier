@@ -857,6 +857,10 @@
         var openListingRowID: UUID?
         /// The address sheet; `nil` when it is down.
         var listingAddress: ListingAddressState?
+        /// New Piece from a Photo…'s sheet; `nil` when it is down (decision 2103).
+        var photoPiece: PhotoPieceState?
+        /// A rug's photo being stored for its piece sheet, for tests and screenshots to wait for.
+        @ObservationIgnored var rugPhotoTask: Task<Void, Never>?
         /// The import row highlighted once its sheet has shrunk into it (decision 700); `nil` when none is.
         var highlightedImportRowID: UUID?
         /// Draws a sheet shrinking into its row: set by the window, `nil` in tests, where the row is highlighted at once.
