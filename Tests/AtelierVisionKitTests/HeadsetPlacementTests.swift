@@ -214,6 +214,17 @@ final class HeadsetPlacementTests {
         #expect(model.placementGuidance(facingWorld: nil, now: now)?.lines == ["Slide 10″."])
     }
 
+    @Test func aGhostTakesItsSeatFromTheScene() async throws {
+        var layout = try goodLayout()
+        let index = try #require(layout.items.firstIndex { $0.id == "sofa-1" })
+        layout.items[index].seatHeight = 0.45
+        layout.schemaVersion = Layout.seatHeightSchemaVersion
+        let (model, _) = try await placing(layout)
+        let ghosts = model.placementGhosts
+        #expect(ghosts.first { $0.itemID == "sofa-1" }?.seat?.height == 0.45)
+        #expect(ghosts.filter { $0.seat != nil }.count == 1)
+    }
+
     // MARK: The walls seen
 
     @Test func ghostsRideAWallSeenWithNoPaint() async throws {
