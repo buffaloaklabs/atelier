@@ -58,8 +58,12 @@
                 log: moves,
                 itemsMoved: 40, itemsSnapped: 0, totalDisplacement: 12, softScoreBefore: 0.8,
                 softScoreAfter: 0.9,
-                rejection: nil)
+                rejection: nil,
+                softLosses: (1...40).map {
+                    SoftLoss(ruleID: "alignment", itemIDs: ["chair-\($0)"], before: 1, after: 0.5)
+                })
             let model = StudioModel(house: try smallFixtureHouse(), playbook: nil)
+            #expect(height(RepairSheet(model: model, proposal: result)) > 400)
             #expect(height(RepairSheet(model: model, proposal: result), room: self.room) <= self.room)
             #expect(height(RepairSheet(model: model, proposal: result), room: 400) <= 400)
         }
