@@ -223,6 +223,27 @@ struct SuggestionMatcherTests {
         #expect(list.candidates[1].tasteMatches.isEmpty)
     }
 
+    /// The pieces' makers and pages, read once for a query, match what reading them for each product does (decision 1978).
+    @Test func aPieceRaisesByItsMakerOrItsPage() {
+        func piece(_ id: String, maker: String?, url: String?) -> Piece {
+            Piece(
+                id: id, name: id, maker: maker, productURL: url, kind: .sofa,
+                size: ItemSize(width: 2.2, depth: 0.95, height: 0.85), status: .owned)
+        }
+        let taste = SuggestionMatcher.TastePieces([
+            piece("by-maker", maker: "Made-Up  MAKER", url: nil),
+            piece("by-page", maker: "Another", url: "https://shop.example.com/a"),
+            piece("neither", maker: nil, url: "https://shop.example.com/z"), piece("bare", maker: nil, url: nil),
+        ])
+        var product = Self.product("a")
+        #expect(taste.matches(product) == ["by-maker"])
+        product.identifiers = [ProductIdentifier.canonicalURL("https://shop.example.com/a")].compactMap { $0 }
+        #expect(taste.matches(product) == ["by-maker", "by-page"])
+        // A product with no maker matches no piece without one.
+        product.makerKey = ""
+        #expect(taste.matches(product) == ["by-page"])
+    }
+
     @Test func budgetHidesDearerAndUnpriced() {
         let products = [
             Self.product("cheap", price: 900), Self.product("dear", price: 2100), Self.product("none", price: nil),

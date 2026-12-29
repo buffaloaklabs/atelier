@@ -193,9 +193,9 @@
             releaseProductCache()
         }
 
-        /// Lets the decoded index go once Products is closed and no card waits for its products.
+        /// Lets the decoded index go once Products and Suggest… are closed and no card waits for its products.
         func releaseProductCache() {
-            if products == nil, cardProductsTask == nil { productCache.drop() }
+            if products == nil, suggestionSheet == nil, cardProductsTask == nil { productCache.drop() }
         }
 
         /// The installed catalogs changed, or their terms (decision 1231): reads on their own stop, since the plan

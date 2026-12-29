@@ -256,11 +256,19 @@
                         text: Binding(
                             get: { entries[key] ?? setting.plainValue ?? "" }, set: { entries[key] = $0 })
                     )
-                    .onSubmit { model.savePlain(row.id, key: setting.key, value: entries[key] ?? "") }
-                    Button("Save") { model.savePlain(row.id, key: setting.key, value: entries[key] ?? "") }
-                        .disabled(entries[key] == nil || entries[key] == setting.plainValue)
+                    .onSubmit { savePlain(row, setting) }
+                    Button("Save") { savePlain(row, setting) }
+                        .disabled(
+                            PluginSettingEntry.plainToSave(typed: entries[key], saved: setting.plainValue) == nil)
                 }
             }
+        }
+
+        /// Return in a field nobody typed in writes nothing, as its Save is off (decision 1977).
+        private func savePlain(_ row: PluginSummary, _ setting: PluginSummary.SettingStatus) {
+            let typed = entries["\(row.id).\(setting.key)"]
+            guard let value = PluginSettingEntry.plainToSave(typed: typed, saved: setting.plainValue) else { return }
+            model.savePlain(row.id, key: setting.key, value: value)
         }
 
         private func saveSecret(_ row: PluginSummary, _ setting: PluginSummary.SettingStatus) {
@@ -339,6 +347,8 @@
             }
             .padding(20)
             .frame(width: 600, alignment: .leading)
+            // Escape would close it while the swap runs, before it says what happened (decision 1979).
+            .interactiveDismissDisabled(state.phase == .applying)
         }
 
         private var title: String {

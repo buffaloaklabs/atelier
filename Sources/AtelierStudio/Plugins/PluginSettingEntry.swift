@@ -10,4 +10,11 @@ public enum PluginSettingEntry {
         }
         return value
     }
+
+    /// What Save and Return write for a plain setting's field: the text typed, empty to clear the setting, or `nil`,
+    /// nothing to write, when nothing was typed or it reads as what is saved (decision 1977).
+    public static func plainToSave(typed: String?, saved: String?) -> String? {
+        guard let typed, typed != saved ?? "" else { return nil }
+        return typed
+    }
 }

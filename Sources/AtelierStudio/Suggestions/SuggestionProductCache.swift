@@ -2,7 +2,7 @@ import Foundation
 import Synchronization
 
 /// The index's products as last decoded, shared by every product plan's build while Products is open or a run card's
-/// products wait (decision 1231): `products.json` may hold many thousands, and a run of edits would decode it each
+/// products wait (decision 1231), and by every refresh of Suggest… while it is open (decision 1978): `products.json` may hold many thousands, and a run of edits would decode it each
 /// time. Kept for the file's modification date and size, so a file written again is read again.
 public final class SuggestionProductCache: Sendable {
     private struct Stamp: Equatable {

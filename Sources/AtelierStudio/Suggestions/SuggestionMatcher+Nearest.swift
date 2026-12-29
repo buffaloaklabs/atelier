@@ -11,6 +11,7 @@ extension SuggestionMatcher {
         pageSizes: SuggestionPageSizes = .none
     ) -> SuggestionCandidate? {
         let item = query.item
+        let taste = TastePieces(query.tastePieces)
         var best: (candidate: SuggestionCandidate, distance: Double)?
         for stored in products where stored.kind == item.kind && !query.dismissed.contains(stored.id) {
             var (product, pageSize) = pageSizes.applied(to: stored)
@@ -37,7 +38,7 @@ extension SuggestionMatcher {
             guard case .admitted(let style) = admission(product, judgment: judgment, query: query) else { continue }
             let candidate = candidate(
                 product, judgment: judgment, style: style, closeness: 0, swapped: measured.swapped, query: query,
-                pageSize: pageSize, choice: choice)
+                taste: taste, pageSize: pageSize, choice: choice)
             if let current = best, !isNearer((candidate, measured.distance), than: current) { continue }
             best = (candidate, measured.distance)
         }

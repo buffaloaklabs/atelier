@@ -84,6 +84,22 @@ struct FeedTranslatorTests {
         #expect(quoted.products.first?.name == "Example, \"Big\" Sofa")
     }
 
+    /// A name and a maker hold nothing a terminal would obey, and one line each (decision 1980).
+    @Test func aNamesControlCharactersAreDropped() throws {
+        let feed = Self.feed(fields: ["maker": .column("maker")])
+        let result = Self.translate(
+            "id,title,link,maker\nA1,\"Example \u{1B}[2KSofa\r\n  $1\",https://shop.example.com/p/1,Example\u{9B}2J Co\n"
+                + "A2,\u{1B},https://shop.example.com/p/2,\u{07}\n", feed: feed)
+        let product = try #require(result.products.first)
+        #expect(product.name == "Example [2KSofa $1" && product.maker == "Example 2J Co")
+        // A name of nothing else is no name.
+        #expect(result.products.count == 1 && result.invalidRows == 1)
+        let twice = Self.translate(
+            "id,title,link\nA\u{1B}1,One,https://shop.example.com/p/1\nA\u{1B}1,Two,https://shop.example.com/p/2\n")
+        #expect(twice.problems.count == 1)
+        #expect(twice.problems.allSatisfy { $0.unicodeScalars.allSatisfy { $0.value >= 32 } })
+    }
+
     @Test func aRowWithoutARequiredFieldIsSkippedAndNamed() {
         let csv = "id,title,link\nA1,,https://shop.example.com/p/1\nA2,Example,https://shop.example.com/p/2\n"
         let result = Self.translate(csv)

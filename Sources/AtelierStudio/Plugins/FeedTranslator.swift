@@ -144,7 +144,7 @@ public enum FeedTranslator {
                 suppressed += 1
                 return
             }
-            result.problems.append(redactor.redact(text))
+            result.problems.append(PlainText.oneLine(redactor.redact(text)))
         }
 
         /// Whether the CSV was read to its end.
@@ -353,13 +353,18 @@ public enum FeedTranslator {
             if !pageMode, let id = readID, let flag = first("deleted"), Self.isTrue(flag) {
                 return .delete(id)
             }
-            guard let page = first("pageURL"), pageMode || (readID != nil && first("name") != nil) else {
+            // A name and a maker are one line each, free of what a terminal would obey (decision 1980).
+            func oneLine(_ target: String) -> String? {
+                first(target).map(PlainText.oneLine).flatMap { $0.isEmpty ? nil : $0 }
+            }
+            let readName = oneLine("name")
+            guard let page = first("pageURL"), pageMode || (readID != nil && readName != nil) else {
                 problem(
                     pageMode ? "\(line): no page link; skipped." : "\(line): no item ID, name or page link; skipped.")
                 return .invalid
             }
             let itemID = readID ?? ""
-            let name = first("name") ?? ""
+            let name = readName ?? ""
             guard let pageURL = URL(string: page), !redactor.contains(page) else {
                 problem("\(line): the page link is not usable; skipped.")
                 return .invalid
@@ -415,7 +420,7 @@ public enum FeedTranslator {
             return .product(
                 CatalogProduct(
                     source: source, itemID: itemID, name: name, pageURL: page, identifiers: identifiers,
-                    maker: first("maker"), category: first("category"), description: first("description"),
+                    maker: oneLine("maker"), category: first("category"), description: first("description"),
                     dimensions: dimensions.isEmpty ? nil : dimensions, offers: offers, photos: photos,
                     evidence: evidence, affiliateURL: affiliate))
         }

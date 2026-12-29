@@ -154,6 +154,9 @@ public struct SuggestionProduct: Codable, Sendable, Equatable, Identifiable {
     /// (decision 1141); `nil` for a product of one entry, whose own fields are its one size, and for one indexed before
     /// variants were kept, until its next pass.
     public var variants: [ProductVariant]?
+    /// The entry `presenting(_:)` shows the product as; `nil` in the index, so `products.json` never holds it (decision
+    /// 1976).
+    public private(set) var presentedEntry: ProductSourceRef?
 
     public init(
         id: String, aliases: [String] = [], sources: [ProductSourceRef], identifiers: [ProductIdentifier],
@@ -211,11 +214,20 @@ public struct SuggestionProduct: Codable, Sendable, Equatable, Identifiable {
         stalePages.subtract(left.map(\.pageURL))
         stalePages.remove(pageURL)
         prices.removeAll { stalePages.contains($0.pageURL) }
+        // A page an entry left shares with one that went: only the prices the entries left have are known to be theirs
+        // (decision 1976).
+        let gonePages = Set(known.filter { !sources.contains($0.entry) }.map(\.pageURL))
+        let sharedPages = gonePages.intersection(left.map(\.pageURL))
+        if !sharedPages.isEmpty {
+            let own = left.compactMap(\.price)
+            prices.removeAll { sharedPages.contains($0.pageURL) && !own.contains($0) }
+        }
         variants = left.count < 2 ? nil : left
     }
 
     /// The entry whose size, price and page the product shows: the variant it presents, else its first entry.
     public var shownEntry: ProductSourceRef? {
+        if let presentedEntry { return sources.first { $0 == presentedEntry } ?? sources.first }
         let shown = variants?.first {
             $0.pageURL == pageURL && $0.size == size && $0.affiliateURL == affiliateURL
                 && $0.price?.price == latestPrice?.price
@@ -246,12 +258,23 @@ public struct SuggestionProduct: Codable, Sendable, Equatable, Identifiable {
         shown.pageURL = variant.pageURL
         shown.affiliateURL = variant.affiliateURL
         shown.prices = variant.price.map { [$0] } ?? []
+        shown.presentedEntry = variant.entry
         return shown
     }
 
     /// The latest price seen on the product's own page; the latest seen on any when none was seen there (decision 1585).
     /// A product sold in several sizes keeps a sighting for each size's page, so the last one may be another size's.
-    public var latestPrice: PriceSighting? { prices.last { $0.pageURL == pageURL } ?? prices.last }
+    /// When several entries share that page, it is the first entry's own, whose fields the product shows, or none
+    /// (decision 1976).
+    public var latestPrice: PriceSighting? {
+        if presentedEntry == nil, let first = variants?.first(where: { $0.entry == sources.first }),
+            first.pageURL == pageURL,
+            variants?.contains(where: { $0.entry != first.entry && $0.pageURL == pageURL }) == true
+        {
+            return first.price
+        }
+        return prices.last { $0.pageURL == pageURL } ?? prices.last
+    }
 
     /// The latest price in US dollars, the currency budgets are in; nil when unpriced or priced in another.
     public var usdPrice: Money? {
