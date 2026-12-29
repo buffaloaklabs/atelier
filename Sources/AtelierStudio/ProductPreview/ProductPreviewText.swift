@@ -31,7 +31,8 @@ public enum ProductPreviewText {
             sentences.append(
                 offers.count == 1
                     ? "1 needs a model made, for \(all)."
-                    : "\(offers.count) need a model made, \(all) for all \(offers.count).")
+                    : "\(offers.count) need a model made, \(all) for "
+                        + (offers.count == 2 ? "both." : "all \(offers.count)."))
         }
         let boxes = preview.items.count {
             if case .box = $0.look { true } else { false }

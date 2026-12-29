@@ -74,7 +74,12 @@ struct ProductPreviewTests {
         #expect(preview.price == Self.dollars("0.30"))
         #expect(
             ProductPreviewText.summary(preview)
-                == "1 has a model or picture already. 2 need a model made, $0.60 for all 2.")
+                == "1 has a model or picture already. 2 need a model made, $0.60 for both.")
+        var three = ProductPreview(
+            roomSlug: "living-rect", variant: "good",
+            items: try ["armchair-1", "coffee-table-1", "sofa-1"].map { try Self.item([$0], in: layout) })
+        for item in three.items { three.offer(Self.offer(), for: item.rowID, month: month) }
+        #expect(ProductPreviewText.summary(three) == "3 need a model made, $0.90 for all 3.")
         #expect(ProductPreviewText.showButton(preview) == "Make 1 Model for $0.30 and See the Room")
         // Choosing another photo of a product is asking for it.
         preview.useNextPhoto(of: "coffee-table-1")
