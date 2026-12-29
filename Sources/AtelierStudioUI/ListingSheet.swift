@@ -391,7 +391,7 @@
 
         static let waitingToRead = "Waiting while other pages are read; it is read by itself."
         static let waitingToGenerate =
-            "Confirmed. It starts when one of the generations under way ends; at most three run at once."
+            "Confirmed. It starts when one of the generations under way ends; at most eight run at once."
         static let waitingForOther =
             "Waiting for another import of this product, so its model is not generated or downloaded twice."
 

@@ -218,10 +218,12 @@
         @Test func closingThePreviewSendsNoMore() async throws {
             let opened = try await open(mode: { _ in .running })
             let model = opened.model
+            model.generationLine = GenerationLine(limit: 3)
             let asked = try await ask(model)
+            try #require(asked.checked.count > 3)
             await model.showProductPreview()
             let running = model.previewTasks.count
-            #expect(running == min(GenerationLine<UUID>.standardLimit, asked.checked.count))
+            #expect(running == 3)
             #expect(!model.canSwitchHouse)
             #expect(model.quitQuestion != nil)
             model.hideRoom3D()
