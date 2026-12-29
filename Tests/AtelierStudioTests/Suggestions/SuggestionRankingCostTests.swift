@@ -8,7 +8,8 @@ import Testing
 /// them sofas, and 50 pieces with makers and pages. In release it prints the times and holds the ranking to a limit; in
 /// debug, where times are not comparable, it checks a small index alone.
 struct SuggestionRankingCostTests {
-    /// The most one query's matching may take, in milliseconds, in release.
+    /// The most one query's matching may take, in milliseconds, in release: 38 to 43 were measured, and over 1,000 when
+    /// each product read every piece again, so a slower or busier Mac still passes and that fault does not.
     static let limitMilliseconds = 150.0
 
     static func products(_ count: Int, sofas: Int) -> [SuggestionProduct] {
