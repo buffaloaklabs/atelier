@@ -2525,6 +2525,14 @@
           ],
           "type" : "string"
         },
+        "reversal" : {
+          "enum" : [
+            "undo",
+            "redo",
+            "restore"
+          ],
+          "type" : "string"
+        },
         "roomAnswer" : {
           "$ref" : "#/$defs/RoomAnswer"
         },
