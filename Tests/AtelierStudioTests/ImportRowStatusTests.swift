@@ -83,9 +83,9 @@ struct ImportRowStatusTests {
         #expect(line.running.isEmpty && line.waiting.isEmpty)
     }
 
-    @Test func theStandardLimitIsThree() {
+    @Test func eightGenerationsRunAtOnceAndThreePagesAreRead() {
         var line = GenerationLine<Int>()
-        #expect(line.limit == 3)
-        #expect([1, 2, 3, 4].map { line.request($0) } == [true, true, true, false])
+        #expect((1...9).map { line.request($0) } == Array(repeating: true, count: 8) + [false])
+        #expect(GenerationLine<Int>.pageLimit == 3)
     }
 }

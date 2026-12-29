@@ -229,7 +229,7 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           `ListingQueue` (the extension's write to the inbox, the app's collection into
                           `catalog/queue/`), `ListingInboxWatcher` (a dispatch source on the inbox),
                           `WaitingListingStore` and `WaitingListing` (the waiting list read off the main actor, one
-                          summary per file; decision 509) and `ImportRowStatus` (an import row's state and its words), `GenerationLine` (at most three generations at once; decision 611), `ListingNotes` (the notes a listing shows; decision 614), `ListingRowsScript` (`--listing-rows`; decision 616) and `SnapshotPageLoader` (a captured page read without
+                          summary per file; decision 509) and `ImportRowStatus` (an import row's state and its words), `GenerationLine` (at most eight generations at once; decisions 611 and 1897), `ListingNotes` (the notes a listing shows; decision 614), `ListingRowsScript` (`--listing-rows`; decision 616) and `SnapshotPageLoader` (a captured page read without
                           loading it)
   Suggestions/            The suggestion index (decisions 867 to 869): `FeedRecord` and `FeedCSV`, `MadeUpFeedReader` (the
                           made-up feed's reader), `SuggestionKindTable` (a category to a kind), `SuggestionKindKeywords` (a kind from whole words, after the kind models refuse; decision 1121), `SuggestionProduct` with `ProductVariant` (each entry's size, price and page of a product sold in several sizes; decision 1141) and

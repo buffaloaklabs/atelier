@@ -4,9 +4,12 @@ import Foundation
 /// owner confirmed them as places come free. Nothing is reserved or submitted for one waiting in line, so taking it out
 /// costs nothing.
 public struct GenerationLine<ID: Hashable & Sendable>: Sendable, Equatable {
-    /// Three: enough that one slow generation never holds up the rest, few enough that a run of confirmations does not
-    /// start more paid work than the owner can follow.
-    public static var standardLimit: Int { 3 }
+    /// Eight: Tripo runs ten 3D generations at once for an account, by its docs, and refuses more; two are left for one
+    /// it still runs that Drawing Room no longer waits for, and for the command line (decision 1897).
+    public static var standardLimit: Int { 8 }
+
+    /// Three product pages at once, so no store is asked for many together (decision 1231).
+    public static var pageLimit: Int { 3 }
 
     public let limit: Int
     public private(set) var running: [ID] = []

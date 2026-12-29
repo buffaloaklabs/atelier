@@ -983,7 +983,7 @@
             capture?.cancel()
             // A page whose read is stopped here gives its place to none in line.
             let unread = pageReadLine.waiting
-            pageReadLine = GenerationLine()
+            pageReadLine = GenerationLine(limit: GenerationLine<UUID>.pageLimit)
             // Those in line have no task to end them, so they end here as a stopped read does (decision 1484).
             for id in unread {
                 let failure = ListingFailure.canceled

@@ -884,7 +884,7 @@
         /// The tasks of the paid edits being downloaded, so two imports never download one at once (decision 1791).
         @ObservationIgnored var fetchingEdits: Set<String> = []
         /// The pages Import All reads, at most three at a time, the rest waiting their turn (decision 1231).
-        @ObservationIgnored var pageReadLine = GenerationLine<UUID>()
+        @ObservationIgnored var pageReadLine = GenerationLine<UUID>(limit: GenerationLine<UUID>.pageLimit)
         /// Rows stopped while a generation or retexture runs, which end when the cancel reaches their task.
         @ObservationIgnored var listingStopping: Set<UUID> = []
 

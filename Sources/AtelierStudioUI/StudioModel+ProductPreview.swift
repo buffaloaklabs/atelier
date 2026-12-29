@@ -61,7 +61,7 @@
                 // Three pages at a time, as Import All reads them (decision 1231).
                 await withTaskGroup(of: Void.self) { group in
                     var next = rows.makeIterator()
-                    for _ in 0..<GenerationLine<String>.standardLimit {
+                    for _ in 0..<GenerationLine<String>.pageLimit {
                         guard let row = next.next() else { break }
                         group.addTask { await self?.findPreviewLook(row, of: preview.id) }
                     }
@@ -192,8 +192,8 @@
             productPreview?.update(rowID) { $0.isChecked = checked }
         }
 
-        /// The question answered: the models checked are paid for at the price shown, three at a time with any other
-        /// generation of the window's (decision 611), and the room opens in 3D at once, each product a box until its
+        /// The question answered: the models checked are paid for at the price shown, up to eight at once with any
+        /// other generation of the window's (decisions 611 and 1897), and the room opens in 3D at once, each product a box until its
         /// model arrives.
         func showProductPreview() async {
             guard var preview = productPreview, preview.canShow, !isStoppingToQuit, let folder = previewFolder,
