@@ -309,7 +309,7 @@ final class PieceStyleJudgingTests {
         let none = PieceStyleBlend(closest: nil, runnerUp: nil, withReading: 0, placed: 0, scores: [])
         #expect(PieceStyleText.emptyReason(none)?.hasPrefix("No piece of yours is placed") == true)
         let unread = PieceStyleBlend(closest: nil, runnerUp: nil, withReading: 0, placed: 2, scores: [])
-        #expect(PieceStyleText.emptyReason(unread)?.hasPrefix("None of the 2 placed pieces") == true)
+        #expect(PieceStyleText.emptyReason(unread)?.hasPrefix("Neither of the placed pieces has a style") == true)
     }
 
     private static func judged(
