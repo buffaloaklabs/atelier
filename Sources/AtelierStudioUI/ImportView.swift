@@ -668,6 +668,9 @@
                         }
                     }
                     fields
+                    // Under the form, not in it: in a scrolling sheet a form does not wrap a long label, and a closet
+                    // with two doors pushed the sheet's left edge out of view (decision 1910).
+                    VStack(alignment: .leading, spacing: 6) { AddRoomClosets(model: model, index: form.index) }
                     AddRoomFeatures(form: $form, closets: closets)
                     if let problem {
                         Text(ProblemText.inFeet(problem))
@@ -710,7 +713,6 @@
                         ).tag(roomType)
                     }
                 }
-                AddRoomClosets(model: model, index: form.index)
             }
         }
 
