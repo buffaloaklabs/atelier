@@ -1322,6 +1322,28 @@ headset measures never changes the design. The owner's check is steps 23 to 37 o
   active ghost adds its numbered marks, its card and its model while far. The viewer's own pieces are hidden, not taken
   down, until Done.
 
+#### Changing pieces by voice
+
+Change Pieces, in the same panel, lets the owner choose a piece in the room and say how it should change; the Mac works
+it out and the room shows the result, which reaches the layout only on Keep (decisions 2107 to 2115). It is offered when
+the room is anchored and the connected Mac says it makes changes. The owner's check is steps 38 to 43 of
+`docs/anchored-viewer.md`.
+
+- **The messages** (`AtelierCore/SpokenChanges/ChangeMessages`, decisions 2107 and 2112). The headset sends requests and
+  actions; the Mac sends each change's state and the terms of spending. A scene lists the items that show something not
+  kept in `proposed`.
+- **The Mac's work** (`PieceChanger`, decision 2110). The conversation's parser reads the words. A move, a turn or a
+  removal is an edit; anything else looks through the suggestion index for products of the piece's kind that suit its
+  size, the words and the price. `LookMatching` ranks them by look (one model call at most, decision 2114), each is
+  checked in the room, and the first with a look to show is shown: its page's model, one made earlier, or a paid one
+  within the allowance.
+- **What is not kept** (`ChangeSession`, `StudioModel+SpokenChanges`, decisions 2111 and 2113) is worked out again from
+  the layout and the changes whenever either changes. The Mac shows it beside the plan with Keep and Discard.
+- **Spending** (`ChangeAllowance`, decision 2108). Nothing is paid for until the owner allows an amount for the session,
+  and a model's price is reserved against it, and against the month's cap, before the model is asked for.
+- **The headset** (`PieceChanging`, `HeadsetModel+Changing`, decision 2115) holds the chosen pieces, what is heard and
+  where each change stands. The app reads speech (`SpeechReader`) and draws (`ChangeEntities`, `ChangePanel`).
+
 ## The iPhone and iPad app
 
 `Apps/AtelierPhone` is Drawing Room for iPhone and iPad: it finds the house in Drawing Room's iCloud Drive folder and shows its rooms as plans and in 3D, read-only (decisions 1467 to 1469). `AtelierPhoneKit` holds everything but the views:

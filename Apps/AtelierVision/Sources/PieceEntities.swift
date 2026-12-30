@@ -11,19 +11,33 @@ import UIKit
 enum PieceEntities {
     /// Every piece, under one entity in the room's frame, but the items in `painted`, whose rug image the paint draws
     /// in place of their box (decision 847).
-    static func make(_ pieces: [PlacedPiece], painted: Set<String> = [], models: PieceModelStore) -> Entity {
+    /// While pieces are changed, each in `choosable` may be pinched, under the name given, and those in `muted` are
+    /// drawn gray and faint (decision 2115).
+    static func make(
+        _ pieces: [PlacedPiece], painted: Set<String> = [], muted: Set<String> = [], choosable: [String: String] = [:],
+        models: PieceModelStore
+    ) -> Entity {
         let root = Entity()
-        for piece in pieces where !painted.contains(piece.itemID) {
-            root.addChild(make(piece, models: models))
+        for piece in pieces where !painted.contains(piece.itemID) || choosable[piece.itemID] != nil {
+            let item = painted.contains(piece.itemID) ? place(piece) : make(piece, models: models)
+            if muted.contains(piece.itemID) { ChangeEntities.mute(item) }
+            if let name = choosable[piece.itemID] { ChangeEntities.makeChoosable(item, piece: piece, name: name) }
+            root.addChild(item)
         }
         return root
     }
 
-    private static func make(_ piece: PlacedPiece, models: PieceModelStore) -> Entity {
+    /// An empty entity where `piece` stands.
+    private static func place(_ piece: PlacedPiece) -> Entity {
         let item = Entity()
         item.name = piece.itemID
         item.position = SIMD3<Float>(piece.pose.translation)
         item.orientation = simd_quatf(angle: Float(piece.pose.yawDegrees * .pi / 180), axis: [0, 1, 0])
+        return item
+    }
+
+    private static func make(_ piece: PlacedPiece, models: PieceModelStore) -> Entity {
+        let item = place(piece)
         if let file = piece.model, let copy = models.copy(of: file), let model = fitted(copy, size: piece.size) {
             item.addChild(model)
             // A rug raised over another stands on a second copy of itself, so it does not float past it.

@@ -62,7 +62,10 @@ public final class HeadsetModel {
             // Another room's line holds until that room is anchored (decision 533).
             if case .anchored = alignment.phase { anotherRoomLine = nil }
             // Before the paint, which would move the ghosts of a mode that is over.
-            if !Self.standsOnAnchor(alignment.phase) { stopPlacing() }
+            if !Self.standsOnAnchor(alignment.phase) {
+                stopPlacing()
+                stopChanging()
+            }
             if alignment.outlineTransform != oldValue.outlineTransform
                 || alignment.detectedWalls != oldValue.detectedWalls || alignment.phase != oldValue.phase
             {
@@ -91,6 +94,17 @@ public final class HeadsetModel {
     /// Why placements were not saved, for the panel; nil once a save succeeds or the mode starts. It outlasts the mode,
     /// or the layout, whose records were lost.
     public internal(set) var placementProblem: String?
+    /// Change Pieces, while the owner asks for changes (decision 2115).
+    public internal(set) var changing: PieceChanging?
+    /// The pieces a change not kept takes away, drawn faint.
+    public internal(set) var fadedPieces: [PlacedPiece] = []
+    /// Where the chosen piece's card is, in the room's frame.
+    public internal(set) var changeCardPoint: SIMD3<Double>?
+    @ObservationIgnored var changingLayoutID: String?
+    /// The connection dropped while changing, so the Mac is asked where the changes stand once it is back.
+    @ObservationIgnored var changesNeedSaying = false
+    /// What is said goes in order.
+    @ObservationIgnored private var saying: Task<Void, Never>?
     /// Whether a Mac is connected now.
     public private(set) var isConnected = false
 
@@ -114,7 +128,7 @@ public final class HeadsetModel {
             identity: identity, sessionListener: sessionListener, pairingListener: pairingListener, keys: keys,
             cache: cache, imageCache: imageCache,
             workFolder: FileManager.default.temporaryDirectory.appending(path: "drawing-room-link"),
-            random: random, restartDelays: restartDelays)
+            random: random, takesChanges: true, restartDelays: restartDelays)
         let paired = (try? keys.record())?.peerName
         pairedMacName = paired
         statusLine = paired == nil ? HeadsetModel.unpairedLine : HeadsetModel.waitingLine
@@ -224,14 +238,14 @@ public final class HeadsetModel {
             statusLine = "Connected to \(macName)"
         case .disconnected, .stopped:
             isConnected = false
+            changeDisconnected()
             statusLine = pairedMacName == nil ? Self.unpairedLine : Self.waitingLine
         case .sceneUnreadable:
             statusLine = Self.unreadableSceneLine
-        case .change:
-            // This build never says it takes changes (decision 2107), so no Mac sends one.
-            break
+        case .change(let said): changeReceived(said)
         case .scene(let complete):
-            try? sceneStore.save(complete.message)
+            // A product not kept never comes back as the real layout (decision 2115).
+            if complete.message.proposed == nil { try? sceneStore.save(complete.message) }
             apply(complete)
             var line = "Received \(complete.message.layoutName)."
             if let invalidLine { line += " " + invalidLine }
@@ -263,7 +277,11 @@ public final class HeadsetModel {
     /// Everything a scene changes on screen, at once, so no view sees half of it; the caller pins its models after.
     private func apply(_ complete: CompleteScene) {
         let previousRoomID = scene?.message.room.id
-        if previousRoomID != complete.message.room.id { stopPlacing() }
+        let previousPieces = pieces
+        if previousRoomID != complete.message.room.id {
+            stopPlacing()
+            stopChanging()
+        }
         scene = complete
         missingModelsLine = nil
         scenePaint = ScenePaint.make(scene: complete.message, imageFiles: complete.imageFiles)
@@ -283,7 +301,22 @@ public final class HeadsetModel {
         }
         runFit(job)
         placePaint()
+        updateChanging(previous: previousPieces)
     }
+
+    /// Tells the Mac of a change. One that cannot be sent is told again by nothing: the connection has dropped, which
+    /// the owner sees.
+    func say(_ change: HeadsetChange) {
+        let before = saying
+        let server = server
+        saying = Task {
+            await before?.value
+            try? await server.say(change)
+        }
+    }
+
+    /// A place on the world's floor in the room's frame; nil until the anchor's place is known.
+    func roomPoint(_ world: Vec2) -> Vec2? { anchorTransform?.inverse.apply(world) }
 
     /// The Finishes switch: off, nothing is painted; remembered across launches (decision 845).
     public func setShowsFinishes(_ on: Bool) {

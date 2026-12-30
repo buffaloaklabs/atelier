@@ -7,7 +7,8 @@ import Foundation
 extension HeadsetModel {
     /// The room is anchored, its anchor's place and floor height are known, and the scene has a placeable item.
     public var canPlacePieces: Bool {
-        guard case .anchored = alignment.phase, anchorTransform != nil, anchorFloorHeight != nil else { return false }
+        guard case .anchored = alignment.phase, changing == nil, anchorTransform != nil, anchorFloorHeight != nil
+        else { return false }
         return scene?.message.layout.items.contains(where: PlacementTargets.isPlaceable) ?? false
     }
 
