@@ -446,6 +446,8 @@ struct RoomImmersiveView: View {
         let newPieces = Entity()
         if model.scene != nil {
             await pieceModels.load(for: state.pieces + state.faded)
+            // An older rebuild must not drop the pictures a newer one has loaded.
+            guard !Task.isCancelled, piecesState == state else { return }
             await pictures.load((state.pieces + state.faded).compactMap(\.picture?.file))
             guard !Task.isCancelled, piecesState == state else { return }
             newPieces.addChild(

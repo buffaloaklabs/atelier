@@ -190,10 +190,12 @@
             }
             anchoredTask = task
             let result = await task.value
+            // Tried again meanwhile: the phase, the task and the viewer are the newer connection's.
+            guard number == anchoredConnectNumber else { return }
             anchoredTask = nil
             guard sendState?.phase == .connecting, sendState?.destination == .anchored else {
                 if case .success = result { await viewer.stop() }
-                if number == anchoredConnectNumber { resumeSearchForHeadset() }
+                resumeSearchForHeadset()
                 return
             }
             switch result {

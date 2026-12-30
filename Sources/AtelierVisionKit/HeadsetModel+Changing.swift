@@ -180,7 +180,9 @@ extension PieceChanging {
         if over <= highestCard { return ChangeCardPlace(point: SIMD3(base.x, over, base.z)) }
         // One hung from the ceiling has room under it.
         if base.y - cardRise >= sideCardHeight {
-            return ChangeCardPlace(point: SIMD3(base.x, sideCardHeight, base.z), growsUp: false)
+            // Clear of the wall behind it, and drawn larger it reaches down, off the piece over it.
+            let front = Vec2(x: 0, z: 1).rotated(byDegrees: piece.pose.yawDegrees) * (piece.size.depth / 2 + 0.15)
+            return ChangeCardPlace(point: SIMD3(base.x + front.x, sideCardHeight, base.z + front.z), grows: .down)
         }
         let center = Vec2(x: base.x, z: base.z)
         let away = (owner ?? center) - center
@@ -198,7 +200,7 @@ extension PieceChanging {
         let edge = center + toward * reach(toward) + aside * reach(aside)
         return ChangeCardPlace(
             point: SIMD3(edge.x, sideCardHeight, edge.z), aside: SIMD3(aside.x, 0, aside.z),
-            growsUp: false)
+            grows: .evenly)
     }
 }
 
@@ -209,17 +211,26 @@ public struct ChangeCardPlace: Sendable, Equatable {
     /// A unit vector away from a piece too tall or too high for a card over it, which stands beside it, clear of what is
     /// being changed; nil for a card over or under its piece.
     public var aside: SIMD3<Double>?
-    /// Whether a card drawn larger grows upward, off the piece under it.
-    public var growsUp: Bool
+    /// Which way a card drawn larger grows: off the piece under or over it.
+    public var grows: Growth
 
-    public init(point: SIMD3<Double>, aside: SIMD3<Double>? = nil, growsUp: Bool = true) {
+    public enum Growth: Sendable { case up, evenly, down }
+
+    public init(point: SIMD3<Double>, aside: SIMD3<Double>? = nil, grows: Growth = .up) {
         self.point = point
         self.aside = aside
-        self.growsUp = growsUp
+        self.grows = grows
     }
 
     /// The card's middle when it is drawn `width` by `height` meters.
     public func middle(width: Double, height: Double) -> SIMD3<Double> {
-        point + (aside ?? .zero) * (width / 2) + SIMD3(0, growsUp ? max(0, height / 2 - 0.15) : 0, 0)
+        let growth = max(0, height / 2 - 0.15)
+        let up =
+            switch grows {
+            case .up: growth
+            case .evenly: 0.0
+            case .down: -growth
+            }
+        return point + (aside ?? .zero) * (width / 2) + SIMD3(0, up, 0)
     }
 }

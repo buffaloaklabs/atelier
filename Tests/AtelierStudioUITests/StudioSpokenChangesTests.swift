@@ -381,6 +381,61 @@
             #expect(room.viewer.sent.last?.layout.item("reading-chair-1") == before)
         }
 
+        @Test func aPictureTurnsOnItsWallAndNotToFaceIt() async throws {
+            let room = try await open()
+            let state = try await ask(room)
+            var piece = try #require(room.model.spoken.session?.change(state.id)?.product)
+            let picture = PreparedSurfaceImage(
+                bytes: Data("made-up".utf8), fileExtension: .png, pixelWidth: 40, pixelHeight: 30)
+            let file = directory.appending(path: "made-up.png")
+            piece.item.state = .ready(.picture(picture, quarterTurns: 3, file: file))
+            room.model.spoken.session?.update(state.id) { $0.trail.replaceShown(.product(piece)) }
+            act(room, .turn, state.id)
+            let turned = ProductPreview.Look.picture(picture, quarterTurns: 1, file: file)
+            try await Wait.until("the picture to turn") {
+                room.model.spoken.session?.change(state.id)?.product?.item.look == turned
+            }
+            #expect(room.model.spoken.session?.change(state.id)?.trail.results.count == 1)
+        }
+
+        @Test func anotherOneAfterUndoIsOfWhatWasAskedAndNotTheOneUndone() async throws {
+            let room = try await open()
+            let state = try await ask(room)
+            let seen = try #require(room.model.spoken.session?.change(state.id)?.seen)
+            act(room, .undo, state.id)
+            _ = try await waitFor(.ended, room, state.id)
+            let id = UUID()
+            room.viewer.heard?(
+                .request(
+                    ChangeRequest(id: id, sendID: UUID(), itemIDs: ["armchair-1"], words: "Show me another one")))
+            _ = try await settled(room, id)
+            let change = try #require(room.model.spoken.session?.change(id))
+            #expect(change.words == "Something greener" && !seen.isEmpty && change.seen.isSuperset(of: seen))
+            if let shown = change.product { #expect(!seen.contains(shown.item.candidate.product.id)) }
+        }
+
+        @Test func whatIsHeldForAnotherLayoutIsAnsweredAndWhatIsHeldWhenStoppedIsNot() async throws {
+            let room = try await open()
+            let state = try await ask(room)
+            room.viewer.holdsSends = true
+            act(room, .keep, state.id)
+            try await Wait.until("the change to be written") { room.model.spoken.kept != nil }
+            room.model.selectVariant("no-lamps")
+            act(room, .begin)
+            let id = UUID()
+            room.viewer.heard?(
+                .request(ChangeRequest(id: id, sendID: UUID(), itemIDs: ["armchair-1"], words: "Something red")))
+            #expect(room.model.spoken.held.count == 2)
+            room.viewer.holdsSends = false
+            room.viewer.releaseSends()
+            try await Wait.until("the request to be taken") { !self.states(room, id).isEmpty }
+            #expect(room.model.spoken.session?.variant == "no-lamps" && room.model.spoken.held.isEmpty)
+
+            room.model.spoken.held = [(.action(ChangeAction(.begin)), .init(room: "living-rect", variant: "good"))]
+            room.model.headsetGivenUp()
+            #expect(room.model.spoken.held.isEmpty)
+        }
+
         @Test func aMacWithNoWayToMakeChangesOffersNoneAndHearsNone() async throws {
             let room = try await open()
             room.model.editParser = nil

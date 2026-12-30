@@ -310,6 +310,18 @@
             #expect(model.anchoredSession == nil)
         }
 
+        @Test func tryAgainBeforeTheCanceledConnectionEndsKeepsTheNewOne() async throws {
+            let (model, viewer) = await open(viewer: .hanging)
+            let send = Task { await model.sendToVisionPro() }
+            try await Wait.until("the send to connect") { model.anchoredTask != nil }
+            model.cancelSend()
+            viewer.mode = .paired
+            await model.sendAgain()
+            try await Wait.value(of: send, "the canceled send to end")
+            #expect(model.sendState?.phase == .anchored(StandInAnchoredViewer.deviceWords))
+            #expect(model.anchoredSession != nil && viewer.stops == 0)
+        }
+
         @Test func anInvalidLayoutIsAskedAboutOnceThenSent() async throws {
             let (model, viewer) = await open("chair-in-door-swing")
             await model.sendToVisionPro()

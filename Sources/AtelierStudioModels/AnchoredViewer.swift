@@ -73,6 +73,11 @@
             } catch {
                 throw Self.viewerError(error, pairing: false)
             }
+            // Canceled as it opened: another may be opening in its place.
+            if Task.isCancelled {
+                await opened.stop()
+                throw .canceled
+            }
             sessionNumber += 1
             let number = sessionNumber
             session = opened

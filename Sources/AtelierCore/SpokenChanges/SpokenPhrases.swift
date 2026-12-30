@@ -1,4 +1,3 @@
-import AtelierCore
 import Foundation
 
 /// The few sentences the headset carries out itself, as its card's buttons do (decision 2115). Anything else is a request

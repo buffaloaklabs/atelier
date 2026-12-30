@@ -215,6 +215,7 @@ struct PieceChangingTests {
             #expect(abs(middle.x - 1.3) < 1e-9 && middle.y == 1.35 && abs(middle.z - (1 + 0.6 + 0.6)) < 1e-9)
         }
         let under = place(0.2, y: 2.4).middle(width: 1.2, height: 0.9)
-        #expect(under == SIMD3(1, 1.35, 1))
+        // Out from the wall it hangs on, and a large one reaches down.
+        #expect(abs(under.x - (1 + 0.2 + 0.15)) < 1e-9 && abs(under.y - (1.35 - 0.3)) < 1e-9 && under.z == 1)
     }
 }
