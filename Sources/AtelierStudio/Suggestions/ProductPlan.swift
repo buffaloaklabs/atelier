@@ -13,6 +13,8 @@ public struct ProductPlanInput: Sendable {
     public var layout: Layout
     public var variant: String
     public var pieces: [Piece]
+    /// The pieces products are ranked toward (decision 2121); nil for `pieces`.
+    public var tastePieces: [Piece]?
     /// The style products are ranked and dismissed under.
     public var profile: DesignProfile?
     /// The profile the rules check with: `profile`, or the profile of learned targets alone, which ranks nothing
@@ -39,7 +41,8 @@ public struct ProductPlanInput: Sendable {
     public var now: Date
 
     public init(
-        room: PreparedRoom, layout: Layout, variant: String, pieces: [Piece], profile: DesignProfile?,
+        room: PreparedRoom, layout: Layout, variant: String, pieces: [Piece], tastePieces: [Piece]? = nil,
+        profile: DesignProfile?,
         fitProfile: DesignProfile? = nil, piecesProfile: DesignProfile?, products: [SuggestionProduct],
         judgments: [String: SuggestionJudgmentLine],
         pageSizes: SuggestionPageSizes = .none, dismissed: Set<String> = [], itemBudgets: [String: Money] = [:],
@@ -50,6 +53,7 @@ public struct ProductPlanInput: Sendable {
         self.layout = layout
         self.variant = variant
         self.pieces = pieces
+        self.tastePieces = tastePieces
         self.profile = profile
         self.fitProfile = fitProfile ?? profile
         self.piecesProfile = piecesProfile

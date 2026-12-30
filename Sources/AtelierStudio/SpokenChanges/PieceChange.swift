@@ -243,7 +243,7 @@ public struct PieceChanger: Sendable {
         let list = SuggestionMatcher.candidates(
             SuggestionQuery(
                 item: target, profile: profile, budget: ceiling ?? snapshot.itemBudgets[item.id] ?? snapshot.budget,
-                dismissed: snapshot.dismissed, tastePieces: input.context.pieces,
+                dismissed: snapshot.dismissed, tastePieces: input.context.tastePieces ?? input.context.pieces,
                 showOffStyle: !wanted.constraint.otherWords.isEmpty),
             products: snapshot.products, judgments: snapshot.judgments, pageSizes: snapshot.pageSizes)
         return list.candidates.filter { candidate in

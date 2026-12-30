@@ -68,6 +68,10 @@ struct ChangeCard: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(title).font(.headline)
                     Spacer(minLength: 12)
+                    if changing.takesThumb, model.isConnected {
+                        thumb(up: true, isLit: changing.isUp == true)
+                        thumb(up: false, isLit: changing.isUp == false)
+                    }
                     Button {
                         model.changeDeselect()
                     } label: {
@@ -90,6 +94,21 @@ struct ChangeCard: View {
             .frame(width: 440)
             .glassBackgroundEffect()
         }
+    }
+
+    /// A button to look at and pinch, filled while the thumb is given (decision 2121).
+    private func thumb(up: Bool, isLit: Bool) -> some View {
+        let symbol = up ? "hand.thumbsup" : "hand.thumbsdown"
+        return Button {
+            model.changeThumb(up: up)
+        } label: {
+            Label(
+                up ? PieceChangingText.like : PieceChangingText.dislike, systemImage: isLit ? symbol + ".fill" : symbol
+            )
+            .labelStyle(.iconOnly)
+        }
+        .tint(isLit ? (up ? .green : .red) : nil)
+        .accessibilityAddTraits(isLit ? .isSelected : [])
     }
 
     @ViewBuilder private func stands(_ state: ChangeState) -> some View {

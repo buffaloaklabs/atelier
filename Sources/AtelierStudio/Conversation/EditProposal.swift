@@ -93,6 +93,8 @@ public struct EditResolverContext: Sendable {
     public var profiles: [DesignProfile]
     /// The house's catalog.
     public var pieces: [Piece]
+    /// The pieces a swap's products are ranked toward (decision 2121); nil for `pieces`.
+    public var tastePieces: [Piece]?
     /// The suggestion index, for a swap; `nil` when it is not loaded.
     public var suggestions: SuggestionSnapshot?
     /// Whether there is an index that could not be read, which a swap then says.

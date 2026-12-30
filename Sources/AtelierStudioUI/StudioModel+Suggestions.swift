@@ -168,7 +168,7 @@
             suggestionSheet = state
             let query = state
             let room = openRoom.room
-            let pieces = pieces
+            let pieces = tastePieces
             let checker = pieceFitChecker
             let cache = productCache
             let scripted = thumbnailBinding?.scripted ?? false

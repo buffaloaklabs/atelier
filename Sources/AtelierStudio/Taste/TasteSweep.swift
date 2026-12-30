@@ -53,7 +53,8 @@ public enum TasteSweep {
             switch event.kind {
             case .kept(_, let run), .discarded(_, let run):
                 if let variant = event.variant { recorded[run, default: []].insert(variant) }
-            case .handEdited, .rated, .suggestionUsed, .suggestionDismissed, .suggestionShownAgain, .pieceStyleChosen:
+            case .handEdited, .rated, .suggestionUsed, .suggestionDismissed, .suggestionShownAgain, .pieceStyleChosen,
+                .pieceThumb:
                 break
             }
         }

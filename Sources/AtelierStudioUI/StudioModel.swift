@@ -1036,6 +1036,8 @@
         /// Each layout's rating as shown (decision 1247): read when the house opens and after every change, and holding
         /// a change being written meanwhile.
         var ratings = TasteRatings()
+        /// The thumbs given to pieces in the headset (decision 2121).
+        var thumbs = TasteThumbs()
         /// Whether the rating's note has focus. It is apart from `isEditingText`, which the selected item's fields
         /// clear as focus leaves them, so moving between the two never reads as no text being edited.
         var isEditingNote = false

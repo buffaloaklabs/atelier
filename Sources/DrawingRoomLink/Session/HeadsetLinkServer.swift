@@ -586,6 +586,8 @@ public actor HeadsetLinkServer {
                 continuation.yield(.change(.state(state)))
             case .message(.changeTerms(let terms)):
                 continuation.yield(.change(.terms(terms)))
+            case .message(.pieceThumbs(let thumbs)):
+                continuation.yield(.change(.thumbs(thumbs)))
             case .message(.stop):
                 if session?.id == id {
                     session = nil

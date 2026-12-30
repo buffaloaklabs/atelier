@@ -191,7 +191,7 @@ private struct GroupWork {
         let first = members[0]
         query = SuggestionQuery(
             item: first, profile: input.profile, budget: input.itemBudgets[first.id], dismissed: input.dismissed,
-            tastePieces: input.pieces, piecesProfile: input.piecesProfile)
+            tastePieces: input.tastePieces ?? input.pieces, piecesProfile: input.piecesProfile)
         list = SuggestionMatcher.candidates(
             query, products: products, judgments: input.judgments, pageSizes: input.pageSizes)
         locked = members.contains(where: \.locked)

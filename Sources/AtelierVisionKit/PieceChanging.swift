@@ -48,6 +48,8 @@ public struct PieceChanging: Sendable, Equatable {
     /// The piece pinched, and those that change with it.
     public private(set) var focus: String?
     public private(set) var selection: [String] = []
+    /// The real piece `focus` stands for in the room shown; nil for a plain one, or one taken away.
+    private var pieceID: String?
     public private(set) var voice = Voice.off
     /// What has been heard of the sentence so far.
     public private(set) var heard = ""
@@ -59,6 +61,8 @@ public struct PieceChanging: Sendable, Equatable {
     /// Those a newer request took the pieces of, whose late words are passed over.
     private var replaced: Set<UUID> = []
     public private(set) var terms: ChangeTerms?
+    /// The pieces that may have a thumb, and those that do; nil from a Mac that keeps none (decision 2121).
+    public private(set) var thumbs: PieceThumbs?
     /// The owner is choosing to allow more than they have.
     public private(set) var isAllowingMore = false
 
@@ -72,14 +76,19 @@ public struct PieceChanging: Sendable, Equatable {
         // One a change took away is chosen by its change, to keep that or undo it.
         guard layout.item(itemID) != nil || open != nil else { return }
         focus = itemID
+        shows(layout)
         selection = open?.state.itemIDs ?? layout.matchingSet(of: itemID)
         // A question is answered with its buttons.
         if open?.state.phase == .asking { stopListening() } else { listen(at: time) }
     }
 
+    /// `layout` is the one in the room now, where the chosen item may stand for another piece.
+    mutating func shows(_ layout: Layout) { pieceID = focus.flatMap { layout.item($0)?.pieceID } }
+
     public mutating func deselect() {
         stopListening()
         focus = nil
+        pieceID = nil
         selection = []
     }
 
@@ -137,6 +146,7 @@ public struct PieceChanging: Sendable, Equatable {
         let words = String(
             words.trimmingCharacters(in: .whitespacesAndNewlines).prefix(ChangeRequest.maximumWords))
         guard !words.isEmpty, !selection.isEmpty else { return nil }
+        if let isUp = SpokenPhrases.isLiked(in: words), let thumb = give(isUp) { return .thumb(thumb) }
         if let kind = SpokenPhrases.action(in: words) {
             if let state = current?.state, state.phase != .ended,
                 state.phase != .kept || [.undo, .restore].contains(kind)
@@ -162,11 +172,31 @@ public struct PieceChanging: Sendable, Equatable {
         return .request(ChangeRequest(id: id, sendID: sendID, itemIDs: itemIDs, words: words))
     }
 
+    // MARK: Thumbs
+
+    /// Whether the chosen piece may have a thumb: it stands for a real one, there to be seen.
+    public var takesThumb: Bool { pieceID.map { thumbs?.offered.contains($0) == true } ?? false }
+
+    /// The chosen piece's thumb.
+    public var isUp: Bool? { pieceID.flatMap { thumbs?.isUp($0) } }
+
+    /// Gives the chosen piece a thumb, lit at once; nil when they may have none.
+    mutating func give(_ isUp: Bool?) -> PieceThumb? {
+        guard takesThumb, let pieceID else { return nil }
+        let thumb = PieceThumb(pieceID: pieceID, isUp: isUp)
+        thumbs = thumbs?.giving(thumb)
+        return thumb
+    }
+
+    /// A thumb's button pinched: the one lit goes out, and the other takes its place.
+    public mutating func pressThumb(up: Bool) -> PieceThumb? { give(isUp == up ? nil : up) }
+
     // MARK: The Mac
 
     public mutating func received(_ said: MacChange, at time: Date) {
         switch said {
         case .terms(let terms): self.terms = terms
+        case .thumbs(let thumbs): self.thumbs = thumbs
         case .state(let state):
             guard !replaced.contains(state.id) else { return }
             let change = Change(state: state, heardAt: time)
@@ -295,6 +325,8 @@ public struct PieceChanging: Sendable, Equatable {
 /// The words of Change Pieces, but for those the Mac sends.
 public enum PieceChangingText {
     public static let title = "Change Pieces"
+    public static let like = "I Like It"
+    public static let dislike = "I Don\u{2019}t Like It"
     public static let entry = "Look at a piece and pinch, then say how you would like it changed."
     public static let sent = "Sent to your Mac…"
     public static let listening = "Listening…"

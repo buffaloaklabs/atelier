@@ -57,6 +57,8 @@ public actor AnchoredLinkSession {
                         changesContinuation.yield(.request(request))
                     case .message(.changeAction(let action)):
                         changesContinuation.yield(.action(action))
+                    case .message(.pieceThumb(let thumb)):
+                        changesContinuation.yield(.thumb(thumb))
                     case .message(let message):
                         self.deliver(message)
                     case .model(_, let file), .image(_, let file):

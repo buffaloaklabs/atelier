@@ -27,6 +27,8 @@ struct TasteLogTests {
         .suggestionShownAgain(TasteEvent.Product(kind: .rug, maker: nil, typicalOf: [])),
         .pieceStyleChosen(
             TasteEvent.PieceStyleChoice(kind: .armchair, typical: ["japandi"], compatible: ["scandinavian"])),
+        .pieceThumb(TasteEvent.PieceThumb(kind: .sofa, maker: "Made-Up", typicalOf: ["japandi"], isUp: false)),
+        .pieceThumb(TasteEvent.PieceThumb(kind: .sofa, maker: nil, typicalOf: [], isUp: nil)),
     ]
 
     private static func event(_ kind: TasteEvent.Kind = kinds[0], room: String = "living-rect") -> TasteEvent {

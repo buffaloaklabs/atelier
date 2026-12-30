@@ -83,6 +83,12 @@ extension HeadsetModel {
         }
     }
 
+    /// A thumb on the card was pinched (decision 2121).
+    public func changeThumb(up: Bool) {
+        guard isConnected, let thumb = changing?.pressThumb(up: up) else { return }
+        say(.thumb(thumb))
+    }
+
     /// The window for typing closed with nothing sent.
     public func changeStopTyping() {
         if changing?.voice == .typing { changing?.stopListening() }
@@ -132,6 +138,7 @@ extension HeadsetModel {
             stopChanging()
             return
         }
+        changing?.shows(message.layout)
         keepFaded(from: previous + fadedPieces, session: session)
         if changesNeedSaying {
             changesNeedSaying = false

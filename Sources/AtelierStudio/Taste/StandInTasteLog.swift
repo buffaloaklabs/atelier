@@ -7,6 +7,7 @@ public final class StandInTasteLog: TasteRecording {
     private struct State {
         var events: [TasteEvent] = []
         var ratings = TasteRatings()
+        var thumbs = TasteThumbs()
         var learned = LearnedTargets()
     }
 
@@ -39,9 +40,18 @@ public final class StandInTasteLog: TasteRecording {
         state.withLock { $0.ratings.ratings[key] = entry }
     }
 
+    public func thumbs() throws(TasteStoreError) -> TasteThumbs {
+        state.withLock { $0.thumbs }
+    }
+
+    public func setThumb(_ entry: TasteThumbs.Entry?, forKey key: String) throws(TasteStoreError) {
+        state.withLock { $0.thumbs.thumbs[key] = entry }
+    }
+
     public func renameHouse(from old: String, to new: String, rooms: Set<String>) throws(TasteStoreError) {
         state.withLock { state in
             state.ratings.renameHouse(from: old, to: new, rooms: rooms)
+            state.thumbs.renameHouse(from: old, to: new)
             for index in state.events.indices
             where state.events[index].house == old && rooms.contains(state.events[index].room) {
                 state.events[index].house = new
@@ -61,6 +71,7 @@ public final class StandInTasteLog: TasteRecording {
         state.withLock {
             $0.events = []
             $0.ratings = TasteRatings()
+            $0.thumbs = TasteThumbs()
             $0.learned = (includingLearned ? LearnedTargets() : $0.learned).afterDeletingHistory(at: date)
         }
     }

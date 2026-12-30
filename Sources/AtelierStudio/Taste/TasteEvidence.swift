@@ -56,7 +56,7 @@ public enum TasteEvidence {
             case .suggestionShownAgain(let product):
                 let alike = kept.lastIndex { $0.kind == product.kind && $0.maker == product.maker }
                 if let index = kept.lastIndex(of: product) ?? alike { kept.remove(at: index) }
-            case .kept, .discarded, .rated, .handEdited, .suggestionUsed, .pieceStyleChosen: break
+            case .kept, .discarded, .rated, .handEdited, .suggestionUsed, .pieceStyleChosen, .pieceThumb: break
             }
         }
         return kept
@@ -132,7 +132,8 @@ public enum TasteEvidence {
             switch event.kind {
             case .kept(let snapshot, let run): record(.kept, snapshot, run: run)
             case .discarded(let snapshot, let run): record(.discarded, snapshot, run: run)
-            case .rated, .handEdited, .suggestionUsed, .suggestionDismissed, .suggestionShownAgain, .pieceStyleChosen:
+            case .rated, .handEdited, .suggestionUsed, .suggestionDismissed, .suggestionShownAgain, .pieceStyleChosen,
+                .pieceThumb:
                 break
             }
         }

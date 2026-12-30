@@ -416,6 +416,12 @@ drawing have never run on a headset.
     - Pass: the picture hangs upright on the wall where the plan has it, not mirrored, and the new one takes its place
       with no price asked for a model.
 
+45. **Thumbs.** Choose a piece that is a real product or one of your own, and look at a thumb on its card and pinch it.
+    Pinch it again, then the other one. Say "I don't like it" of another piece.
+    - Pass: the thumb lights at once, goes out when pinched again, and the other takes its place. The room does not
+      change. On the Mac, a suggested product with a thumb down is under Not Interested in Suggest… for that style. A
+      plain piece, which stands for no product yet, shows no thumbs.
+
 ## What to send back
 
 The words each step showed, the distances you measured, the times you counted, and anything that looked wrong, with

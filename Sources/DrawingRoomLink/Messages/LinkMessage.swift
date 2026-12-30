@@ -30,10 +30,15 @@ public enum LinkMessage: Codable, Sendable, Equatable {
     case changeState(ChangeState)
     /// Mac to headset: what models cost and what may be spent.
     case changeTerms(ChangeTerms)
+    /// Headset to Mac: a thumb given to a piece (decision 2121), sent only once the Mac has sent `pieceThumbs`.
+    case pieceThumb(PieceThumb)
+    /// Mac to headset: which pieces may have a thumb, and those that do. An older headset passes it over.
+    case pieceThumbs(PieceThumbs)
 
     private enum Kind: String, Codable {
         case scene, stop, needModels, shown, refused, pairingKey, paired
         case change, changeAction, changeState, changeTerms
+        case pieceThumb, pieceThumbs
     }
 
     private enum Keys: String, CodingKey {
@@ -74,6 +79,10 @@ public enum LinkMessage: Codable, Sendable, Equatable {
             self = .changeState(try container.decode(ChangeState.self, forKey: .change))
         case .changeTerms:
             self = .changeTerms(try container.decode(ChangeTerms.self, forKey: .change))
+        case .pieceThumb:
+            self = .pieceThumb(try container.decode(PieceThumb.self, forKey: .change))
+        case .pieceThumbs:
+            self = .pieceThumbs(try container.decode(PieceThumbs.self, forKey: .change))
         }
     }
 
@@ -117,6 +126,12 @@ public enum LinkMessage: Codable, Sendable, Equatable {
         case .changeTerms(let terms):
             try container.encode(Kind.changeTerms, forKey: .type)
             try container.encode(terms, forKey: .change)
+        case .pieceThumb(let thumb):
+            try container.encode(Kind.pieceThumb, forKey: .type)
+            try container.encode(thumb, forKey: .change)
+        case .pieceThumbs(let thumbs):
+            try container.encode(Kind.pieceThumbs, forKey: .type)
+            try container.encode(thumbs, forKey: .change)
         }
     }
 }

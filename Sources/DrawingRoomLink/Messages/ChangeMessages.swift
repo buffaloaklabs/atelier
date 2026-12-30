@@ -76,11 +76,30 @@ extension ChangeTerms {
     }
 }
 
+extension PieceThumb {
+    func check() throws(LinkError) {
+        guard PieceThumbs.names(pieceID) else { throw .malformed("a thumb names no piece") }
+    }
+}
+
+extension PieceThumbs {
+    static func names(_ pieceID: String) -> Bool { !pieceID.isEmpty && pieceID.count <= 200 }
+
+    func check() throws(LinkError) {
+        for list in [offered, up, down] {
+            guard list.count <= Self.maximumPieces, list.allSatisfy(Self.names) else {
+                throw .malformed("the thumbs name \(list.count) pieces, or one by no ID or too long a one")
+            }
+        }
+    }
+}
+
 extension HeadsetChange {
     var message: LinkMessage {
         switch self {
         case .request(let request): .change(request)
         case .action(let action): .changeAction(action)
+        case .thumb(let thumb): .pieceThumb(thumb)
         }
     }
 }
@@ -90,6 +109,7 @@ extension MacChange {
         switch self {
         case .state(let state): .changeState(state)
         case .terms(let terms): .changeTerms(terms)
+        case .thumbs(let thumbs): .pieceThumbs(thumbs)
         }
     }
 }

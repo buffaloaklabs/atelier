@@ -519,8 +519,9 @@ Drawing Room records what the owner rates, keeps and changes, and proposes targe
 
 | File | Holds |
 |---|---|
-| `choices.jsonl` | One `TasteEvent` a line: a designer result kept or discarded, a session of hand edits, a rating, a suggested product used, dismissed or shown again (decision 2101), a style chosen for a piece (decision 1243). |
+| `choices.jsonl` | One `TasteEvent` a line: a designer result kept or discarded, a session of hand edits, a rating, a suggested product used, dismissed or shown again (decision 2101), a style chosen for a piece (decision 1243), a thumb given to a piece in the headset or taken back (decision 2121). |
 | `ratings.json` | `TasteRatings`: the stars, note and layout digest of each rated layout now, by `<house>/<room>/<variant>` (decision 1244). |
+| `thumbs.json` | `TasteThumbs`: the thumb each piece has now, by a digest of its product's page or, with none, `piece/<house>/<piece ID>`, with its kind, its maker and the dismissal a thumb down made (decision 2121). |
 | `learned.json` | `LearnedTargets`: the targets accepted, the proposals declined and the history of both (decision 1240). |
 
 **The log** holds measurements and never a layout. A `TasteSnapshot` is the layout's digest (the SHA-256 of its contract JSON without its ignored findings), its profile's ID, its `TendencyReadings`, and its soft score and each soft rule's score with no profile and nothing ignored, so a fit needs no layout file. The house is named by the first 16 hexadecimal characters of the SHA-256 of its name (a rename moves its lines and ratings to the new key, decision 1481), and the only text of the owner's is a rating's note. A line that does not decode, or that a newer build wrote, is skipped and counted. Appends and rewrites hold an `flock` on `taste/.lock`. `TasteLog` is the store in files and `StandInTasteLog` the same in memory, both behind `TasteRecording`.
@@ -1328,7 +1329,10 @@ headset measures never changes the design. The owner's check is steps 23 to 37 o
 
 Change Pieces, in the same panel, lets the owner choose a piece in the room and say how it should change; the Mac works
 it out and the room shows the result, which reaches the layout only on Keep (decisions 2107 to 2115). It is offered when
-the room is anchored and the connected Mac says it makes changes. The owner's check is steps 38 to 44 of
+the room is anchored and the connected Mac says it makes changes. Its card
+has a thumb up and a thumb down for a piece that stands for a real one, which change no layout: the Mac says which
+pieces may have one (`PieceThumbs`), keeps what is given with the owner's taste, and suggestions lean on it (decision
+2121). The owner's check is steps 38 to 45 of
 `docs/anchored-viewer.md`.
 
 - **The messages** (`AtelierCore/SpokenChanges/ChangeMessages`, decisions 2107 and 2112). The headset sends requests and

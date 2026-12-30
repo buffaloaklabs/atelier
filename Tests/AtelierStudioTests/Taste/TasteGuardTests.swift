@@ -78,7 +78,8 @@ struct TasteGuardTests {
     /// fit, since an accepted target reaches the personal profile by design; no other folder names them.
     private static func tasteNames(in text: String, of folder: String) -> [String] {
         let log = [
-            "TasteEvent", "TasteLog", "TasteRatings", "TasteRecording", "TasteSnapshot", "TasteEvidence", "TasteSweep",
+            "TasteEvent", "TasteLog", "TasteRatings", "TasteThumbs", "TasteRecording", "TasteSnapshot", "TasteEvidence",
+            "TasteSweep",
             "TasteRunIndex", "taste/", "path: \"taste\"", "choices.jsonl",
         ]
         let targets = folder == "Sources/AtelierCore/Profiles" ? [] : ["LearnedTargets", "TasteFit"]

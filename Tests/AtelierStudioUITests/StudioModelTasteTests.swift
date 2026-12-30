@@ -64,6 +64,7 @@
                 case .suggestionDismissed: "suggestionDismissed"
                 case .suggestionShownAgain: "suggestionShownAgain"
                 case .pieceStyleChosen: "pieceStyleChosen"
+                case .pieceThumb: "pieceThumb"
                 }
             }
         }
@@ -1303,6 +1304,10 @@
             func setRating(_ entry: TasteRatings.Entry?, forKey key: String) throws(TasteStoreError) {
                 if failsRatings { throw .unwritable(path: "/made-up/ratings.json", reason: "the disk is full") }
                 try log.setRating(entry, forKey: key)
+            }
+            func thumbs() throws(TasteStoreError) -> TasteThumbs { try log.thumbs() }
+            func setThumb(_ entry: TasteThumbs.Entry?, forKey key: String) throws(TasteStoreError) {
+                try log.setThumb(entry, forKey: key)
             }
             func renameHouse(from old: String, to new: String, rooms: Set<String>) throws(TasteStoreError) {
                 if failsRatings { throw .unwritable(path: "/made-up/ratings.json", reason: "the disk is full") }

@@ -37,13 +37,16 @@ public protocol TasteRecording: Sendable {
     func ratings() throws(TasteStoreError) -> TasteRatings
     /// Sets the rating under `key`, or removes it with `nil`.
     func setRating(_ entry: TasteRatings.Entry?, forKey key: String) throws(TasteStoreError)
-    /// Moves the ratings and the log's events of `rooms`, by slug, from the house key `old` to `new`, for a renamed
+    func thumbs() throws(TasteStoreError) -> TasteThumbs
+    /// Sets the thumb under `key`, or removes it with `nil` (decision 2121).
+    func setThumb(_ entry: TasteThumbs.Entry?, forKey key: String) throws(TasteStoreError)
+    /// Moves the thumbs of the house's own pieces, the ratings and the log's events of `rooms`, by slug, from the house key `old` to `new`, for a renamed
     /// house (decision 1481). Only the house's own rooms move, since two houses of one name share a key. Where `new`
     /// has a rating already, the later of the two stays.
     func renameHouse(from old: String, to new: String, rooms: Set<String>) throws(TasteStoreError)
     func learned() throws(TasteStoreError) -> LearnedTargets
     func writeLearned(_ targets: LearnedTargets) throws(TasteStoreError)
-    /// Removes the log and the ratings, and the learned targets too when `includingLearned`. Otherwise the accepted
+    /// Removes the log, the ratings and the thumbs, and the learned targets too when `includingLearned`. Otherwise the accepted
     /// targets and their history stay, and the declined proposals are forgotten: each waits for a number of samples
     /// counted in the log that is gone. Either way `date` is kept as `LearnedTargets.historyDeletedAt`, so that
     /// `TasteSweep` does not record the results of earlier runs again.

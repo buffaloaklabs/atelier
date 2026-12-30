@@ -79,6 +79,23 @@ public struct TasteEvent: Codable, Sendable, Equatable {
         }
     }
 
+    /// A thumb given to a piece in the headset, or taken back, without the piece's name (decision 2121).
+    public struct PieceThumb: Codable, Sendable, Equatable {
+        public var kind: FurnitureKind
+        public var maker: String?
+        /// The profiles the piece's style reading calls it typical of.
+        public var typicalOf: [String]
+        /// Nil for a thumb taken back.
+        public var isUp: Bool?
+
+        public init(kind: FurnitureKind, maker: String?, typicalOf: [String], isUp: Bool?) {
+            self.kind = kind
+            self.maker = maker
+            self.typicalOf = typicalOf
+            self.isUp = isUp
+        }
+    }
+
     /// The style the owner chose for a piece, without the piece's name.
     public struct PieceStyleChoice: Codable, Sendable, Equatable {
         public var kind: FurnitureKind
@@ -107,6 +124,7 @@ public struct TasteEvent: Codable, Sendable, Equatable {
         /// decision 2101).
         case suggestionShownAgain(Product)
         case pieceStyleChosen(PieceStyleChoice)
+        case pieceThumb(PieceThumb)
     }
 
     public var schemaVersion: Int
@@ -149,6 +167,7 @@ extension TasteEvent.Kind: Codable {
         case suggestionDismissed
         case suggestionShownAgain
         case pieceStyleChosen
+        case pieceThumb
     }
 
     public init(from decoder: any Decoder) throws {
@@ -168,6 +187,7 @@ extension TasteEvent.Kind: Codable {
         case .suggestionDismissed: self = .suggestionDismissed(try TasteEvent.Product(from: decoder))
         case .suggestionShownAgain: self = .suggestionShownAgain(try TasteEvent.Product(from: decoder))
         case .pieceStyleChosen: self = .pieceStyleChosen(try TasteEvent.PieceStyleChoice(from: decoder))
+        case .pieceThumb: self = .pieceThumb(try TasteEvent.PieceThumb(from: decoder))
         }
     }
 
@@ -192,6 +212,7 @@ extension TasteEvent.Kind: Codable {
         case .suggestionDismissed(let product): try encode(.suggestionDismissed, product)
         case .suggestionShownAgain(let product): try encode(.suggestionShownAgain, product)
         case .pieceStyleChosen(let choice): try encode(.pieceStyleChosen, choice)
+        case .pieceThumb(let thumb): try encode(.pieceThumb, thumb)
         }
     }
 }
