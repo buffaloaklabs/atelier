@@ -329,6 +329,43 @@
             #expect(room.model.session?.layout == layout && room.model.session?.room.room.roomType == .other)
         }
 
+        /// The Edit menu's Undo is off under the Send sheet, which stays up on the Mac while the headset is worn.
+        @Test func undoInTheHeadsetWorksWithTheSendSheetUp() async throws {
+            let room = try await open()
+            let before = room.model.session?.layout
+            let state = try await ask(room)
+            act(room, .keep, state.id)
+            _ = try await waitFor(.kept, room, state.id)
+            await room.model.sendToVisionPro()
+            #expect(room.model.sendState != nil && room.model.undoIsOff)
+            act(room, .undo, state.id)
+            #expect(try await waitFor(.ended, room, state.id).line == ChangeText.oldOneBack)
+            #expect(room.model.session?.layout == before)
+        }
+
+        @Test func whatIsSaidDuringAKeepWaitsForItInOrder() async throws {
+            let room = try await open()
+            let state = try await ask(room)
+            room.viewer.holdsSends = true
+            act(room, .keep, state.id)
+            try await Wait.until("the change to be written") { room.model.spoken.kept != nil }
+            #expect(!room.model.spoken.keepsUnderWay.isEmpty)
+            let first = UUID()
+            let second = UUID()
+            for (id, words) in [(first, "Something red"), (second, "Something blue")] {
+                room.viewer.heard?(
+                    .request(ChangeRequest(id: id, sendID: UUID(), itemIDs: ["armchair-1"], words: words)))
+            }
+            act(room, .cancel, second)
+            #expect(room.model.spoken.held.count == 3 && room.model.spoken.tasks.isEmpty)
+            room.viewer.releaseSends()
+            _ = try await waitFor(.kept, room, state.id)
+            try await Wait.until("what was held to be taken") { room.model.spoken.held.isEmpty }
+            #expect(room.model.spoken.session?.changes.map(\.id) == [second] && room.model.spoken.tasks.isEmpty)
+            await room.model.spokenSaying?.value
+            #expect(states(room, second).last?.line == ChangeText.stopped)
+        }
+
         @Test func undoPutsTheOldPieceBackAndATurnTurnsAPlainPiece() async throws {
             let room = try await open(reading: .edits([.rotate(itemID: "reading-chair-1", target: .half)], dropped: []))
             let before = try #require(room.model.session?.layout.item("reading-chair-1"))

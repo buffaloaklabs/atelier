@@ -78,7 +78,8 @@ final class SpeechReader {
                 }
             } catch is CancellationError {
             } catch {
-                if run == this { problem = Self.unavailable }
+                // One that was stopped ends in whatever way the analyzer has.
+                if run == this, !Task.isCancelled { problem = Self.unavailable }
             }
         }
     }

@@ -328,6 +328,7 @@ public struct PieceChanger: Sendable {
                         one.item.candidate, as: one.item.piece, name: one.item.piece.id, in: folder)
                 else { return .canceled }
                 var item = one.item
+                let product = item.candidate.product
                 switch found {
                 case .model(let entry, let source, let placed):
                     item.state = .ready(
@@ -340,17 +341,18 @@ public struct PieceChanger: Sendable {
                     offers.append(
                         PieceChangeOffer(item: item, match: one.match, room: one.room, offer: offer, job: job))
                 case .paidEarlier:
-                    paidFor = paidFor ?? .waits(productID: one.item.candidate.product.id, ChangeText.paidEarlier)
+                    paidFor = paidFor ?? .waits(productID: product.id, ChangeText.paidEarlier(product.name))
                 case .madeElsewhere:
-                    paidFor = paidFor ?? .waits(productID: one.item.candidate.product.id, ChangeText.madeElsewhere)
+                    paidFor = paidFor ?? .waits(productID: product.id, ChangeText.madeElsewhere(product.name))
                 case .none: continue
                 }
             }
+            // Free now, with only a wait.
+            if let paidFor { return paidFor }
             if input.freeOnly {
                 passedOverPaid = passedOverPaid || !offers.isEmpty
                 continue
             }
-            if let paidFor { return paidFor }
             // One whose photo shows it alone needs no question.
             if let sure = offers.first(where: \.offer.isSure) {
                 await step(.makingModel)

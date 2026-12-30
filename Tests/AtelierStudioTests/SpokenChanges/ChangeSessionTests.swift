@@ -44,9 +44,9 @@ struct ChangeSessionTests {
         #expect(both.pieces.map(\.id) == ["change-b", "change-c"])
         #expect(both.proposed == ["sofa-1", "armchair-1"])
         #expect(session.change(sofa)?.seen == ["a", "b"])
-        session.update(sofa) { _ = $0.trail.undo() }
+        session.update(sofa) { $0.undo() }
         #expect(composed(session).layout.item("sofa-1")?.pieceID == "change-a")
-        session.update(sofa) { _ = $0.trail.restore() }
+        session.update(sofa) { $0.restore() }
         let one = composed(session)
         #expect(one.layout.item("sofa-1") == layout.item("sofa-1"))
         #expect(one.layout.item("armchair-1")?.pieceID == "change-c")

@@ -111,6 +111,24 @@ struct PieceChangingTests {
         #expect(session.focus == nil)
     }
 
+    /// The app starts the microphone whenever `voice` changes, so beginning to hear may not change it (decision 2117).
+    @Test func hearingBeginsWithoutStartingAnotherListening() {
+        var session = PieceChanging()
+        session.select("sofa-1", in: layout, at: start)
+        let voice = session.voice
+        session.listeningBegan(at: at(10))
+        #expect(session.voice == voice)
+        let early = session.sentence(at: at(15))
+        #expect(early == nil && session.isListening)
+        let late = session.sentence(at: at(10 + PieceChanging.patience))
+        #expect(late == nil && !session.isListening)
+        // Another piece pinched is another listening, so the first one's words are not its.
+        session.select("sofa-1", in: layout, at: at(30))
+        let second = session.voice
+        session.select("dining-chair-2", in: layout, at: at(31))
+        #expect(second != voice && session.voice != second)
+    }
+
     @Test func aMacSendingALargeModelIsNotSilent() throws {
         var (session, _) = try asked()
         session.linkHeard(at: at(18))

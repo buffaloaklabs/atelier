@@ -17,11 +17,34 @@ public struct ChangeSession: Sendable {
         public var itemIDs: [String]
         /// The owner's words, asked last.
         public var words: String
-        /// Those what is shown came from, which a later request that found nothing leaves alone.
-        public var shownWords: String?
+        /// Those each result came from, as `trail` holds them, which its history line keeps.
+        private var resultWords: [String] = []
+        public var shownWords: String? { resultWords.last }
         public var trail = ChangeTrail<Result>()
         /// The products it has shown, which "another" passes over.
         public var seen: Set<String> = []
+
+        init(id: UUID, itemIDs: [String], words: String) {
+            self.id = id
+            self.itemIDs = itemIDs
+            self.words = words
+        }
+
+        fileprivate mutating func show(_ result: Result) {
+            trail.show(result)
+            resultWords.append(words)
+        }
+
+        /// Back one result, and to the words it came from.
+        public mutating func undo() {
+            if trail.undo() { _ = resultWords.popLast() }
+        }
+
+        /// Back to the last kept piece.
+        public mutating func restore() {
+            _ = trail.restore()
+            resultWords = []
+        }
 
         /// The product shown now; nil when the last kept piece is.
         public var product: ChangedPiece? {
@@ -71,8 +94,7 @@ public struct ChangeSession: Sendable {
 
     public mutating func show(_ result: Result, in id: UUID) {
         update(id) {
-            $0.trail.show(result)
-            $0.shownWords = $0.words
+            $0.show(result)
             if case .product(let piece) = result { $0.seen.insert(piece.item.candidate.product.id) }
         }
     }

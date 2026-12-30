@@ -14,7 +14,9 @@ public struct PieceChanging: Sendable, Equatable {
 
     public enum Voice: Sendable, Equatable {
         case off
-        case listening(since: Date)
+        /// The number of the listening, so that each is a new one to the app; when it began is `listeningSince`, which
+        /// moves without starting another.
+        case listening(Int)
         /// The owner types in the window opened for it.
         case typing
     }
@@ -50,6 +52,8 @@ public struct PieceChanging: Sendable, Equatable {
     /// What has been heard of the sentence so far.
     public private(set) var heard = ""
     private var lastHeard: Date?
+    private var listenings = 0
+    private var listeningSince = Date.distantPast
     /// The changes, oldest first.
     public private(set) var changes: [Change] = []
     /// Those a newer request took the pieces of, whose late words are passed over.
@@ -90,7 +94,9 @@ public struct PieceChanging: Sendable, Equatable {
 
     public mutating func listen(at time: Date) {
         guard !selection.isEmpty else { return }
-        voice = .listening(since: time)
+        listenings += 1
+        listeningSince = time
+        voice = .listening(listenings)
         heard = ""
         lastHeard = nil
     }
@@ -116,10 +122,10 @@ public struct PieceChanging: Sendable, Equatable {
 
     /// The sentence, once the owner has paused after it; and it stops listening when nothing is said.
     public mutating func sentence(at time: Date) -> String? {
-        guard case .listening(let since) = voice else { return nil }
+        guard isListening else { return nil }
         let words = heard.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty, let lastHeard else {
-            if time.timeIntervalSince(since) >= Self.patience { stopListening() }
+            if time.timeIntervalSince(listeningSince) >= Self.patience { stopListening() }
             return nil
         }
         guard time.timeIntervalSince(lastHeard) >= Self.pause else { return nil }
@@ -135,7 +141,9 @@ public struct PieceChanging: Sendable, Equatable {
             words.trimmingCharacters(in: .whitespacesAndNewlines).prefix(ChangeRequest.maximumWords))
         guard !words.isEmpty, !selection.isEmpty else { return nil }
         if let kind = SpokenPhrases.action(in: words) {
-            if let state = current?.state, state.phase != .kept || [.undo, .restore].contains(kind) {
+            if let state = current?.state, state.phase != .ended,
+                state.phase != .kept || [.undo, .restore].contains(kind)
+            {
                 // Of a change kept, only the last step can be taken back.
                 return .action(ChangeAction(state.phase == .kept ? .undo : kind, changeID: state.id))
             }
@@ -215,7 +223,7 @@ public struct PieceChanging: Sendable, Equatable {
 
     /// Listening has begun, once the microphone and the language are ready.
     public mutating func listeningBegan(at time: Date) {
-        if isListening, heard.isEmpty { voice = .listening(since: time) }
+        if isListening, heard.isEmpty { listeningSince = time }
     }
 
     /// The connection dropped: nothing is being worked out as far as the owner can see. The Mac says where each change

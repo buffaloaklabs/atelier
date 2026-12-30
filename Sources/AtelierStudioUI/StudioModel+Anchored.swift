@@ -175,14 +175,12 @@
             guard let state = sendState else { return }
             sendState?.phase = .connecting
             // One connection at a time: the search for a lost headset ends first, and goes on if this fails.
-            let lost = spoken.lost
-            let search = spoken.search
-            stopLookingForHeadset()
-            await search?.value
-            guard sendState?.phase == .connecting else {
-                if let lost { lookForHeadset(lost) }
-                return
-            }
+            anchoredConnectNumber += 1
+            let number = anchoredConnectNumber
+            await holdSearchForHeadset()
+            // Canceled, and perhaps tried again, which makes the connection in this one's place.
+            guard number == anchoredConnectNumber else { return }
+            guard sendState?.phase == .connecting else { return resumeSearchForHeadset() }
             let task = Task { () -> Result<String, AnchoredViewerError> in
                 do throws(AnchoredViewerError) {
                     return .success(try await viewer.start())
@@ -195,13 +193,15 @@
             anchoredTask = nil
             guard sendState?.phase == .connecting, sendState?.destination == .anchored else {
                 if case .success = result { await viewer.stop() }
+                if number == anchoredConnectNumber { resumeSearchForHeadset() }
                 return
             }
             switch result {
             case .failure(let error):
                 sendState?.phase = Self.phase(for: error)
-                if let lost, spoken.lost == nil { lookForHeadset(lost) }
+                resumeSearchForHeadset()
             case .success(let name):
+                spoken.resumes = nil
                 sendState?.phase = .anchored(name)
                 openAnchored(viewer, name: name, roomSlug: state.roomSlug, variant: state.variant)
             }

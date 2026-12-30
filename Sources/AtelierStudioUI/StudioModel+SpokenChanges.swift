@@ -4,6 +4,7 @@
     import AtelierUSD
     import Foundation
     import ImageIO
+    import Synchronization
     import UniformTypeIdentifiers
 
     /// Changes to a piece asked for in the headset (decision 2113): each request worked out by a `PieceChanger`, shown
@@ -46,6 +47,13 @@
             var isKeeping = false
             /// The Keep asked for last, which the next waits for.
             var keeping: Task<Void, Never>?
+            /// The Keeps asked for and not finished, by a number each.
+            var keepsUnderWay: Set<UUID> = []
+            /// What the headset said meanwhile, in order, each with the layout it was shown.
+            var held: [(said: HeadsetChange, target: CommitTarget)] = []
+            /// A connection being made takes the lost headset's search over, and gives it back if it fails.
+            var resumes: AnchoredSessionInfo?
+            var endingSearch: Task<Void, Never>?
             /// The pieces of the changes over, so that a late action on one is answered.
             var over: [UUID: [String]] = [:]
             /// How many times the headset was found again with nothing sent to it since.
@@ -101,13 +109,46 @@
 
         func heardFromHeadset(_ said: HeadsetChange) {
             guard let info = anchoredSession, takesSpokenChanges else { return }
+            let target = CommitTarget(room: info.roomSlug, variant: info.variant)
+            if holds(said) {
+                spoken.held.append((said, target))
+            } else {
+                takeNow(said, shown: target)
+            }
+        }
+
+        /// Whether `said` waits for a Keep under way, whose change goes on under its own ID until it is written, behind
+        /// whatever waits already. Stopping a change that is being worked out never waits.
+        private func holds(_ said: HeadsetChange) -> Bool {
+            guard !spoken.keepsUnderWay.isEmpty || !spoken.held.isEmpty else { return false }
+            guard case .action(let action) = said, let id = action.changeID else { return true }
+            return !(action.kind == .cancel && spoken.session?.change(id) != nil)
+        }
+
+        private func takeHeld() {
+            while spoken.keepsUnderWay.isEmpty, !spoken.held.isEmpty {
+                let (said, target) = spoken.held.removeFirst()
+                if case .request(let request) = said {
+                    guard let info = anchoredSession,
+                        target == CommitTarget(room: info.roomSlug, variant: info.variant)
+                    else {
+                        // Another layout is shown there by now.
+                        sayChange(request.id, request.itemIDs, .ended, ChangeText.over)
+                        continue
+                    }
+                }
+                takeNow(said, shown: target)
+            }
+        }
+
+        private func takeNow(_ said: HeadsetChange, shown target: CommitTarget) {
             if case .action(let action) = said {
                 // What is not kept stays, and this window offers to keep or discard it.
                 if action.kind == .finish { return }
                 // An action on a change is about the layout it was asked for, whichever is shown now.
                 if action.changeID != nil { return take(action) }
             }
-            openChangeSession(CommitTarget(room: info.roomSlug, variant: info.variant))
+            openChangeSession(target)
             switch said {
             case .request(let request): takeRequest(request)
             case .action(let action): take(action)
@@ -153,14 +194,6 @@
         }
 
         private func takeRequest(_ request: ChangeRequest) {
-            // A change being kept goes on under its own ID until it is.
-            if spoken.isKeeping {
-                Task {
-                    await spoken.keeping?.value
-                    if spoken.session != nil { takeRequest(request) }
-                }
-                return
-            }
             // The headset names the piece pinched first.
             let itemIDs = ChangeText.onlyOne(request.words) ? Array(request.itemIDs.prefix(1)) : request.itemIDs
             // The change of these items asked for again goes on under the new ID.
@@ -199,9 +232,9 @@
                 return
             }
             switch action.kind {
-            case .keep: Task { await keepChanges([id]) }
-            case .undo: stepBack(id) { _ = $0.trail.undo() }
-            case .restore: stepBack(id) { _ = $0.trail.restore() }
+            case .keep: startKeeping([id])
+            case .undo: stepBack(id) { $0.undo() }
+            case .restore: stepBack(id) { $0.restore() }
             case .another: runChange(id, another: true)
             case .turn: Task { await turnChange(id) }
             case .cancel:
@@ -606,9 +639,18 @@
 
         /// Writes the changes `ids`, all of them when nil, each as one step that Undo takes back: its product becomes a
         /// piece of the house as the preview's Keep makes one (decision 1895).
-        func keepChanges(_ ids: [UUID]? = nil) async {
+        func keepChanges(_ ids: [UUID]? = nil) async { await startKeeping(ids).value }
+
+        @discardableResult
+        private func startKeeping(_ ids: [UUID]?) -> Task<Void, Never> {
             let before = spoken.keeping
+            let number = UUID()
+            spoken.keepsUnderWay.insert(number)
             let task = Task {
+                defer {
+                    spoken.keepsUnderWay.remove(number)
+                    takeHeld()
+                }
                 await before?.value
                 for id in ids ?? spoken.session?.changes.filter(\.trail.canUndo).map(\.id) ?? [] {
                     let isKept = await keepChange(id)
@@ -620,7 +662,7 @@
                 }
             }
             spoken.keeping = task
-            await task.value
+            return task
         }
 
         private func keepChange(_ id: UUID) async -> Bool {
@@ -700,14 +742,28 @@
         /// Undo of the change kept last, while it is the layout's newest step.
         private func undoKept(_ id: UUID) async {
             await waitForQueuedCommits()
-            guard let kept = spoken.kept, kept.id == id else { return }
-            guard activeTarget == spokenTarget, let session = spokenLayoutSession, session.layout == kept.layout,
-                session.undoCount == kept.undoCount, session.undoName == ChangeText.keepStep
-            else {
+            guard let kept = spoken.kept, kept.id == id else {
+                // Another was kept since.
+                if let itemIDs = spoken.over[id] { sayChange(id, itemIDs, .failed, ChangeText.undoOnMac) }
+                return
+            }
+            // Not the Edit menu's Undo, which is off under the Send sheet and in some views: this is one step the
+            // headset names, of the layout it shows.
+            let isUndone = Mutex(false)
+            if let spokenTarget {
+                _ = await commit(to: spokenTarget, source: .undo) { session throws(EditSessionError) in
+                    guard session.layout == kept.layout, session.undoCount == kept.undoCount,
+                        session.undoName == ChangeText.keepStep
+                    else { return nil }
+                    try session.undo()
+                    isUndone.withLock { $0 = true }
+                    return nil
+                }
+            }
+            guard isUndone.withLock({ $0 }), spokenLayoutSession?.layout != kept.layout else {
                 return sayChange(id, kept.itemIDs, .failed, ChangeText.undoOnMac)
             }
-            spoken.kept = nil
-            await undo()
+            if spoken.kept?.id == id { spoken.kept = nil }
             await waitForAnchoredSends()
             sayChange(id, kept.itemIDs, .ended, ChangeText.oldOneBack)
         }
@@ -796,6 +852,21 @@
             spoken.lost = nil
         }
 
+        /// Ends the search while a connection is made, and waits for the try it has under way.
+        func holdSearchForHeadset() async {
+            spoken.resumes = spoken.lost ?? spoken.resumes
+            spoken.endingSearch = spoken.search ?? spoken.endingSearch
+            stopLookingForHeadset()
+            await spoken.endingSearch?.value
+        }
+
+        /// The connection was not made: the headset is looked for as before.
+        func resumeSearchForHeadset() {
+            guard let info = spoken.resumes else { return }
+            spoken.resumes = nil
+            if anchoredSession == nil, spoken.lost == nil { lookForHeadset(info) }
+        }
+
         /// The headset is not coming back, or was stopped here: the allowance ends with its session, and what is not kept
         /// stays to be kept or discarded.
         func headsetGivenUp() {
@@ -873,7 +944,7 @@
                     if case .nothingCharged = await job.afterFailedGeneration(failure) { charged = 0 }
                 }
                 spoken.session?.allowance.settle(id, charged: charged)
-                let words = failure == .alreadyGenerating ? ChangeText.madeElsewhere : failure.description
+                let words = failure == .alreadyGenerating ? ChangeText.madeElsewhere(name) : failure.description
                 if case .terminated = signal.yield(failure == .canceled ? .canceled : .failed(words)), charged != 0,
                     !isStoppingToQuit
                 {

@@ -54,9 +54,13 @@ public enum ChangeText {
     public static let turned = "Turned around."
     public static let kept = "Kept."
     public static let undoOnMac = "The layout has changed since. Undo it on your Mac."
-    public static let madeElsewhere = "Its model is being made already. Ask again in a few minutes."
-    public static let paidEarlier =
-        "Its model was paid for earlier and has not downloaded. Get it on your Mac, or say \u{201C}show me another\u{201D}."
+    public static func madeElsewhere(_ name: String) -> String {
+        "The model of \(name) is being made already. Ask again in a few minutes."
+    }
+    public static func paidEarlier(_ name: String) -> String {
+        "The model of \(name) was paid for earlier and has not downloaded. Get it on your Mac, or say "
+            + "\u{201C}show me another\u{201D}."
+    }
     public static let over = "That change is over. Say what you would like now."
     /// The Edit menu's name for the step Keep makes.
     public static let keepStep = "Change from Vision Pro"

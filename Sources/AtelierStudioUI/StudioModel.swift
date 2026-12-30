@@ -1212,6 +1212,8 @@
         @ObservationIgnored var anchoredSender: SendCoalescer<AnchoredPayload>?
         /// Bumped with each anchored session, so a late failure of an older session's send ends nothing now.
         @ObservationIgnored var anchoredSessionNumber = 0
+        /// The connection to the headset asked for last, which one canceled meanwhile finds is not its own.
+        @ObservationIgnored var anchoredConnectNumber = 0
         /// The last payload submitted, so an unchanged layout is not sent again.
         @ObservationIgnored var lastAnchoredPayload: AnchoredPayload?
         /// The image names iCloud Drive was last asked for during this session, so a send waits for a download only when

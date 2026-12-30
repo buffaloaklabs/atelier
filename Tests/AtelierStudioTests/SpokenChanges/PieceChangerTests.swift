@@ -241,7 +241,7 @@ final class PieceChangerTests {
             Issue.record("another was looked for")
             return
         }
-        #expect(productID == "a" && words == ChangeText.madeElsewhere && rig.maker.requests.isEmpty)
+        #expect(productID == "a" && words == ChangeText.madeElsewhere(product.name) && rig.maker.requests.isEmpty)
     }
 
     @Test func aPhotoIsAskedForOnlyWhenNoneShowsTheProductAlone() async throws {
