@@ -115,8 +115,16 @@ public struct PlanOptions: Sendable, Equatable {
 /// the text fits clear of other items; any other item gets its label outside, joined to it by a leader line.
 public enum PlanSceneBuilder {
     public static func build(room: Room, layout: Layout?, report: RuleReport?, options: PlanOptions) -> PlanScene {
-        var builder = SceneBuilder(room: room, layout: layout?.measurable, report: report, options: options)
-        return builder.build()
+        let builder = SceneBuilder(room: room, layout: layout?.measurable, report: report, options: options)
+        var plain = builder
+        guard builder.isBlueprint else { return plain.build() }
+        // Labels off the furniture, unless that leaves more of them with no clean spot (decision 2123).
+        var clear = builder
+        clear.keepsLabelsOffItems = true
+        let scene = clear.build()
+        guard !scene.unplacedLabels.isEmpty else { return scene }
+        let other = plain.build()
+        return other.unplacedLabels.count < scene.unplacedLabels.count ? other : scene
     }
 }
 
@@ -146,6 +154,8 @@ struct SceneBuilder {
     /// What the scale bar and the axis marker cover, so the legend can be laid out against them.
     var scaleBarArea = PlanScene.Rect(minX: 0, minY: 0, maxX: 0, maxY: 0)
     var axisArea = PlanScene.Rect(minX: 0, minY: 0, maxX: 0, maxY: 0)
+    /// Whether a label with a leader takes smaller type before it covers another item or a feature (decision 2123).
+    var keepsLabelsOffItems = false
     /// Subjects whose labels had to be placed without a clean spot.
     var unplacedLabels: [String] = []
     /// Where each leader so far starts from (its item's center) and which way its label lies.
@@ -1325,7 +1335,19 @@ struct SceneBuilder {
             anchor = center - avoid * (reach * scale)
         }
         var fallback: LabelPlacer.Candidate?
-        for (lines, size) in ([lines] + shorter).flatMap({ lines in sizes.map { (lines, $0) } }) {
+        let tries = ([lines] + shorter).flatMap { lines in sizes.map { (lines, $0) } }
+        if keepsLabelsOffItems {
+            for (lines, size) in tries {
+                let clear = leaderCandidates(
+                    lines, subject: subject, box: box, size: size, from: anchor, avoiding: avoid
+                ).usable.filter { placer.penalty(for: $0.box, ignoring: subject, hardOnly: true) == 0 }
+                if let chosen = placer.choose(clear, owner: subject) {
+                    addLeader(chosen, subject: subject, from: anchor, center: center, style: style, bold: bold)
+                    return
+                }
+            }
+        }
+        for (lines, size) in tries {
             let (candidates, unfiltered) = leaderCandidates(
                 lines, subject: subject, box: box, size: size, from: anchor, avoiding: avoid)
             fallback = fallback ?? candidates.min { $0.cost < $1.cost } ?? unfiltered.first

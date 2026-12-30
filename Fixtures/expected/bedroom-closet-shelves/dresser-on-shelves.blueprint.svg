@@ -200,7 +200,7 @@
 <circle class="label" data-id="table-lamp-1" cx="170" cy="471.4" r="1.8"/>
 <polyline class="label" data-id="table-lamp-2" points="170,677.4 174.28,714.44"/>
 <circle class="label" data-id="table-lamp-2" cx="170" cy="677.4" r="1.8"/>
-<polyline class="label" data-id="art-1" points="155,574.4 186.67,616.04"/>
+<polyline class="label" data-id="art-1" points="155,574.4 258.79,688.17"/>
 <circle class="label" data-id="art-1" cx="155" cy="574.4" r="1.8"/>
 <polyline class="label" data-id="shelving-1" points="570.65,651.4 570.65,763.68"/>
 <circle class="label" data-id="shelving-1" cx="570.65" cy="651.4" r="1.8"/>
@@ -252,7 +252,7 @@
 <text class="label on-rug" data-id="nightstand-2" x="194" y="681.08" font-size="10.5">nightstand-2</text>
 <text class="label on-floor" data-id="table-lamp-1" x="213.34" y="431.74" font-size="10.5" text-anchor="middle">table-lamp-1</text>
 <text class="label on-floor" data-id="table-lamp-2" x="213.34" y="724.41" font-size="10.5" text-anchor="middle">table-lamp-2</text>
-<text class="label on-item" data-id="art-1" x="202.94" y="626.02" font-size="10.5" text-anchor="middle">art-1</text>
+<text class="label on-rug" data-id="art-1" x="275.07" y="698.14" font-size="10.5" text-anchor="middle">art-1</text>
 <text class="label on-closetFloor" data-id="closet-1" x="564" y="655.07" font-size="10.5" text-anchor="middle" transform="rotate(-90 564 651.4)">closet-1 · 5′ 11½″ × 2′ 0″</text>
 <text class="label on-closetFloor" data-id="closet-2" x="238" y="253.33" font-size="9.5" text-anchor="middle">Walk-in · 7′ 2½″ × 6′ 6½″</text>
 <text class="label on-ground" data-id="shelving-1" x="521.53" y="773.66" font-size="10.5" text-anchor="middle">SHELVING shelving-1</text>
