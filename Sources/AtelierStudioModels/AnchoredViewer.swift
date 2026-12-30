@@ -22,6 +22,7 @@
         /// Bumped with each session, so a late end of an old one is not taken for the current one's.
         private var sessionNumber = 0
         public var sessionEnded: (@MainActor (String?) -> Void)?
+        public var heard: (@MainActor (HeadsetChange) -> Void)?
 
         public init(
             browser: any LinkBrowsing, transport: any LinkConnecting, keys: any LinkKeyStore, macID: UUID,
@@ -76,6 +77,13 @@
             let number = sessionNumber
             session = opened
             Task { [weak self] in
+                for await change in opened.changes {
+                    // One that comes late, of a session replaced since, is not this one's.
+                    guard let self, number == self.sessionNumber else { return }
+                    self.heard?(change)
+                }
+            }
+            Task { [weak self] in
                 var ended = opened.ended.makeAsyncIterator()
                 let why = await ended.next() ?? nil
                 self?.sessionDidEnd(number, why)
@@ -85,7 +93,7 @@
 
         public func send(_ payload: AnchoredPayload) async throws(AnchoredViewerError) -> AnchoredShown {
             guard let session else { throw .failed("No session is open.") }
-            let made: (scene: SceneMessage, files: [String: URL], imageFiles: [String: URL], notes: [String])
+            var made: (scene: SceneMessage, files: [String: URL], imageFiles: [String: URL], notes: [String])
             do {
                 made = try await SceneMessage.make(
                     room: payload.room, layout: payload.layout, layoutName: payload.name,
@@ -94,12 +102,19 @@
             } catch {
                 throw Self.sceneError(error)
             }
+            made.scene.proposed = payload.proposed.isEmpty ? nil : payload.proposed
+            made.scene.takesChanges = payload.takesChanges ? true : nil
             do throws(LinkError) {
                 let shown = try await session.send(made.scene, files: made.files, imageFiles: made.imageFiles)
                 return AnchoredShown(drawsFinishes: shown.finishes, notes: made.notes)
             } catch {
                 throw Self.viewerError(error, pairing: false)
             }
+        }
+
+        /// A change that cannot be said is not said again: the link has ended, which `sessionEnded` tells.
+        public func say(_ change: MacChange) async {
+            try? await session?.say(change)
         }
 
         public func stop() async {

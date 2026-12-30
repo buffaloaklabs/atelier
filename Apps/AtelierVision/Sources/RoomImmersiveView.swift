@@ -21,6 +21,8 @@ struct RoomImmersiveView: View {
     let model: HeadsetModel
     let tracking: RoomTracking
     let pieceTracking: PieceTracking
+    let speech: SpeechReader
+    @Environment(\.openWindow) private var openWindow
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var root = Entity()
@@ -29,6 +31,12 @@ struct RoomImmersiveView: View {
     @State private var paint = Entity()
     @State private var ghosts = Entity()
     @State private var guidance = Entity()
+    /// The edges of the pieces chosen in Change Pieces, and its spinners.
+    @State private var changeMarks = Entity()
+    @State private var spinners = Entity()
+    /// How large each piece's card is drawn, so that it reads from where the owner stands.
+    @State private var cardScale: Float = 1
+    @State private var changeCardScale: Float = 1
     /// Holds the panel and its handle, at `panelFollowing.position`.
     @State private var panelRoot = Entity()
     @State private var panelHandle = PanelHandle.make()
@@ -53,6 +61,11 @@ struct RoomImmersiveView: View {
         var sendID: UUID?
         var pieces: [PlacedPiece]
         var paintedRugs: Set<String>
+        /// Change Pieces' (decision 2115): what may be chosen, by name, what is being worked on, and what a change not
+        /// kept takes away.
+        var choosable: [String: String] = [:]
+        var muted: Set<String> = []
+        var faded: [PlacedPiece] = []
     }
 
     var body: some View {
@@ -62,6 +75,8 @@ struct RoomImmersiveView: View {
             root.addChild(paint)
             root.addChild(ghosts)
             root.addChild(guidance)
+            root.addChild(changeMarks)
+            root.addChild(spinners)
             content.add(root)
             content.add(tracking.meshRoot)
             if let panel = attachments.entity(for: "panel") {
@@ -72,6 +87,7 @@ struct RoomImmersiveView: View {
             panelRoot.position = SIMD3<Float>(panelFollowing.position)
             content.add(panelRoot)
             placeCard(attachments.entity(for: "card"))
+            placeChangeCard(attachments.entity(for: "change-card"))
         } update: { _, attachments in
             place()
             if let panel = attachments.entity(for: "panel") {
@@ -80,10 +96,14 @@ struct RoomImmersiveView: View {
                 PanelHandle.place(panelHandle, under: panel)
             }
             placeCard(attachments.entity(for: "card"))
+            placeChangeCard(attachments.entity(for: "change-card"))
+            placeSpinners { attachments.entity(for: $0) }
         } attachments: {
             Attachment(id: "panel") {
                 if isPlacing {
                     PlacementPanel(model: model, tracking: tracking, pieceTracking: pieceTracking)
+                } else if isChanging {
+                    ChangePanel(model: model, tracking: tracking, speech: speech)
                 } else {
                     AlignmentPanel(model: model, tracking: tracking)
                 }
@@ -95,11 +115,33 @@ struct RoomImmersiveView: View {
                     }
                 }
             }
+            Attachment(id: "change-card") { ChangeCard(model: model, speech: speech) }
+            ForEach(spinning, id: \.self) { itemID in
+                Attachment(id: ChangeEntities.spinnerPrefix + itemID) {
+                    Group {
+                        if reduceMotion {
+                            Image(systemName: "hourglass").font(.title)
+                        } else {
+                            ProgressView().controlSize(.large)
+                        }
+                    }
+                    .padding(10)
+                    .glassBackgroundEffect(in: .circle)
+                    .accessibilityLabel("Working on this piece")
+                }
+            }
         }
         .gesture(
             SpatialTapGesture().targetedToAnyEntity().onEnded { value in
                 if value.entity.name.hasPrefix(GhostEntities.namePrefix) {
                     model.placementActivate(String(value.entity.name.dropFirst(GhostEntities.namePrefix.count)))
+                    return
+                }
+                if value.entity.name.hasPrefix(ChangeEntities.namePrefix) {
+                    let head = tracking.head()?.position
+                    model.changeSelect(
+                        String(value.entity.name.dropFirst(ChangeEntities.namePrefix.count)),
+                        owner: head.map { Vec2(x: $0.x, z: $0.z) })
                     return
                 }
                 guard value.entity.name == RoomTracking.meshName else { return }
@@ -142,6 +184,30 @@ struct RoomImmersiveView: View {
                 ghostModels.removeAll()
             }
         }
+        .task(id: chosenPieces) {
+            changeMarks.children.removeAll()
+            changeMarks.addChild(ChangeEntities.edges(of: chosenPieces))
+        }
+        .task(id: isChanging) {
+            guard isChanging else { return }
+            await speech.prepare()
+        }
+        .task(id: isChanging) {
+            while isChanging, !Task.isCancelled {
+                await model.changeWatch()
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+        .onChange(of: model.changing?.voice) { _, voice in
+            speech.stop()
+            switch voice {
+            case .listening:
+                speech.listen(
+                    began: { [model] in model.changeListeningBegan() }, hear: { [model] in model.changeHeard($0) })
+            case .typing: openWindow(id: ChangeTypingWindow.windowID)
+            case .off, nil: break
+            }
+        }
         .onChange(of: pieceTracking.problem) { _, problem in
             // No pinch will come to finish the measuring.
             if problem != nil { model.placementCancelMeasuring() }
@@ -154,6 +220,7 @@ struct RoomImmersiveView: View {
         .onAppear { tracking.isOpen = true }
         .onDisappear {
             tracking.stop()
+            speech.stop()
             model.roomClosed()
             pieceTracking.stop()
             tracking.isOpen = false
@@ -182,6 +249,8 @@ struct RoomImmersiveView: View {
         paint.isEnabled = model.alignment.showsPieces
         ghosts.isEnabled = model.alignment.showsPieces
         guidance.isEnabled = model.alignment.showsPieces
+        changeMarks.isEnabled = model.alignment.showsPieces
+        spinners.isEnabled = model.alignment.showsPieces
         if case .confirming = model.alignment.phase {
             pieces.components.set(OpacityComponent(opacity: 0.6))
             paint.components.set(OpacityComponent(opacity: 0.6))
@@ -195,12 +264,33 @@ struct RoomImmersiveView: View {
     /// stopped (decision 2106); not while a piece's corners are measured, when it could come between them and a corner.
     private func followOwner() async {
         while !Task.isCancelled {
+            if let head = tracking.head() { sizeCards(from: head) }
             if let head = tracking.head(),
                 panelFollowing.saw(head, isHeld: model.placement?.isMeasuring == true, at: Date())
             {
                 movePanel(facing: head, animated: !reduceMotion)
             }
             try? await Task.sleep(for: Self.panelInterval)
+        }
+    }
+
+    /// Sizes the cards and spinners at the pieces for the owner's distance from them.
+    private func sizeCards(from head: HeadPose) {
+        func scale(at point: SIMD3<Double>, now: Float) -> Float {
+            let world = root.convert(position: SIMD3<Float>(point), to: nil)
+            return Float(CardSize.scale(distance: simd_distance(head.position, SIMD3<Double>(world)), now: Double(now)))
+        }
+        if let point = model.changeCardPoint {
+            let next = scale(at: point, now: changeCardScale)
+            if next != changeCardScale { changeCardScale = next }
+        }
+        if let point = activeGhost?.cardPoint {
+            let next = scale(at: point, now: cardScale)
+            if next != cardScale { cardScale = next }
+        }
+        for spinner in spinners.children {
+            let next = scale(at: SIMD3<Double>(spinner.position), now: spinner.scale.x)
+            if next != spinner.scale.x { spinner.scale = SIMD3(repeating: next) }
         }
     }
 
@@ -245,9 +335,59 @@ struct RoomImmersiveView: View {
         }
         card.isEnabled = true
         card.position = SIMD3<Float>(active.cardPoint)
+        card.scale = SIMD3(repeating: cardScale)
+    }
+
+    /// Change Pieces' card at the chosen piece, its lower edge in one place as what it says grows; turned to the owner.
+    private func placeChangeCard(_ card: ViewAttachmentEntity?) {
+        guard let card else { return }
+        if card.parent == nil {
+            card.components.set(BillboardComponent())
+            root.addChild(card)
+        }
+        guard let point = model.changeCardPoint, model.alignment.showsPieces else {
+            card.isEnabled = false
+            return
+        }
+        card.isEnabled = true
+        card.scale = SIMD3(repeating: changeCardScale)
+        let half = card.attachment.bounds.extents.y / 2 * changeCardScale
+        card.position = SIMD3<Float>(point) + [0, max(0, half - 0.15), 0]
+    }
+
+    private func placeSpinners(_ attachment: (String) -> Entity?) {
+        let shown = Set(spinning.map { ChangeEntities.spinnerPrefix + $0 })
+        for old in Array(spinners.children) where !shown.contains(old.name) { old.removeFromParent() }
+        for piece in model.pieces + model.fadedPieces where spinning.contains(piece.itemID) {
+            let name = ChangeEntities.spinnerPrefix + piece.itemID
+            guard let spinner = attachment(name) else { continue }
+            if spinner.parent == nil {
+                spinner.name = name
+                spinner.components.set(BillboardComponent())
+                spinners.addChild(spinner)
+            }
+            spinner.position = ChangeEntities.spinnerPoint(piece)
+        }
     }
 
     private var isPlacing: Bool { model.placement != nil }
+
+    private var isChanging: Bool { model.changing != nil }
+
+    private var spinning: [String] { model.changing?.spinning.sorted() ?? [] }
+
+    private var chosenPieces: [PlacedPiece] {
+        guard let changing = model.changing else { return [] }
+        return (model.pieces + model.fadedPieces).filter { changing.selection.contains($0.itemID) }
+    }
+
+    /// The pieces that may be chosen, with the name VoiceOver reads; none outside the mode, so none takes a pinch.
+    private var choosable: [String: String] {
+        guard isChanging, let layout = model.scene?.message.layout else { return [:] }
+        return Dictionary(
+            layout.items.filter(PieceChanging.canChange).map { ($0.id, $0.name) },
+            uniquingKeysWith: { first, _ in first })
+    }
 
     private var activeGhost: PlacementGhost? {
         model.placementGhosts.first { $0.strength == .active }
@@ -262,7 +402,9 @@ struct RoomImmersiveView: View {
     }
 
     private var piecesState: PiecesState {
-        PiecesState(sendID: model.scene?.message.sendID, pieces: drawnPieces, paintedRugs: paintedRugs)
+        PiecesState(
+            sendID: model.scene?.message.sendID, pieces: drawnPieces, paintedRugs: paintedRugs, choosable: choosable,
+            muted: model.changing?.muted ?? [], faded: model.fadedPieces)
     }
 
     /// The scene's pieces, or while placing those shown beside the ghosts. With none of those the scene's stay built,
@@ -301,9 +443,21 @@ struct RoomImmersiveView: View {
         if let room = model.scene?.message.room { outline.addChild(FloorOutline.make(room)) }
         let newPieces = Entity()
         if model.scene != nil {
-            await pieceModels.load(for: state.pieces)
+            await pieceModels.load(for: state.pieces + state.faded)
             guard !Task.isCancelled, piecesState == state else { return }
-            newPieces.addChild(PieceEntities.make(state.pieces, painted: state.paintedRugs, models: pieceModels))
+            newPieces.addChild(
+                PieceEntities.make(
+                    state.pieces, painted: state.paintedRugs, muted: state.muted, choosable: state.choosable,
+                    models: pieceModels))
+            if !state.faded.isEmpty {
+                let faded = PieceEntities.make(
+                    state.faded, muted: Set(state.faded.map(\.itemID)),
+                    choosable: Dictionary(
+                        state.faded.map { ($0.itemID, PieceChangingText.removed) },
+                        uniquingKeysWith: { first, _ in first }), models: pieceModels)
+                faded.components.set(OpacityComponent(opacity: ChangeEntities.fadedOpacity))
+                newPieces.addChild(faded)
+            }
         }
         pieces.children.removeAll()
         pieces.addChild(newPieces)

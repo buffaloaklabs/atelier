@@ -598,7 +598,7 @@
         /// lands (decision 475).
         private(set) var baseCanvasRegionVersion = 0
 
-        private struct CachedScene {
+        struct CachedScene {
             var layout: Layout
             var report: RuleReport
             var scene: PlanScene
@@ -1194,12 +1194,26 @@
         @ObservationIgnored var makeAnchoredViewer: @MainActor () -> any AnchoredViewerSending = {
             StandInAnchoredViewer(.failing)
         }
+        /// The changes asked for in the headset (`StudioModel+SpokenChanges`, decision 2113).
+        var spoken = SpokenChanges()
+        @ObservationIgnored var spokenSceneCache: CachedScene?
+        /// What is said of them goes in order.
+        @ObservationIgnored var spokenSaying: Task<Void, Never>?
+        /// Compares products' looks with the owner's words; nil matches on text alone.
+        @ObservationIgnored var lookMatcher: (any LookMatching)?
+        /// How long a headset whose connection dropped is looked for, and how often.
+        @ObservationIgnored var spokenSearchLimit: Duration = .seconds(600)
+        @ObservationIgnored var spokenSearchPause: Duration = .seconds(5)
+        /// How often the headset hears again that a change is being worked out; it gives one up after 20 silent seconds.
+        @ObservationIgnored var spokenRepeat: Duration = .seconds(6)
         /// The anchored viewer, once made.
         @ObservationIgnored var anchoredViewerIfMade: (any AnchoredViewerSending)?
         /// The session's sends: one in flight, the latest waiting.
         @ObservationIgnored var anchoredSender: SendCoalescer<AnchoredPayload>?
         /// Bumped with each anchored session, so a late failure of an older session's send ends nothing now.
         @ObservationIgnored var anchoredSessionNumber = 0
+        /// The connection to the headset asked for last, which one canceled meanwhile finds is not its own.
+        @ObservationIgnored var anchoredConnectNumber = 0
         /// The last payload submitted, so an unchanged layout is not sent again.
         @ObservationIgnored var lastAnchoredPayload: AnchoredPayload?
         /// The image names iCloud Drive was last asked for during this session, so a send waits for a download only when
@@ -1830,7 +1844,8 @@
 
         /// The plan drawn beside the edited one: the proposal shown, else the reference variant's.
         var referenceScene: PlanScene? {
-            shownProposal == nil ? referenceVariant.flatMap(planScene(for:)) : proposalScene
+            if shownProposal != nil { return proposalScene }
+            return spokenScene ?? referenceVariant.flatMap(planScene(for:))
         }
 
         /// The shown proposal's plan with its report, built once per proposal, text scale and the pieces as drawn.
@@ -1891,6 +1906,7 @@
             pendingReleases.removeAll { $0.key == key }
             if lastVariant[openRoom.slug] == name { lastVariant[openRoom.slug] = nil }
             cardLayoutDeleted(room: openRoom.slug, variant: name)
+            forgetSpokenChanges(ofRoom: openRoom.slug, variant: name)
             settleProposals(ofRoom: openRoom.slug, variant: name)
             if selectedRoom == openRoom.slug {
                 variants.removeAll { $0.id == name }

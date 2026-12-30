@@ -154,6 +154,14 @@ extension SuggestionStore {
         }.count
     }
 
+    /// Every photo kept, by its product's ID.
+    public func photoFiles() -> [String: URL] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: photos.path)) ?? []
+        return Dictionary(
+            names.sorted().map { (($0 as NSString).deletingPathExtension, photos.appending(path: $0)) },
+            uniquingKeysWith: { first, _ in first })
+    }
+
     /// Moves each of `id`'s entries' `expiresAt` to its expiry under `refreshDays`
     /// (`ProductSourceRef.expiry(underRefreshDays:)`), so a shorter refresh limit reaches what is already indexed and a
     /// longer one changes nothing (decision 1030).

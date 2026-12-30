@@ -22,10 +22,15 @@ public struct SceneMessage: Codable, Sendable, Equatable {
     /// One per seat or bed that has a seat's height, which `layout` is sent without (decision 1876), so that one drawn
     /// as a box shows what stands on it (decision 1884); nil, never empty. An older headset ignores it.
     public var seatHeights: [SeatHeight]?
+    /// The items whose piece is a change the owner has not kept (decision 2107); nil, never empty.
+    public var proposed: [String]?
+    /// Whether the Mac takes changes asked for in the headset (decision 2107); nil, never false.
+    public var takesChanges: Bool?
 
     public init(
         sendID: UUID, room: Room, layout: Layout, layoutName: String, invalidSummary: String?, models: [ItemModel],
-        images: [SceneImage] = [], rugImages: [RugImage] = [], seatHeights: [SeatHeight] = []
+        images: [SceneImage] = [], rugImages: [RugImage] = [], seatHeights: [SeatHeight] = [],
+        proposed: [String] = [], takesChanges: Bool = false
     ) {
         self.sendID = sendID
         self.room = room
@@ -36,6 +41,8 @@ public struct SceneMessage: Codable, Sendable, Equatable {
         self.images = images.isEmpty ? nil : images
         self.rugImages = rugImages.isEmpty ? nil : rugImages
         self.seatHeights = seatHeights.isEmpty ? nil : seatHeights
+        self.proposed = proposed.isEmpty ? nil : proposed
+        self.takesChanges = takesChanges ? true : nil
     }
 
     /// Every image file the scene may draw, each once by file name, in order: its proposed wall finishes' images
@@ -79,6 +86,10 @@ public struct SceneMessage: Codable, Sendable, Equatable {
         checked.layout = layout
         try checked.checkImages(limits: limits)
         try checked.checkSeatHeights()
+        let proposed = self.proposed ?? []
+        guard Set(proposed).count == proposed.count, proposed.allSatisfy({ layout.item($0) != nil }) else {
+            throw .malformed("a proposed item is not in the layout, or is named twice")
+        }
         return checked
     }
 

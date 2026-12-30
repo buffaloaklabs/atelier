@@ -87,9 +87,25 @@ struct AnchoredViewerGuardTests {
             "EnvironmentBlending" + "Component", "Occlusion" + "Material", "RoomTracking" + "Provider",
             "SceneReconstruction" + "Provider(", "Texture" + "Resource", "Paint" + "Entities",
             "GroundingShadow" + "Component", "Ghost" + "Entities", "Guidance" + "Entities", "Piece" + "Tracking",
+            "Change" + "Entities",
         ]
         let found = Self.found(in: Self.testFiles(), forbidden)
         #expect(found.isEmpty, "\(found)")
+    }
+
+    /// No test opens the microphone or reads speech, and the headset's app alone does (decision 2115).
+    @Test func noTestListensAndOnlyTheVisionAppDoes() {
+        let forbidden = [
+            "import " + "Speech", "Speech" + "Reader", "Speech" + "Analyzer", "Speech" + "Transcriber",
+            "Dictation" + "Transcriber", "AVAudio" + "Engine", "AVAudio" + "Session",
+        ]
+        let found = Self.found(in: Self.testFiles(), forbidden)
+        #expect(found.isEmpty, "\(found)")
+        let outside = Self.sourceFiles().filter {
+            Self.imports(of: $0.text).contains("Speech")
+                && $0.path != "Apps/AtelierVision/Sources/SpeechReader.swift"
+        }
+        #expect(outside.isEmpty, "\(outside.map(\.path))")
     }
 
     @Test func networkIsImportedOnlyInTheLinksLiveFolder() {

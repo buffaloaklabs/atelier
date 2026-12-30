@@ -12,21 +12,32 @@ public enum LinkMessage: Codable, Sendable, Equatable {
     /// written only when there are any, so an older Mac reads it as before.
     case needModels(digests: [String], images: [String])
     /// Headset to Mac: the scene is complete and shown. `finishes` says the headset draws finishes (decision 842),
-    /// written only when true, so an older headset's answer reads as false.
-    case shown(sendID: UUID, finishes: Bool)
+    /// written only when true, so an older headset's answer reads as false; `changes`, the same way, that its owner may
+    /// ask for changes to the pieces (decision 2107).
+    case shown(sendID: UUID, finishes: Bool, changes: Bool = false)
     /// Headset to Mac: a send, or the session, refused, in words.
     case refused(sendID: UUID?, reason: String)
     /// Headset to Mac, on the pairing connection only: the headset's ID and name, and the key it made.
     case pairingKey(PairingRecord)
     /// Mac to headset, on the pairing connection only: the Mac took the headset's key.
     case paired(peerID: UUID, peerName: String)
+    /// Headset to Mac: a change asked for in words (decision 2107). This and the three after it are sent only once the
+    /// other side has said it takes changes; an older build passes them over (decision 861).
+    case change(ChangeRequest)
+    /// Headset to Mac: what the owner does with changes.
+    case changeAction(ChangeAction)
+    /// Mac to headset: where a change stands.
+    case changeState(ChangeState)
+    /// Mac to headset: what models cost and what may be spent.
+    case changeTerms(ChangeTerms)
 
     private enum Kind: String, Codable {
         case scene, stop, needModels, shown, refused, pairingKey, paired
+        case change, changeAction, changeState, changeTerms
     }
 
     private enum Keys: String, CodingKey {
-        case type, scene, digests, images, sendID, finishes, reason, record, peerID, peerName
+        case type, scene, digests, images, sendID, finishes, changes, reason, record, peerID, peerName, change
     }
 
     public init(from decoder: any Decoder) throws {
@@ -43,7 +54,8 @@ public enum LinkMessage: Codable, Sendable, Equatable {
         case .shown:
             self = .shown(
                 sendID: try container.decode(UUID.self, forKey: .sendID),
-                finishes: try container.decodeIfPresent(Bool.self, forKey: .finishes) ?? false)
+                finishes: try container.decodeIfPresent(Bool.self, forKey: .finishes) ?? false,
+                changes: try container.decodeIfPresent(Bool.self, forKey: .changes) ?? false)
         case .refused:
             self = .refused(
                 sendID: try container.decodeIfPresent(UUID.self, forKey: .sendID),
@@ -54,6 +66,14 @@ public enum LinkMessage: Codable, Sendable, Equatable {
             self = .paired(
                 peerID: try container.decode(UUID.self, forKey: .peerID),
                 peerName: try container.decode(String.self, forKey: .peerName))
+        case .change:
+            self = .change(try container.decode(ChangeRequest.self, forKey: .change))
+        case .changeAction:
+            self = .changeAction(try container.decode(ChangeAction.self, forKey: .change))
+        case .changeState:
+            self = .changeState(try container.decode(ChangeState.self, forKey: .change))
+        case .changeTerms:
+            self = .changeTerms(try container.decode(ChangeTerms.self, forKey: .change))
         }
     }
 
@@ -69,10 +89,11 @@ public enum LinkMessage: Codable, Sendable, Equatable {
             try container.encode(Kind.needModels, forKey: .type)
             try container.encode(digests, forKey: .digests)
             if !images.isEmpty { try container.encode(images, forKey: .images) }
-        case .shown(let sendID, let finishes):
+        case .shown(let sendID, let finishes, let changes):
             try container.encode(Kind.shown, forKey: .type)
             try container.encode(sendID, forKey: .sendID)
             if finishes { try container.encode(true, forKey: .finishes) }
+            if changes { try container.encode(true, forKey: .changes) }
         case .refused(let sendID, let reason):
             try container.encode(Kind.refused, forKey: .type)
             try container.encodeIfPresent(sendID, forKey: .sendID)
@@ -84,6 +105,18 @@ public enum LinkMessage: Codable, Sendable, Equatable {
             try container.encode(Kind.paired, forKey: .type)
             try container.encode(peerID, forKey: .peerID)
             try container.encode(peerName, forKey: .peerName)
+        case .change(let request):
+            try container.encode(Kind.change, forKey: .type)
+            try container.encode(request, forKey: .change)
+        case .changeAction(let action):
+            try container.encode(Kind.changeAction, forKey: .type)
+            try container.encode(action, forKey: .change)
+        case .changeState(let state):
+            try container.encode(Kind.changeState, forKey: .type)
+            try container.encode(state, forKey: .change)
+        case .changeTerms(let terms):
+            try container.encode(Kind.changeTerms, forKey: .type)
+            try container.encode(terms, forKey: .change)
         }
     }
 }

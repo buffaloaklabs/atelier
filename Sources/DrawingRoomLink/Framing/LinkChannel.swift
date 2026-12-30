@@ -39,7 +39,8 @@ public struct UnreadableMessage: Sendable, Equatable {
 }
 
 /// Frames over a `ByteStream` (decision 523): messages as JSON, models streamed from and to files in 1 MiB chunks and
-/// hashed as they pass, never held whole in memory.
+/// hashed as they pass, never held whole in memory. Frames go out whole, one after another: a message sent while a
+/// model is going out waits for the model's end (decision 2107).
 public actor LinkChannel {
     /// A model's bytes move in chunks of this size.
     public static let chunkSize = 1 << 20
@@ -48,6 +49,11 @@ public actor LinkChannel {
     private let limits: FrameLimits
     private let workFolder: URL
     private var buffer = Data()
+    /// Whether a frame is being written, and the writers waiting for their turn, in order.
+    private var isWriting = false
+    private var writers: [CheckedContinuation<Void, Never>] = []
+    /// When bytes last arrived, in the middle of a model too, so a long one is not taken for silence.
+    public private(set) var lastHeard: ContinuousClock.Instant?
 
     /// `workFolder` receives each model under a fresh name.
     public init(stream: any ByteStream, limits: FrameLimits = .standard, workFolder: URL) {
@@ -57,7 +63,10 @@ public actor LinkChannel {
     }
 
     public func send(_ message: LinkMessage) async throws(LinkError) {
-        try await stream.write(try LinkFrame.encode(message, limits: limits))
+        let frame = try LinkFrame.encode(message, limits: limits)
+        await takeTurn()
+        defer { endTurn() }
+        try await stream.write(frame)
     }
 
     /// Sends the model in `file`, which must be `header.byteCount` bytes long.
@@ -77,7 +86,26 @@ public actor LinkChannel {
     public func sendMissingImage(digest: String, fileExtension: SurfaceImage.FileExtension) async throws(LinkError) {
         let frame = try LinkFrame.encodeImageHeader(
             ImageHeader(digest: digest, fileExtension: fileExtension, byteCount: 0), limits: limits)
+        await takeTurn()
+        defer { endTurn() }
         try await stream.write(frame)
+    }
+
+    private func takeTurn() async {
+        guard isWriting else {
+            isWriting = true
+            return
+        }
+        await withCheckedContinuation { writers.append($0) }
+    }
+
+    /// Hands the turn to the next writer. One whose link has closed meanwhile fails at its own write.
+    private func endTurn() {
+        if writers.isEmpty {
+            isWriting = false
+        } else {
+            writers.removeFirst().resume()
+        }
     }
 
     /// Writes `frame` (a header and its JSON), then `byteCount` bytes of `file` in chunks.
@@ -95,6 +123,8 @@ public actor LinkChannel {
             throw .transport("a \(noun) file cannot be read: \(error.localizedDescription)")
         }
         defer { try? handle.close() }
+        await takeTurn()
+        defer { endTurn() }
         try await stream.write(frame)
         var remaining = byteCount
         while remaining > 0 {
@@ -174,6 +204,7 @@ public actor LinkChannel {
             if buffer.isEmpty {
                 let piece = try await stream.read(upTo: min(remaining, Self.chunkSize))
                 guard !piece.isEmpty else { throw .closedMidMessage }
+                lastHeard = .now
                 buffer = piece
             }
             let piece = take(min(remaining, buffer.count))
@@ -197,6 +228,7 @@ public actor LinkChannel {
                 if atFrameStart && buffer.isEmpty { return false }
                 throw .closedMidMessage
             }
+            lastHeard = .now
             buffer.append(piece)
         }
         return true

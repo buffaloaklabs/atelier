@@ -434,6 +434,19 @@ final class EditSessionTests {
         #expect(try store().layout(variant: "good") == session.layout)
     }
 
+    /// A change kept in the headset is a whole layout, and its lines carry the owner's words too (decision 2109).
+    @Test func aReplacedLayoutsLinesCarryItsRequest() throws {
+        var session = try openGood()
+        var next = session.layout
+        let index = try #require(next.items.firstIndex { $0.id == "plant-1" })
+        next.items[index].position.x += 0.05
+        let request = EditRequestRecord(
+            words: "a little to the right", requested: .move(itemID: "plant-1", position: next.items[index].position))
+        _ = try requireApplied(
+            try session.replace(with: next, named: "Made-up Step", actor: .user, request: request))
+        #expect(try store().history().map(\.request) == [request])
+    }
+
     @Test func replaceRecordsTheDiff() throws {
         var session = try openGood()
         let original = session.layout

@@ -436,6 +436,7 @@
                             }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        SpokenChangesBar(model: model)
                         // The designer conversation, its transcript at most 40% of the height (decision 1214).
                         if model.showsConversation {
                             Rectangle().fill(colors.border).frame(height: 1)

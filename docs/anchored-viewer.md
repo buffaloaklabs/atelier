@@ -2,9 +2,10 @@
 
 These are the owner's steps for checking Drawing Room for Vision Pro on a real headset: the anchored viewer that the
 Mac sends rooms to (decisions 519 to 532), from step 16 the finishes it paints over the real room (decisions 840 to
-848), and from step 23 the guide to placing the real furniture (decisions 1290 to 1305). The owner's first check, on
-2026-12-12, paired the two, sent a layout and aligned it to the room (decision 864). No check of the finishes or of
-the placing guide is recorded yet. Follow the steps in order. Each says what a pass looks like and what to send back
+848), from step 23 the guide to placing the real furniture (decisions 1290 to 1305), and from step 38 changing pieces by
+voice (decisions 2107 to 2115). The owner's first check, on
+2026-12-12, paired the two, sent a layout and aligned it to the room (decision 864). No check of the finishes, the
+placing guide or the voice changes is recorded yet. Follow the steps in order. Each says what a pass looks like and what to send back
 when it fails. Write down the exact words each device shows: the words are how a failure is traced.
 
 You need the Mac and the Vision Pro on the same network, a tape measure, and a room you know: one whose plan is in a
@@ -372,6 +373,43 @@ Four things to know before you start:
     - Send back: whether the ghosts that are not active read as clutter; whether the solid part flickers against the
       wall rectangle; whether the numbers on the marks turn to face you; whether the card's button can be pressed as the
       card turns; and anything that made placing slower than placing by eye.
+
+## Changing pieces by voice
+
+These steps check Change Pieces (decisions 2107 to 2115). The Mac needs indexed catalogs, and a model chosen for the
+designer conversation if it is to compare looks. A 3D model made by Tripo costs money, so step 38 is where you say how
+much may be spent. Only made-up products and a made-up Mac have been tried so far: speech, the pinch on a piece and the
+drawing have never run on a headset.
+
+38. **Start.** Send a room, accept its place, and choose Change Pieces in the panel. Allow the microphone. If the panel
+    asks how much may be spent on models, choose Free Ones Only for now.
+    - Pass: the panel says to look at a piece and pinch, and any line about getting ready to listen goes away.
+    - On a failure: send the panel's words. If Change Pieces is not offered, check that the Mac runs the same version.
+
+39. **Ask for a piece.** Look at a chair, a sofa or a table, pinch, and say something like "something lighter, in wood".
+    Then stop talking.
+    - Pass: blue edges show on the piece, and on others like it. Your words appear on its card as you speak. When you
+      pause, the piece turns gray and faint with a spinner over it, and then a new piece stands there with its name,
+      price and Keep.
+    - Send back: whether the pinch chose the piece you looked at; what the card heard, if it was not what you said; how
+      long the new piece took; and whether the card hides the piece or is hard to read.
+
+40. **Say what next.** Choose the same piece again and say "show me another one", then "undo that". Ask once more, then
+    choose Keep.
+    - Pass: Undo brings back the piece from before, and only Keep changes the layout on the Mac, where Edit > Undo takes
+      it back.
+
+41. **Move and remove.** Choose a piece and say "turn it around", then "move it closer to the window". Choose another
+    and say "take it away".
+    - Pass: the removed piece stays as a faint ghost until you choose Keep or Undo.
+
+42. **Type.** Choose a piece, choose Type, and type a request in the window that opens.
+    - Pass: a keyboard comes up, and the request does what a spoken one does.
+
+43. **Lose the Mac.** Ask for a change, and close Drawing Room on the Mac while the piece is gray. Open it again and send
+    the room.
+    - Pass: within about 20 seconds the piece has its color back and the card says the Mac stopped or disconnected.
+      Quitting the Mac's app asks first about changes not kept.
 
 ## What to send back
 

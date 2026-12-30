@@ -94,6 +94,10 @@ struct AlignmentPanel: View {
         case .anchored:
             HStack {
                 Button("Place Pieces") { model.startPlacing() }.disabled(!model.canPlacePieces)
+                // Only a Mac that makes changes brings it.
+                if model.canChangePieces { Button(PieceChangingText.title) { model.startChanging() } }
+            }
+            HStack {
                 Button("Adjust") { tracking.adjustAlignment(of: model) }
                 alignAgain
             }

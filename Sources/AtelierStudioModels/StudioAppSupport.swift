@@ -30,7 +30,8 @@
                     transport: URLSessionTransport(), secrets: KeychainPluginSecrets(), fetcher: GitCheckout(),
                     pacers: PluginPacers()),
                 pieceStyleJudge: StudioPieceStyleJudge(budget: .shared), claudeAccount: LiveClaudeAccountReader(),
-                taste: TasteLog.live(), editParser: StudioEditParser(budget: .shared))
+                taste: TasteLog.live(), editParser: StudioEditParser(budget: .shared),
+                lookMatcher: StudioLookMatcher(budget: .shared))
         }
 
         /// The anchored viewer over the live link (decision 526): Bonjour, TLS over the local network and the login

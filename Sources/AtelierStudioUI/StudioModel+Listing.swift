@@ -1373,8 +1373,7 @@
         /// angle, as Article's side table is, diagonally; else the entry's saved turn, which the owner set, or for a
         /// generated model the generator's front (decision 441).
         nonisolated static func startingYaw(for entry: CatalogEntry) -> Double? {
-            if case .generated = entry.provenance { return entry.frontTurnDegrees }
-            return entry.planOutline == nil ? nil : entry.frontTurnDegrees
+            ProductLookFinder.startingTurn(for: entry)
         }
 
         /// Saves the owner's turn and the outline traced in the turned frame back to the listing's entry.

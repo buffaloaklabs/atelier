@@ -10,6 +10,8 @@
         enum CanvasReference: Equatable {
             case variant(String)
             case proposal(EditProposal)
+            /// The changes asked for in the headset and not kept (decision 2113).
+            case changes
         }
 
         /// Where a proposal stands.
@@ -60,6 +62,7 @@
         /// What stands beside the edited plan: the proposal shown, else the reference variant.
         var canvasReference: CanvasReference? {
             if let shownProposal { return .proposal(shownProposal) }
+            if !unkeptChanges.isEmpty { return .changes }
             return referenceVariant.map(CanvasReference.variant)
         }
 
@@ -137,7 +140,7 @@
         }
 
         /// The index as Suggest… reads it, read off the main actor.
-        private struct SuggestionReading: Sendable {
+        struct SuggestionReading: Sendable {
             var store: SuggestionStore
             var profileID: String?
             var items: [String: SuggestionItemKey]
@@ -160,13 +163,8 @@
             }
         }
 
-        private func requestBasis(
-            _ target: CommitTarget, words: String, selectedItemID: String?
-        ) -> RequestBasis? {
-            guard let session = sessions[StudioModel.key(target.room, target.variant)] else { return nil }
-            let layout = session.layout
-            let profiles = StudioModel.profiles(in: playbook)
-            let suggestions = suggestionStore.map { store in
+        func suggestionReading(for target: CommitTarget, layout: Layout) -> SuggestionReading? {
+            suggestionStore.map { store in
                 SuggestionReading(
                     store: store, profileID: profile(for: layout)?.id,
                     items: Dictionary(
@@ -176,6 +174,15 @@
                             return (item.id, suggestionItemKey(of))
                         }, uniquingKeysWith: { first, _ in first }))
             }
+        }
+
+        private func requestBasis(
+            _ target: CommitTarget, words: String, selectedItemID: String?
+        ) -> RequestBasis? {
+            guard let session = sessions[StudioModel.key(target.room, target.variant)] else { return nil }
+            let layout = session.layout
+            let profiles = StudioModel.profiles(in: playbook)
+            let suggestions = suggestionReading(for: target, layout: layout)
             return RequestBasis(
                 request: EditParseRequest(
                     room: session.room, layout: layout, selectedItemID: selectedItemID, profiles: profiles,

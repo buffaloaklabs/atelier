@@ -107,6 +107,7 @@
                 importProblem = problem
             }
             forgetRoom(slug)
+            forgetSpokenChanges(ofRoom: slug)
             settleProposals(ofRoom: slug)
             // A room added later may take the slug.
             designBriefs[slug] = nil

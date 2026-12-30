@@ -584,6 +584,8 @@ mac-app-shots:
         ATELIER_DATA_DIR="$PWD/build/send-shot-data" shot living-rect-anchored --fixture-house "$house" --room living-rect --layout good --send-to-vision-pro --anchored-viewer paired
         ATELIER_DATA_DIR="$PWD/build/send-shot-data" shot living-rect-anchored-none --fixture-house "$house" --room living-rect --layout good --send-to-vision-pro --anchored-viewer none
         ATELIER_DATA_DIR="$PWD/build/send-shot-data" shot living-rect-anchored-on --fixture-house "$house" --room living-rect --layout good --send-to-vision-pro --anchored-viewer paired --dismiss-send
+        # A change asked for in the made-up headset, not kept: beside the plan with Keep and Discard (decision 2116).
+        ATELIER_DATA_DIR="$PWD/build/send-shot-data" shot living-rect-spoken-change --fixture-house "$house" --room living-rect --layout good --send-to-vision-pro --anchored-viewer paired --dismiss-send --conversation-script "$conversation" --say-change 'sofa-1=Move the sofa left a foot'
         # A house with no rooms, nothing selected: no house named, so the app makes one in a fresh data directory under
         # `build/`, never the owner's (decision 390).
         ATELIER_DATA_DIR="$PWD/build/empty-house-shot" shot empty-house

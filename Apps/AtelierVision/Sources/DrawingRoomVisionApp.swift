@@ -10,6 +10,7 @@ struct DrawingRoomVisionApp: App {
     @State private var model: HeadsetModel
     @State private var tracking = RoomTracking()
     @State private var pieceTracking = PieceTracking()
+    @State private var speech = SpeechReader()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -38,8 +39,15 @@ struct DrawingRoomVisionApp: App {
         }
         .defaultSize(width: 520, height: 560)
 
+        WindowGroup(id: ChangeTypingWindow.windowID) {
+            ChangeTypingWindow(model: model)
+        }
+        .defaultSize(width: 520, height: 240)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+
         ImmersiveSpace(id: RoomImmersiveView.spaceID) {
-            RoomImmersiveView(model: model, tracking: tracking, pieceTracking: pieceTracking)
+            RoomImmersiveView(model: model, tracking: tracking, pieceTracking: pieceTracking, speech: speech)
         }
         .immersionStyle(selection: .constant(.mixed), in: .mixed)
     }

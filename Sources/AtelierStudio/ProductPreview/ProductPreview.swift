@@ -336,19 +336,19 @@ public struct ProductPreviewRoom: Sendable, Equatable {
     public var problems: [String]
 
     /// Puts `items`, those included, on `layout`'s items that are still there, unlocked, of the product's kind and with
-    /// no piece. A room that passed the hard rules and fails them with the products is repaired once, as Choose Piece's
+    /// no piece, or with one too when `replacing` (decision 2109). A room that passed the hard rules and fails them with the products is repaired once, as Choose Piece's
     /// check is, moving furniture the least it can; when that finds nothing the products stand where they are and
     /// `problems` says why.
     public static func make(
         placing items: [ProductPreview.Item], in layout: Layout, room: PreparedRoom, profile: DesignProfile?,
-        options: PieceFitOptions = .standard
+        replacing: Bool = false, options: PieceFitOptions = .standard
     ) -> ProductPreviewRoom {
         var placed = layout
         var pieces: [Piece] = []
         var rows: [String] = []
         for item in items where item.isIncluded {
             let targets = item.itemIDs.compactMap { placed.item($0) }.filter {
-                !$0.locked && $0.pieceID == nil && $0.kind == item.piece.kind
+                !$0.locked && (replacing || $0.pieceID == nil) && $0.kind == item.piece.kind
             }
             guard !targets.isEmpty else { continue }
             let applied = EditApplier.apply(

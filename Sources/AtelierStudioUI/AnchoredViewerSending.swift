@@ -28,10 +28,15 @@
         let modelVersions: [String: FileVersion]
         public var imageFiles: [String: URL]
         public var rugImages: [String: SurfaceImage]
+        /// The items whose piece is a change asked for in the headset and not kept (decision 2107).
+        public var proposed: [String]
+        /// Whether this Mac takes such changes.
+        public var takesChanges: Bool
 
         public init(
             room: Room, layout: Layout, name: String, invalidSummary: String?, pieceModels: [String: URL],
-            imageFiles: [String: URL] = [:], rugImages: [String: SurfaceImage] = [:]
+            imageFiles: [String: URL] = [:], rugImages: [String: SurfaceImage] = [:],
+            proposed: [String] = [], takesChanges: Bool = false
         ) {
             self.room = room
             self.layout = layout
@@ -41,6 +46,8 @@
             modelVersions = pieceModels.mapValues(FileVersion.init(of:))
             self.imageFiles = imageFiles
             self.rugImages = rugImages
+            self.proposed = proposed
+            self.takesChanges = takesChanges
         }
     }
 
@@ -91,6 +98,10 @@
         /// Forgets the paired Vision Pro.
         func unpair() throws
         var isConnected: Bool { get }
+        /// Says where a change asked for in the headset stands (decision 2107); nothing with no session.
+        func say(_ change: MacChange) async
+        /// Called with what the headset says of changes, in order.
+        var heard: (@MainActor (HeadsetChange) -> Void)? { get set }
         /// Called when the session ends: why, in words, or nil after `stop()`.
         var sessionEnded: (@MainActor (String?) -> Void)? { get set }
     }
@@ -119,6 +130,9 @@
         private(set) var isConnected = false
         /// Every payload sent, in order.
         private(set) var sent: [AnchoredPayload] = []
+        /// What was said of changes, in order.
+        private(set) var said: [MacChange] = []
+        var heard: (@MainActor (HeadsetChange) -> Void)?
         /// How many times `pair` was called.
         private(set) var pairAttempts = 0
         /// How many sessions were stopped.
@@ -167,6 +181,10 @@
                 throw .failed(StandInAnchoredViewer.lateFailureWords)
             }
             return AnchoredShown(drawsFinishes: drawsFinishes)
+        }
+
+        func say(_ change: MacChange) async {
+            if isConnected { said.append(change) }
         }
 
         static let lateFailureWords = "The made-up headset dropped a send."
