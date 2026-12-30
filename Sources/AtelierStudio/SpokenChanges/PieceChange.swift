@@ -14,10 +14,14 @@ public struct PieceChangeInput: Sendable {
     public var currentName: String
     /// The model the owner chose for the conversation.
     public var chosenModel: String?
+    /// Whether only products whose look costs nothing are shown.
+    public var freeOnly: Bool
+    /// The photos the suggestion index keeps, by product.
+    public var photos: [String: URL]
 
     public init(
         words: String, itemIDs: [String], context: EditResolverContext, shown: Set<String> = [], currentName: String,
-        chosenModel: String? = nil
+        chosenModel: String? = nil, freeOnly: Bool = false, photos: [String: URL] = [:]
     ) {
         self.words = words
         self.itemIDs = itemIDs
@@ -25,6 +29,8 @@ public struct PieceChangeInput: Sendable {
         self.shown = shown
         self.currentName = currentName
         self.chosenModel = chosenModel
+        self.freeOnly = freeOnly
+        self.photos = photos
     }
 }
 
@@ -299,6 +305,7 @@ public struct PieceChanger: Sendable {
         }
         let byID = Dictionary(candidates.map { ($0.product.id, $0) }, uniquingKeysWith: { first, _ in first })
         var checks = Self.maximumChecks
+        var passedOverPaid = false
         // Every good match before any close one, whatever its model costs.
         for quality in LookMatch.Quality.allCases {
             var fitting: [PieceChangeCandidate] = []
@@ -332,6 +339,10 @@ public struct PieceChanger: Sendable {
                 case .none, .paidEarlier, .madeElsewhere: continue
                 }
             }
+            if input.freeOnly {
+                passedOverPaid = passedOverPaid || !offers.isEmpty
+                continue
+            }
             // One whose photo shows it alone needs no question.
             if let sure = offers.first(where: \.offer.isSure) {
                 await step(.makingModel)
@@ -339,7 +350,7 @@ public struct PieceChanger: Sendable {
             }
             if let unsure = offers.first { return .asksPhoto(unsure) }
         }
-        return .nothing(ChangeText.noneUsable(first.kind))
+        return .nothing(passedOverPaid ? ChangeText.noneFree(first.kind) : ChangeText.noneUsable(first.kind))
     }
 
     /// A product standing in the room in the piece's place.
@@ -374,7 +385,8 @@ public struct PieceChanger: Sendable {
             !wanted.constraint.sizeWords.isEmpty || wanted.size != nil || wanted.constraint.priceCeiling != nil
         if !asksLook, asksSize { return candidates.map { LookMatch(productID: $0.product.id, quality: .good) } }
         let request = LookMatchRequest(
-            words: input.words, current: ChangeText.current(input.currentName, item: item), candidates: candidates)
+            words: input.words, current: ChangeText.current(input.currentName, item: item), candidates: candidates,
+            photos: input.photos, chosenModel: input.chosenModel)
         guard let matcher, let answer = await matcher.match(request) else { return TextLookMatch.match(request) }
         // The answer names only what it was shown, each once.
         let shown = Set(request.candidates.map(\.product.id))

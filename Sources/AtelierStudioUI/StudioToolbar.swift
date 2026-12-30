@@ -75,6 +75,18 @@
                     }
                 }
             }
+            if let lost = model.spoken.lost {
+                // Its connection dropped, and it is looked for while the changes asked for in it go on.
+                ToolbarItem(placement: .primaryAction) {
+                    HStack(spacing: 6) {
+                        Label("Looking for \(lost.headsetName)…", systemImage: "visionpro")
+                            .labelStyle(.titleAndIcon)
+                            .font(.callout)
+                        Button("Stop") { model.headsetGivenUp() }
+                            .help("Stop looking for the Vision Pro; changes not kept stay here")
+                    }
+                }
+            }
             ToolbarItemGroup(placement: .primaryAction) {
                 Button("Designer…", systemImage: "wand.and.stars") { model.openDesigner() }
                     .disabled(!model.canDesign)

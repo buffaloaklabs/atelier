@@ -56,6 +56,9 @@
         /// What reads a request to the designer (decision 1212): the on-device model, then the owner's chosen one, over
         /// the launch's budget, from `AtelierStudioModels`; `nil` leaves the window without the conversation's pane.
         public var editParser: (any EditParsing)?
+        /// What compares products' photos with the words of a change asked for in the headset (decision 2114): the model
+        /// chosen for the conversation, from `AtelierStudioModels`; `nil` matches on text alone.
+        public var lookMatcher: (any LookMatching)?
         /// Where the owner's choices are recorded (decision 1246): `TasteLog` over the data directory, from
         /// `AtelierStudioModels`; `nil` records nothing.
         public var taste: (any TasteRecording)?
@@ -76,10 +79,11 @@
             appCloudContainer: (any AppCloudContainer)? = nil, scanText: (any ScanTextReading)? = nil,
             plugins: PluginServices? = nil, pieceStyleJudge: (any PieceStyleJudging)? = nil,
             claudeAccount: (any ClaudeAccountReading)? = nil, taste: (any TasteRecording)? = nil,
-            editParser: (any EditParsing)? = nil
+            editParser: (any EditParsing)? = nil, lookMatcher: (any LookMatching)? = nil
         ) {
             self.taste = taste
             self.editParser = editParser
+            self.lookMatcher = lookMatcher
             self.claudeAccount = claudeAccount
             self.pieceStyleJudge = pieceStyleJudge
             self.plugins = plugins
@@ -1566,6 +1570,7 @@
                 services.pieceExtractor = nil
                 services.pieceStyleJudge = nil
                 services.editParser = nil
+                services.lookMatcher = nil
                 StudioLaunch.services = services
             }
             // A listing script that names its page's kind reads it through a made-up extraction, under the one model
@@ -1628,6 +1633,7 @@
             }
             do {
                 model.editParser = try StudioLaunch.editParser(for: options, live: services.editParser)
+                model.lookMatcher = options.conversationScript == nil ? services.lookMatcher : nil
                 if let url = options.conversationScript {
                     try ConversationScript.load(from: url).addPieces(to: model.pieceCatalog)
                     model.reloadPieces(readingPlacements: false)

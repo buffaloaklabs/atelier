@@ -11,11 +11,20 @@ public struct LookMatchRequest: Sendable {
     /// A line on the piece as it is: "Harbor Sofa, sofa, 7′ 3″ wide".
     public var current: String
     public var candidates: [SuggestionCandidate]
+    /// The photos kept of the products, by their IDs: a source whose terms keep none has none here.
+    public var photos: [String: URL]
+    /// The model the owner chose for the designer conversation, which compares the looks too.
+    public var chosenModel: String?
 
-    public init(words: String, current: String, candidates: [SuggestionCandidate]) {
+    public init(
+        words: String, current: String, candidates: [SuggestionCandidate], photos: [String: URL] = [:],
+        chosenModel: String? = nil
+    ) {
         self.words = words
         self.current = current
         self.candidates = Array(candidates.prefix(Self.maximumCandidates))
+        self.photos = photos
+        self.chosenModel = chosenModel
     }
 }
 
@@ -29,11 +38,14 @@ public struct LookMatch: Sendable, Equatable {
     public var quality: Quality
     /// What does not match, in a few words: "only in gray"; nil when nothing.
     public var misses: String?
+    /// Whether only its words were read, with no model.
+    public var isByWords: Bool
 
-    public init(productID: String, quality: Quality, misses: String? = nil) {
+    public init(productID: String, quality: Quality, misses: String? = nil, isByWords: Bool = false) {
         self.productID = productID
         self.quality = quality
         self.misses = misses
+        self.isByWords = isByWords
     }
 }
 
@@ -64,7 +76,7 @@ public enum TextLookMatch {
             ranked.append((offset, product.id, matches))
         }
         ranked.sort { $0.matches != $1.matches ? $0.matches > $1.matches : $0.offset < $1.offset }
-        return ranked.map { LookMatch(productID: $0.id, quality: .close) }
+        return ranked.map { LookMatch(productID: $0.id, quality: .close, isByWords: true) }
     }
 
     static func words(_ text: String) -> Set<String> {

@@ -157,11 +157,6 @@ public struct ChangeSession: Sendable {
     /// The items that change with `itemID`: those of its kind that are the same piece, or, with none chosen, the same
     /// size, none locked, as six like dining chairs are; in layout order. At most `limit`, else the item alone.
     public static func matchingSet(of itemID: String, in layout: Layout, limit: Int = 12) -> [String] {
-        guard let item = layout.item(itemID) else { return [] }
-        let same = layout.items.filter {
-            $0.id == itemID
-                || $0.kind == item.kind && $0.pieceID == item.pieceID && $0.size == item.size && !$0.locked
-        }
-        return same.count <= limit ? same.map(\.id) : [itemID]
+        layout.matchingSet(of: itemID, limit: limit)
     }
 }

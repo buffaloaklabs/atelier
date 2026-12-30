@@ -332,7 +332,8 @@
             canRenameHouse && queuedCommitCount == 0 && pendingReleases.isEmpty && runTask == nil
                 && attachesUnderWay == 0 && rugImagesUnderWay == 0 && !isDeletingPiece && !isJudgingStyles
                 && !isSheetUp()
-                && askTask == nil && captureTask == nil && anchoredSession == nil && generationLine.running.isEmpty
+                && askTask == nil && captureTask == nil && anchoredSession == nil && spoken.session == nil
+                && generationLine.running.isEmpty
                 && productPreview == nil && previewTasks.isEmpty
                 && listingRows.allSatisfy {
                     if case .failed = $0.phase { true } else { false }

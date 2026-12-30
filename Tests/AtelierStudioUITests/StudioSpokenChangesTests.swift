@@ -1,0 +1,279 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierTestSupport
+    import Foundation
+    import Testing
+
+    @testable import AtelierStudio
+    @testable import AtelierStudioUI
+
+    /// Changes asked for in a headset (decision 2113) over a made-up headset, the made-up suggestion script, made-up
+    /// pages and a stand-in generator: no link, no page, no model reads the words, and nothing is paid for.
+    @MainActor
+    final class StudioSpokenChangesTests {
+        private let house: House
+        private let directory: URL
+
+        init() throws {
+            house = try smallFixtureHouse()
+            directory = try temporaryDirectory()
+        }
+
+        deinit {
+            try? FileManager.default.removeItem(at: directory)
+        }
+
+        /// Reads every request as the same edits.
+        struct FixedParser: EditParsing {
+            var parsed: ParsedRequest
+            var choices: [String] { [] }
+            func chain(chosen: String?) -> [String] { ["made-up-model"] }
+            func parse(_ request: EditParseRequest, chosen: String?) async -> EditParseResult {
+                EditParseResult(parsed: parsed, modelName: "made-up-model", attempts: [], failure: nil)
+            }
+        }
+
+        private struct Room {
+            var model: StudioModel
+            var viewer: StandInAnchoredViewer
+            var generator: StandInGenerator
+        }
+
+        private static let greener = ParsedRequest.edits(
+            [
+                .swap(
+                    itemID: "armchair-1",
+                    constraint: SwapConstraint(
+                        sizeWords: [], priceCeiling: nil, profileID: nil, otherWords: ["green"], words: "green"))
+            ], dropped: [])
+
+        /// The window with `living-rect/good` shown in the made-up headset, its products' pages with models or without.
+        private func open(freeModels: Bool = true, reading parsed: ParsedRequest = greener) async throws -> Room {
+            let model = StudioModel(house: house, playbook: nil)
+            let store = SuggestionStore(dataDirectory: directory.appending(path: "data"))
+            try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
+                .install(into: store, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
+            model.suggestionStore = store
+            let assets = try ListingScriptAssets.write(into: directory.appending(path: "assets"))
+            let clean = PhotoStats(pixelWidth: 1200, pixelHeight: 1200, borderWhiteness: 0.99, coverage: 0.5)
+            var services = try ScriptedListingServices(
+                script: ListingScript(
+                    page: "listings/pages/jsonld-product-3dmodel.page.json", withoutPageModels: !freeModels,
+                    generator: .done, photoStats: [clean], spentUSD: 1.2, capUSD: 10),
+                fixtures: try FixtureCatalog(), assets: assets, catalogURL: directory.appending(path: "catalog")
+            ).services
+            services.pageLoader = try StudioProductPreviewTests.PageForEach(withoutModels: !freeModels)
+            let generator = StandInGenerator(.done(model: assets.generatedModel))
+            services.generator = generator
+            model.listingServices = services
+            model.editParser = FixedParser(parsed: parsed)
+            let viewer = StandInAnchoredViewer(.paired)
+            model.makeAnchoredViewer = { viewer }
+            model.makeSpatialSender = { StandInSpatialPreview(.none) }
+            model.sendOptions.set(true, forKey: StudioModel.sendAnchoredKey)
+            model.spokenSearchPause = .milliseconds(5)
+            model.selectRoom("living-rect")
+            model.selectVariant("good")
+            await model.waitForVariants()
+            await model.sendToVisionPro()
+            await model.waitForAnchoredSends()
+            model.dismissSend()
+            return Room(model: model, viewer: viewer, generator: generator)
+        }
+
+        /// Asks for a change of the armchair, which the made-up chair model fits, and waits until the Mac has said how it
+        /// ended.
+        private func ask(_ room: Room, _ itemIDs: [String] = ["armchair-1"]) async throws -> ChangeState {
+            let id = UUID()
+            room.viewer.heard?(
+                .request(ChangeRequest(id: id, sendID: UUID(), itemIDs: itemIDs, words: "Something greener")))
+            return try await settled(room, id)
+        }
+
+        private func settled(_ room: Room, _ id: UUID) async throws -> ChangeState {
+            try await Wait.until("the change to end") {
+                room.model.spoken.tasks.isEmpty && !room.model.spoken.isKeeping
+            }
+            await room.model.spokenSaying?.value
+            return try #require(states(room, id).last)
+        }
+
+        private func states(_ room: Room, _ id: UUID) -> [ChangeState] {
+            room.viewer.said.compactMap { if case .state(let state) = $0, state.id == id { state } else { nil } }
+        }
+
+        private func act(
+            _ room: Room, _ kind: ChangeAction.Kind, _ id: UUID? = nil, cents: Int? = nil, choice: Int? = nil
+        ) {
+            room.viewer.heard?(.action(ChangeAction(kind, changeID: id, cents: cents, choice: choice)))
+        }
+
+        private func waitFor(_ phase: ChangeState.Phase, _ room: Room, _ id: UUID) async throws -> ChangeState {
+            try await Wait.until("the change to be \(phase.rawValue)") {
+                self.states(room, id).last?.phase == phase
+            }
+            return try #require(states(room, id).last)
+        }
+
+        /// A model that answers only when stopped.
+        private struct SlowParser: EditParsing {
+            var choices: [String] { ["stand-in"] }
+            func chain(chosen: String?) -> [String] { choices }
+            func parse(_ request: EditParseRequest, chosen: String?) async -> EditParseResult {
+                try? await Task.sleep(for: .seconds(600))
+                return EditParseResult(parsed: nil, modelName: nil, attempts: [], failure: "Stopped")
+            }
+        }
+
+        @Test func aSlowModelIsSaidToBeWorkingUntilItIsStopped() async throws {
+            let room = try await open()
+            room.model.editParser = SlowParser()
+            room.model.spokenRepeat = .milliseconds(5)
+            let id = UUID()
+            room.viewer.heard?(
+                .request(ChangeRequest(id: id, sendID: UUID(), itemIDs: ["armchair-1"], words: "Something greener")))
+            try await Wait.until("the headset to hear again") { self.states(room, id).count > 3 }
+            #expect(Set(states(room, id).map(\.line)) == ["Reading what you said…"])
+            #expect(states(room, id).allSatisfy { $0.phase == .working })
+            act(room, .cancel, id)
+            #expect(try await settled(room, id).phase != .working)
+        }
+
+        @Test func aFreeModelIsShownAsAProposalAndOnlyKeepWritesIt() async throws {
+            let room = try await open()
+            let model = room.model
+            let before = try #require(model.session?.layout)
+            #expect(room.viewer.sent.last?.takesChanges == true)
+            let state = try await ask(room)
+            #expect(state.phase == .shown && state.canUndo && state.product != nil)
+            #expect(states(room, state.id).first?.phase == .working)
+            #expect(states(room, state.id).contains { $0.line == "Looking for armchairs…" })
+            let sent = try #require(room.viewer.sent.last)
+            let piece = try #require(sent.layout.item("armchair-1")?.pieceID)
+            #expect(sent.proposed == ["armchair-1"] && sent.pieceModels[piece] != nil)
+            #expect(model.session?.layout == before && model.unkeptChanges.count == 1)
+            #expect(model.canvasReference == .changes && model.spokenScene != nil)
+            #expect(model.quitQuestion?.contains("not kept") == true)
+            #expect(room.generator.submitCount == 0)
+
+            act(room, .keep, state.id)
+            #expect(try await waitFor(.kept, room, state.id).canUndo)
+            let kept = try #require(model.session?.layout.item("armchair-1")?.pieceID)
+            #expect(model.pieces.contains { $0.id == kept && $0.modelFile != nil })
+            #expect(room.viewer.sent.last?.proposed == [] && model.unkeptChanges.isEmpty)
+            let line = try #require(try house.store(forRoom: "living-rect").readHistory().entries.last)
+            #expect(line.request?.words == "Something greener")
+
+            act(room, .undo, state.id)
+            _ = try await waitFor(.ended, room, state.id)
+            #expect(model.session?.layout == before)
+        }
+
+        @Test func nothingIsPaidForUntilTheOwnerAllowsItAndThenOnlyThatMuch() async throws {
+            let room = try await open(freeModels: false)
+            act(room, .begin)
+            let refused = try await ask(room)
+            #expect(refused.phase == .failed && refused.line.contains("none has a free model"))
+            #expect(room.generator.submitCount == 0)
+
+            // An amount that was not offered allows nothing.
+            act(room, .allow, cents: 250)
+            #expect(room.model.spoken.session?.allowance.allowed == nil)
+            act(room, .allow, cents: 100)
+            let shown = try await ask(room)
+            #expect(shown.phase == .shown && room.generator.submitCount == 1)
+            #expect(room.model.spoken.session?.allowance.left == 70)
+
+            // Too little is left for another: the owner is asked, and only the answer pays.
+            #expect(room.model.spoken.session?.allowance.reserve(60, for: UUID()) == true)
+            act(room, .another, shown.id)
+            let asked = try await settled(room, shown.id)
+            #expect(asked.phase == .asking && room.generator.submitCount == 1)
+            #expect(asked.choices?.map(\.id) == [100, 300, 500, ChangeText.freeChoice, ChangeText.leaveChoice])
+            act(room, .choose, shown.id, choice: 7)
+            #expect(room.model.spoken.tasks.isEmpty && room.generator.submitCount == 1)
+            act(room, .choose, shown.id, choice: 100)
+            #expect(try await settled(room, shown.id).phase == .shown)
+            #expect(room.generator.submitCount == 2)
+            await room.model.spokenSaying?.value
+            let terms = room.viewer.said.compactMap { if case .terms(let terms) = $0 { terms } else { nil } }
+            #expect(terms.first?.modelCents == 30 && terms.first?.left == nil)
+        }
+
+        @Test func aHeadsetThatComesBackFindsItsChanges() async throws {
+            let room = try await open()
+            act(room, .allow, cents: 300)
+            let state = try await ask(room)
+            room.viewer.endFromHeadset()
+            #expect(room.model.anchoredSession == nil && room.model.spoken.lost != nil)
+            try await Wait.until("the headset to be found") { room.model.anchoredSession != nil }
+            await room.model.waitForAnchoredSends()
+            #expect(room.model.spoken.lost == nil)
+            #expect(room.viewer.sent.last?.proposed == ["armchair-1"])
+            #expect(room.model.spoken.session?.allowance.left == 300)
+            let count = states(room, state.id).count
+            act(room, .begin)
+            try await Wait.until("the change to be said again") { self.states(room, state.id).count > count }
+
+            // Stopped here, the allowance ends and what is not kept stays, to be discarded.
+            await room.model.stopAnchoredSession()
+            #expect(room.model.spoken.session?.allowance.allowed == nil && room.model.unkeptChanges.count == 1)
+            await room.model.discardChanges()
+            #expect(room.model.spoken.session == nil && room.model.canvasReference == nil)
+        }
+
+        @Test func aHeadsetNotFoundInTimeIsGivenUp() async throws {
+            let room = try await open()
+            _ = try await ask(room)
+            room.viewer.mode = .none
+            room.model.spokenSearchLimit = .milliseconds(30)
+            room.viewer.endFromHeadset()
+            try await Wait.until("the headset to be given up") { room.model.spoken.lost == nil }
+            #expect(room.model.anchoredSession == nil && room.model.unkeptChanges.count == 1)
+        }
+
+        @Test func anEditInTheWindowWorksTheChangeOutAgainAndARemovedPieceEndsIt() async throws {
+            let room = try await open()
+            let state = try await ask(room)
+            let model = room.model
+            model.selectedItemID = "reading-chair-1"
+            await model.nudgeSelected(by: Vec2(x: 0, z: -Length.metersPerInch))
+            await model.refreshSpokenChanges()
+            await model.waitForAnchoredSends()
+            #expect(room.viewer.sent.last?.proposed == ["armchair-1"])
+            #expect(
+                room.viewer.sent.last?.layout.item("reading-chair-1") == model.session?.layout.item("reading-chair-1"))
+            model.selectedItemID = "armchair-1"
+            await model.removeSelected()
+            await model.refreshSpokenChanges()
+            await model.waitForAnchoredSends()
+            await model.spokenSaying?.value
+            #expect(states(room, state.id).last?.phase == .ended)
+            #expect(states(room, state.id).last?.line == ChangeText.gone)
+            #expect(room.viewer.sent.last?.proposed == [] && model.unkeptChanges.isEmpty)
+        }
+
+        @Test func undoPutsTheOldPieceBackAndATurnTurnsAPlainPiece() async throws {
+            let room = try await open(reading: .edits([.rotate(itemID: "reading-chair-1", target: .half)], dropped: []))
+            let before = try #require(room.model.session?.layout.item("reading-chair-1"))
+            let state = try await ask(room, ["reading-chair-1"])
+            #expect(state.phase == .shown && state.product == nil)
+            #expect(room.viewer.sent.last?.layout.item("reading-chair-1")?.yawDegrees != before.yawDegrees)
+            act(room, .turn, state.id)
+            try await Wait.until("the second turn") {
+                room.viewer.sent.last?.layout.item("reading-chair-1")?.yawDegrees == before.yawDegrees
+            }
+            act(room, .restore, state.id)
+            _ = try await waitFor(.ended, room, state.id)
+            #expect(room.viewer.sent.last?.layout.item("reading-chair-1") == before)
+        }
+
+        @Test func aMacWithNoWayToMakeChangesOffersNoneAndHearsNone() async throws {
+            let room = try await open()
+            room.model.editParser = nil
+            #expect(!room.model.takesSpokenChanges)
+            act(room, .begin)
+            #expect(room.model.spoken.session == nil && room.viewer.said.isEmpty)
+        }
+    }
+#endif

@@ -961,6 +961,10 @@
                 return paid
             }
             if askTask != nil { return "A request to the designer is being read. Stop it and quit?" }
+            if !spoken.tasks.isEmpty { return "A change from the Vision Pro is being worked out. Stop it and quit?" }
+            if spoken.session?.hasProposals == true {
+                return "Changes from the Vision Pro are not kept. Discard them and quit?"
+            }
             if !listingTasks.isEmpty || productPreview?.isFinding == true {
                 return "A product page is being read. Stop it and quit?"
             }
@@ -992,6 +996,9 @@
                 }
             }
             stopAutoSizeReads()
+            let changing = Array(spoken.tasks.values)
+            for task in changing { task.cancel() }
+            stopLookingForHeadset()
             withdrawWaitingEdits()
             // A paid edit is canceled and waited for as a generation is, so its charge is counted (decision 1339).
             // So is a retexture from a piece's sheet, which no import holds (decision 1494).
@@ -1012,6 +1019,7 @@
                 _ = await capture?.value
                 for task in listings { await task.value }
                 for task in judging { await task.value }
+                for task in changing { await task.value }
                 await asking?.value
                 signal.yield()
             }

@@ -30,6 +30,7 @@
             if let anchoredViewerIfMade { return anchoredViewerIfMade }
             let made = makeAnchoredViewer()
             made.sessionEnded = { [weak self] words in self?.anchoredSessionEnded(words) }
+            made.heard = { [weak self] said in self?.heardFromHeadset(said) }
             anchoredViewerIfMade = made
             return made
         }
@@ -127,6 +128,7 @@
 
         /// The anchored session's layout or room changed: sends it, when it is the session's.
         func anchoredLayoutChanged(room slug: String, variant: String) {
+            spokenLayoutChanged(room: slug, variant: variant)
             guard let info = anchoredSession, info.roomSlug == slug, info.variant == variant else { return }
             sendActiveLayoutAnchored()
         }
@@ -134,9 +136,11 @@
         /// A layout of the session's room was chosen, or the room was read again from its files (decision 1985): the
         /// session follows it, and what changed is sent. Another room ends the session.
         func anchoredSelectionChanged() {
+            if let lost = spoken.lost, lost.roomSlug != selectedRoom { headsetGivenUp() }
             guard let info = anchoredSession else { return }
             guard let selectedRoom, selectedRoom == info.roomSlug else {
                 endAnchoredSessionHere()
+                headsetGivenUp()
                 notice = Notice(message: SendSheetText.anotherRoomEnded(info.headsetName))
                 let viewer = anchoredViewer()
                 Task { await viewer.stop() }
@@ -188,21 +192,26 @@
             case .failure(let error):
                 sendState?.phase = Self.phase(for: error)
             case .success(let name):
-                anchoredSession = AnchoredSessionInfo(
-                    roomSlug: state.roomSlug, variant: state.variant, headsetName: name)
-                // The sender before, if any, sends nothing more (decision 532).
-                anchoredSender?.cancel()
-                anchoredSessionNumber += 1
-                let number = anchoredSessionNumber
-                anchoredSender = SendCoalescer { [weak self] payload in
-                    await self?.deliverAnchored(payload, through: viewer, session: number)
-                }
-                lastAnchoredPayload = nil
-                anchoredImagesAsked = nil
-                anchoredFinishesNote = nil
+                stopLookingForHeadset()
                 sendState?.phase = .anchored(name)
-                sendActiveLayoutAnchored()
+                openAnchored(viewer, name: name, roomSlug: state.roomSlug, variant: state.variant)
             }
+        }
+
+        /// The session with the headset is on: the layout is sent to it, and each edit after.
+        func openAnchored(_ viewer: any AnchoredViewerSending, name: String, roomSlug: String, variant: String) {
+            anchoredSession = AnchoredSessionInfo(roomSlug: roomSlug, variant: variant, headsetName: name)
+            // The sender before, if any, sends nothing more (decision 532).
+            anchoredSender?.cancel()
+            anchoredSessionNumber += 1
+            let number = anchoredSessionNumber
+            anchoredSender = SendCoalescer { [weak self] payload in
+                await self?.deliverAnchored(payload, through: viewer, session: number)
+            }
+            lastAnchoredPayload = nil
+            anchoredImagesAsked = nil
+            anchoredFinishesNote = nil
+            sendActiveLayoutAnchored()
         }
 
         /// The catalog was read again (`reloadPieces`): the session's layout is sent again when what the headset draws of
@@ -212,18 +221,37 @@
         }
 
         /// Submits the session's layout as it stands, unless it is what was sent last.
-        private func sendActiveLayoutAnchored() {
+        func sendActiveLayoutAnchored() {
             guard let info = anchoredSession, let anchoredSender,
                 let session = sessions[StudioModel.key(info.roomSlug, info.variant)]
             else { return }
-            let images = VisionExport.anchoredImages(
-                room: session.room.room, layout: session.layout, pieces: pieces, library: surfaceImageLibrary)
+            // The changes not kept stand in it; until they are worked out on an edit just made, nothing is sent.
+            let changed = spoken.session?.variant == info.variant ? spoken.composed : nil
+            if changed != nil, spoken.basis != session.layout { return }
+            let layout = changed?.layout ?? session.layout
+            var images = VisionExport.anchoredImages(
+                room: session.room.room, layout: layout, pieces: pieces, library: surfaceImageLibrary)
+            var models = VisionExport.pieceModels(for: layout, in: PieceCatalog(house: house)).models
+            for piece in spoken.session?.changes.compactMap(\.product) ?? []
+            where changed?.pieces.contains(where: { $0.id == piece.item.piece.id }) == true {
+                switch piece.item.look {
+                case .model(_, _, _, let file): models[piece.item.piece.id] = file
+                case .picture(let picture, let quarterTurns, let file):
+                    let image = SurfaceImage(
+                        digest: SHA256Digest.hex(of: picture.bytes), fileExtension: picture.fileExtension,
+                        quarterTurns: quarterTurns)
+                    images.files[image.fileName] = file
+                    images.rugImages[piece.item.piece.id] = image
+                case .box, nil: break
+                }
+            }
             let payload = AnchoredPayload(
-                room: session.room.room, layout: session.layout,
+                room: session.room.room, layout: layout,
                 name: "\(roomName(info.roomSlug)) – \(layoutName(info.variant, inRoom: info.roomSlug))",
-                invalidSummary: VisionExport.invalidSummary(session.report),
-                pieceModels: VisionExport.pieceModels(for: session.layout, in: PieceCatalog(house: house)).models,
-                imageFiles: images.files, rugImages: images.rugImages)
+                invalidSummary: VisionExport.invalidSummary(
+                    changed == nil ? session.report : spoken.report ?? session.report),
+                pieceModels: models, imageFiles: images.files, rugImages: images.rugImages,
+                proposed: changed?.proposed ?? [], takesChanges: takesSpokenChanges)
             guard payload != lastAnchoredPayload else { return }
             lastAnchoredPayload = payload
             anchoredSender.submit(payload)
@@ -292,6 +320,7 @@
         func anchoredSessionEnded(_ words: String?) {
             guard let words, let info = anchoredSession else { return }
             endAnchoredSessionHere()
+            lookForHeadset(info)
             notice = Notice(message: SendSheetText.sessionEnded(info.headsetName, words))
             if sendState?.destination == .anchored, case .anchored = sendState?.phase {
                 sendState?.phase = .failed(words)
@@ -311,6 +340,7 @@
 
         private func stopAnchoredSession(keepingSheet: Bool) async {
             anchoredTask?.cancel()
+            defer { headsetGivenUp() }
             guard anchoredSession != nil, let viewer = anchoredViewerIfMade else { return }
             endAnchoredSessionHere()
             await viewer.stop()

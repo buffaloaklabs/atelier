@@ -49,6 +49,7 @@
                         case .proposal(let proposal):
                             // Its card and the inspector carry the title; here it would cover the plan's dimensions.
                             PaneTitle(title: "Proposal", caption: nil, help: proposal.title).padding(14)
+                        case .changes: PaneTitle(title: "From Vision Pro", caption: nil).padding(14)
                         }
                     }
                 }

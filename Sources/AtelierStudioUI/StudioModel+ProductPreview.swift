@@ -27,6 +27,8 @@
             /// The offer it was asked for with, which Try Again asks again.
             var offer: ProductPreview.Offer?
             var folder: URL
+            /// Takes the end of one a change in the headset asked for, which no preview shows (decision 2113).
+            var ended: (@MainActor (Result<CatalogEntry, ListingFailure>) async -> Void)?
         }
 
         /// What the 3D view draws in place of the layout's own pieces while a preview is up.
@@ -247,6 +249,7 @@
             previewTasks[id] = Task { [weak self] in
                 guard let self else { return }
                 var made: CatalogEntry?
+                var failed: ListingFailure?
                 let show: @Sendable (GenerationProgress) -> Void = { [weak self] progress in
                     Task { @MainActor in
                         self?.updatePreview(row, of: preview) {
@@ -263,12 +266,15 @@
                         made = try await generation.job.retryPending(pending, progress: show)
                     }
                 } catch {
-                    await self.previewGenerationFailed(generation, error)
+                    failed = error
+                    if generation.ended == nil { await self.previewGenerationFailed(generation, error) }
                 }
                 self.previewGenerations[id] = nil
                 self.productLeft(generation.productKeys, by: id)
                 for next in self.generationLine.finish(id) { self.startGeneration(next) }
-                if let made, await !self.placePreviewModel(made, source: .generated, in: row, of: preview) {
+                if let ended = generation.ended {
+                    await ended(made.map(Result.success) ?? .failure(failed ?? .canceled))
+                } else if let made, await !self.placePreviewModel(made, source: .generated, in: row, of: preview) {
                     self.previewItemEnded(
                         row, of: preview, .box(ProductPreviewText.box(ProductPreviewText.paidAnotherShape)))
                 }
@@ -361,26 +367,38 @@
             turningPreviewRow = rowID
             defer { turningPreviewRow = nil }
             let size = item.piece.size
-            let written = await Task.detached(executorPreference: USDWork.executor, priority: .userInitiated) {
-                let written = USDProductModelPlacer.write(
-                    model, turn: turn, trying: [90, 180, 270], size: size, name: rowID, in: folder)
-                if case .success(let written) = written, let shape = try? PieceModelCheck.shape(modelAt: model) {
-                    let turned = shape.triangles.map {
-                        (
-                            $0.0.rotated(byDegrees: written.turn), $0.1.rotated(byDegrees: written.turn),
-                            $0.2.rotated(byDegrees: written.turn)
-                        )
-                    }
-                    let bounds = shape.footprint.bounds(turnedBy: written.turn)
-                    try? catalog.setFront(
-                        turn: written.turn, outline: PlanOutline.trace(triangles: turned),
-                        bounds: OutlineBounds(min: bounds.min, max: bounds.max), of: entryID)
-                }
-                return written
-            }.value
-            guard productPreview?.id == preview.id, case .success(let model) = written else { return }
+            let written = await Self.turnedModel(
+                model, from: turn, trying: [90, 180, 270], size: size, name: rowID, in: folder, savingTo: catalog,
+                entryID: entryID)
+            guard productPreview?.id == preview.id, let model = written else { return }
             previewItemEnded(
                 rowID, of: preview.id, .model(entryID: entryID, source: source, turn: model.turn, file: model.file))
+        }
+
+        /// `model` turned further by the first of `steps` its shape allows, written at `size`, and that turn saved with
+        /// its catalog entry; nil when it cannot be drawn at that size.
+        static func turnedModel(
+            _ model: URL, from turn: Double, trying steps: [Double], size: ItemSize, name: String, in folder: URL,
+            savingTo catalog: any ProductCatalogStoring, entryID: String
+        ) async -> PlacedProductModel? {
+            await Task.detached(executorPreference: USDWork.executor, priority: .userInitiated) {
+                let written = USDProductModelPlacer.write(
+                    model, turn: turn, trying: steps, size: size, name: name, in: folder)
+                guard case .success(let placed) = written else { return nil }
+                if let shape = try? PieceModelCheck.shape(modelAt: model) {
+                    let turned = shape.triangles.map {
+                        (
+                            $0.0.rotated(byDegrees: placed.turn), $0.1.rotated(byDegrees: placed.turn),
+                            $0.2.rotated(byDegrees: placed.turn)
+                        )
+                    }
+                    let bounds = shape.footprint.bounds(turnedBy: placed.turn)
+                    try? catalog.setFront(
+                        turn: placed.turn, outline: PlanOutline.trace(triangles: turned),
+                        bounds: OutlineBounds(min: bounds.min, max: bounds.max), of: entryID)
+                }
+                return placed
+            }.value
         }
 
         // MARK: The room
@@ -503,8 +521,10 @@
         }
 
         /// Removes a closed preview's folder once no generation of it still works there.
-        private func removePreviewFolder(_ folder: URL) {
-            guard folder != previewFolder, !previewGenerations.values.contains(where: { $0.folder == folder }) else {
+        func removePreviewFolder(_ folder: URL) {
+            guard folder != previewFolder, folder != spoken.folder,
+                !previewGenerations.values.contains(where: { $0.folder == folder })
+            else {
                 return
             }
             try? FileManager.default.removeItem(at: folder)
@@ -513,7 +533,7 @@
         // MARK: Keep
 
         /// What Keep writes for one product.
-        private struct KeptProduct: Sendable {
+        struct KeptProduct: Sendable {
             var transientID: String
             var draft: PieceDraft
             var origin: SuggestionOrigin?
@@ -523,7 +543,7 @@
             var existingID: String?
         }
 
-        private struct KeptPieces: Sendable {
+        struct KeptPieces: Sendable {
             /// The saved piece for each previewed one.
             var ids: [String: String] = [:]
             var added: [String] = []
@@ -538,30 +558,11 @@
                 !isMovingHouse
             else { return }
             productPreview?.phase = .keeping
-            let registry = sourceRegistry()
             let now = Date()
-            let housePieces = pieces
             let products = preview.items.filter { room.placedRows.contains($0.rowID) }.map { item in
-                let product = item.candidate.product
-                var entryID: String?
-                var full: URL?
-                if case .model(let id, _, _, _)? = item.look {
-                    entryID = id
-                    full = previewEntries[id].flatMap { previewServices?.catalog.fullModelURL(for: $0) }
-                }
-                let existing = entryID.flatMap { id in
-                    housePieces.first {
-                        $0.catalogEntryID == id && $0.modelFile != nil && $0.kind == item.piece.kind
-                            && $0.size == item.piece.size
-                    }
-                }
-                return KeptProduct(
-                    transientID: item.piece.id,
-                    draft: PieceDraft(
-                        name: product.name, maker: product.maker, productURL: product.pageURL, kind: item.piece.kind,
-                        size: item.piece.size, price: product.latestPrice?.price, catalogEntryID: entryID),
-                    origin: SuggestionOrigin.make(from: item.candidate, registry: registry, now: now),
-                    look: item.look, fullModel: full, existingID: existing?.id)
+                var entry: CatalogEntry?
+                if case .model(let id, _, _, _)? = item.look { entry = previewEntries[id] }
+                return keptProduct(item, entry: entry, catalog: previewServices?.catalog, now: now)
             }
             let catalog = pieceCatalog
             let library = surfaceImageLibrary
@@ -604,6 +605,29 @@
             }
         }
 
+        /// What Keep writes for `item`, drawn with the model of `entry`.
+        func keptProduct(
+            _ item: ProductPreview.Item, entry: CatalogEntry?, catalog: (any ProductCatalogStoring)?, now: Date
+        ) -> KeptProduct {
+            let product = item.candidate.product
+            var entryID: String?
+            if case .model(let id, _, _, _)? = item.look { entryID = id }
+            let existing = entryID.flatMap { id in
+                pieces.first {
+                    $0.catalogEntryID == id && $0.modelFile != nil && $0.kind == item.piece.kind
+                        && $0.size == item.piece.size
+                }
+            }
+            return KeptProduct(
+                transientID: item.piece.id,
+                draft: PieceDraft(
+                    name: product.name, maker: product.maker, productURL: product.pageURL, kind: item.piece.kind,
+                    size: item.piece.size, price: product.latestPrice?.price, catalogEntryID: entryID),
+                origin: SuggestionOrigin.make(from: item.candidate, registry: sourceRegistry(), now: now),
+                look: item.look, fullModel: entryID == nil ? nil : entry.flatMap { catalog?.fullModelURL(for: $0) },
+                existingID: existing?.id)
+        }
+
         /// Keep wrote nothing: the room is worked out again, or the preview closed when its 3D view was meanwhile.
         private func keptNothing(_ id: UUID) {
             guard productPreview?.id == id else { return }
@@ -614,7 +638,7 @@
 
         /// Writes each product's piece, with its model, outline and full model or its picture. The first that cannot be
         /// written removes those written before it.
-        nonisolated private static func saveKept(
+        nonisolated static func saveKept(
             _ products: [KeptProduct], in catalog: PieceCatalog, images: SurfaceImageLibrary
         ) -> Result<KeptPieces, ProductLookRefusal> {
             var kept = KeptPieces()
