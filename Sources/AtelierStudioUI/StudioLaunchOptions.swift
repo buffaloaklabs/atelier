@@ -250,6 +250,13 @@
         /// `--conversation-script <file.json>`: the pane over `ScriptedEditParser` and this made-up script, whose pieces
         /// are added to the fixture house, so no model is called.
         var conversationScript: URL?
+        /// `--say-change <item-id>=<words>`, repeatable: with `--anchored-viewer paired --dismiss-send` and
+        /// `--conversation-script`, the made-up headset asks for each change in order (decision 2116).
+        var saidChanges: [SaidChange] = []
+        struct SaidChange: Sendable, Equatable {
+            var itemID: String
+            var words: String
+        }
         /// `--ask <words>`, repeatable: with `--conversation-script`, ask each request in order as the pane's Send would.
         var asks: [String] = []
         /// `--keep-proposal <n>`: with `--ask`, keep the last answer's n-th proposal, counted from 1.
@@ -777,6 +784,11 @@
             if dismissSend && anchoredViewer == nil {
                 throw .conflicting("--dismiss-send", "without --anchored-viewer")
             }
+            if !saidChanges.isEmpty {
+                if anchoredViewer != .paired { throw .conflicting("--say-change", "without --anchored-viewer paired") }
+                if !dismissSend { throw .conflicting("--say-change", "without --dismiss-send") }
+                if conversationScript == nil { throw .conflicting("--say-change", "without --conversation-script") }
+            }
             guard sendToVisionPro else { return }
             if spatialPreview == nil && anchoredViewer == nil {
                 throw .conflicting("--send-to-vision-pro", "without --spatial-preview or --anchored-viewer")
@@ -1160,6 +1172,11 @@
                     guard let swing = StudioLaunchOptions.swing(text) else { throw .invalidValue(argument, text) }
                     options.previewSwing = swing
                 case "--conversation-script": options.conversationScript = try fileURL(for: argument)
+                case "--say-change":
+                    let text = try value(for: argument)
+                    let parts = text.split(separator: "=", maxSplits: 1).map(String.init)
+                    guard parts.count == 2 else { throw .invalidValue(argument, text) }
+                    options.saidChanges.append(SaidChange(itemID: parts[0], words: parts[1]))
                 case "--ask": options.asks.append(try value(for: argument))
                 case "--keep-proposal":
                     let text = try value(for: argument)

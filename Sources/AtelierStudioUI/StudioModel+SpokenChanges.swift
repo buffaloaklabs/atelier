@@ -98,6 +98,25 @@
             }
         }
 
+        /// `--say-change`: asks for each change as a headset would, waiting for one to be worked out before the next
+        /// (decision 2116).
+        func sayAtLaunch(_ changes: [StudioLaunchOptions.SaidChange]) async {
+            for change in changes {
+                guard anchoredSession != nil, let layout = session?.layout, layout.item(change.itemID) != nil else {
+                    notice = Notice(message: "The change of \(change.itemID) could not be asked for.")
+                    return
+                }
+                let id = UUID()
+                heardFromHeadset(
+                    .request(
+                        ChangeRequest(
+                            id: id, sendID: UUID(), itemIDs: layout.matchingSet(of: change.itemID),
+                            words: change.words)))
+                await spoken.tasks[id]?.value
+                if let state = spoken.states[id], state.phase != .shown { notice = Notice(message: state.line) }
+            }
+        }
+
         private func openChangeSession(_ target: CommitTarget) {
             if spokenTarget == target { return }
             // The allowance is the connection's, whichever of the room's layouts is shown.

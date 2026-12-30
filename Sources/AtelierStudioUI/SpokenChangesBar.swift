@@ -13,7 +13,7 @@
                 Rectangle().fill(colors.border).frame(height: 1)
                 HStack(spacing: 8) {
                     Label(SpokenChangesBar.words(count), systemImage: "visionpro")
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
                     Button("Discard") { Task { await model.discardChanges() } }
                         .help("Put the pieces back as the layout has them")

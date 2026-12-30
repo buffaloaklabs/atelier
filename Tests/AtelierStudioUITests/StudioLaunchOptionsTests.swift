@@ -1519,6 +1519,26 @@
             }
         }
 
+        @Test func aChangeIsSaidOnlyByAMadeUpHeadsetToAMadeUpParser() throws {
+            let send = [
+                "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--layout", "good",
+                "--send-to-vision-pro", "--anchored-viewer", "paired",
+            ]
+            let say = ["--say-change", "sofa-1=Move it left = now"]
+            let options = try StudioLaunchOptions.parse(
+                send + ["--dismiss-send", "--conversation-script", "/tmp/s.json"] + say)
+            #expect(options.saidChanges == [.init(itemID: "sofa-1", words: "Move it left = now")])
+            #expect(
+                throws: StudioLaunchOptions.ParseError.conflicting("--say-change", "without --conversation-script")
+            ) { try StudioLaunchOptions.parse(send + ["--dismiss-send"] + say) }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--say-change", "without --dismiss-send")) {
+                try StudioLaunchOptions.parse(send + say)
+            }
+            #expect(
+                throws: StudioLaunchOptions.ParseError.conflicting("--say-change", "without --anchored-viewer paired")
+            ) { try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h"] + say) }
+        }
+
         @Test func launchOptionsParseTheCaptureFlags() throws {
             let house = ["app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--layout", "good"]
             for mode in StandInCaptureProcessor.Mode.allCases {

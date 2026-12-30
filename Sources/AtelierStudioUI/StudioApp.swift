@@ -998,6 +998,11 @@
                     await model.sendToVisionPro()
                     await model.waitForAnchoredSends()
                     if options.dismissSend { model.dismissSend() }
+                    if !options.saidChanges.isEmpty {
+                        // The changes show beside the plan, or in 3D with `--show-3d`.
+                        if !options.showsRoom3D { model.hideRoom3D() }
+                        await model.sayAtLaunch(options.saidChanges)
+                    }
                 }
             }
             if let path = options.importCapture {
