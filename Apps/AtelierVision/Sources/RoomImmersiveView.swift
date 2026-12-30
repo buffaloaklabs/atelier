@@ -45,6 +45,8 @@ struct RoomImmersiveView: View {
     /// Where the panel was when the drag under way began.
     @State private var panelDragStart: SIMD3<Double>?
     @State private var textures = TextureStore()
+    /// Wall art's pictures, apart from the paint's, which lets go of any it does not draw.
+    @State private var pictures = TextureStore()
     @State private var pieceModels = PieceModelStore()
     @State private var ghostModels = GhostModelStore()
 
@@ -385,7 +387,7 @@ struct RoomImmersiveView: View {
     private var choosable: [String: String] {
         guard isChanging, let layout = model.scene?.message.layout else { return [:] }
         return Dictionary(
-            layout.items.filter(PieceChanging.canChange).map { ($0.id, $0.name) },
+            layout.items.map { ($0.id, $0.name) },
             uniquingKeysWith: { first, _ in first })
     }
 
@@ -444,17 +446,18 @@ struct RoomImmersiveView: View {
         let newPieces = Entity()
         if model.scene != nil {
             await pieceModels.load(for: state.pieces + state.faded)
+            await pictures.load((state.pieces + state.faded).compactMap(\.picture?.file))
             guard !Task.isCancelled, piecesState == state else { return }
             newPieces.addChild(
                 PieceEntities.make(
                     state.pieces, painted: state.paintedRugs, muted: state.muted, choosable: state.choosable,
-                    models: pieceModels))
+                    models: pieceModels, pictures: pictures))
             if !state.faded.isEmpty {
                 let faded = PieceEntities.make(
                     state.faded, muted: Set(state.faded.map(\.itemID)),
                     choosable: Dictionary(
                         state.faded.map { ($0.itemID, PieceChangingText.removed) },
-                        uniquingKeysWith: { first, _ in first }), models: pieceModels)
+                        uniquingKeysWith: { first, _ in first }), models: pieceModels, pictures: pictures)
                 faded.components.set(OpacityComponent(opacity: ChangeEntities.fadedOpacity))
                 newPieces.addChild(faded)
             }

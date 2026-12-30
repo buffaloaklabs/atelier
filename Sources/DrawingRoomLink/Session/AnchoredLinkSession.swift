@@ -116,7 +116,7 @@ public actor AnchoredLinkSession {
                 }
                 for digest in images where sentImages.insert(digest).inserted {
                     guard let file = imageFiles[digest],
-                        let listed = scene.images?.first(where: { $0.digest == digest })
+                        let listed = scene.listedImages.first(where: { $0.digest == digest })
                     else { throw .malformed("the headset asked for an image the scene does not name") }
                     let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?
                         .intValue

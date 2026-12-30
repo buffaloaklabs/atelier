@@ -274,8 +274,6 @@ public struct PieceChanger: Sendable {
         step: @escaping @Sendable (PieceChangeStep) async -> Void
     ) async -> PieceChangeOutcome {
         let first = items[0]
-        // Its picture cannot be sent to the headset yet, and its photo would come out as a board (decision 2110).
-        guard first.kind != .wallArt else { return .nothing(ChangeText.noWallArt) }
         guard input.context.suggestions != nil else { return .nothing(ChangeText.noCatalogs) }
         var ceiling: Money?
         if let text = wanted.constraint.priceCeiling?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {

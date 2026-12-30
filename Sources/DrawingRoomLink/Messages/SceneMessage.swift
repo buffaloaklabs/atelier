@@ -19,6 +19,9 @@ public struct SceneMessage: Codable, Sendable, Equatable {
     public var images: [SceneImage]?
     /// One per rug item whose piece carries an image and no model (decision 842); nil, never empty.
     public var rugImages: [RugImage]?
+    /// One per wall art item whose piece carries an image the Mac has (decision 2119); nil, never empty. Each lists its own
+    /// file, never in `images`, since an older headset refuses a scene listing an image it finds no use for.
+    public var artImages: [ArtImage]?
     /// One per seat or bed that has a seat's height, which `layout` is sent without (decision 1876), so that one drawn
     /// as a box shows what stands on it (decision 1884); nil, never empty. An older headset ignores it.
     public var seatHeights: [SeatHeight]?
@@ -29,7 +32,8 @@ public struct SceneMessage: Codable, Sendable, Equatable {
 
     public init(
         sendID: UUID, room: Room, layout: Layout, layoutName: String, invalidSummary: String?, models: [ItemModel],
-        images: [SceneImage] = [], rugImages: [RugImage] = [], seatHeights: [SeatHeight] = [],
+        images: [SceneImage] = [], rugImages: [RugImage] = [], artImages: [ArtImage] = [],
+        seatHeights: [SeatHeight] = [],
         proposed: [String] = [], takesChanges: Bool = false
     ) {
         self.sendID = sendID
@@ -40,6 +44,7 @@ public struct SceneMessage: Codable, Sendable, Equatable {
         self.models = models
         self.images = images.isEmpty ? nil : images
         self.rugImages = rugImages.isEmpty ? nil : rugImages
+        self.artImages = artImages.isEmpty ? nil : artImages
         self.seatHeights = seatHeights.isEmpty ? nil : seatHeights
         self.proposed = proposed.isEmpty ? nil : proposed
         self.takesChanges = takesChanges ? true : nil
@@ -53,6 +58,12 @@ public struct SceneMessage: Codable, Sendable, Equatable {
         let walls = RoomSurfaces.proposedWallFinishes(room: room, layout: layout).compactMap(\.finish.image)
         let rugs = (rugImages ?? []).map(\.image)
         return (walls + rugs).filter { seen.insert($0.fileName).inserted }
+    }
+
+    /// Every image file the scene lists, each once: `images`, then its wall art's.
+    public var listedImages: [SceneImage] {
+        var seen: Set<String> = []
+        return ((images ?? []) + (artImages ?? []).map(\.file)).filter { seen.insert($0.digest).inserted }
     }
 
     /// This scene with its room and layout validated, its models naming items of the layout, once each, by valid
@@ -85,6 +96,7 @@ public struct SceneMessage: Codable, Sendable, Equatable {
         checked.room = room
         checked.layout = layout
         try checked.checkImages(limits: limits)
+        try checked.checkArtImages(limits: limits)
         try checked.checkSeatHeights()
         let proposed = self.proposed ?? []
         guard Set(proposed).count == proposed.count, proposed.allSatisfy({ layout.item($0) != nil }) else {
@@ -109,6 +121,28 @@ public struct SceneMessage: Codable, Sendable, Equatable {
             }
             guard seat.height > 0, seat.height <= item.size.height + 1e-9 else {
                 throw .malformed("\(seat.itemID)'s seat height is \(seat.height) m")
+            }
+        }
+    }
+
+    /// The wall art's images (decision 2119): each a wall art item of the layout without a model, listed once, its image
+    /// never tiled and its file within `limits`.
+    private func checkArtImages(limits: FrameLimits) throws(LinkError) {
+        var seen: Set<String> = []
+        for art in artImages ?? [] {
+            guard layout.item(art.itemID)?.kind == .wallArt else {
+                throw .malformed("an art image names \(art.itemID), which is not wall art of the layout")
+            }
+            guard seen.insert(art.itemID).inserted else { throw .malformed("\(art.itemID) is given two art images") }
+            guard !models.contains(where: { $0.itemID == art.itemID }) else {
+                throw .malformed("\(art.itemID) is given a model and an art image")
+            }
+            guard LinkFrame.isDigest(art.image.digest) else {
+                throw .malformed("\(art.itemID)'s image digest is not 64 lowercase hex digits")
+            }
+            guard art.image.tile == nil else { throw .malformed("\(art.itemID)'s image is tiled") }
+            guard art.byteCount > 0, art.byteCount <= limits.imageBody else {
+                throw .malformed("\(art.itemID)'s image is \(art.byteCount) bytes")
             }
         }
     }
@@ -178,6 +212,23 @@ public struct RugImage: Codable, Sendable, Equatable {
     public init(itemID: String, image: SurfaceImage) {
         self.itemID = itemID
         self.image = image
+    }
+}
+
+/// A wall art item's image, its piece's (decision 1193), with its file's size (decision 2119).
+public struct ArtImage: Codable, Sendable, Equatable {
+    public var itemID: String
+    public var image: SurfaceImage
+    public var byteCount: Int
+
+    public init(itemID: String, image: SurfaceImage, byteCount: Int) {
+        self.itemID = itemID
+        self.image = image
+        self.byteCount = byteCount
+    }
+
+    var file: SceneImage {
+        SceneImage(digest: image.digest, fileExtension: image.fileExtension, byteCount: byteCount)
     }
 }
 

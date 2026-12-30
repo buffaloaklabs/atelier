@@ -205,7 +205,7 @@ struct LinkMessageTests {
         let made = try await SceneMessage.make(
             room: room, layout: layout, layoutName: "living-rect – good", invalidSummary: nil,
             pieceModels: ["modelled-rug": model], imageFiles: files,
-            rugImages: ["rug-piece": c, "modelled-rug": d], digests: ModelDigests())
+            pieceImages: ["rug-piece": c, "modelled-rug": d], digests: ModelDigests())
         #expect(made.scene.images?.map(\.digest) == [b.digest, c.digest])
         #expect(made.scene.images?.map(\.byteCount) == [200, 300])
         #expect(made.scene.rugImages == [RugImage(itemID: "rug-1", image: c)])
@@ -215,8 +215,61 @@ struct LinkMessageTests {
         let without = try await SceneMessage.make(
             room: room, layout: layout, layoutName: "living-rect – good", invalidSummary: nil,
             pieceModels: ["modelled-rug": model], imageFiles: files,
-            rugImages: ["rug-piece": c, "modelled-rug": d], digests: ModelDigests())
+            pieceImages: ["rug-piece": c, "modelled-rug": d], digests: ModelDigests())
         #expect(without.scene.images?.map(\.digest) == [c.digest])
+    }
+
+    // MARK: Wall art (decision 2119)
+
+    static func art(_ id: String = "art-1") -> PlacedItem {
+        PlacedItem(
+            id: id, kind: .wallArt, name: "Art", size: ItemSize(width: 0.6, depth: 0.03, height: 0.9),
+            position: Vec2(x: 0.015, z: 2.4), yawDegrees: 90, elevation: 1.2, mount: .wall, placedBy: .user,
+            pieceID: "art-piece")
+    }
+
+    @Test func wallArtsPictureIsListedApartFromTheOthers() async throws {
+        let folder = try temporaryFolder()
+        let picture = Self.image("b", turns: 1)
+        let file = folder.appending(path: picture.fileName)
+        try Data(repeating: 9, count: 100).write(to: file)
+        var layout = try linkFixtures.layout(room: "living-rect", variant: "good")
+        layout.items.append(Self.art())
+        func make(_ files: [String: URL]) async throws -> SceneMessage {
+            try await SceneMessage.make(
+                room: try linkFixtures.room("living-rect"), layout: layout, layoutName: "x", invalidSummary: nil,
+                pieceModels: [:], imageFiles: files, pieceImages: ["art-piece": picture], digests: ModelDigests()
+            ).scene
+        }
+        let scene = try await make([picture.fileName: file])
+        #expect(scene.artImages == [ArtImage(itemID: "art-1", image: picture, byteCount: 100)])
+        // An older headset would refuse a scene listing an image it does not know the use of.
+        #expect(scene.images == nil)
+        #expect(scene.listedImages == [SceneImage(digest: picture.digest, fileExtension: .png, byteCount: 100)])
+        #expect(try scene.checked() == scene)
+        #expect(try Self.roundTrip(.scene(scene)) == .scene(scene))
+        #expect(HeadsetLinkServer.place(of: picture.digest, in: scene) == "the image for art-1")
+        // Without its file it is a box, and the scene still goes.
+        #expect(try await make([:]).artImages == nil)
+    }
+
+    @Test func anArtImageMustNameWallArtWithoutAModel() throws {
+        var scene = try sampleScene()
+        scene.layout.items.append(Self.art())
+        let art = ArtImage(itemID: "art-1", image: Self.image("b"), byteCount: 10)
+        scene.artImages = [art]
+        #expect(try scene.checked().artImages == [art])
+        var bad = scene
+        bad.artImages = [art, art]
+        #expect(throws: LinkError.self) { try bad.checked() }
+        bad.artImages = [ArtImage(itemID: "sofa-1", image: art.image, byteCount: 10)]
+        #expect(throws: LinkError.self) { try bad.checked() }
+        bad.artImages = [ArtImage(itemID: "art-1", image: art.image, byteCount: 0)]
+        #expect(throws: LinkError.self) { try bad.checked() }
+        bad.artImages = [ArtImage(itemID: "art-1", image: SurfaceImage(digest: "x", fileExtension: .png), byteCount: 1)]
+        #expect(throws: LinkError.self) { try bad.checked() }
+        scene.models.append(ItemModel(itemID: "art-1", digest: madeUpDigest("e"), byteCount: 10))
+        #expect(throws: LinkError.self) { try scene.checked() }
     }
 
     // MARK: Tiled finishes (decision 1186)

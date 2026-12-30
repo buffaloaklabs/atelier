@@ -43,7 +43,7 @@ struct PieceChangingTests {
         session.select("dining-chair-2", in: layout, at: start)
         #expect(session.selection == ["dining-chair-1", "dining-chair-2"] && session.isListening)
         session.select("wall-art-1", in: layout, at: start)
-        #expect(session.focus == "dining-chair-2")
+        #expect(session.focus == "wall-art-1" && session.selection == ["wall-art-1"])
         session.deselect()
         #expect(session.selection.isEmpty && !session.isListening)
     }

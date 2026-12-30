@@ -161,7 +161,7 @@ struct LinkSessionTests {
         let made = try await SceneMessage.make(
             room: plain.room, layout: try layout.validated(in: plain.room), layoutName: "living-rect – good",
             invalidSummary: nil, pieceModels: ["piece-a": a, "piece-b": b],
-            imageFiles: [wall.0.fileName: wall.1, rug.0.fileName: rug.1], rugImages: ["rug-piece": rug.0],
+            imageFiles: [wall.0.fileName: wall.1, rug.0.fileName: rug.1], pieceImages: ["rug-piece": rug.0],
             digests: ModelDigests())
         return (made.scene, made.files, made.imageFiles)
     }
@@ -447,6 +447,25 @@ struct LinkSessionTests {
         #expect(try await session.send(scene, files: files).finishes)
         let shown = try #require(await Self.nextScene(&events))
         #expect(shown.imageFiles.isEmpty)
+    }
+
+    @Test func wallArtsPictureArrivesWithItsScene() async throws {
+        let rig = try await Rig()
+        var events = rig.server.events.makeAsyncIterator()
+        #expect(await events.next() == .paired(macName: "Made-up Mac"))
+        let (image, file) = try Self.madeUpImage(6)
+        var layout = try await rig.scene().0.layout
+        layout.items.append(LinkMessageTests.art())
+        let made = try await SceneMessage.make(
+            room: try linkFixtures.room("living-rect"), layout: layout, layoutName: "x", invalidSummary: nil,
+            pieceModels: [:], imageFiles: [image.fileName: file], pieceImages: ["art-piece": image],
+            digests: ModelDigests())
+        let session = try await rig.session()
+        try await session.send(made.scene, files: made.files, imageFiles: made.imageFiles)
+        let shown = try #require(await Self.nextScene(&events))
+        #expect(shown.message.artImages?.map(\.itemID) == ["art-1"] && shown.imageProblems.isEmpty)
+        let arrived = try #require(shown.imageFiles[image.fileName])
+        #expect(try Data(contentsOf: arrived) == Data(contentsOf: file))
     }
 
     /// A headset from before decision 843, scripted: it answers `needModels` without `images` and `shown` without

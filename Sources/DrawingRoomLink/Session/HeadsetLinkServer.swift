@@ -514,7 +514,7 @@ public actor HeadsetLinkServer {
                 pending = scene
                 dropped = [:]
                 let missing = await cache.missing(scene.models.map(\.digest))
-                let missingImages = await imageCache.missing((scene.images ?? []).map(\.digest))
+                let missingImages = await imageCache.missing(scene.listedImages.map(\.digest))
                 let answer = LinkMessage.needModels(digests: missing, images: missingImages)
                 guard (try? await channel.send(answer)) != nil else { return }
                 if missing.isEmpty && missingImages.isEmpty {
@@ -546,15 +546,15 @@ public actor HeadsetLinkServer {
                 }
             case .image(let header, let file):
                 guard let scene = pending,
-                    (scene.images ?? []).contains(where: {
+                    scene.listedImages.contains(where: {
                         $0.digest == header.digest && $0.fileExtension == header.fileExtension
                     })
                 else {
                     try? FileManager.default.removeItem(at: file)
                     continue
                 }
-                let shown = lastComplete?.message.images?.map(\.digest) ?? []
-                let keep = Set((scene.images ?? []).map(\.digest)).union(shown).union(pinnedImages)
+                let shown = lastComplete?.message.listedImages.map(\.digest) ?? []
+                let keep = Set(scene.listedImages.map(\.digest)).union(shown).union(pinnedImages)
                 if header.byteCount == 0 {
                     // The Mac no longer has it: dropped, and the scene completes without it.
                     try? FileManager.default.removeItem(at: file)
@@ -602,7 +602,7 @@ public actor HeadsetLinkServer {
     /// Whether every model and every image the scene lists is in its cache.
     private func isComplete(_ scene: SceneMessage, dropped: [String: String]) async -> Bool {
         let models = await cache.missing(scene.models.map(\.digest))
-        let images = await imageCache.missing((scene.images ?? []).map(\.digest)).filter { dropped[$0] == nil }
+        let images = await imageCache.missing(scene.listedImages.map(\.digest)).filter { dropped[$0] == nil }
         return models.isEmpty && images.isEmpty
     }
 
@@ -621,7 +621,7 @@ public actor HeadsetLinkServer {
         }
         var images: [String: URL] = [:]
         var problems: [String] = []
-        for image in scene.images ?? [] {
+        for image in scene.listedImages {
             if let words = dropped[image.digest] {
                 problems.append(words)
             } else if let url = await imageCache.url(for: image.digest) {
@@ -635,13 +635,14 @@ public actor HeadsetLinkServer {
         return true
     }
 
-    /// Where `digest`'s image shows in `scene`: the proposed walls and rug items that name it, as "wall-2 and rug-1",
+    /// Where `digest`'s image shows in `scene`: the proposed walls, rugs and wall art that name it, as "wall-2 and rug-1",
     /// else "an image of the scene".
     static func place(of digest: String, in scene: SceneMessage) -> String {
         let walls = RoomSurfaces.proposedWallFinishes(room: scene.room, layout: scene.layout)
             .filter { $0.finish.image?.digest == digest }.map(\.wallID)
         let rugs = (scene.rugImages ?? []).filter { $0.image.digest == digest }.map(\.itemID)
-        let places = walls + rugs
+        let arts = (scene.artImages ?? []).filter { $0.image.digest == digest }.map(\.itemID)
+        let places = walls + rugs + arts
         switch places.count {
         case 0: return "an image of the scene"
         case 1: return "the image for \(places[0])"

@@ -411,6 +411,11 @@ drawing have never run on a headset.
     - Pass: within about 20 seconds the piece has its color back and the card says the Mac stopped or disconnected.
       Quitting the Mac's app asks first about changes not kept.
 
+44. **Wall art.** Send a room that has wall art with a picture. Then choose the art in Change Pieces and ask for
+    another, "something with more blue" say.
+    - Pass: the picture hangs upright on the wall where the plan has it, not mirrored, and the new one takes its place
+      with no price asked for a model.
+
 ## What to send back
 
 The words each step showed, the distances you measured, the times you counted, and anything that looked wrong, with

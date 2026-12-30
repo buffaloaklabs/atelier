@@ -10,7 +10,7 @@ extension HeadsetModel {
         guard case .anchored = alignment.phase, placement == nil, isConnected, let message = scene?.message else {
             return false
         }
-        return message.takesChanges == true && message.layout.items.contains(where: PieceChanging.canChange)
+        return message.takesChanges == true && !message.layout.items.isEmpty
     }
 
     public func startChanging() {

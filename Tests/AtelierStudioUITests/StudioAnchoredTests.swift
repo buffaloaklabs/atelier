@@ -453,12 +453,12 @@
             await model.usePiece(piece.id)
             await model.waitForQueuedCommits()
             await model.waitForAnchoredSends()
-            #expect(viewer.sent.last?.rugImages == [piece.id: image])
+            #expect(viewer.sent.last?.pieceImages == [piece.id: image])
             let count = viewer.sent.count
             await model.turnRugImage()
             await model.waitForAnchoredSends()
             #expect(viewer.sent.count == count + 1)
-            #expect(viewer.sent.last?.rugImages == [piece.id: image.turned()])
+            #expect(viewer.sent.last?.pieceImages == [piece.id: image.turned()])
         }
 
         @Test func anUnchangedSceneIsStillSkipped() async throws {
