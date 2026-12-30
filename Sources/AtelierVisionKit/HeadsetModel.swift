@@ -99,7 +99,7 @@ public final class HeadsetModel {
     /// The pieces a change not kept takes away, drawn faint.
     public internal(set) var fadedPieces: [PlacedPiece] = []
     /// Where the chosen piece's card is, in the room's frame.
-    public internal(set) var changeCardPoint: SIMD3<Double>?
+    public internal(set) var changeCard: ChangeCardPlace?
     @ObservationIgnored var changingLayoutID: String?
     /// The connection dropped while changing, so the Mac is asked where the changes stand once it is back.
     @ObservationIgnored var changesNeedSaying = false

@@ -282,7 +282,7 @@ struct RoomImmersiveView: View {
             let world = root.convert(position: SIMD3<Float>(point), to: nil)
             return Float(CardSize.scale(distance: simd_distance(head.position, SIMD3<Double>(world)), now: Double(now)))
         }
-        if let point = model.changeCardPoint {
+        if let point = model.changeCard?.point {
             let next = scale(at: point, now: changeCardScale)
             if next != changeCardScale { changeCardScale = next }
         }
@@ -347,14 +347,14 @@ struct RoomImmersiveView: View {
             card.components.set(BillboardComponent())
             root.addChild(card)
         }
-        guard let point = model.changeCardPoint, model.alignment.showsPieces else {
+        guard let place = model.changeCard, model.alignment.showsPieces else {
             card.isEnabled = false
             return
         }
         card.isEnabled = true
         card.scale = SIMD3(repeating: changeCardScale)
-        let half = card.attachment.bounds.extents.y / 2 * changeCardScale
-        card.position = SIMD3<Float>(point) + [0, max(0, half - 0.15), 0]
+        let size = card.attachment.bounds.extents * changeCardScale
+        card.position = SIMD3<Float>(place.middle(width: Double(size.x), height: Double(size.y)))
     }
 
     private func placeSpinners(_ attachment: (String) -> Entity?) {
