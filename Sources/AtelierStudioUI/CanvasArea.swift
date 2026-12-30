@@ -69,6 +69,8 @@
             }
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
+            .onChange(of: hidesPlan, initial: true) { model.planHidden(hidesPlan) }
+            .onDisappear { model.planHidden(false) }
         }
     }
 

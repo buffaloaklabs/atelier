@@ -746,6 +746,8 @@
         var canvasFocusCount = 0
         /// Whether the last raise followed a click or a drop on the plan, which needs no ring (decision 1702).
         var canvasFocusIsByPointer = false
+        /// Whether Products has the plan's place in a narrow window (decision 2125); the canvas sets it.
+        var isPlanHidden = false
         /// The last camera move asked of the 3D view (`Room3DCameraControl`, decision 1710).
         var room3DCameraRequest: Room3DCameraRequest?
         /// Whether the field had the focus when the request being read was sent, so it gets it back with the answer.

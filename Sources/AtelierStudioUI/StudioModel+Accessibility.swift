@@ -8,9 +8,10 @@
         // MARK: The plan's items
 
         /// Whether Layout > Select Next Item and Select Previous Item are on: the plan shows a layout with items, no drag
-        /// is under way and no sheet is up. Off in 3D, where nothing takes the keys that move an item.
+        /// is under way and no sheet is up. Off in 3D and while Products has the plan's place (decision 2125), where nothing takes the keys
+        /// that move an item.
         var canStepItems: Bool {
-            (mode == .edit || mode == .products) && !showsRoom3D && !isDragging && !isPresentingSheet
+            (mode == .edit || mode == .products) && !showsRoom3D && !isPlanHidden && !isDragging && !isPresentingSheet
                 && displayedLayout?.items.isEmpty == false
         }
 
@@ -32,6 +33,14 @@
             guard displayedLayout?.item(id) != nil else { return }
             selectedItemID = id
             focusCanvas(byPointer: false)
+        }
+
+        /// The canvas says whether Products has the plan's place. A plan shown again once Products is closed takes the
+        /// keys back, which it lost when it went (decision 2125).
+        func planHidden(_ isHidden: Bool) {
+            let isBack = isPlanHidden && !isHidden
+            isPlanHidden = isHidden
+            if isBack, products == nil { focusCanvasAfterAdding() }
         }
 
         /// Gives the plan the keys after an item was added, unless words are being typed beside it; `byPointer` when a
