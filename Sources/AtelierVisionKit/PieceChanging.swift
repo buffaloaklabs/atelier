@@ -55,6 +55,8 @@ public struct PieceChanging: Sendable, Equatable {
     /// Those a newer request took the pieces of, whose late words are passed over.
     private var replaced: Set<UUID> = []
     public private(set) var terms: ChangeTerms?
+    /// The owner is choosing to allow more than they have.
+    public private(set) var isAllowingMore = false
 
     public init() {}
 
@@ -62,9 +64,10 @@ public struct PieceChanging: Sendable, Equatable {
 
     /// The owner pinched `itemID`: it and its like are chosen, or the pieces of its change, and it listens.
     public mutating func select(_ itemID: String, in layout: Layout, at time: Date) {
-        guard let item = layout.item(itemID), Self.canChange(item) else { return }
-        focus = itemID
         let open = changes.last { $0.state.itemIDs.contains(itemID) && $0.state.phase != .ended }
+        // One a change took away is chosen by its change, to keep that or undo it.
+        guard layout.item(itemID).map(Self.canChange) ?? (open != nil) else { return }
+        focus = itemID
         selection = open?.state.itemIDs ?? layout.matchingSet(of: itemID)
         // A question is answered with its buttons.
         if open?.state.phase == .asking { stopListening() } else { listen(at: time) }
@@ -132,10 +135,15 @@ public struct PieceChanging: Sendable, Equatable {
             words.trimmingCharacters(in: .whitespacesAndNewlines).prefix(ChangeRequest.maximumWords))
         guard !words.isEmpty, !selection.isEmpty else { return nil }
         if let kind = SpokenPhrases.action(in: words) {
-            guard let current else { return nil }
-            return .action(ChangeAction(kind, changeID: current.state.id))
+            if let state = current?.state, state.phase != .kept || [.undo, .restore].contains(kind) {
+                // Of a change kept, only the last step can be taken back.
+                return .action(ChangeAction(state.phase == .kept ? .undo : kind, changeID: state.id))
+            }
+            // With no change open, "turn it around" and "another one" are requests like any other.
+            guard [.turn, .another].contains(kind) else { return nil }
         }
-        let itemIDs = selection
+        // The piece pinched first, which "just this one" means.
+        let itemIDs = selection.filter { $0 == focus } + selection.filter { $0 != focus }
         for change in changes where !Set(change.state.itemIDs).isDisjoint(with: itemIDs) {
             replaced.insert(change.state.id)
         }
@@ -171,6 +179,31 @@ public struct PieceChanging: Sendable, Equatable {
         }
     }
 
+    /// Something of the link arrived, as a model does for a while: a Mac sending one is not silent.
+    public mutating func linkHeard(at time: Date) {
+        for index in changes.indices where changes[index].state.phase == .working {
+            if time.timeIntervalSince(changes[index].heardAt) >= 2 { changes[index].heardAt = time }
+        }
+    }
+
+    /// Takes the owner's amount, once: the question goes before the Mac's answer comes, so a second tap allows no more.
+    public mutating func allow(_ cents: Int) -> Bool {
+        guard offers.contains(cents), var allowed = terms else { return false }
+        allowed.left = (allowed.left ?? 0) + cents
+        terms = allowed
+        isAllowingMore = false
+        return true
+    }
+
+    public mutating func askForMore() { isAllowingMore = terms?.left != nil }
+
+    /// The amounts to choose from now; none when nothing is asked.
+    public var offers: [Int] {
+        guard let terms else { return [] }
+        if asksAmount { return terms.offers }
+        return isAllowingMore ? terms.offers.filter { $0 > 0 } : []
+    }
+
     /// Gives up what the Mac has said nothing of for `silence` seconds.
     public mutating func checkSilence(at time: Date) {
         for index in changes.indices where changes[index].state.phase == .working {
@@ -178,6 +211,11 @@ public struct PieceChanging: Sendable, Equatable {
                 fail(index, PieceChangingText.silent)
             }
         }
+    }
+
+    /// Listening has begun, once the microphone and the language are ready.
+    public mutating func listeningBegan(at time: Date) {
+        if isListening, heard.isEmpty { voice = .listening(since: time) }
     }
 
     /// The connection dropped: nothing is being worked out as far as the owner can see. The Mac says where each change
@@ -258,6 +296,7 @@ public enum PieceChangingText {
     public static let silent = "Your Mac stopped answering. Ask again in a moment."
     public static let disconnected = "Your Mac disconnected. It comes back on its own when it can."
     public static let notConnected = "Connect your Mac to change pieces."
+    public static let more = "Allow More\u{2026}"
     public static let typePrompt = "How would you like it changed?"
 
     /// The card's title: the piece's name, and how many like it change too.

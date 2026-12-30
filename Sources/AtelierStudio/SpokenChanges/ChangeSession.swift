@@ -15,8 +15,10 @@ public struct ChangeSession: Sendable {
     public struct Change: Sendable, Identifiable {
         public var id: UUID
         public var itemIDs: [String]
-        /// The owner's words for what is shown, which its history line keeps.
+        /// The owner's words, asked last.
         public var words: String
+        /// Those what is shown came from, which a later request that found nothing leaves alone.
+        public var shownWords: String?
         public var trail = ChangeTrail<Result>()
         /// The products it has shown, which "another" passes over.
         public var seen: Set<String> = []
@@ -70,6 +72,7 @@ public struct ChangeSession: Sendable {
     public mutating func show(_ result: Result, in id: UUID) {
         update(id) {
             $0.trail.show(result)
+            $0.shownWords = $0.words
             if case .product(let piece) = result { $0.seen.insert(piece.item.candidate.product.id) }
         }
     }

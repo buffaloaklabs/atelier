@@ -19,7 +19,9 @@ enum PieceEntities {
     ) -> Entity {
         let root = Entity()
         for piece in pieces where !painted.contains(piece.itemID) || choosable[piece.itemID] != nil {
-            let item = painted.contains(piece.itemID) ? place(piece) : make(piece, models: models)
+            // A painted rug being worked on is covered by its gray box.
+            let isPaint = painted.contains(piece.itemID) && !muted.contains(piece.itemID)
+            let item = isPaint ? place(piece) : make(piece, models: models)
             if muted.contains(piece.itemID) { ChangeEntities.mute(item) }
             if let name = choosable[piece.itemID] { ChangeEntities.makeChoosable(item, piece: piece, name: name) }
             root.addChild(item)

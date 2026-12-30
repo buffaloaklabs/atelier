@@ -226,6 +226,24 @@ final class PieceChangerTests {
         #expect(rig.generator.callCount == 0)
     }
 
+    /// Its owner has paid for this look, or is about to: no other is bought in its place (decision 2117).
+    @Test func aModelBeingMadeIsWaitedForAndNoOtherIsPaidFor() async throws {
+        let matcher = StandInMatcher([
+            LookMatch(productID: "a", quality: .good), LookMatch(productID: "b", quality: .good),
+        ])
+        let rig = try rig(Self.swap(), matcher: matcher)
+        let asked = input(["a", "b"])
+        let product = try #require(asked.context.suggestions?.products.first { $0.id == "a" })
+        let claim = rig.changer.finder.services.generations.claim(
+            product.identifiers + (ProductIdentifier.canonicalURL(product.pageURL).map { [$0] } ?? []))
+        #expect(claim != nil)
+        guard case .waits(let productID, let words) = await run(rig, asked).0 else {
+            Issue.record("another was looked for")
+            return
+        }
+        #expect(productID == "a" && words == ChangeText.madeElsewhere && rig.maker.requests.isEmpty)
+    }
+
     @Test func aPhotoIsAskedForOnlyWhenNoneShowsTheProductAlone() async throws {
         let matcher = StandInMatcher([LookMatch(productID: "a", quality: .good)])
         let rig = try rig(Self.swap(), matcher: matcher, cleanPhotos: false)

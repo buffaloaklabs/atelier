@@ -23,12 +23,16 @@
                 var id: UUID
                 var itemIDs: [String]
                 var layout: Layout
+                /// How many steps the layout could undo just after.
+                var undoCount: Int
             }
 
             var session: ChangeSession?
             /// The room with the changes in it, worked out from `basis`; nil when nothing is shown.
             var composed: ChangeSession.Composed?
             var basis: Layout?
+            /// The room `composed` was worked out in.
+            var basisRoom: Room?
             var report: RuleReport?
             /// What was last said of each change, said again to a headset that comes back.
             var states: [UUID: ChangeState] = [:]
@@ -40,6 +44,12 @@
             var refresh: Task<Void, Never>?
             var kept: Kept?
             var isKeeping = false
+            /// The Keep asked for last, which the next waits for.
+            var keeping: Task<Void, Never>?
+            /// The pieces of the changes over, so that a late action on one is answered.
+            var over: [UUID: [String]] = [:]
+            /// How many times the headset was found again with nothing sent to it since.
+            var fruitlessReturns = 0
             /// The headset looked for since its connection dropped, and the task looking.
             var lost: AnchoredSessionInfo?
             var search: Task<Void, Never>?
@@ -91,6 +101,12 @@
 
         func heardFromHeadset(_ said: HeadsetChange) {
             guard let info = anchoredSession, takesSpokenChanges else { return }
+            if case .action(let action) = said {
+                // What is not kept stays, and this window offers to keep or discard it.
+                if action.kind == .finish { return }
+                // An action on a change is about the layout it was asked for, whichever is shown now.
+                if action.changeID != nil { return take(action) }
+            }
             openChangeSession(CommitTarget(room: info.roomSlug, variant: info.variant))
             switch said {
             case .request(let request): takeRequest(request)
@@ -118,7 +134,7 @@
         }
 
         private func openChangeSession(_ target: CommitTarget) {
-            if spokenTarget == target { return }
+            if spokenTarget == target { return stayAwake() }
             // The allowance is the connection's, whichever of the room's layouts is shown.
             let allowance = spoken.session?.allowance
             if spoken.session?.hasProposals == true { notice = Notice(message: ChangeText.leftBehind) }
@@ -127,11 +143,25 @@
             if let allowance { session.allowance = allowance }
             spoken.session = session
             spoken.folder = Self.newListingFolder()
+            stayAwake()
+        }
+
+        private func stayAwake() {
+            guard spoken.awake == nil else { return }
             spoken.awake = ProcessInfo.processInfo.beginActivity(
                 options: .idleSystemSleepDisabled, reason: "A Vision Pro may ask for changes to the room")
         }
 
         private func takeRequest(_ request: ChangeRequest) {
+            // A change being kept goes on under its own ID until it is.
+            if spoken.isKeeping {
+                Task {
+                    await spoken.keeping?.value
+                    if spoken.session != nil { takeRequest(request) }
+                }
+                return
+            }
+            // The headset names the piece pinched first.
             let itemIDs = ChangeText.onlyOne(request.words) ? Array(request.itemIDs.prefix(1)) : request.itemIDs
             // The change of these items asked for again goes on under the new ID.
             for change in spoken.session?.changes ?? []
@@ -140,21 +170,19 @@
                 spoken.states[change.id] = nil
                 spoken.asks[change.id] = nil
             }
-            for change in spoken.session?.begin(request.id, itemIDs: itemIDs, words: request.words) ?? [] {
-                sayChange(change.id, change.itemIDs, .ended, ChangeText.replaced)
-            }
+            let replaced = spoken.session?.begin(request.id, itemIDs: itemIDs, words: request.words) ?? []
+            for change in replaced { sayChange(change.id, change.itemIDs, .ended, ChangeText.replaced) }
+            // What they showed goes, whatever comes of the new one.
+            if replaced.contains(where: \.trail.canUndo) { Task { await refreshSpokenChanges() } }
             runChange(request.id)
         }
 
         private func take(_ action: ChangeAction) {
             switch action.kind {
             case .begin:
-                Task {
-                    await sayTerms()
-                    for state in spoken.states.values { await anchoredViewerIfMade?.say(.state(state)) }
-                }
+                Task { await sayTerms() }
+                for state in spoken.states.values { say(state) }
                 return
-            // What is not kept stays, and this window offers to keep or discard it.
             case .finish: return
             case .allow:
                 allow(action.cents ?? 0)
@@ -166,7 +194,10 @@
                 Task { await undoKept(id) }
                 return
             }
-            guard let change = spoken.session?.change(id) else { return }
+            guard let change = spoken.session?.change(id) else {
+                if let itemIDs = spoken.over[id] { sayChange(id, itemIDs, .ended, ChangeText.over) }
+                return
+            }
             switch action.kind {
             case .keep: Task { await keepChanges([id]) }
             case .undo: stepBack(id) { _ = $0.trail.undo() }
@@ -345,6 +376,10 @@
                     ChangeText.costs(offer.item.name, offer.offer.price, left: spoken.session?.allowance.left ?? 0),
                     choices: ChangeText.moneyChoices(for: offer.offer.price))
             case .question(let words), .nothing(let words): sayWhereItStands(id, line: words, failed: true)
+            case .waits(let productID, let words):
+                // Another may be asked for in its place.
+                spoken.session?.update(id) { $0.seen.insert(productID) }
+                sayWhereItStands(id, line: words, failed: true)
             case .canceled: sayWhereItStands(id, line: ChangeText.stopped)
             }
         }
@@ -446,9 +481,7 @@
             let room = session.room
             let profile = session.profile
             guard changes.hasProposals else {
-                spoken.composed = nil
-                spoken.basis = nil
-                spoken.report = nil
+                forgetSpokenRoom()
                 return sendActiveLayoutAnchored()
             }
             let made = await Task.detached(priority: .userInitiated) {
@@ -463,6 +496,7 @@
             }
             spoken.composed = made.0
             spoken.basis = layout
+            spoken.basisRoom = room.room
             spoken.report = made.1
             for id in made.0.ended {
                 guard let change = spoken.session?.change(id) else { continue }
@@ -471,14 +505,41 @@
                 spoken.asks[id] = nil
                 sayChange(id, change.itemIDs, .ended, ChangeText.gone)
             }
+            if spoken.session?.hasProposals != true { forgetSpokenRoom() }
             sendActiveLayoutAnchored()
+        }
+
+        private func forgetSpokenRoom() {
+            spoken.composed = nil
+            spoken.basis = nil
+            spoken.basisRoom = nil
+            spoken.report = nil
+        }
+
+        /// The room with the changes in it to send in place of `session`'s layout; nil to send the layout itself. When it
+        /// was worked out from another layout or room, it is worked out again and then sent, and nothing goes now.
+        func spokenRoomToSend(room slug: String, variant: String, session: EditSession) -> SpokenRoomToSend {
+            guard spokenTarget == CommitTarget(room: slug, variant: variant), let composed = spoken.composed else {
+                return .layout
+            }
+            guard spoken.basis == session.layout, spoken.basisRoom == session.room.room else {
+                if !spoken.isKeeping { Task { await refreshSpokenChanges() } }
+                return .later
+            }
+            return .composed(composed)
+        }
+
+        enum SpokenRoomToSend {
+            case layout
+            case composed(ChangeSession.Composed)
+            case later
         }
 
         /// The layout or its room changed in this window: the changes are worked out on it again.
         func spokenLayoutChanged(room slug: String, variant: String) {
             // Keep works the room out itself once its step is in.
-            guard spokenTarget == CommitTarget(room: slug, variant: variant), spoken.session?.hasProposals == true,
-                !spoken.isKeeping
+            guard spokenTarget == CommitTarget(room: slug, variant: variant),
+                spoken.session?.hasProposals == true || spoken.composed != nil, !spoken.isKeeping
             else { return }
             Task { await refreshSpokenChanges() }
         }
@@ -493,7 +554,13 @@
                 id: id, itemIDs: itemIDs, phase: phase, line: ChangeText.cut(line), product: product, choices: choices,
                 canUndo: canUndo ?? (spoken.session?.change(id)?.trail.canUndo == true))
             // One that ended is not said again.
-            spoken.states[id] = phase == .ended || phase == .kept ? nil : state
+            let isOver = phase == .ended || phase == .kept
+            spoken.states[id] = isOver ? nil : state
+            if isOver { spoken.over[id] = itemIDs }
+            say(state)
+        }
+
+        private func say(_ state: ChangeState) {
             guard let viewer = anchoredViewerIfMade else { return }
             let before = spokenSaying
             spokenSaying = Task {
@@ -540,20 +607,30 @@
         /// Writes the changes `ids`, all of them when nil, each as one step that Undo takes back: its product becomes a
         /// piece of the house as the preview's Keep makes one (decision 1895).
         func keepChanges(_ ids: [UUID]? = nil) async {
-            for id in ids ?? spoken.session?.changes.map(\.id) ?? [] {
-                guard await keepChange(id) else { return }
+            let before = spoken.keeping
+            let task = Task {
+                await before?.value
+                for id in ids ?? spoken.session?.changes.filter(\.trail.canUndo).map(\.id) ?? [] {
+                    let isKept = await keepChange(id)
+                    spoken.isKeeping = false
+                    guard isKept else {
+                        // An edit made meanwhile, which may be why, is worked in.
+                        return await refreshSpokenChanges()
+                    }
+                }
             }
+            spoken.keeping = task
+            await task.value
         }
 
         private func keepChange(_ id: UUID) async -> Bool {
             await waitForQueuedCommits()
-            guard !spoken.isKeeping, !refusesWhileHouseMoves(), let changes = spoken.session,
+            guard !refusesWhileHouseMoves(), let changes = spoken.session,
                 let change = changes.change(id), change.trail.canUndo, let target = spokenTarget,
                 let session = spokenLayoutSession
             else { return false }
             stopRun(of: id)
             spoken.isKeeping = true
-            defer { spoken.isKeeping = false }
             let layout = session.layout
             let room = session.room
             let profile = session.profile
@@ -588,7 +665,7 @@
                 }
             }
             let request = ChangeText.requested(change, kept: kept.ids).map {
-                EditRequestRecord(words: change.words, requested: $0)
+                EditRequestRecord(words: change.shownWords ?? change.words, requested: $0)
             }
             let final = next
             let outcome = await commit(to: target, source: .other) { session throws(EditSessionError) in
@@ -603,8 +680,11 @@
                 sayWhereItStands(id, line: ProductPreviewText.layoutChanged, failed: true)
                 return false
             }
-            spoken.kept = spokenLayoutSession.map { .init(id: id, itemIDs: change.itemIDs, layout: $0.layout) }
+            spoken.kept = spokenLayoutSession.map {
+                .init(id: id, itemIDs: change.itemIDs, layout: $0.layout, undoCount: $0.undoCount)
+            }
             spoken.session?.remove(id)
+            spoken.isKeeping = false
             await refreshSpokenChanges()
             await waitForAnchoredSends()
             sayChange(id, change.itemIDs, .kept, ChangeText.kept, canUndo: true)
@@ -621,7 +701,9 @@
         private func undoKept(_ id: UUID) async {
             await waitForQueuedCommits()
             guard let kept = spoken.kept, kept.id == id else { return }
-            guard activeTarget == spokenTarget, spokenLayoutSession?.layout == kept.layout else {
+            guard activeTarget == spokenTarget, let session = spokenLayoutSession, session.layout == kept.layout,
+                session.undoCount == kept.undoCount, session.undoName == ChangeText.keepStep
+            else {
                 return sayChange(id, kept.itemIDs, .failed, ChangeText.undoOnMac)
             }
             spoken.kept = nil
@@ -658,7 +740,20 @@
             if let awake = spoken.awake { ProcessInfo.processInfo.endActivity(awake) }
             let folder = spoken.folder
             spoken = SpokenChanges()
-            if let folder { removePreviewFolder(folder) }
+            guard let folder else { return }
+            // A send under way may still read a model in it.
+            let sender = anchoredSender
+            Task {
+                await sender?.waitUntilIdle()
+                removePreviewFolder(folder)
+            }
+        }
+
+        /// The room `slug`, or its layout `variant`, was deleted, and the changes to it with it.
+        func forgetSpokenChanges(ofRoom slug: String, variant: String? = nil) {
+            guard let target = spokenTarget, target.room == slug, variant == nil || variant == target.variant
+            else { return }
+            endSpokenChanges()
         }
 
         // MARK: A connection that drops
@@ -667,6 +762,8 @@
         /// changes go on.
         func lookForHeadset(_ info: AnchoredSessionInfo) {
             guard spoken.session != nil, !isStoppingToQuit else { return }
+            // Found again and again and never able to take the room: another try changes nothing.
+            guard spoken.fruitlessReturns < 3 else { return headsetGivenUp() }
             let viewer = anchoredViewer()
             spoken.lost = info
             let deadline = ContinuousClock.now + spokenSearchLimit
@@ -684,6 +781,7 @@
                     }
                     self.spoken.lost = nil
                     self.spoken.search = nil
+                    self.spoken.fruitlessReturns += 1
                     self.openAnchored(viewer, name: name, roomSlug: info.roomSlug, variant: variant)
                     return
                 }
@@ -705,6 +803,11 @@
             guard spoken.session != nil else { return }
             for id in Array(spoken.tasks.keys) { stopRun(of: id) }
             spoken.asks = [:]
+            spoken.fruitlessReturns = 0
+            // A headset that comes back later hears of no question whose answer nothing waits for.
+            for state in spoken.states.values where state.phase == .working || state.phase == .asking {
+                sayWhereItStands(state.id, line: ChangeText.stopped)
+            }
             spoken.session?.allowance = ChangeAllowance()
             if let awake = spoken.awake { ProcessInfo.processInfo.endActivity(awake) }
             spoken.awake = nil

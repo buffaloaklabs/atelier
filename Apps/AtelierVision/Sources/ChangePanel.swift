@@ -16,10 +16,14 @@ struct ChangePanel: View {
             Text(PieceChangingText.entry).foregroundStyle(.secondary)
             ForEach(lines, id: \.self) { line in Text(line) }
             if let changing = model.changing, let terms = changing.terms {
-                if changing.asksAmount {
-                    amounts(terms)
+                if !changing.offers.isEmpty {
+                    amounts(changing.offers, terms)
                 } else if let left = PieceChangingText.left(terms) {
-                    Text(left).font(.callout).foregroundStyle(.secondary)
+                    HStack {
+                        Text(left).font(.callout).foregroundStyle(.secondary)
+                        Spacer()
+                        Button(PieceChangingText.more) { model.changeAskForMore() }.controlSize(.small)
+                    }
                 }
             }
             Button("Done") { model.stopChanging() }
@@ -37,11 +41,11 @@ struct ChangePanel: View {
         ].compactMap(\.self)
     }
 
-    @ViewBuilder private func amounts(_ terms: ChangeTerms) -> some View {
+    @ViewBuilder private func amounts(_ offers: [Int], _ terms: ChangeTerms) -> some View {
         Divider()
         Text(PieceChangingText.amount(terms))
         HStack {
-            ForEach(terms.offers, id: \.self) { cents in
+            ForEach(offers, id: \.self) { cents in
                 if cents == terms.usual {
                     Button(PieceChangingText.offer(cents)) { model.changeAllow(cents) }
                         .buttonStyle(.borderedProminent)
@@ -56,6 +60,7 @@ struct ChangePanel: View {
 /// The card at the chosen piece: its name, what is heard or where its change stands, and what can be done about it.
 struct ChangeCard: View {
     let model: HeadsetModel
+    let speech: SpeechReader
 
     var body: some View {
         if let changing = model.changing, let title = model.changeTitle {
@@ -70,7 +75,9 @@ struct ChangeCard: View {
                     }
                     .controlSize(.small)
                 }
-                if changing.isListening {
+                if changing.isListening, let problem = speech.problem {
+                    Text(problem)
+                } else if changing.isListening {
                     Label(
                         changing.heard.isEmpty ? PieceChangingText.listening : changing.heard, systemImage: "mic.fill")
                 } else if let state = changing.current?.state {

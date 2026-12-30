@@ -99,6 +99,8 @@ public struct EditSession: Sendable {
 
     public var canUndo: Bool { !undoSteps.isEmpty }
     public var canRedo: Bool { !redoSteps.isEmpty }
+    /// How many steps Undo can take back, the room's among them.
+    public var undoCount: Int { undoSteps.count }
     /// "Move armchair-1", "Repair", "Change Room Type", … for the Edit menu; `nil` when there is nothing to undo or
     /// redo.
     public var undoName: String? { undoSteps.last?.name }

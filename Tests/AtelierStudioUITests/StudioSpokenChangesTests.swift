@@ -251,6 +251,82 @@
             #expect(states(room, state.id).last?.phase == .ended)
             #expect(states(room, state.id).last?.line == ChangeText.gone)
             #expect(room.viewer.sent.last?.proposed == [] && model.unkeptChanges.isEmpty)
+            // With no change left, the edits after it still reach the headset.
+            #expect(model.spoken.composed == nil)
+            model.selectedItemID = "reading-chair-1"
+            await model.nudgeSelected(by: Vec2(x: 0, z: Length.metersPerInch))
+            await model.waitForAnchoredSends()
+            #expect(room.viewer.sent.last?.layout == model.session?.layout)
+        }
+
+        /// The sequences the review of 2026-12-29 found (decision 2117).
+        @Test func aChangeReplacedByOneThatFindsNothingLeavesNothingBehind() async throws {
+            let room = try await open(reading: .edits([.rotate(itemID: "reading-chair-1", target: .half)], dropped: []))
+            let layout = try #require(room.model.session?.layout)
+            _ = try await ask(room, ["reading-chair-1"])
+            #expect(room.viewer.sent.last?.proposed == ["reading-chair-1"])
+            // The two chairs together: the first's change is over, and this one is refused.
+            room.model.editParser = FixedParser(parsed: .question("Which one?"))
+            let state = try await ask(room, ["armchair-1", "reading-chair-1"])
+            #expect(state.phase == .failed)
+            await room.model.refreshSpokenChanges()
+            await room.model.waitForAnchoredSends()
+            #expect(room.viewer.sent.last?.layout == layout && room.viewer.sent.last?.proposed == [])
+        }
+
+        @Test func justThisOneChangesThePiecePinched() async throws {
+            let room = try await open(reading: .question("How?"))
+            let id = UUID()
+            room.viewer.heard?(
+                .request(
+                    ChangeRequest(
+                        id: id, sendID: UUID(), itemIDs: ["reading-chair-1", "armchair-1"],
+                        words: "Just this one, green")))
+            #expect(try await settled(room, id).itemIDs == ["reading-chair-1"])
+        }
+
+        @Test func leavingTheModeWithAnotherLayoutShownDropsNoChange() async throws {
+            let room = try await open()
+            let state = try await ask(room)
+            room.model.selectVariant("no-lamps")
+            await room.model.waitForAnchoredSends()
+            #expect(room.viewer.sent.last?.layout.name == room.model.session?.layout.name)
+            act(room, .finish)
+            #expect(room.model.spoken.session?.change(state.id) != nil && room.model.unkeptChanges.isEmpty)
+            room.model.selectVariant("good")
+            await room.model.waitForAnchoredSends()
+            #expect(room.model.unkeptChanges.count == 1 && room.viewer.sent.last?.proposed == ["armchair-1"])
+        }
+
+        @Test func aQuestionIsNotAskedAgainOnceTheHeadsetWasGivenUp() async throws {
+            let room = try await open(freeModels: false)
+            act(room, .allow, cents: 100)
+            let shown = try await ask(room)
+            #expect(room.model.spoken.session?.allowance.reserve(60, for: UUID()) == true)
+            act(room, .another, shown.id)
+            #expect(try await settled(room, shown.id).phase == .asking)
+            await room.model.stopAnchoredSession()
+            #expect(room.model.spoken.states.values.allSatisfy { $0.phase == .shown })
+        }
+
+        @Test func aSendThatAlwaysFailsEndsTheSearch() async throws {
+            let room = try await open()
+            _ = try await ask(room)
+            room.model.spoken.fruitlessReturns = 3
+            room.viewer.endFromHeadset()
+            #expect(room.model.spoken.lost == nil && room.model.unkeptChanges.count == 1)
+        }
+
+        @Test func undoInTheHeadsetTakesBackTheKeptChangeAlone() async throws {
+            let room = try await open()
+            let state = try await ask(room)
+            act(room, .keep, state.id)
+            _ = try await waitFor(.kept, room, state.id)
+            await room.model.setRoomType(.other)
+            let layout = room.model.session?.layout
+            act(room, .undo, state.id)
+            #expect(try await waitFor(.failed, room, state.id).line == ChangeText.undoOnMac)
+            #expect(room.model.session?.layout == layout && room.model.session?.room.room.roomType == .other)
         }
 
         @Test func undoPutsTheOldPieceBackAndATurnTurnsAPlainPiece() async throws {

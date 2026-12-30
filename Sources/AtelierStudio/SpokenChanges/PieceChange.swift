@@ -65,6 +65,8 @@ public enum PieceChangeOutcome: Sendable {
     case question(String)
     /// Nothing changes, and why.
     case nothing(String)
+    /// The best match's model is paid for and not here yet, so no other is paid for in its place; why, for the owner.
+    case waits(productID: String, String)
     case canceled
 }
 
@@ -318,6 +320,7 @@ public struct PieceChanger: Sendable {
                 if placed.room.problems.isEmpty { fitting.append(placed) } else { failing.append(placed) }
             }
             var offers: [PieceChangeOffer] = []
+            var paidFor: PieceChangeOutcome?
             for one in fitting + failing {
                 await step(.fetchingModel)
                 guard
@@ -336,13 +339,18 @@ public struct PieceChanger: Sendable {
                 case .offered(let offer, _, _, let job):
                     offers.append(
                         PieceChangeOffer(item: item, match: one.match, room: one.room, offer: offer, job: job))
-                case .none, .paidEarlier, .madeElsewhere: continue
+                case .paidEarlier:
+                    paidFor = paidFor ?? .waits(productID: one.item.candidate.product.id, ChangeText.paidEarlier)
+                case .madeElsewhere:
+                    paidFor = paidFor ?? .waits(productID: one.item.candidate.product.id, ChangeText.madeElsewhere)
+                case .none: continue
                 }
             }
             if input.freeOnly {
                 passedOverPaid = passedOverPaid || !offers.isEmpty
                 continue
             }
+            if let paidFor { return paidFor }
             // One whose photo shows it alone needs no question.
             if let sure = offers.first(where: \.offer.isSure) {
                 await step(.makingModel)

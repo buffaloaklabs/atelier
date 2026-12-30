@@ -1904,6 +1904,7 @@
             pendingReleases.removeAll { $0.key == key }
             if lastVariant[openRoom.slug] == name { lastVariant[openRoom.slug] = nil }
             cardLayoutDeleted(room: openRoom.slug, variant: name)
+            forgetSpokenChanges(ofRoom: openRoom.slug, variant: name)
             settleProposals(ofRoom: openRoom.slug, variant: name)
             if selectedRoom == openRoom.slug {
                 variants.removeAll { $0.id == name }

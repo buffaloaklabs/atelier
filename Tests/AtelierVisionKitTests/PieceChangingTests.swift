@@ -68,6 +68,11 @@ struct PieceChangingTests {
         var idle = PieceChanging()
         idle.select("sofa-1", in: layout, at: start)
         #expect(idle.say("Undo", id: UUID(), sendID: UUID(), at: start) == nil)
+        // With no change open, one that asks for something is a request.
+        guard case .request? = idle.say("Turn it around", id: UUID(), sendID: UUID(), at: start) else {
+            Issue.record("the turn was dropped")
+            return
+        }
         var (session, id) = try asked()
         for (words, kind) in [
             ("Keep it.", ChangeAction.Kind.keep), ("Undo that, please", .undo), ("Put the old one back", .restore),
@@ -80,6 +85,39 @@ struct PieceChangingTests {
         // More than the phrase is a request.
         #expect(SpokenPhrases.action(in: "Keep it but in green") == nil)
         #expect(SpokenPhrases.action(in: "Turn it to face the window") == nil)
+    }
+
+    @Test func thePiecePinchedIsNamedFirst() {
+        var session = PieceChanging()
+        session.select("dining-chair-2", in: layout, at: start)
+        guard case .request(let request)? = session.say("Just this one", id: UUID(), sendID: UUID(), at: start) else {
+            Issue.record("no request")
+            return
+        }
+        #expect(request.itemIDs == ["dining-chair-2", "dining-chair-1"])
+    }
+
+    @Test func aPieceTakenAwayIsChosenByItsChange() throws {
+        var (session, id) = try asked()
+        session.received(state(id, .shown, canUndo: true), at: at(1))
+        session.deselect()
+        var without = layout
+        without.items.removeAll { $0.id == "sofa-1" }
+        session.select("sofa-1", in: without, at: at(2))
+        #expect(session.focus == "sofa-1" && session.current?.state.id == id)
+        session.received(state(id, .ended), at: at(3))
+        session.deselect()
+        session.select("sofa-1", in: without, at: at(4))
+        #expect(session.focus == nil)
+    }
+
+    @Test func aMacSendingALargeModelIsNotSilent() throws {
+        var (session, _) = try asked()
+        session.linkHeard(at: at(18))
+        session.checkSilence(at: at(30))
+        #expect(session.muted == ["sofa-1"])
+        session.checkSilence(at: at(38))
+        #expect(session.muted.isEmpty)
     }
 
     @Test func aPieceIsMutedAtOnceAndUntilTheMacHasAnAnswer() throws {
@@ -131,6 +169,10 @@ struct PieceChangingTests {
         session.received(.terms(terms), at: start)
         #expect(session.asksAmount)
         #expect(PieceChangingText.amount(terms).contains("$0.30") && PieceChangingText.amount(terms).contains("$18.80"))
+        // The first tap takes the question away, so a second allows no more.
+        #expect(session.allow(100) && !session.allow(100) && session.terms?.left == 100)
+        session.askForMore()
+        #expect(session.offers == [100] && session.allow(100) && session.terms?.left == 200 && session.offers.isEmpty)
         terms.left = 0
         session.received(.terms(terms), at: start)
         #expect(!session.asksAmount && PieceChangingText.left(terms) == "Free models only.")

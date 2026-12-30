@@ -18,7 +18,7 @@ public final class HeadsetModel {
         "Your Mac sent a room this Drawing Room cannot read. Install the newer build on this Vision Pro."
     public static let missingModelsWords = "Some pieces are shown as boxes until your Mac sends again."
 
-    @ObservationIgnored private let server: HeadsetLinkServer
+    @ObservationIgnored let server: HeadsetLinkServer
     @ObservationIgnored private let cache: ModelCache
     @ObservationIgnored private let imageCache: ModelCache
     @ObservationIgnored private let keys: any LinkKeyStore

@@ -112,7 +112,7 @@ struct RoomImmersiveView: View {
                     }
                 }
             }
-            Attachment(id: "change-card") { ChangeCard(model: model) }
+            Attachment(id: "change-card") { ChangeCard(model: model, speech: speech) }
             ForEach(spinning, id: \.self) { itemID in
                 Attachment(id: ChangeEntities.spinnerPrefix + itemID) {
                     Group {
@@ -191,14 +191,16 @@ struct RoomImmersiveView: View {
         }
         .task(id: isChanging) {
             while isChanging, !Task.isCancelled {
-                model.changeTick()
+                await model.changeWatch()
                 try? await Task.sleep(for: .milliseconds(200))
             }
         }
         .onChange(of: model.changing?.voice) { _, voice in
             speech.stop()
             switch voice {
-            case .listening: speech.listen { [model] words in model.changeHeard(words) }
+            case .listening:
+                speech.listen(
+                    began: { [model] in model.changeListeningBegan() }, hear: { [model] in model.changeHeard($0) })
             case .typing: openWindow(id: ChangeTypingWindow.windowID)
             case .off, nil: break
             }

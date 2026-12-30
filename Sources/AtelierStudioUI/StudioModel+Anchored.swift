@@ -174,6 +174,15 @@
         private func connectAnchored(_ viewer: any AnchoredViewerSending) async {
             guard let state = sendState else { return }
             sendState?.phase = .connecting
+            // One connection at a time: the search for a lost headset ends first, and goes on if this fails.
+            let lost = spoken.lost
+            let search = spoken.search
+            stopLookingForHeadset()
+            await search?.value
+            guard sendState?.phase == .connecting else {
+                if let lost { lookForHeadset(lost) }
+                return
+            }
             let task = Task { () -> Result<String, AnchoredViewerError> in
                 do throws(AnchoredViewerError) {
                     return .success(try await viewer.start())
@@ -191,8 +200,8 @@
             switch result {
             case .failure(let error):
                 sendState?.phase = Self.phase(for: error)
+                if let lost, spoken.lost == nil { lookForHeadset(lost) }
             case .success(let name):
-                stopLookingForHeadset()
                 sendState?.phase = .anchored(name)
                 openAnchored(viewer, name: name, roomSlug: state.roomSlug, variant: state.variant)
             }
@@ -226,8 +235,12 @@
                 let session = sessions[StudioModel.key(info.roomSlug, info.variant)]
             else { return }
             // The changes not kept stand in it; until they are worked out on an edit just made, nothing is sent.
-            let changed = spoken.session?.variant == info.variant ? spoken.composed : nil
-            if changed != nil, spoken.basis != session.layout { return }
+            let changed: ChangeSession.Composed?
+            switch spokenRoomToSend(room: info.roomSlug, variant: info.variant, session: session) {
+            case .layout: changed = nil
+            case .composed(let composed): changed = composed
+            case .later: return
+            }
             let layout = changed?.layout ?? session.layout
             var images = VisionExport.anchoredImages(
                 room: session.room.room, layout: layout, pieces: pieces, library: surfaceImageLibrary)
@@ -264,6 +277,7 @@
             do throws(AnchoredViewerError) {
                 let shown = try await viewer.send(payload)
                 guard anchoredSession != nil, number == anchoredSessionNumber else { return }
+                spoken.fruitlessReturns = 0
                 anchoredFinishesNote =
                     !shown.drawsFinishes && Self.paints(payload) ? Self.olderHeadsetNote : nil
                 if !shown.notes.isEmpty { notice = Notice(message: shown.notes.joined(separator: " ")) }

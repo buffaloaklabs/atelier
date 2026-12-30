@@ -18,6 +18,8 @@ final class SpeechReader {
     private var usesDictation = false
     private var work: Task<Void, Never>?
     private var run = 0
+    /// Turns the microphone off.
+    private var quiet: (() -> Void)?
 
     /// Asks for the microphone and fetches the language's model, on opening Change Pieces, so the first sentence does
     /// not wait for it.
@@ -53,21 +55,26 @@ final class SpeechReader {
         }
     }
 
-    /// Listens until `stop`, telling `hear` the whole sentence so far each time it grows.
-    func listen(_ hear: @escaping @MainActor (String) -> Void) {
+    /// Listens until `stop`, telling `began` once it does and `hear` the whole sentence so far each time it grows.
+    func listen(began: @escaping @MainActor () -> Void, hear: @escaping @MainActor (String) -> Void) {
         stop()
         run += 1
         let this = run
+        let before = work
         work = Task {
+            // The one before ends the audio session as it goes, so this one starts its own after.
+            await before?.value
             await prepare()
             guard let locale, !Task.isCancelled else { return }
             do {
                 if usesDictation {
                     let reader = DictationTranscriber(locale: locale, preset: .progressiveShortDictation)
-                    try await read(reader, results: reader.results, text: { ($0.text, $0.isFinal) }, hear: hear)
+                    try await read(
+                        reader, results: reader.results, text: { ($0.text, $0.isFinal) }, began: began, hear: hear)
                 } else {
                     let reader = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
-                    try await read(reader, results: reader.results, text: { ($0.text, $0.isFinal) }, hear: hear)
+                    try await read(
+                        reader, results: reader.results, text: { ($0.text, $0.isFinal) }, began: began, hear: hear)
                 }
             } catch is CancellationError {
             } catch {
@@ -78,12 +85,14 @@ final class SpeechReader {
 
     func stop() {
         work?.cancel()
-        work = nil
+        // The microphone is off at once, whatever the reader is still doing.
+        quiet?()
+        quiet = nil
     }
 
     private func read<Results: AsyncSequence & Sendable>(
         _ module: any SpeechModule, results: Results, text: (Results.Element) -> (AttributedString, Bool),
-        hear: @MainActor (String) -> Void
+        began: @MainActor () -> Void, hear: @MainActor (String) -> Void
     ) async throws {
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) else {
             throw SpeechProblem.noFormat
@@ -95,17 +104,23 @@ final class SpeechReader {
         let (inputs, feed) = AsyncStream.makeStream(of: AnalyzerInput.self)
         try Self.tap(engine, into: format, feed: feed)
         let analyzer = SpeechAnalyzer(modules: [module])
-        defer {
+        let quiet = {
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()
             feed.finish()
             Task { await analyzer.cancelAndFinishNow() }
+        }
+        self.quiet = { quiet() }
+        defer {
+            quiet()
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
         }
         engine.prepare()
         try engine.start()
         try await analyzer.start(inputSequence: inputs)
+        try Task.checkCancellation()
         problem = nil
+        began()
         var settled = ""
         for try await result in results {
             try Task.checkCancellation()

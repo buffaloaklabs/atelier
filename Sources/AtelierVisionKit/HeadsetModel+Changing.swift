@@ -57,6 +57,16 @@ extension HeadsetModel {
         if let words { changeSay(words, at: time) }
     }
 
+    /// `changeTick`, told first whether the link brings anything: while a large model comes, no message can.
+    public func changeWatch() async {
+        if let last = await server.lastHeard(), ContinuousClock.now - last < .seconds(2) {
+            changing?.linkHeard(at: Date())
+        }
+        changeTick()
+    }
+
+    public func changeListeningBegan(at time: Date = Date()) { changing?.listeningBegan(at: time) }
+
     public func changeSay(_ words: String, at time: Date = Date()) {
         guard isConnected, let sendID = scene?.message.sendID,
             let said = changing?.say(words, id: UUID(), sendID: sendID, at: time)
@@ -84,9 +94,11 @@ extension HeadsetModel {
     }
 
     public func changeAllow(_ cents: Int) {
-        guard changing?.terms?.offers.contains(cents) == true else { return }
+        guard isConnected, changing?.allow(cents) == true else { return }
         say(.action(ChangeAction(.allow, cents: cents)))
     }
+
+    public func changeAskForMore() { changing?.askForMore() }
 
     // MARK: What the app draws
 
