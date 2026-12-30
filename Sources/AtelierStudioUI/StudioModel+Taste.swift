@@ -66,6 +66,9 @@
             var ratingsInFlight = 0
             /// The ratings as last read from the store, which the stars go back to when a change is not written.
             var storedRatings = TasteRatings()
+            /// The thumbs, kept as the ratings are.
+            var thumbsInFlight = 0
+            var storedThumbs = TasteThumbs()
             /// The digest of each layout with a rating shown, by `StudioModel.key`, with the layout it is of, so a view
             /// update hashes nothing.
             var digests: [String: (layout: Layout, digest: String)] = [:]
@@ -156,7 +159,7 @@
                 case .discarded(_, let recorded): return recorded == run
                 case .kept(_, let recorded): return orKept && recorded == run
                 case .handEdited, .rated, .suggestionUsed, .suggestionDismissed, .suggestionShownAgain,
-                    .pieceStyleChosen:
+                    .pieceStyleChosen, .pieceThumb:
                     return false
                 }
             }
@@ -619,13 +622,40 @@
             guard keepsRatings else { return }
             let slugs = Set(rooms.map(\.id))
             ratings.renameHouse(from: old, to: new, rooms: slugs)
+            thumbs.renameHouse(from: old, to: new)
             changeRating { try $0.renameHouse(from: old, to: new, rooms: slugs) }
+            changeThumb { _ in }
         }
 
-        /// Queues a reading of the ratings. A file that cannot be read shows none, and is told when a rating is set.
+        /// A thumb's line of the log, in the room open.
+        func thumbEvent(_ thumb: TasteEvent.PieceThumb) -> TasteEvent {
+            tastePlace(room: openRoom?.slug ?? "", type: openRoom?.room.room.roomType ?? .unspecified)
+                .event(.pieceThumb(thumb))
+        }
+
+        /// Queues a change of a thumb, and reads the thumbs again after it, written or not (decision 2121).
+        func changeThumb(_ change: @escaping @Sendable (any TasteRecording) throws -> Void) {
+            tasteState.thumbsInFlight += 1
+            writeTaste { taste in
+                let result = Result { try change(taste) }
+                await self.thumbsRead(try? taste.thumbs(), endsChange: true)
+                try result.get()
+            }
+        }
+
+        private func thumbsRead(_ read: TasteThumbs?, endsChange: Bool) {
+            if endsChange { tasteState.thumbsInFlight -= 1 }
+            if let read { tasteState.storedThumbs = read }
+            guard tasteState.thumbsInFlight == 0, thumbs != tasteState.storedThumbs else { return }
+            thumbs = tasteState.storedThumbs
+            sayThumbs()
+        }
+
+        /// Queues a reading of the ratings and the thumbs. A file that cannot be read shows none, and is told when a rating is set.
         func readRatings() {
             writeTaste { [weak self] taste in
                 await self?.ratingsRead(try? taste.ratings(), endsChange: false)
+                await self?.thumbsRead(try? taste.thumbs(), endsChange: false)
             }
         }
 

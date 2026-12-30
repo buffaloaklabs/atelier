@@ -71,7 +71,7 @@ enum SwapResolution {
                 let list = SuggestionMatcher.candidates(
                     SuggestionQuery(
                         item: shownConstrained, profile: profile, budget: budget, dismissed: snapshot.dismissed,
-                        tastePieces: context.pieces),
+                        tastePieces: context.tastePieces ?? context.pieces),
                     products: snapshot.products, judgments: snapshot.judgments, pageSizes: snapshot.pageSizes)
                 // A product that gives no height, its width and depth known to be here, meets no word for one.
                 let needsHeight = constraint.sizeWords.contains(.lower)

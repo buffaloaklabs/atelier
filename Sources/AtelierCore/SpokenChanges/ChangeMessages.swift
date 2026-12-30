@@ -169,10 +169,13 @@ public struct ChangeTerms: Codable, Sendable, Equatable {
 public enum HeadsetChange: Sendable, Equatable {
     case request(ChangeRequest)
     case action(ChangeAction)
+    /// Sent only to a Mac that has said which pieces may have one.
+    case thumb(PieceThumb)
 }
 
 /// What the Mac says of changes, apart from the scenes that show them.
 public enum MacChange: Sendable, Equatable {
     case state(ChangeState)
     case terms(ChangeTerms)
+    case thumbs(PieceThumbs)
 }

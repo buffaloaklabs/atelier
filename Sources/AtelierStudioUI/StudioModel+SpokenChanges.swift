@@ -58,6 +58,8 @@
             var over: [UUID: [String]] = [:]
             /// How many times the headset was found again with nothing sent to it since.
             var fruitlessReturns = 0
+            /// What the headset was last told of the thumbs.
+            var saidThumbs: PieceThumbs?
             /// The headset looked for since its connection dropped, and the task looking.
             var lost: AnchoredSessionInfo?
             var search: Task<Void, Never>?
@@ -95,7 +97,7 @@
             spoken.session.map { CommitTarget(room: $0.roomSlug, variant: $0.variant) }
         }
 
-        private var spokenLayoutSession: EditSession? {
+        var spokenLayoutSession: EditSession? {
             spokenTarget.flatMap { sessions[StudioModel.key($0.room, $0.variant)] }
         }
 
@@ -109,6 +111,8 @@
 
         func heardFromHeadset(_ said: HeadsetChange) {
             guard let info = anchoredSession, takesSpokenChanges else { return }
+            // A thumb is about the piece shown as it is given, and waits for no Keep.
+            if case .thumb(let thumb) = said { return takeThumb(thumb) }
             let target = CommitTarget(room: info.roomSlug, variant: info.variant)
             if holds(said) {
                 spoken.held.append((said, target))
@@ -152,6 +156,7 @@
             switch said {
             case .request(let request): takeRequest(request)
             case .action(let action): take(action)
+            case .thumb: break
             }
         }
 
@@ -221,6 +226,7 @@
             case .begin:
                 Task { await sayTerms() }
                 for state in spoken.states.values { say(state) }
+                sayThumbs(always: true)
                 return
             case .finish: return
             case .allow:
@@ -368,6 +374,7 @@
             let profile = profile(for: layout)
             let profiles = StudioModel.profiles(in: playbook)
             let housePieces = pieces
+            let tastePieces = tastePieces
             let reading = suggestionReading(for: target, layout: layout)
             let now = designClock()
             let store = suggestionStore
@@ -380,6 +387,7 @@
                     roomSlug: target.room, variant: target.variant, profile: profile, profiles: profiles,
                     pieces: housePieces + composed.pieces, now: now, words: change.words)
                 context.suggestions = reading?.read()
+                context.tastePieces = tastePieces
                 return (context, store?.photoFiles() ?? [:])
             }.value
             guard let first = context.layout.item(change.itemIDs[0]) else { return nil }
@@ -588,7 +596,9 @@
         /// The layout or its room changed in this window: the changes are worked out on it again.
         func spokenLayoutChanged(room slug: String, variant: String) {
             // Keep works the room out itself once its step is in.
-            guard spokenTarget == CommitTarget(room: slug, variant: variant),
+            guard spokenTarget == CommitTarget(room: slug, variant: variant) else { return }
+            sayThumbs()
+            guard
                 spoken.session?.hasProposals == true || spoken.composed != nil, !spoken.isKeeping
             else { return }
             Task { await refreshSpokenChanges() }
@@ -617,6 +627,8 @@
                 await before?.value
                 await viewer.say(.state(state))
             }
+            // The piece shown may be another now.
+            sayThumbs()
         }
 
         private func repeatWorking(_ id: UUID) {

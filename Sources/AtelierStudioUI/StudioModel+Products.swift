@@ -406,6 +406,7 @@
             var cache: SuggestionProductCache
             var house: String
             var pieces: [Piece]
+            var tastePieces: [Piece]
             var profile: DesignProfile?
             var fitProfile: DesignProfile?
             var piecesProfile: DesignProfile?
@@ -429,7 +430,8 @@
             }
             return ProductPlanContext(
                 room: room, slug: slug, variant: variant, layout: layout, store: store,
-                cache: productCache, house: house.url.lastPathComponent, pieces: pieces, profile: profile,
+                cache: productCache, house: house.url.lastPathComponent, pieces: pieces, tastePieces: tastePieces,
+                profile: profile,
                 fitProfile: self.profile(for: layout), piecesProfile: piecesProfile,
                 fitCheck: pieceFitChecker,
                 hosts: thumbnails
@@ -459,7 +461,7 @@
             let plan = ProductPlanBuilder.build(
                 ProductPlanInput(
                     room: context.room, layout: context.layout, variant: context.variant, pieces: context.pieces,
-                    profile: context.profile, fitProfile: context.fitProfile,
+                    tastePieces: context.tastePieces, profile: context.profile, fitProfile: context.fitProfile,
                     piecesProfile: context.piecesProfile, products: products,
                     judgments: judgments, pageSizes: pageSizes, dismissed: dismissed, itemBudgets: budgets.items,
                     roomBudget: budgets.room, pins: pins, indexedIDs: Set(indexed.map(\.id)),

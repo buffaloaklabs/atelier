@@ -59,6 +59,8 @@ public struct PieceChanging: Sendable, Equatable {
     /// Those a newer request took the pieces of, whose late words are passed over.
     private var replaced: Set<UUID> = []
     public private(set) var terms: ChangeTerms?
+    /// The pieces that may have a thumb, and those that do; nil from a Mac that keeps none (decision 2121).
+    public private(set) var thumbs: PieceThumbs?
     /// The owner is choosing to allow more than they have.
     public private(set) var isAllowingMore = false
 
@@ -137,6 +139,7 @@ public struct PieceChanging: Sendable, Equatable {
         let words = String(
             words.trimmingCharacters(in: .whitespacesAndNewlines).prefix(ChangeRequest.maximumWords))
         guard !words.isEmpty, !selection.isEmpty else { return nil }
+        if let isUp = SpokenPhrases.isLiked(in: words), let thumb = give(isUp) { return .thumb(thumb) }
         if let kind = SpokenPhrases.action(in: words) {
             if let state = current?.state, state.phase != .ended,
                 state.phase != .kept || [.undo, .restore].contains(kind)
@@ -162,11 +165,31 @@ public struct PieceChanging: Sendable, Equatable {
         return .request(ChangeRequest(id: id, sendID: sendID, itemIDs: itemIDs, words: words))
     }
 
+    // MARK: Thumbs
+
+    /// Whether the chosen piece may have a thumb: it stands for a real one, there to be seen.
+    public var takesThumb: Bool { focus.map { thumbs?.offered.contains($0) == true } ?? false }
+
+    /// The chosen piece's thumb.
+    public var isUp: Bool? { focus.flatMap { thumbs?.isUp($0) } }
+
+    /// Gives the chosen pieces a thumb, lit at once; nil when they may have none.
+    mutating func give(_ isUp: Bool?) -> PieceThumb? {
+        guard takesThumb, let focus else { return nil }
+        let thumb = PieceThumb(itemIDs: [focus] + selection.filter { $0 != focus }, isUp: isUp)
+        thumbs = thumbs?.giving(thumb)
+        return thumb
+    }
+
+    /// A thumb's button pinched: the one lit goes out, and the other takes its place.
+    public mutating func pressThumb(up: Bool) -> PieceThumb? { give(isUp == up ? nil : up) }
+
     // MARK: The Mac
 
     public mutating func received(_ said: MacChange, at time: Date) {
         switch said {
         case .terms(let terms): self.terms = terms
+        case .thumbs(let thumbs): self.thumbs = thumbs
         case .state(let state):
             guard !replaced.contains(state.id) else { return }
             let change = Change(state: state, heardAt: time)
@@ -295,6 +318,8 @@ public struct PieceChanging: Sendable, Equatable {
 /// The words of Change Pieces, but for those the Mac sends.
 public enum PieceChangingText {
     public static let title = "Change Pieces"
+    public static let like = "I Like It"
+    public static let dislike = "I Don\u{2019}t Like It"
     public static let entry = "Look at a piece and pinch, then say how you would like it changed."
     public static let sent = "Sent to your Mac…"
     public static let listening = "Listening…"

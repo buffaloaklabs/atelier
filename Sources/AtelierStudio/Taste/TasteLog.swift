@@ -2,10 +2,10 @@ import AtelierCore
 import Foundation
 
 /// The files under `ATELIER_DATA_DIR/taste/` (decisions 1243 and 1244): `choices.jsonl`, one `TasteEvent` a line,
-/// `ratings.json` and `learned.json`.
+/// `ratings.json`, `thumbs.json` (decision 2121) and `learned.json`.
 ///
 /// Every write holds an exclusive `flock` on `taste/.lock`, so the studio and the CLI never lose each other's. An event
-/// is one appended line, flushed to disk; the other two files are written whole through a flushed temporary file and a
+/// is one appended line, flushed to disk; the other files are written whole through a flushed temporary file and a
 /// rename. The owner alone can read what is written.
 /// A missing file reads as empty, and reading creates nothing.
 public struct TasteLog: TasteRecording {
@@ -24,6 +24,7 @@ public struct TasteLog: TasteRecording {
 
     private var choicesFile: URL { directory.appending(path: "choices.jsonl") }
     private var ratingsFile: URL { directory.appending(path: "ratings.json") }
+    private var thumbsFile: URL { directory.appending(path: "thumbs.json") }
     private var learnedFile: URL { directory.appending(path: "learned.json") }
     private var lockFile: URL { directory.appending(path: ".lock") }
 
@@ -135,6 +136,31 @@ public struct TasteLog: TasteRecording {
         }
     }
 
+    // MARK: - The thumbs
+
+    public func thumbs() throws(TasteStoreError) -> TasteThumbs {
+        try reading { () throws(TasteStoreError) in try thumbsLocked() }
+    }
+
+    public func setThumb(_ entry: TasteThumbs.Entry?, forKey key: String) throws(TasteStoreError) {
+        try writing { () throws(TasteStoreError) in
+            var thumbs = try thumbsLocked()
+            guard thumbs.thumbs[key] != entry else { return }
+            thumbs.thumbs[key] = entry
+            try replace(thumbsFile, with: thumbs)
+        }
+    }
+
+    private func thumbsLocked() throws(TasteStoreError) -> TasteThumbs {
+        guard let data = try contents(of: thumbsFile) else { return TasteThumbs() }
+        try refuseNewer(data, than: TasteThumbs.currentSchemaVersion, at: thumbsFile)
+        do {
+            return try ContractCoding.decoder.decode(TasteThumbs.self, from: data)
+        } catch {
+            throw .unreadable(path: thumbsFile.path, reason: error.localizedDescription)
+        }
+    }
+
     // MARK: - A renamed house
 
     /// The ratings are written first, then the log, each whole, and neither when it holds nothing of the house. Every
@@ -146,6 +172,10 @@ public struct TasteLog: TasteRecording {
             var ratings = before
             ratings.renameHouse(from: old, to: new, rooms: rooms)
             if ratings != before { try replace(ratingsFile, with: ratings) }
+            let given = try thumbsLocked()
+            var thumbs = given
+            thumbs.renameHouse(from: old, to: new)
+            if thumbs != given { try replace(thumbsFile, with: thumbs) }
             guard let data = try contents(of: choicesFile) else { return }
             let lines = data.split(separator: 0x0A, omittingEmptySubsequences: false).map { line in
                 Self.renamed(Data(line), from: old, to: new, rooms: rooms)
@@ -212,6 +242,7 @@ public struct TasteLog: TasteRecording {
         try writing { () throws(TasteStoreError) in
             try remove(choicesFile)
             try remove(ratingsFile)
+            try remove(thumbsFile)
             if includingLearned { try remove(learnedFile) }
             let learned = try learnedLocked() ?? LearnedTargets()
             try replace(learnedFile, with: learned.afterDeletingHistory(at: date))

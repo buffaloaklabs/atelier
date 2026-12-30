@@ -196,6 +196,12 @@ public enum LinkFrame {
         case .changeTerms(let terms):
             try terms.check()
             return message
+        case .pieceThumb(let thumb):
+            try thumb.check()
+            return message
+        case .pieceThumbs(let thumbs):
+            try thumbs.check()
+            return message
         default:
             return message
         }

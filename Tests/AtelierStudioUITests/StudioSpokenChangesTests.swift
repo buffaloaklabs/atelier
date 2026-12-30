@@ -381,6 +381,51 @@
             #expect(room.viewer.sent.last?.layout.item("reading-chair-1") == before)
         }
 
+        private func thumbs(_ room: Room) async -> PieceThumbs? {
+            await room.model.waitForTasteWrites()
+            await room.model.spokenSaying?.value
+            return room.viewer.said.compactMap { if case .thumbs(let thumbs) = $0 { thumbs } else { nil } }.last
+        }
+
+        /// A thumb down hides the product under the layout's style, and up again shows it; a kept piece has the
+        /// proposal's (decision 2121).
+        @Test func aThumbHidesOrLikesTheProductAndOutlivesKeep() async throws {
+            let room = try await open()
+            let log = StandInTasteLog()
+            room.model.taste = log
+            act(room, .begin)
+            #expect(await thumbs(room)?.offered.contains("armchair-1") == false)
+            let state = try await ask(room)
+            let product = try #require(room.model.spoken.session?.change(state.id)?.product?.item.candidate.product.id)
+            #expect(await thumbs(room)?.offered.contains("armchair-1") == true)
+            let layout = room.model.session?.layout
+            let store = try #require(room.model.suggestionStore)
+
+            room.viewer.heard?(.thumb(PieceThumb(itemIDs: ["armchair-1"], isUp: false)))
+            #expect(await thumbs(room)?.down == ["armchair-1"])
+            #expect(try store.dismissed(profileID: nil) == [product])
+            room.viewer.heard?(.thumb(PieceThumb(itemIDs: ["armchair-1"], isUp: true)))
+            #expect(await thumbs(room)?.up == ["armchair-1"])
+            #expect(try store.dismissed(profileID: nil).isEmpty)
+            #expect(room.model.session?.layout == layout && log.appended.count == 2)
+
+            act(room, .keep, state.id)
+            _ = try await waitFor(.kept, room, state.id)
+            #expect(await thumbs(room)?.up == ["armchair-1"])
+            // The kept piece is found in the index again, so a thumb down hides it too.
+            room.viewer.heard?(.thumb(PieceThumb(itemIDs: ["armchair-1"], isUp: false)))
+            #expect(await thumbs(room)?.down == ["armchair-1"])
+            #expect(try store.dismissed(profileID: nil) == [product])
+        }
+
+        @Test func whereTasteIsNotRecordedNoThumbIsOffered() async throws {
+            let room = try await open()
+            act(room, .begin)
+            _ = try await ask(room)
+            room.viewer.heard?(.thumb(PieceThumb(itemIDs: ["armchair-1"], isUp: true)))
+            #expect(await thumbs(room) == PieceThumbs() && room.model.thumbs.thumbs.isEmpty)
+        }
+
         @Test func aPictureTurnsOnItsWallAndNotToFaceIt() async throws {
             let room = try await open()
             let state = try await ask(room)

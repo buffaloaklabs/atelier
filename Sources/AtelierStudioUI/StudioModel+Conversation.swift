@@ -183,14 +183,16 @@
             let layout = session.layout
             let profiles = StudioModel.profiles(in: playbook)
             let suggestions = suggestionReading(for: target, layout: layout)
+            var context = EditResolverContext(
+                room: session.room, layout: layout, report: session.report, roomSlug: target.room,
+                variant: target.variant, profile: profile(for: layout), profiles: profiles, pieces: pieces,
+                now: designClock(), words: words)
+            context.tastePieces = tastePieces
             return RequestBasis(
                 request: EditParseRequest(
                     room: session.room, layout: layout, selectedItemID: selectedItemID, profiles: profiles,
                     housePieces: pieces, turns: recentTurns(about: target), words: words),
-                context: EditResolverContext(
-                    room: session.room, layout: layout, report: session.report, roomSlug: target.room,
-                    variant: target.variant, profile: profile(for: layout), profiles: profiles, pieces: pieces,
-                    now: designClock(), words: words),
+                context: context,
                 suggestions: suggestions)
         }
 

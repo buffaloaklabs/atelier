@@ -33,7 +33,9 @@ struct ChangeMessageTests {
             .change(Self.request()), .changeTerms(Self.terms), .changeState(Self.state(.shown, product: product)),
             .changeState(Self.state(.asking, choices: choices)),
             .shown(sendID: Self.id, finishes: true, changes: true),
+            .pieceThumbs(PieceThumbs(offered: ["sofa-1", "lamp-1"], up: ["sofa-1"], down: ["lamp-1"])),
         ]
+        messages += [true, false, nil].map { .pieceThumb(PieceThumb(itemIDs: ["sofa-1"], isUp: $0)) }
         messages += ChangeAction.Kind.allCases.map { kind in
             .changeAction(
                 ChangeAction(
@@ -47,6 +49,8 @@ struct ChangeMessageTests {
     }
 
     static let refused: [LinkMessage] = [
+        .pieceThumb(PieceThumb(itemIDs: [], isUp: true)), .pieceThumbs(PieceThumbs(offered: [""])),
+        .pieceThumbs(PieceThumbs(up: Array(repeating: "a", count: PieceThumbs.maximumItems + 1))),
         .change(request(words: " \n")),
         .change(request(words: String(repeating: "a", count: ChangeRequest.maximumWords + 1))),
         .change(request(items: [])), .change(request(items: ["sofa-1", "sofa-1"])), .change(request(items: [""])),

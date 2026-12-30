@@ -87,6 +87,34 @@ struct PieceChangingTests {
         #expect(SpokenPhrases.action(in: "Turn it to face the window") == nil)
     }
 
+    /// Thumbs (decision 2121).
+    @Test func aThumbIsGivenTakenBackAndSaidOnlyWhereTheMacOffersIt() {
+        var session = PieceChanging()
+        session.select("dining-chair-2", in: layout, at: start)
+        #expect(!session.takesThumb && session.pressThumb(up: true) == nil)
+        session.received(.thumbs(PieceThumbs(offered: ["dining-chair-1", "dining-chair-2"])), at: start)
+        let both = ["dining-chair-2", "dining-chair-1"]
+        #expect(session.takesThumb && session.isUp == nil)
+        #expect(session.pressThumb(up: true) == PieceThumb(itemIDs: both, isUp: true) && session.isUp == true)
+        #expect(session.pressThumb(up: false) == PieceThumb(itemIDs: both, isUp: false) && session.isUp == false)
+        #expect(session.pressThumb(up: false) == PieceThumb(itemIDs: both, isUp: nil) && session.isUp == nil)
+        for (words, isUp) in [
+            ("I like it!", true), ("I don't like this one", false), ("I don\u{2019}t like it.", false),
+        ] {
+            #expect(
+                session.say(words, id: UUID(), sendID: UUID(), at: start)
+                    == .thumb(PieceThumb(itemIDs: both, isUp: isUp)))
+            #expect(session.isUp == isUp && session.changes.isEmpty)
+        }
+        // More than the phrase is a request, and so is one about a piece that may have none.
+        #expect(SpokenPhrases.isLiked(in: "I like it but in green") == nil)
+        session.select("sofa-1", in: layout, at: start)
+        guard case .request? = session.say("I don't like it", id: UUID(), sendID: UUID(), at: start) else {
+            Issue.record("the words were dropped")
+            return
+        }
+    }
+
     @Test func thePiecePinchedIsNamedFirst() {
         var session = PieceChanging()
         session.select("dining-chair-2", in: layout, at: start)
