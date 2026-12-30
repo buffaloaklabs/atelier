@@ -44,6 +44,22 @@ public struct LookMatchAnswer: Sendable, Equatable {
     }
 }
 
+/// What one call to match looks came to.
+public struct LookMatchOutcome: Sendable {
+    /// The products named, best first; empty when none suits, and nil when there is no answer to use.
+    public var answers: [LookMatchAnswer]?
+    /// The call's record; its failure says why there is no answer.
+    public var record: GenerationRecord
+    /// Why the accounting refused the call, so none was made.
+    public var refusal: String?
+
+    public init(answers: [LookMatchAnswer]?, record: GenerationRecord, refusal: String? = nil) {
+        self.answers = answers
+        self.record = record
+        self.refusal = refusal
+    }
+}
+
 /// The prompt that asks which products suit the owner's words (decision 2114). American English is pinned.
 public enum LookMatchPrompt {
     public static let version = 1
@@ -101,6 +117,18 @@ public enum LookMatchReader {
         classifyFailure: (@Sendable (any Error) -> GenerationRecord.Failure.Kind?)? = nil
     ) async -> [LookMatchAnswer]? {
         guard !products.isEmpty else { return [] }
+        return await outcome(
+            words: words, current: current, products: products, model: model, modelName: modelName, billing: billing,
+            accounting: accounting, classifyFailure: classifyFailure
+        ).answers
+    }
+
+    /// The same call with its record, for a caller that says why there is no answer (`atelier eval looks`).
+    public static func outcome(
+        words: String, current: String, products: [LookProduct], model: any LanguageModel, modelName: String,
+        billing: Billing, accounting: CallAccounting = .uncounted,
+        classifyFailure: (@Sendable (any Error) -> GenerationRecord.Failure.Kind?)? = nil
+    ) async -> LookMatchOutcome {
         // A model that cannot see is sent no photo (decision 1073), and is told of none.
         var products = products
         if !model.capabilities.contains(.vision) {
@@ -115,8 +143,10 @@ public enum LookMatchReader {
             validate: { wire in
                 if case .failure(let problem) = converted(wire, products: shown) { problem.message } else { nil }
             })
-        guard let wire = call.answer, case .success(let answers) = converted(wire, products: shown) else { return nil }
-        return answers
+        guard let wire = call.answer, case .success(let answers) = converted(wire, products: shown) else {
+            return LookMatchOutcome(answers: nil, record: call.record, refusal: call.refusal)
+        }
+        return LookMatchOutcome(answers: answers, record: call.record)
     }
 
     struct Problem: Error, Equatable {

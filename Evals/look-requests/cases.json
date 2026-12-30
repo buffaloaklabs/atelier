@@ -1,0 +1,669 @@
+{
+  "cases": [
+    {
+      "best": [
+        "sofa-forest"
+      ],
+      "current": "Made-Up Gray Sofa, a light gray sofa, 7′ wide",
+      "never": [
+        "sofa-rust",
+        "sofa-navy",
+        "sofa-cream"
+      ],
+      "products": [
+        "sofa-rust",
+        "sofa-forest",
+        "sofa-navy",
+        "sofa-cream"
+      ],
+      "words": "Something greener"
+    },
+    {
+      "best": [
+        "sofa-navy"
+      ],
+      "current": "Made-Up Gray Sofa, a light gray sofa, 7′ wide",
+      "never": [
+        "sofa-cream",
+        "sofa-rust"
+      ],
+      "products": [
+        "sofa-cream",
+        "sofa-leather",
+        "sofa-navy",
+        "sofa-rust"
+      ],
+      "words": "I want it in navy blue"
+    },
+    {
+      "best": [
+        "sofa-rust"
+      ],
+      "current": "Made-Up Gray Sofa, a light gray sofa, 7′ wide",
+      "never": [
+        "sofa-navy",
+        "sofa-gray",
+        "sofa-forest"
+      ],
+      "products": [
+        "sofa-navy",
+        "sofa-gray",
+        "sofa-forest",
+        "sofa-rust"
+      ],
+      "words": "Make it warmer, like a burnt orange"
+    },
+    {
+      "best": [
+        "sofa-cream"
+      ],
+      "current": "Made-Up Gray Sofa, a light gray sofa, 7′ wide",
+      "never": [
+        "sofa-navy",
+        "sofa-forest"
+      ],
+      "products": [
+        "sofa-leather",
+        "sofa-cream",
+        "sofa-navy",
+        "sofa-forest"
+      ],
+      "words": "The same but in cream"
+    },
+    {
+      "best": [
+        "sofa-cream"
+      ],
+      "current": "Made-Up Gray Sofa, a light gray sofa, 7′ wide",
+      "never": [
+        "sofa-navy",
+        "sofa-leather"
+      ],
+      "products": [
+        "sofa-cream-square",
+        "sofa-navy",
+        "sofa-cream",
+        "sofa-leather"
+      ],
+      "words": "Cream with rounded arms, not boxy"
+    },
+    {
+      "best": [
+        "sofa-cream-square"
+      ],
+      "current": "Made-Up Gray Sofa, a light gray sofa, 7′ wide",
+      "never": [
+        "sofa-forest",
+        "sofa-navy"
+      ],
+      "products": [
+        "sofa-cream",
+        "sofa-cream-square",
+        "sofa-forest",
+        "sofa-navy"
+      ],
+      "words": "Something boxier, in a pale color"
+    },
+    {
+      "best": [
+        "sofa-leather"
+      ],
+      "current": "Made-Up Gray Sofa, a light gray sofa, 7′ wide",
+      "never": [
+        "sofa-gray",
+        "sofa-cream",
+        "sofa-navy"
+      ],
+      "products": [
+        "sofa-gray",
+        "sofa-cream",
+        "sofa-leather",
+        "sofa-navy"
+      ],
+      "words": "A brown leather one"
+    },
+    {
+      "best": [
+        "sofa-navy"
+      ],
+      "current": "Made-Up Cream Sofa, a cream sofa, 7′ wide",
+      "never": [
+        "sofa-cream",
+        "sofa-cream-square"
+      ],
+      "products": [
+        "sofa-cream",
+        "sofa-navy",
+        "sofa-cream-square"
+      ],
+      "words": "Something darker"
+    },
+    {
+      "best": [
+        "sofa-forest"
+      ],
+      "current": "Made-Up Gray Sofa, a light gray sofa, 7′ wide",
+      "never": [
+        "sofa-navy"
+      ],
+      "products": [
+        "sofa-unseen",
+        "sofa-navy",
+        "sofa-forest"
+      ],
+      "words": "Green, please"
+    },
+    {
+      "best": [],
+      "current": "Made-Up Gray Sofa, a light gray sofa, 7′ wide",
+      "never": [],
+      "products": [
+        "sofa-navy",
+        "sofa-gray",
+        "sofa-forest"
+      ],
+      "words": "Bright yellow"
+    },
+    {
+      "best": [
+        "table-round-wood"
+      ],
+      "current": "Made-Up Oak Table, a square oak coffee table, 3′ wide",
+      "never": [
+        "table-square-wood",
+        "table-square-white"
+      ],
+      "products": [
+        "table-square-wood",
+        "table-round-wood",
+        "table-square-white"
+      ],
+      "words": "A round one instead"
+    },
+    {
+      "best": [
+        "table-round-black"
+      ],
+      "current": "Made-Up Oak Table, a square oak coffee table, 3′ wide",
+      "never": [],
+      "products": [
+        "table-round-wood",
+        "table-square-walnut",
+        "table-round-black"
+      ],
+      "words": "Round and black"
+    },
+    {
+      "best": [
+        "table-square-walnut"
+      ],
+      "current": "Made-Up Oak Table, a square oak coffee table, 3′ wide",
+      "never": [
+        "table-square-white"
+      ],
+      "products": [
+        "table-square-white",
+        "table-square-wood",
+        "table-square-walnut",
+        "table-round-wood"
+      ],
+      "words": "A darker wood"
+    },
+    {
+      "best": [
+        "table-square-white"
+      ],
+      "current": "Made-Up Oak Table, a square oak coffee table, 3′ wide",
+      "never": [
+        "table-round-black",
+        "table-square-walnut"
+      ],
+      "products": [
+        "table-round-black",
+        "table-square-white",
+        "table-square-walnut"
+      ],
+      "words": "White, to brighten the room"
+    },
+    {
+      "best": [
+        "rug-blue-striped"
+      ],
+      "current": "Made-Up Plain Rug, a plain cream rug, 8′ × 10′",
+      "never": [
+        "rug-red-plain"
+      ],
+      "products": [
+        "rug-blue-plain",
+        "rug-gray-striped",
+        "rug-red-plain",
+        "rug-blue-striped"
+      ],
+      "words": "Something blue with stripes"
+    },
+    {
+      "best": [
+        "rug-red-plain"
+      ],
+      "current": "Made-Up Plain Rug, a plain cream rug, 8′ × 10′",
+      "never": [
+        "rug-blue-plain",
+        "rug-gray-striped"
+      ],
+      "products": [
+        "rug-blue-plain",
+        "rug-red-plain",
+        "rug-gray-striped"
+      ],
+      "words": "A plain red rug"
+    },
+    {
+      "best": [
+        "rug-cream-round"
+      ],
+      "current": "Made-Up Plain Rug, a plain cream rug, 8′ × 10′",
+      "never": [
+        "rug-gray-striped",
+        "rug-blue-plain"
+      ],
+      "products": [
+        "rug-gray-striped",
+        "rug-cream-round",
+        "rug-blue-plain"
+      ],
+      "words": "A round rug"
+    },
+    {
+      "best": [
+        "lamp-green"
+      ],
+      "current": "Made-Up Lamp, a white table lamp, 1′ wide",
+      "never": [
+        "lamp-white",
+        "lamp-black"
+      ],
+      "products": [
+        "lamp-white",
+        "lamp-black",
+        "lamp-green",
+        "lamp-brass"
+      ],
+      "words": "With a green shade"
+    },
+    {
+      "best": [
+        "lamp-black"
+      ],
+      "current": "Made-Up Lamp, a white table lamp, 1′ wide",
+      "never": [
+        "lamp-brass",
+        "lamp-green"
+      ],
+      "products": [
+        "lamp-brass",
+        "lamp-green",
+        "lamp-black"
+      ],
+      "words": "All black"
+    },
+    {
+      "best": [],
+      "current": "Made-Up Lamp, a white table lamp, 1′ wide",
+      "never": [],
+      "products": [
+        "lamp-black",
+        "lamp-green",
+        "lamp-white"
+      ],
+      "words": "Bright pink"
+    }
+  ],
+  "products": [
+    {
+      "id": "sofa-forest",
+      "materials": [
+        "velvet"
+      ],
+      "name": "Made-Up Alder Sofa",
+      "picture": {
+        "accent": "#8a5a33",
+        "color": "#1f5a35",
+        "isSquare": false,
+        "isStriped": false,
+        "shape": "sofa"
+      },
+      "price": "$1,100",
+      "size": "7′ wide"
+    },
+    {
+      "id": "sofa-gray",
+      "materials": [
+        "wool"
+      ],
+      "name": "Made-Up Birch Sofa",
+      "picture": {
+        "accent": "#222222",
+        "color": "#8b8d90",
+        "isSquare": false,
+        "isStriped": false,
+        "shape": "sofa"
+      },
+      "price": "$900",
+      "size": "7′ wide"
+    },
+    {
+      "id": "sofa-rust",
+      "materials": [
+        "linen"
+      ],
+      "name": "Made-Up Cedar Sofa",
+      "picture": {
+        "accent": "#8a5a33",
+        "color": "#a8492a",
+        "isSquare": false,
+        "isStriped": false,
+        "shape": "sofa"
+      },
+      "price": "$1,250",
+      "size": "6′ 10″ wide"
+    },
+    {
+      "id": "sofa-navy",
+      "materials": [
+        "cotton"
+      ],
+      "name": "Made-Up Dune Sofa",
+      "picture": {
+        "accent": "#222222",
+        "color": "#1d2f57",
+        "isSquare": false,
+        "isStriped": false,
+        "shape": "sofa"
+      },
+      "price": "$1,000",
+      "size": "7′ 1″ wide"
+    },
+    {
+      "id": "sofa-cream",
+      "materials": [
+        "bouclé"
+      ],
+      "name": "Made-Up Elm Sofa",
+      "picture": {
+        "accent": "#8a5a33",
+        "color": "#efe6d2",
+        "isSquare": false,
+        "isStriped": false,
+        "shape": "sofa"
+      },
+      "price": "$1,300",
+      "size": "7′ wide"
+    },
+    {
+      "id": "sofa-cream-square",
+      "materials": [
+        "linen"
+      ],
+      "name": "Made-Up Fir Sofa",
+      "picture": {
+        "accent": "#222222",
+        "color": "#efe6d2",
+        "isSquare": true,
+        "isStriped": false,
+        "shape": "sofa"
+      },
+      "price": "$980",
+      "size": "7′ wide"
+    },
+    {
+      "id": "sofa-leather",
+      "materials": [
+        "leather"
+      ],
+      "name": "Made-Up Grove Sofa",
+      "picture": {
+        "accent": "#8a5a33",
+        "color": "#7a4a26",
+        "isSquare": true,
+        "isStriped": false,
+        "shape": "sofa"
+      },
+      "price": "$1,900",
+      "size": "7′ 2″ wide"
+    },
+    {
+      "id": "sofa-unseen",
+      "materials": [
+        "cotton"
+      ],
+      "name": "Made-Up Hazel Green Sofa",
+      "price": "$850",
+      "size": "7′ wide"
+    },
+    {
+      "id": "table-round-wood",
+      "materials": [
+        "oak"
+      ],
+      "name": "Made-Up Inlet Table",
+      "picture": {
+        "accent": "#8a5a33",
+        "color": "#b98a56",
+        "isSquare": false,
+        "isStriped": false,
+        "shape": "table"
+      },
+      "price": "$300",
+      "size": "3′ wide"
+    },
+    {
+      "id": "table-square-wood",
+      "materials": [
+        "oak"
+      ],
+      "name": "Made-Up Juniper Table",
+      "picture": {
+        "accent": "#8a5a33",
+        "color": "#b98a56",
+        "isSquare": true,
+        "isStriped": false,
+        "shape": "table"
+      },
+      "price": "$280",
+      "size": "3′ wide"
+    },
+    {
+      "id": "table-round-black",
+      "materials": [
+        "steel"
+      ],
+      "name": "Made-Up Knoll Table",
+      "picture": {
+        "accent": "#222222",
+        "color": "#262626",
+        "isSquare": false,
+        "isStriped": false,
+        "shape": "table"
+      },
+      "price": "$340",
+      "size": "3′ wide"
+    },
+    {
+      "id": "table-square-white",
+      "materials": [
+        "lacquer"
+      ],
+      "name": "Made-Up Larch Table",
+      "picture": {
+        "accent": "#222222",
+        "color": "#f4f4f2",
+        "isSquare": true,
+        "isStriped": false,
+        "shape": "table"
+      },
+      "price": "$260",
+      "size": "3′ wide"
+    },
+    {
+      "id": "table-square-walnut",
+      "materials": [
+        "walnut"
+      ],
+      "name": "Made-Up Maple Table",
+      "picture": {
+        "accent": "#222222",
+        "color": "#4b2e1c",
+        "isSquare": true,
+        "isStriped": false,
+        "shape": "table"
+      },
+      "price": "$420",
+      "size": "3′ 1″ wide"
+    },
+    {
+      "id": "rug-blue-plain",
+      "materials": [
+        "wool"
+      ],
+      "name": "Made-Up Nook Rug",
+      "picture": {
+        "accent": "#f0ece0",
+        "color": "#33598c",
+        "isSquare": true,
+        "isStriped": false,
+        "shape": "rug"
+      },
+      "price": "$500",
+      "size": "8′ × 10′"
+    },
+    {
+      "id": "rug-blue-striped",
+      "materials": [
+        "wool"
+      ],
+      "name": "Made-Up Orchard Rug",
+      "picture": {
+        "accent": "#f0ece0",
+        "color": "#33598c",
+        "isSquare": true,
+        "isStriped": true,
+        "shape": "rug"
+      },
+      "price": "$450",
+      "size": "8′ × 10′"
+    },
+    {
+      "id": "rug-red-plain",
+      "materials": [
+        "wool"
+      ],
+      "name": "Made-Up Pine Rug",
+      "picture": {
+        "accent": "#f0ece0",
+        "color": "#a3292d",
+        "isSquare": true,
+        "isStriped": false,
+        "shape": "rug"
+      },
+      "price": "$520",
+      "size": "8′ × 10′"
+    },
+    {
+      "id": "rug-cream-round",
+      "materials": [
+        "jute"
+      ],
+      "name": "Made-Up Quarry Rug",
+      "picture": {
+        "accent": "#a58e63",
+        "color": "#e6dcc3",
+        "isSquare": false,
+        "isStriped": false,
+        "shape": "rug"
+      },
+      "price": "$480",
+      "size": "8′ across"
+    },
+    {
+      "id": "rug-gray-striped",
+      "materials": [
+        "cotton"
+      ],
+      "name": "Made-Up Ridge Rug",
+      "picture": {
+        "accent": "#30343a",
+        "color": "#8c9094",
+        "isSquare": true,
+        "isStriped": true,
+        "shape": "rug"
+      },
+      "price": "$430",
+      "size": "8′ × 10′"
+    },
+    {
+      "id": "lamp-brass",
+      "materials": [
+        "brass"
+      ],
+      "name": "Made-Up Sable Lamp",
+      "picture": {
+        "accent": "#c9a24a",
+        "color": "#f3ead6",
+        "isSquare": false,
+        "isStriped": false,
+        "shape": "lamp"
+      },
+      "price": "$120",
+      "size": "1′ wide"
+    },
+    {
+      "id": "lamp-black",
+      "materials": [
+        "steel"
+      ],
+      "name": "Made-Up Thicket Lamp",
+      "picture": {
+        "accent": "#222222",
+        "color": "#1f1f1f",
+        "isSquare": false,
+        "isStriped": false,
+        "shape": "lamp"
+      },
+      "price": "$110",
+      "size": "1′ wide"
+    },
+    {
+      "id": "lamp-green",
+      "materials": [
+        "brass",
+        "glass"
+      ],
+      "name": "Made-Up Upland Lamp",
+      "picture": {
+        "accent": "#c9a24a",
+        "color": "#2d6b43",
+        "isSquare": false,
+        "isStriped": false,
+        "shape": "lamp"
+      },
+      "price": "$140",
+      "size": "1′ 1″ wide"
+    },
+    {
+      "id": "lamp-white",
+      "materials": [
+        "ceramic"
+      ],
+      "name": "Made-Up Vale Lamp",
+      "picture": {
+        "accent": "#dcdcd8",
+        "color": "#f4f4f2",
+        "isSquare": false,
+        "isStriped": false,
+        "shape": "lamp"
+      },
+      "price": "$95",
+      "size": "1′ wide"
+    }
+  ]
+}
