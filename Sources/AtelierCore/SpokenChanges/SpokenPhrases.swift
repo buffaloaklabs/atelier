@@ -35,7 +35,7 @@ public enum SpokenPhrases {
 
     /// Whether `words` say the owner likes the piece, or does not, and nothing more (decision 2121).
     public static func isLiked(in words: String) -> Bool? {
-        let said = plain(words)
+        let said = plain(words).replacingOccurrences(of: "dont ", with: "don t ")
         return likes.contains(said) ? true : dislikes.contains(said) ? false : nil
     }
 

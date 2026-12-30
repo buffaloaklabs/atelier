@@ -646,9 +646,15 @@
         private func thumbsRead(_ read: TasteThumbs?, endsChange: Bool) {
             if endsChange { tasteState.thumbsInFlight -= 1 }
             if let read { tasteState.storedThumbs = read }
-            guard tasteState.thumbsInFlight == 0, thumbs != tasteState.storedThumbs else { return }
-            thumbs = tasteState.storedThumbs
-            sayThumbs()
+            guard tasteState.thumbsInFlight == 0 else { return }
+            if thumbs != tasteState.storedThumbs {
+                thumbs = tasteState.storedThumbs
+                sayThumbs()
+            }
+            // What is listed on the Mac follows, now that what the thumb hides is written.
+            guard endsChange else { return }
+            rebuildProductPlan()
+            refreshSuggestions()
         }
 
         /// Queues a reading of the ratings and the thumbs. A file that cannot be read shows none, and is told when a rating is set.

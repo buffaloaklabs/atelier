@@ -77,14 +77,18 @@ extension ChangeTerms {
 }
 
 extension PieceThumb {
-    func check() throws(LinkError) { try ChangeRequest.check(itemIDs) }
+    func check() throws(LinkError) {
+        guard PieceThumbs.names(pieceID) else { throw .malformed("a thumb names no piece") }
+    }
 }
 
 extension PieceThumbs {
+    static func names(_ pieceID: String) -> Bool { !pieceID.isEmpty && pieceID.count <= 200 }
+
     func check() throws(LinkError) {
         for list in [offered, up, down] {
-            guard list.count <= Self.maximumItems, list.allSatisfy({ !$0.isEmpty && $0.count <= 80 }) else {
-                throw .malformed("the thumbs name \(list.count) items, or one by no ID or too long a one")
+            guard list.count <= Self.maximumPieces, list.allSatisfy(Self.names) else {
+                throw .malformed("the thumbs name \(list.count) pieces, or one by no ID or too long a one")
             }
         }
     }

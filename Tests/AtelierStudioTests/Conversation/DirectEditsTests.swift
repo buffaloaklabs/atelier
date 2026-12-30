@@ -161,6 +161,19 @@ struct DirectEditsTests {
         #expect(try item("armchair-1", in: half.layout).yawDegrees == 90)
     }
 
+    @Test func whatHangsOnAWallIsNotTurned() async throws {
+        let hung = try good(changing: "armchair-1") {
+            $0.kind = .wallArt
+            $0.mount = .wall
+        }
+        let resolution = await EditResolver.resolve(
+            [.rotate(itemID: "armchair-1", target: .half)], in: try context(hung))
+        #expect(
+            resolution
+                == .refusal(
+                    "armchair-1 hangs on the wall, so it stays facing the room. It can be moved along it."))
+    }
+
     @Test func resizeSmallerStepsWithinTheTypicalRange() async throws {
         // A sofa's typical width is 1.8 to 2.4 m and depth 0.85 to 1.0 m: a step is a quarter of each span.
         let proposal = try await onlyProposal([.resize(itemID: "sofa-1", request: .smaller)], in: try context())

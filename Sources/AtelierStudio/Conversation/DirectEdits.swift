@@ -158,6 +158,8 @@ enum DirectEdits {
     private static func rotate(_ item: PlacedItem, target: TurnTarget, in layout: Layout, room: PreparedRoom)
         -> Outcome
     {
+        // What hangs on a wall faces the room.
+        guard item.mount != .wall else { return .refused(ConversationText.hangsOnTheWall(item.id)) }
         let yaw: Double
         switch target {
         case .faceItem(let id), .faceOpening(let id), .faceWall(let id):

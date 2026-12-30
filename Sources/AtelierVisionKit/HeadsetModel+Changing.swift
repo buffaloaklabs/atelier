@@ -138,6 +138,7 @@ extension HeadsetModel {
             stopChanging()
             return
         }
+        changing?.shows(message.layout)
         keepFaded(from: previous + fadedPieces, session: session)
         if changesNeedSaying {
             changesNeedSaying = false

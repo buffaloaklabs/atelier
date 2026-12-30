@@ -88,24 +88,32 @@ struct PieceChangingTests {
     }
 
     /// Thumbs (decision 2121).
-    @Test func aThumbIsGivenTakenBackAndSaidOnlyWhereTheMacOffersIt() {
+    @Test func aThumbIsForThePieceInTheRoomAndOnlyWhereTheMacOffersIt() {
+        var layout = layout
+        for index in layout.items.indices where layout.items[index].kind == .diningChair {
+            layout.items[index].pieceID = "old-chair"
+        }
         var session = PieceChanging()
         session.select("dining-chair-2", in: layout, at: start)
         #expect(!session.takesThumb && session.pressThumb(up: true) == nil)
-        session.received(.thumbs(PieceThumbs(offered: ["dining-chair-1", "dining-chair-2"])), at: start)
-        let both = ["dining-chair-2", "dining-chair-1"]
+        session.received(.thumbs(PieceThumbs(offered: ["old-chair", "new-chair"], up: ["new-chair"])), at: start)
+        func old(_ isUp: Bool?) -> PieceThumb { PieceThumb(pieceID: "old-chair", isUp: isUp) }
         #expect(session.takesThumb && session.isUp == nil)
-        #expect(session.pressThumb(up: true) == PieceThumb(itemIDs: both, isUp: true) && session.isUp == true)
-        #expect(session.pressThumb(up: false) == PieceThumb(itemIDs: both, isUp: false) && session.isUp == false)
-        #expect(session.pressThumb(up: false) == PieceThumb(itemIDs: both, isUp: nil) && session.isUp == nil)
+        #expect(session.pressThumb(up: true) == old(true) && session.isUp == true)
+        #expect(session.pressThumb(up: false) == old(false) && session.isUp == false)
+        #expect(session.pressThumb(up: false) == old(nil) && session.isUp == nil)
         for (words, isUp) in [
-            ("I like it!", true), ("I don't like this one", false), ("I don\u{2019}t like it.", false),
+            ("I like it!", true), ("I don't like this one", false), ("I love it", true), ("i dont like it", false),
         ] {
-            #expect(
-                session.say(words, id: UUID(), sendID: UUID(), at: start)
-                    == .thumb(PieceThumb(itemIDs: both, isUp: isUp)))
+            #expect(session.say(words, id: UUID(), sendID: UUID(), at: start) == .thumb(old(isUp)))
             #expect(session.isUp == isUp && session.changes.isEmpty)
         }
+        // The Mac's new piece is the one meant only once it is in the room.
+        for index in layout.items.indices where layout.items[index].pieceID != nil {
+            layout.items[index].pieceID = "new-chair"
+        }
+        session.shows(layout)
+        #expect(session.isUp == true && session.pressThumb(up: true) == PieceThumb(pieceID: "new-chair", isUp: nil))
         // More than the phrase is a request, and so is one about a piece that may have none.
         #expect(SpokenPhrases.isLiked(in: "I like it but in green") == nil)
         session.select("sofa-1", in: layout, at: start)

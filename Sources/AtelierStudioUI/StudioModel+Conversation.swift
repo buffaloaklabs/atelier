@@ -166,7 +166,7 @@
         func suggestionReading(for target: CommitTarget, layout: Layout) -> SuggestionReading? {
             suggestionStore.map { store in
                 SuggestionReading(
-                    store: store, profileID: profile(for: layout)?.id,
+                    store: store, profileID: productsProfile(for: layout)?.id,
                     items: Dictionary(
                         layout.items.map { item in
                             let of = SuggestionTarget(

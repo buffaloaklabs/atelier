@@ -44,11 +44,15 @@ public struct TasteThumbs: Codable, Sendable, Equatable {
     }
 
     /// The piece's product by a digest of its page's address, so that a proposal's thumb is the kept piece's too; the
-    /// house and the piece's ID for a piece with no page.
+    /// house and the piece's ID for a piece with no page. The address keeps its query, which some stores name the
+    /// product or its variant in.
     public static func key(of piece: Piece, house: String) -> String {
         guard let page = piece.productURL, !page.isEmpty else { return "\(piecePrefix)\(house)/\(piece.id)" }
-        let canonical = ProductIdentifier.canonicalURL(page).map { "\($0)" } ?? page
-        return "product/" + SHA256Digest.hex(of: Data(canonical.utf8))
+        var address = page
+        if case .canonicalURL(let plain)? = ProductIdentifier.canonicalURL(page) {
+            address = plain + (URLComponents(string: page)?.percentEncodedQuery.map { "?" + $0 } ?? "")
+        }
+        return "product/" + SHA256Digest.hex(of: Data(address.utf8))
     }
 
     private static let piecePrefix = "piece/"
@@ -95,29 +99,44 @@ extension TasteThumbs {
     /// Gives `piece` a thumb, or takes it back with nil, and tells the log. A thumb down hides the product it came from
     /// under `profileID`, unless the owner had; what a thumb hid is shown again once it is not down. Runs in the taste
     /// log's turn, off the main actor.
+    ///
+    /// The order is what a failed write leaves right: a thumb is not taken back before its product is shown again, and
+    /// none claims to have hidden a product that it did not. A product that cannot be found or hidden loses no opinion;
+    /// that failure is thrown last.
     public static func give(
         _ isUp: Bool?, to piece: Piece, productID: String?, profileID: String?, key: String, event: TasteEvent,
         in taste: any TasteRecording, suggestions: SuggestionStore?
     ) throws {
         let before = try taste.thumbs().thumbs[key]
         guard before?.isUp != isUp else { return }
-        var dismissal: Dismissal?
-        if isUp == false, let suggestions,
-            let productID = try productID ?? self.productID(of: piece, in: suggestions),
-            try !suggestions.dismissed(profileID: profileID).contains(productID)
-        {
-            dismissal = Dismissal(productID: productID, profileID: profileID)
-        }
-        try taste.setThumb(
-            isUp.map {
-                Entry(isUp: $0, kind: piece.kind, maker: piece.maker, givenAt: event.date, dismissal: dismissal)
-            }, forKey: key)
-        try taste.append(event)
-        if let dismissal {
-            try suggestions?.dismiss(productID: dismissal.productID, profileID: profileID, date: event.date)
-        } else if let hid = before?.dismissal {
+        if let hid = before?.dismissal {
             try suggestions?.showAgain(productID: hid.productID, profileID: hid.profileID, date: event.date)
         }
+        var entry = isUp.map { Entry(isUp: $0, kind: piece.kind, maker: piece.maker, givenAt: event.date) }
+        var problem: (any Error)?
+        if isUp == false, let suggestions {
+            do {
+                if let id = try productID ?? self.productID(of: piece, in: suggestions),
+                    try !suggestions.dismissed(profileID: profileID).contains(id)
+                {
+                    entry?.dismissal = Dismissal(productID: id, profileID: profileID)
+                }
+            } catch {
+                problem = error
+            }
+        }
+        try taste.setThumb(entry, forKey: key)
+        if let dismissal = entry?.dismissal {
+            do {
+                try suggestions?.dismiss(productID: dismissal.productID, profileID: profileID, date: event.date)
+            } catch {
+                problem = error
+                entry?.dismissal = nil
+                try taste.setThumb(entry, forKey: key)
+            }
+        }
+        try taste.append(event)
+        if let problem { throw problem }
     }
 
     /// The indexed product a piece imported from a suggestion came from.
@@ -132,8 +151,6 @@ extension TasteThumbs {
         }
         return
             (byEntry
-            ?? products.first {
-                ProductIdentifier.sameProduct($0.identifiers, page) || ProductIdentifier.samePage($0.identifiers, page)
-            })?.id
+            ?? products.first { ProductIdentifier.sameProduct($0.identifiers, page) })?.id
     }
 }

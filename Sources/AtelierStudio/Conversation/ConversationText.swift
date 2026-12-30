@@ -144,6 +144,10 @@ public enum ConversationText {
             + "keeping this."
     }
 
+    static func hangsOnTheWall(_ id: String) -> String {
+        "\(id) hangs on the wall, so it stays facing the room. It can be moved along it."
+    }
+
     /// "reading-chair-1 already faces tv-1."
     public static func alreadyFaces(_ itemID: String, targetID: String) -> String {
         "\(itemID) already faces \(targetID)."

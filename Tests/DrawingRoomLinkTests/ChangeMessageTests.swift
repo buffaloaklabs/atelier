@@ -35,7 +35,7 @@ struct ChangeMessageTests {
             .shown(sendID: Self.id, finishes: true, changes: true),
             .pieceThumbs(PieceThumbs(offered: ["sofa-1", "lamp-1"], up: ["sofa-1"], down: ["lamp-1"])),
         ]
-        messages += [true, false, nil].map { .pieceThumb(PieceThumb(itemIDs: ["sofa-1"], isUp: $0)) }
+        messages += [true, false, nil].map { .pieceThumb(PieceThumb(pieceID: "sofa-1", isUp: $0)) }
         messages += ChangeAction.Kind.allCases.map { kind in
             .changeAction(
                 ChangeAction(
@@ -49,8 +49,8 @@ struct ChangeMessageTests {
     }
 
     static let refused: [LinkMessage] = [
-        .pieceThumb(PieceThumb(itemIDs: [], isUp: true)), .pieceThumbs(PieceThumbs(offered: [""])),
-        .pieceThumbs(PieceThumbs(up: Array(repeating: "a", count: PieceThumbs.maximumItems + 1))),
+        .pieceThumb(PieceThumb(pieceID: "", isUp: true)), .pieceThumbs(PieceThumbs(offered: [""])),
+        .pieceThumbs(PieceThumbs(up: Array(repeating: "a", count: PieceThumbs.maximumPieces + 1))),
         .change(request(words: " \n")),
         .change(request(words: String(repeating: "a", count: ChangeRequest.maximumWords + 1))),
         .change(request(items: [])), .change(request(items: ["sofa-1", "sofa-1"])), .change(request(items: [""])),
@@ -270,6 +270,12 @@ struct ChangeMessageTests {
         #expect(await changes.next() == .request(Self.request()))
         try await session.say(.state(Self.state()))
         #expect(await events.next() == .change(.state(Self.state())))
+        let thumb = PieceThumb(pieceID: "made-up-sofa", isUp: false)
+        let thumbs = PieceThumbs(offered: ["made-up-sofa"], down: ["made-up-sofa"])
+        try await rig.server.say(.thumb(thumb))
+        #expect(await changes.next() == .thumb(thumb))
+        try await session.say(.thumbs(thumbs))
+        #expect(await events.next() == .change(.thumbs(thumbs)))
         #expect(await rig.server.lastHeard() != nil)
         // This headset has not said it takes changes.
         let (scene, files) = try await rig.scene()

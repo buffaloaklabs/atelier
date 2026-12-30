@@ -48,6 +48,8 @@ public struct PieceChanging: Sendable, Equatable {
     /// The piece pinched, and those that change with it.
     public private(set) var focus: String?
     public private(set) var selection: [String] = []
+    /// The real piece `focus` stands for in the room shown; nil for a plain one, or one taken away.
+    private var pieceID: String?
     public private(set) var voice = Voice.off
     /// What has been heard of the sentence so far.
     public private(set) var heard = ""
@@ -74,14 +76,19 @@ public struct PieceChanging: Sendable, Equatable {
         // One a change took away is chosen by its change, to keep that or undo it.
         guard layout.item(itemID) != nil || open != nil else { return }
         focus = itemID
+        shows(layout)
         selection = open?.state.itemIDs ?? layout.matchingSet(of: itemID)
         // A question is answered with its buttons.
         if open?.state.phase == .asking { stopListening() } else { listen(at: time) }
     }
 
+    /// `layout` is the one in the room now, where the chosen item may stand for another piece.
+    mutating func shows(_ layout: Layout) { pieceID = focus.flatMap { layout.item($0)?.pieceID } }
+
     public mutating func deselect() {
         stopListening()
         focus = nil
+        pieceID = nil
         selection = []
     }
 
@@ -168,15 +175,15 @@ public struct PieceChanging: Sendable, Equatable {
     // MARK: Thumbs
 
     /// Whether the chosen piece may have a thumb: it stands for a real one, there to be seen.
-    public var takesThumb: Bool { focus.map { thumbs?.offered.contains($0) == true } ?? false }
+    public var takesThumb: Bool { pieceID.map { thumbs?.offered.contains($0) == true } ?? false }
 
     /// The chosen piece's thumb.
-    public var isUp: Bool? { focus.flatMap { thumbs?.isUp($0) } }
+    public var isUp: Bool? { pieceID.flatMap { thumbs?.isUp($0) } }
 
-    /// Gives the chosen pieces a thumb, lit at once; nil when they may have none.
+    /// Gives the chosen piece a thumb, lit at once; nil when they may have none.
     mutating func give(_ isUp: Bool?) -> PieceThumb? {
-        guard takesThumb, let focus else { return nil }
-        let thumb = PieceThumb(itemIDs: [focus] + selection.filter { $0 != focus }, isUp: isUp)
+        guard takesThumb, let pieceID else { return nil }
+        let thumb = PieceThumb(pieceID: pieceID, isUp: isUp)
         thumbs = thumbs?.giving(thumb)
         return thumb
     }

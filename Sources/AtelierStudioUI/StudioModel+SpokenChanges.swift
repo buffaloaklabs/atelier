@@ -60,6 +60,12 @@
             var fruitlessReturns = 0
             /// What the headset was last told of the thumbs.
             var saidThumbs: PieceThumbs?
+            struct ShownProduct {
+                var piece: Piece
+                var productID: String
+            }
+            /// Every product the changes have shown, by its piece's ID.
+            var shownProducts: [String: ShownProduct] = [:]
             /// The headset looked for since its connection dropped, and the task looking.
             var lost: AnchoredSessionInfo?
             var search: Task<Void, Never>?
@@ -501,7 +507,7 @@
             else {
                 guard let layout = spoken.composed?.layout ?? spokenLayoutSession?.layout else { return }
                 guard !change.itemIDs.contains(where: { layout.item($0)?.mount == .wall }) else {
-                    return sayWhereItStands(id, line: ChangeText.hangsOnTheWall)
+                    return sayWhereItStands(id, line: ChangeText.hangsOnTheWall, failed: true)
                 }
                 let turns = change.itemIDs.compactMap { itemID in
                     layout.item(itemID).map {

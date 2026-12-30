@@ -171,12 +171,13 @@ public struct TasteLog: TasteRecording {
             let before = try ratingsLocked()
             var ratings = before
             ratings.renameHouse(from: old, to: new, rooms: rooms)
-            if ratings != before { try replace(ratingsFile, with: ratings) }
             let given = try thumbsLocked()
             var thumbs = given
             thumbs.renameHouse(from: old, to: new)
+            let choices = try contents(of: choicesFile)
+            if ratings != before { try replace(ratingsFile, with: ratings) }
             if thumbs != given { try replace(thumbsFile, with: thumbs) }
-            guard let data = try contents(of: choicesFile) else { return }
+            guard let data = choices else { return }
             let lines = data.split(separator: 0x0A, omittingEmptySubsequences: false).map { line in
                 Self.renamed(Data(line), from: old, to: new, rooms: rooms)
             }
