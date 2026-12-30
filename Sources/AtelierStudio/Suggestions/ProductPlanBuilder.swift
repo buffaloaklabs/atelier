@@ -279,7 +279,6 @@ private struct GroupWork {
     /// is never ranked: nothing may be put on its item.
     mutating func rank(taken: Set<String>, checks: PlanChecks) {
         guard !locked else { return }
-        let input = checks.input
         for candidate in list.candidates {
             if chosen != nil, alternates.count >= ProductPlanBuilder.alternatesCount { break }
             let id = candidate.product.id

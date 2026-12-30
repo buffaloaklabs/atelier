@@ -108,12 +108,12 @@ public struct CoveringStyleNote: Sendable, Equatable {
     ) -> String {
         let capitalizedMatch = matchedMaterial.map(capitalizingFirstLetter)
         switch (paletteMatch, capitalizedMatch) {
-        case (let match?, let material?) where match.isClose:
+        case (let match?, _?) where match.isClose:
             return "Near \(profileTitle)'s \(match.color.name.lowercased()); "
                 + "\(matchedMaterial!.lowercased()) is one of \(profileTitle)'s materials"
         case (let match?, nil) where match.isClose:
             return "Near \(profileTitle)'s \(match.color.name.lowercased())"
-        case (let match?, let material?):
+        case (_?, let material?):
             return "\(material) is one of \(profileTitle)'s materials; "
                 + "color is not near \(profileTitle)'s palette"
         case (let match?, nil):

@@ -135,7 +135,8 @@ public final class SystemHouseWatcher: NSObject, NSFilePresenter, HouseChangeWat
         let delay = coalescing
         Task.detached { [weak self] in
             try? await Task.sleep(for: delay)
-            self?.queue.addOperation { self?.flush() }
+            guard let self else { return }
+            queue.addOperation { [weak self] in self?.flush() }
         }
     }
 

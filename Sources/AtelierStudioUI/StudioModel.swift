@@ -104,7 +104,7 @@
 
         private(set) var rooms: [RoomEntry] = []
         /// The house's rooms grouped by import floor; empty when no room has a known floor (decision 900).
-        internal(set) var floorGroups: [SidebarGroups.FloorGroup] = []
+        var floorGroups: [SidebarGroups.FloorGroup] = []
         /// Whether each floor group in the sidebar is expanded, keyed by floor title, in memory only.
         var floorGroupExpanded: [String: Bool] = [:]
         /// Whether each piece kind group in the sidebar is expanded, keyed by kind, in memory only.
@@ -212,7 +212,7 @@
         /// key makes it false, so the Edit menu leaves the layout alone (decision 670).
         var studioWindowIsKey = true
         /// The house's name, for the window's title; Rename House changes it (decision 417).
-        internal(set) var houseName: String
+        var houseName: String
         /// The rename sheet's starting name while it is up; `nil` otherwise (decision 417).
         var houseRename: String?
         /// The New Layout sheet; `nil` while it is down (decision 1863).
@@ -1261,7 +1261,7 @@
 
         /// Whether the canvas shows the room in 3D in place of the plan: window state, never saved to the house. Set it
         /// through `showRoom3D()` and `hideRoom3D()`, which start and stop its exports.
-        internal(set) var showsRoom3D = false
+        var showsRoom3D = false
         /// The 3D view's scene, its export under way and why the last one failed.
         var room3D = Room3DState()
         /// The debounced export under way, which a newer change cancels.

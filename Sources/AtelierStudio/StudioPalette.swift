@@ -88,7 +88,6 @@ public struct StudioPalette: Sendable, Equatable {
         let featureFill = color(.feature, \.fill)
         let selectionFill = color(.selection, \.fill)
         let hard = color(.violation, \.stroke)
-        let soft = color(.softViolation, \.stroke)
         let hardOverItem = color(.violation, \.fill).composited(over: itemFill)
         let softOverItem = color(.softViolation, \.fill).composited(over: itemFill)
         var pairs: [Pair] = []
