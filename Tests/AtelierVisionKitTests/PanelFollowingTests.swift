@@ -16,10 +16,24 @@ struct PanelFollowingTests {
 
     /// A panel in front of the owner at the origin, already seen there.
     private static func panel() -> PanelFollowing {
-        var panel = PanelFollowing(position: SIMD3(0, 1.2, -0.8))
+        var panel = PanelFollowing(position: .zero)
+        panel.dragged(to: SIMD3(0, 1.2, -0.8))
+        panel.dropped(from: nil)
         let moved1 = panel.saw(head(0, 0), at: start)
         #expect(!moved1)
         return panel
+    }
+
+    /// Where the panel opened was a guess (decision 2122).
+    @Test func itOpensInViewOfTheOwnerOnceTheyAreSeen() {
+        var panel = PanelFollowing(position: SIMD3(0, 1.2, -0.8))
+        let held = panel.saw(Self.head(2, 1), isHeld: true, at: Self.start)
+        #expect(!held)
+        let seen = panel.saw(Self.head(2, 1), at: Self.time(0.1))
+        #expect(seen)
+        #expect(simd_distance(panel.position, SIMD3(2.45, 1.35, 1 - 0.9 * 0.75.squareRoot())) < 1e-9)
+        let again = panel.saw(Self.head(2, 1), at: Self.time(5))
+        #expect(!again)
     }
 
     private static func time(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }

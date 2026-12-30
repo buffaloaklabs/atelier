@@ -16,7 +16,8 @@ public struct HeadPose: Sendable, Equatable {
     var floorPoint: Vec2 { Vec2(x: position.x, z: position.z) }
 }
 
-/// Where the room's panel stands in the world (decision 2106). It stays put while the owner is near, moves with its
+/// Where the room's panel stands in the world (decision 2106). It opens in view, once the owner is seen (decision 2122),
+/// stays put while the owner is near, moves with its
 /// handle, and comes to the owner once they have walked off and stopped, so it is never left across the room. It comes
 /// back on the side, at the distance and at the height the owner last gave it.
 public struct PanelFollowing: Sendable, Equatable {
@@ -35,6 +36,7 @@ public struct PanelFollowing: Sendable, Equatable {
     /// The panel's middle, in the world.
     public private(set) var position: SIMD3<Double>
     public private(set) var isDragged = false
+    private var hasBeenDragged = false
     /// Where it comes to stand from the owner: a little to the right, so what they face stays in view, and below
     /// their eyes.
     private var distance = 0.9
@@ -63,23 +65,34 @@ public struct PanelFollowing: Sendable, Equatable {
         } else {
             rest = Rest(position: head.position, since: date)
         }
+        guard !isDragged, !isHeld else { return false }
         guard let placedFrom else {
-            self.placedFrom = head.floorPoint
-            return false
+            // Seen for the first time: where the panel opened was a guess, unless the owner has put it somewhere.
+            guard !hasBeenDragged else {
+                self.placedFrom = head.floorPoint
+                return false
+            }
+            come(to: head)
+            return true
         }
-        guard !isDragged, !isHeld, let rest, date.timeIntervalSince(rest.since) >= Self.stillTime,
+        guard let rest, date.timeIntervalSince(rest.since) >= Self.stillTime,
             (head.floorPoint - placedFrom).length > Self.followDistance,
             (head.floorPoint - floorPoint).length > Self.followDistance
         else { return false }
+        come(to: head)
+        return true
+    }
+
+    private mutating func come(to head: HeadPose) {
         let spot = head.floorPoint + head.facing.rotated(byDegrees: turnDegrees) * distance
         position = SIMD3(spot.x, head.position.y + rise, spot.z)
-        self.placedFrom = head.floorPoint
-        return true
+        placedFrom = head.floorPoint
     }
 
     /// The owner drags the panel's middle to `position`.
     public mutating func dragged(to position: SIMD3<Double>) {
         isDragged = true
+        hasBeenDragged = true
         self.position = position
     }
 

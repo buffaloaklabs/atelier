@@ -12,7 +12,7 @@ import simd
 /// a ghost, which makes its piece the active one.
 struct RoomImmersiveView: View {
     static let spaceID = "room"
-    /// Where the panel opens: in front of where the owner stood when the room opened.
+    /// Where the panel is until the owner is first seen, a moment later.
     private static let panelStart = SIMD3<Double>(0, 1.2, -0.8)
     /// How often the panel looks where the owner is, and how long it takes to come to them.
     private static let panelInterval: Duration = .milliseconds(100)
