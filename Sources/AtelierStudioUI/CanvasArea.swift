@@ -11,10 +11,21 @@
     struct CanvasArea: View {
         @Bindable var model: StudioModel
         @Environment(\.studioColors) private var colors
+        /// The area's width, 0 until it is laid out.
+        @State private var width: CGFloat = 0
+
+        /// The narrowest plan worth drawing beside Products: narrower, its labels are not legible (decision 2125).
+        static let narrowestPlan: CGFloat = 180
+
+        /// Whether an area `width` wide holds the plan beside Products, or Products alone.
+        static func fitsPlanBesideProducts(_ width: CGFloat) -> Bool {
+            width == 0 || width >= ProductsView.width.minimum + 1 + narrowestPlan
+        }
 
         var body: some View {
+            let hidesPlan = model.products != nil && !CanvasArea.fitsPlanBesideProducts(width)
             HStack(spacing: 0) {
-                if let active = model.activeVariant {
+                if let active = model.activeVariant, !hidesPlan {
                     EditablePlan(model: model)
                         .overlay(alignment: .topLeading) {
                             PaneTitle(title: model.layoutName(active), caption: "Editing").padding(14)
@@ -23,9 +34,11 @@
                 if let products = model.products {
                     // Products stands where the reference does; the plan beside it stays the edited one (decision
                     // 1233).
-                    Rectangle().fill(colors.border).frame(width: 1)
+                    if !hidesPlan { Rectangle().fill(colors.border).frame(width: 1) }
                     ProductsView(model: model, state: products)
-                        .frame(minWidth: ProductsView.width.minimum, maxWidth: ProductsView.width.maximum)
+                        .frame(
+                            minWidth: ProductsView.width.minimum,
+                            maxWidth: hidesPlan ? .infinity : ProductsView.width.maximum)
                 } else if let reference = model.canvasReference {
                     Rectangle().fill(colors.border).frame(width: 1)
                     Group {
@@ -54,6 +67,8 @@
                     }
                 }
             }
+            .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
         }
     }
 
