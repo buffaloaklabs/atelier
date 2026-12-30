@@ -10,7 +10,7 @@ extension HeadsetModel {
         guard case .anchored = alignment.phase, placement == nil, isConnected, let message = scene?.message else {
             return false
         }
-        return message.takesChanges == true && message.layout.items.contains(where: PieceChanging.canChange)
+        return message.takesChanges == true && !message.layout.items.isEmpty
     }
 
     public func startChanging() {
@@ -26,7 +26,7 @@ extension HeadsetModel {
         changing = nil
         changingLayoutID = nil
         fadedPieces = []
-        changeCardPoint = nil
+        changeCard = nil
         if isConnected { say(.action(ChangeAction(.finish))) }
     }
 
@@ -41,7 +41,7 @@ extension HeadsetModel {
 
     public func changeDeselect() {
         changing?.deselect()
-        changeCardPoint = nil
+        changeCard = nil
     }
 
     public func changeHeard(_ words: String, at time: Date = Date()) {
@@ -111,15 +111,15 @@ extension HeadsetModel {
         return name.map { PieceChangingText.title($0, count: changing.selection.count) }
     }
 
-    /// Puts the card over the chosen piece, or, over one too tall, at the owner's side of it at about eye height. It
-    /// stays there while the piece changes.
+    /// Puts the card over the chosen piece, or, for one too tall or too high, beside it at about eye height. It stays there while the piece changes.
     private func placeChangeCard(owner: Vec2?) {
         guard let focus = changing?.focus, let piece = (pieces + fadedPieces).first(where: { $0.itemID == focus })
         else {
-            changeCardPoint = nil
+            changeCard = nil
             return
         }
-        changeCardPoint = PieceChanging.cardPoint(of: piece, owner: owner.flatMap(roomPoint))
+        changeCard = PieceChanging.cardPlace(
+            of: piece, owner: owner.flatMap(roomPoint), middle: scene?.message.room.outlinePolygon.centroid ?? .zero)
     }
 
     // MARK: The scene and the Mac
@@ -172,20 +172,65 @@ extension PieceChanging {
     static let highestCard = 1.7
     static let sideCardHeight = 1.35
 
-    /// Where `piece`'s card is centered, in the room's frame; `owner` is where they stand in it.
-    public static func cardPoint(of piece: PlacedPiece, owner: Vec2?) -> SIMD3<Double> {
+    /// Where `piece`'s card goes, in the room's frame; `owner` is where they stand in it, and `middle` the room's middle,
+    /// toward which a card beside a piece stands.
+    public static func cardPlace(of piece: PlacedPiece, owner: Vec2?, middle: Vec2) -> ChangeCardPlace {
         let base = piece.pose.translation
         let over = base.y + piece.pose.boxHeight + cardRise
-        if over <= highestCard { return SIMD3(base.x, over, base.z) }
+        if over <= highestCard { return ChangeCardPlace(point: SIMD3(base.x, over, base.z)) }
         // One hung from the ceiling has room under it.
-        if base.y - cardRise >= sideCardHeight { return SIMD3(base.x, base.y - cardRise, base.z) }
-        guard let owner else { return SIMD3(base.x, sideCardHeight, base.z) }
-        let away = owner - Vec2(x: base.x, z: base.z)
-        guard away.length > 1e-6 else { return SIMD3(base.x, sideCardHeight, base.z) }
-        let direction = away * (1 / away.length)
-        // How far the piece reaches that way.
-        let local = direction.rotated(byDegrees: -piece.pose.yawDegrees)
-        let reach = (abs(local.x) * piece.size.width + abs(local.z) * piece.size.depth) / 2 + 0.1
-        return SIMD3(base.x + direction.x * reach, sideCardHeight, base.z + direction.z * reach)
+        if base.y - cardRise >= sideCardHeight {
+            // Clear of the wall behind it, and drawn larger it reaches down, off the piece over it.
+            let front = Vec2(x: 0, z: 1).rotated(byDegrees: piece.pose.yawDegrees) * (piece.size.depth / 2 + 0.15)
+            return ChangeCardPlace(point: SIMD3(base.x + front.x, sideCardHeight, base.z + front.z), grows: .down)
+        }
+        let center = Vec2(x: base.x, z: base.z)
+        let away = (owner ?? center) - center
+        // Toward the owner, or the way the piece faces when it is not known where they are.
+        let toward =
+            away.length > 1e-6
+            ? away * (1 / away.length) : Vec2(x: 0, z: 1).rotated(byDegrees: piece.pose.yawDegrees)
+        var aside = Vec2(x: toward.z, z: -toward.x)
+        if (middle - center).dot(aside) < 0 { aside = aside * -1 }
+        // How far the piece reaches a way.
+        func reach(_ direction: Vec2) -> Double {
+            let local = direction.rotated(byDegrees: -piece.pose.yawDegrees)
+            return (abs(local.x) * piece.size.width + abs(local.z) * piece.size.depth) / 2 + 0.1
+        }
+        let edge = center + toward * reach(toward) + aside * reach(aside)
+        return ChangeCardPlace(
+            point: SIMD3(edge.x, sideCardHeight, edge.z), aside: SIMD3(aside.x, 0, aside.z),
+            grows: .evenly)
+    }
+}
+
+/// Where a piece's card goes (decision 2119).
+public struct ChangeCardPlace: Sendable, Equatable {
+    /// The card's middle, or, with `aside`, the middle of its near edge.
+    public var point: SIMD3<Double>
+    /// A unit vector away from a piece too tall or too high for a card over it, which stands beside it, clear of what is
+    /// being changed; nil for a card over or under its piece.
+    public var aside: SIMD3<Double>?
+    /// Which way a card drawn larger grows: off the piece under or over it.
+    public var grows: Growth
+
+    public enum Growth: Sendable { case up, evenly, down }
+
+    public init(point: SIMD3<Double>, aside: SIMD3<Double>? = nil, grows: Growth = .up) {
+        self.point = point
+        self.aside = aside
+        self.grows = grows
+    }
+
+    /// The card's middle when it is drawn `width` by `height` meters.
+    public func middle(width: Double, height: Double) -> SIMD3<Double> {
+        let growth = max(0, height / 2 - 0.15)
+        let up =
+            switch grows {
+            case .up: growth
+            case .evenly: 0.0
+            case .down: -growth
+            }
+        return point + (aside ?? .zero) * (width / 2) + SIMD3(0, up, 0)
     }
 }

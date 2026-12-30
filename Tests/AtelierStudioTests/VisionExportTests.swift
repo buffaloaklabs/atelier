@@ -244,15 +244,14 @@ struct VisionExportTests {
         #expect(VisionExport.pieceModels(for: layout, in: catalog).models[piece.id] != nil)
     }
 
-    /// Ruling F10: the anchored send draws wall art as its box, its image never named and its model left out.
-    @Test func anchoredImagesNeverNameWallArt() throws {
+    /// The headset is sent wall art's picture, its model left out (decision 2119).
+    @Test func anchoredImagesNameWallArt() throws {
         let image = try store(7)
         let (room, layout, piece) = try roomAndArt(image: image, model: true)
-        let found = VisionExport.anchoredImages(
-            room: room, layout: layout, pieces: [piece], library: SurfaceImageLibrary(house: house))
-        #expect(found.named.isEmpty)
-        #expect(found.files.isEmpty)
-        #expect(found.rugImages.isEmpty)
+        let library = SurfaceImageLibrary(house: house)
+        let found = VisionExport.anchoredImages(room: room, layout: layout, pieces: [piece], library: library)
+        #expect(found.named == [image] && found.pieceImages == [piece.id: image])
+        #expect(found.files == [image.fileName: try library.fileURL(for: image).get()])
         #expect(VisionExport.pieceModels(for: layout, in: catalog).models[piece.id] == nil)
     }
 
@@ -268,7 +267,7 @@ struct VisionExportTests {
         var found = VisionExport.anchoredImages(room: room, layout: layout, pieces: pieces, library: library)
         #expect(found.named == [rug])
         #expect(found.files == [rug.fileName: try library.fileURL(for: rug).get()])
-        #expect(found.rugImages == ["made-up-rug": rug])
+        #expect(found.pieceImages == ["made-up-rug": rug])
         // A proposal's image is drawn, the recorded one still not.
         layout.proposedSurfaces = RoomSurfaces(wallFinishes: [
             WallFinish(wallID: "wall-3", finish: SurfaceFinish(kind: .other, source: .image, image: proposed))
@@ -280,7 +279,7 @@ struct VisionExportTests {
         pieces[0].modelFile = "made-up-rug.usdz"
         found = VisionExport.anchoredImages(room: room, layout: layout, pieces: pieces, library: library)
         #expect(found.named == [proposed])
-        #expect(found.rugImages.isEmpty)
+        #expect(found.pieceImages.isEmpty)
         room.surfaces = nil
         #expect(VisionExport.anchoredImages(room: room, layout: layout, pieces: pieces, library: nil).files.isEmpty)
     }

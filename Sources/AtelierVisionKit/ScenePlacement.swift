@@ -11,6 +11,9 @@ public struct PlacedPiece: Sendable, Equatable {
     public var pose: ItemPose
     /// The model's file in the cache; nil when the item is drawn as a box.
     public var model: URL?
+    /// The picture on wall art's front, drawn on its box; nil without one, or when its file is not in the cache
+    /// (decision 2119).
+    public var picture: PiecePicture?
     /// How far `pose` is raised over a rug under this one, as a model or an image is; 0 for a box, which is made taller
     /// instead (decision 1607).
     public var lift: Double
@@ -20,7 +23,7 @@ public struct PlacedPiece: Sendable, Equatable {
 
     public init(
         itemID: String, kind: FurnitureKind, size: ItemSize, pose: ItemPose, model: URL?, lift: Double = 0,
-        seat: SeatFinder.Seat? = nil
+        seat: SeatFinder.Seat? = nil, picture: PiecePicture? = nil
     ) {
         self.itemID = itemID
         self.kind = kind
@@ -29,6 +32,7 @@ public struct PlacedPiece: Sendable, Equatable {
         self.model = model
         self.lift = lift
         self.seat = seat
+        self.picture = picture
     }
 
     /// The size of the copy of its model that stands on the floor under a raised rug, `lift` below its pose; nil for a
@@ -45,6 +49,26 @@ public struct PlacedPiece: Sendable, Equatable {
     public var fallbackBoxes: [PieceBox] {
         let (bottom, height) = fallbackBox
         return PieceBox.boxes(bottom: bottom, height: height, depth: size.depth, seat: seat)
+    }
+}
+
+/// A picture in the cache, and how far it is turned.
+public struct PiecePicture: Sendable, Equatable {
+    public var file: URL
+    public var quarterTurns: Int
+
+    public init(file: URL, quarterTurns: Int) {
+        self.file = file
+        self.quarterTurns = quarterTurns
+    }
+
+    /// The image coordinates at the front's corners as the owner sees them: bottom left, bottom right, top right, top
+    /// left. The art's left is local −x, as `USDExporter` draws it (decision 1194).
+    public var corners: [SIMD2<Double>] {
+        [(0.0, 0.0), (1, 0), (1, 1), (0, 1)].map { u, v in
+            let st = WallFaces.coordinate(u: u, v: v, quarterTurns: quarterTurns)
+            return SIMD2(st.s, st.t)
+        }
     }
 }
 
@@ -87,15 +111,18 @@ public enum ScenePlacement {
     /// Every item of `scene`, in the layout's order, each with its file from `modelFiles` (by item ID) when it has one.
     /// A rug over another is raised to lie on it (`RugStack`, decision 1601), those in `paintedRugs` counted as high as
     /// their image is drawn. A rug drawn as its box is made taller instead, so that its bottom stays on the floor where
-    /// it reaches past the rug under it (decision 1607).
+    /// it reaches past the rug under it (decision 1607). Wall art's picture is found in `imageFiles`, by `SurfaceImage.fileName`.
     public static func pieces(
-        of scene: SceneMessage, modelFiles: [String: URL], paintedRugs: Set<String> = []
+        of scene: SceneMessage, modelFiles: [String: URL], imageFiles: [String: URL] = [:],
+        paintedRugs: Set<String> = []
     ) -> [PlacedPiece] {
         let lifts = RugStack.lifts(of: scene.layout.items) { rug in
             if paintedRugs.contains(rug.id) { return ScenePaint.rugLift }
             return modelFiles[rug.id] == nil ? ItemPose.rugHeight : rug.size.height
         }
         let seats = scene.seatHeightsByItem
+        let art = Dictionary(
+            (scene.artImages ?? []).map { ($0.itemID, $0.image) }, uniquingKeysWith: { first, _ in first })
         return scene.layout.items.map { item in
             var pose = ItemPose(item: item)
             var lift = lifts[item.id] ?? 0
@@ -110,6 +137,9 @@ public enum ScenePlacement {
                 lift: lift,
                 seat: seats[item.id].map {
                     SeatFinder.Seat(height: $0, backDepth: Stacking.defaultBackDepth(of: item))
+                },
+                picture: art[item.id].flatMap { image in
+                    imageFiles[image.fileName].map { PiecePicture(file: $0, quarterTurns: image.quarterTurns) }
                 })
         }
     }

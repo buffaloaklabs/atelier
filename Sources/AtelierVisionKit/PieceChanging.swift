@@ -70,7 +70,7 @@ public struct PieceChanging: Sendable, Equatable {
     public mutating func select(_ itemID: String, in layout: Layout, at time: Date) {
         let open = changes.last { $0.state.itemIDs.contains(itemID) && $0.state.phase != .ended }
         // One a change took away is chosen by its change, to keep that or undo it.
-        guard layout.item(itemID).map(Self.canChange) ?? (open != nil) else { return }
+        guard layout.item(itemID) != nil || open != nil else { return }
         focus = itemID
         selection = open?.state.itemIDs ?? layout.matchingSet(of: itemID)
         // A question is answered with its buttons.
@@ -82,9 +82,6 @@ public struct PieceChanging: Sendable, Equatable {
         focus = nil
         selection = []
     }
-
-    /// Wall art has no picture in the scene yet.
-    public static func canChange(_ item: PlacedItem) -> Bool { item.kind != .wallArt }
 
     // MARK: Speaking
 

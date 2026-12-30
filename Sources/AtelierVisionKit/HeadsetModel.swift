@@ -99,7 +99,7 @@ public final class HeadsetModel {
     /// The pieces a change not kept takes away, drawn faint.
     public internal(set) var fadedPieces: [PlacedPiece] = []
     /// Where the chosen piece's card is, in the room's frame.
-    public internal(set) var changeCardPoint: SIMD3<Double>?
+    public internal(set) var changeCard: ChangeCardPlace?
     @ObservationIgnored var changingLayoutID: String?
     /// The connection dropped while changing, so the Mac is asked where the changes stand once it is back.
     @ObservationIgnored var changesNeedSaying = false
@@ -251,7 +251,7 @@ public final class HeadsetModel {
             if let invalidLine { line += " " + invalidLine }
             statusLine = line
             await server.pin(Set(complete.message.models.map(\.digest)))
-            await server.pinImages(Set((complete.message.images ?? []).map(\.digest)))
+            await server.pinImages(Set(complete.message.listedImages.map(\.digest)))
         }
     }
 
@@ -263,7 +263,7 @@ public final class HeadsetModel {
             if let url = await cache.url(for: model.digest) { files[model.itemID] = url }
         }
         var images: [String: URL] = [:]
-        for image in message.images ?? [] {
+        for image in message.listedImages {
             if let url = await imageCache.url(for: image.digest) { images[image.fileName] = url }
         }
         guard scene == nil else { return }
@@ -271,7 +271,7 @@ public final class HeadsetModel {
         missingModelsLine = files.count < message.models.count ? Self.missingModelsWords : nil
         statusLine = "Showing \(message.layoutName)" + (invalidLine.map { ". " + $0 } ?? ".")
         await server.pin(Set(message.models.map(\.digest)))
-        await server.pinImages(Set((message.images ?? []).map(\.digest)))
+        await server.pinImages(Set(message.listedImages.map(\.digest)))
     }
 
     /// Everything a scene changes on screen, at once, so no view sees half of it; the caller pins its models after.
@@ -390,7 +390,8 @@ public final class HeadsetModel {
         paint = showsFinishes ? scenePaint : .none
         if let scene {
             let placed = ScenePlacement.pieces(
-                of: scene.message, modelFiles: scene.modelFiles, paintedRugs: Set(paint.rugs.map(\.itemID)))
+                of: scene.message, modelFiles: scene.modelFiles, imageFiles: scene.imageFiles,
+                paintedRugs: Set(paint.rugs.map(\.itemID)))
             if placed != pieces { pieces = placed }
         }
         if placement != nil || !paint.walls.isEmpty { snapWalls() }

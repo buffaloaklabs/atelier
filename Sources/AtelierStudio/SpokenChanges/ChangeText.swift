@@ -7,7 +7,6 @@ public enum ChangeText {
     public static let notRead = "I could not make sense of that. Try saying it another way."
     public static let onlyThisPiece = "I can change this piece. Use your Mac for the rest of the room."
     public static let noCatalogs = "Your Mac has no catalogs to look in. Add one in its Settings, under Catalogs."
-    public static let noWallArt = "Wall art can't be changed from here yet. Use your Mac for it."
 
     private static func kinds(_ kind: FurnitureKind) -> String {
         SuggestionText.plural(ItemFactory.words(kind).lowercased())
@@ -52,6 +51,7 @@ public enum ChangeText {
     public static let oldOneBack = "The old one is back."
     public static let replaced = "Replaced by what you asked for since."
     public static let turned = "Turned around."
+    public static let hangsOnTheWall = "It hangs on the wall, so it stays facing the room."
     public static let kept = "Kept."
     public static let undoOnMac = "The layout has changed since. Undo it on your Mac."
     public static func madeElsewhere(_ name: String) -> String {

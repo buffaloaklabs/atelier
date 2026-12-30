@@ -190,10 +190,12 @@
             }
             anchoredTask = task
             let result = await task.value
+            // Tried again meanwhile: the phase, the task and the viewer are the newer connection's.
+            guard number == anchoredConnectNumber else { return }
             anchoredTask = nil
             guard sendState?.phase == .connecting, sendState?.destination == .anchored else {
                 if case .success = result { await viewer.stop() }
-                if number == anchoredConnectNumber { resumeSearchForHeadset() }
+                resumeSearchForHeadset()
                 return
             }
             switch result {
@@ -254,7 +256,7 @@
                         digest: SHA256Digest.hex(of: picture.bytes), fileExtension: picture.fileExtension,
                         quarterTurns: quarterTurns)
                     images.files[image.fileName] = file
-                    images.rugImages[piece.item.piece.id] = image
+                    images.pieceImages[piece.item.piece.id] = image
                 case .box, nil: break
                 }
             }
@@ -263,7 +265,7 @@
                 name: "\(roomName(info.roomSlug)) – \(layoutName(info.variant, inRoom: info.roomSlug))",
                 invalidSummary: VisionExport.invalidSummary(
                     changed == nil ? session.report : spoken.report ?? session.report),
-                pieceModels: models, imageFiles: images.files, rugImages: images.rugImages,
+                pieceModels: models, imageFiles: images.files, pieceImages: images.pieceImages,
                 proposed: changed?.proposed ?? [], takesChanges: takesSpokenChanges)
             guard payload != lastAnchoredPayload else { return }
             lastAnchoredPayload = payload
@@ -291,21 +293,21 @@
             }
         }
 
-        /// The images the payload's scene names, each once: the proposed walls' and the rugs', never the floor's or a
-        /// tiled one, which the scene's stripped copy does not name (`HeadsetSurfaces`, decision 1186), so iCloud
-        /// Drive is not asked for them.
+        /// The images the payload's scene names, each once: the proposed walls', the rugs' and the wall art's, never the
+        /// floor's or a tiled one, which the scene's stripped copy does not name (`HeadsetSurfaces`, decision 1186), so
+        /// iCloud Drive is not asked for them.
         private static func namedImages(of payload: AnchoredPayload) -> [SurfaceImage] {
             var seen: Set<String> = []
             let walls = RoomSurfaces.proposedWallFinishes(room: payload.room, layout: payload.layout)
                 .compactMap(\.finish.image)
-            let rugs = payload.rugImages.keys.sorted().compactMap { payload.rugImages[$0] }
-            return (walls + rugs).filter { $0.tile == nil && seen.insert($0.fileName).inserted }
+            let pieces = payload.pieceImages.keys.sorted().compactMap { payload.pieceImages[$0] }
+            return (walls + pieces).filter { $0.tile == nil && seen.insert($0.fileName).inserted }
         }
 
         /// Whether the headset would paint anything of the payload (decision 844): a rug's image, or a proposed wall
         /// with a color or an untiled image, as the stripped copy leaves it (decision 1186).
         private static func paints(_ payload: AnchoredPayload) -> Bool {
-            !payload.rugImages.isEmpty
+            !payload.pieceImages.isEmpty
                 || RoomSurfaces.proposedWallFinishes(room: payload.room, layout: payload.layout).contains {
                     $0.finish.color != nil || $0.finish.image.map { $0.tile == nil } == true
                 }

@@ -178,10 +178,13 @@
             if spokenTarget == target { return stayAwake() }
             // The allowance is the connection's, whichever of the room's layouts is shown.
             let allowance = spoken.session?.allowance
+            // What waited behind a Keep is still to be answered.
+            let held = spoken.held
             if spoken.session?.hasProposals == true { notice = Notice(message: ChangeText.leftBehind) }
             endSpokenChanges()
             var session = ChangeSession(roomSlug: target.room, variant: target.variant)
             if let allowance { session.allowance = allowance }
+            spoken.held = held
             spoken.session = session
             spoken.folder = Self.newListingFolder()
             stayAwake()
@@ -203,11 +206,14 @@
                 spoken.states[change.id] = nil
                 spoken.asks[change.id] = nil
             }
-            let replaced = spoken.session?.begin(request.id, itemIDs: itemIDs, words: request.words) ?? []
+            // "Another one" of a change undone in the headset, which holds it no longer, is of what was asked before.
+            let asked = spoken.session?.changes.first { Set($0.itemIDs) == Set(itemIDs) && !$0.seen.isEmpty }
+            let earlier = SpokenPhrases.action(in: request.words) == .another ? asked?.words : nil
+            let replaced = spoken.session?.begin(request.id, itemIDs: itemIDs, words: earlier ?? request.words) ?? []
             for change in replaced { sayChange(change.id, change.itemIDs, .ended, ChangeText.replaced) }
             // What they showed goes, whatever comes of the new one.
             if replaced.contains(where: \.trail.canUndo) { Task { await refreshSpokenChanges() } }
-            runChange(request.id)
+            runChange(request.id, another: earlier != nil)
         }
 
         private func take(_ action: ChangeAction) {
@@ -473,11 +479,22 @@
         /// 1896); any other piece is turned where it stands.
         private func turnChange(_ id: UUID) async {
             guard let change = spoken.session?.change(id), spoken.tasks[id] == nil else { return }
+            // A picture turns on its wall, not to face it.
+            if case .product(var piece)? = change.trail.shown,
+                case .picture(let picture, let quarterTurns, let file)? = piece.item.look
+            {
+                piece.item.state = .ready(.picture(picture, quarterTurns: (quarterTurns + 2) % 4, file: file))
+                spoken.session?.update(id) { $0.trail.replaceShown(.product(piece)) }
+                return await refreshSpokenChanges()
+            }
             guard case .product(var piece)? = change.trail.shown, let entry = piece.entry,
                 case .model(let entryID, let source, let turn, _)? = piece.item.look, let folder = spoken.folder,
                 let catalog = listingServices?.catalog, let model = catalog.modelURL(for: entry)
             else {
                 guard let layout = spoken.composed?.layout ?? spokenLayoutSession?.layout else { return }
+                guard !change.itemIDs.contains(where: { layout.item($0)?.mount == .wall }) else {
+                    return sayWhereItStands(id, line: ChangeText.hangsOnTheWall)
+                }
                 let turns = change.itemIDs.compactMap { itemID in
                     layout.item(itemID).map {
                         EditOperation.rotate(itemID: itemID, yawDegrees: Angle.normalized($0.yawDegrees + 180))
@@ -874,6 +891,7 @@
             guard spoken.session != nil else { return }
             for id in Array(spoken.tasks.keys) { stopRun(of: id) }
             spoken.asks = [:]
+            spoken.held = []
             spoken.fruitlessReturns = 0
             // A headset that comes back later hears of no question whose answer nothing waits for.
             for state in spoken.states.values where state.phase == .working || state.phase == .asking {

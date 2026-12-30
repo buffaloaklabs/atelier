@@ -1207,6 +1207,8 @@ owner's device check is `docs/anchored-viewer.md`.
   `shown` with `finishes: true`; an older headset never asks and answers without it, and an older Mac sends no image.
   An image the headset cannot keep, or the Mac no longer has, is dropped, never the scene: the scene shows without it
   and the headset's panel says which. An image over the frame cap is left out on the Mac, with a note.
+  Wall art's pictures are `artImages` (decision 2119), each with its own file's size and never in `images`, which an older
+  headset would refuse; `listedImages` is every file of the scene, and the headset draws each on its piece's front.
 - **The stripped copy** (decision 1186). The headset never draws the floor and stretches every image it draws, and an
   older build refuses a room at version 9 or a layout at version 7. So `SceneMessage.make` builds the scene from
   `HeadsetSurfaces.stripped(room:layout:)`: the room and layout with every floor image removed and every tiled image
@@ -1326,7 +1328,7 @@ headset measures never changes the design. The owner's check is steps 23 to 37 o
 
 Change Pieces, in the same panel, lets the owner choose a piece in the room and say how it should change; the Mac works
 it out and the room shows the result, which reaches the layout only on Keep (decisions 2107 to 2115). It is offered when
-the room is anchored and the connected Mac says it makes changes. The owner's check is steps 38 to 43 of
+the room is anchored and the connected Mac says it makes changes. The owner's check is steps 38 to 44 of
 `docs/anchored-viewer.md`.
 
 - **The messages** (`AtelierCore/SpokenChanges/ChangeMessages`, decisions 2107 and 2112). The headset sends requests and

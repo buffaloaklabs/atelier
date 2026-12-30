@@ -27,7 +27,7 @@
         /// only this tells (decision 1986). An image's name is its digest.
         let modelVersions: [String: FileVersion]
         public var imageFiles: [String: URL]
-        public var rugImages: [String: SurfaceImage]
+        public var pieceImages: [String: SurfaceImage]
         /// The items whose piece is a change asked for in the headset and not kept (decision 2107).
         public var proposed: [String]
         /// Whether this Mac takes such changes.
@@ -35,7 +35,7 @@
 
         public init(
             room: Room, layout: Layout, name: String, invalidSummary: String?, pieceModels: [String: URL],
-            imageFiles: [String: URL] = [:], rugImages: [String: SurfaceImage] = [:],
+            imageFiles: [String: URL] = [:], pieceImages: [String: SurfaceImage] = [:],
             proposed: [String] = [], takesChanges: Bool = false
         ) {
             self.room = room
@@ -45,7 +45,7 @@
             self.pieceModels = pieceModels
             modelVersions = pieceModels.mapValues(FileVersion.init(of:))
             self.imageFiles = imageFiles
-            self.rugImages = rugImages
+            self.pieceImages = pieceImages
             self.proposed = proposed
             self.takesChanges = takesChanges
         }

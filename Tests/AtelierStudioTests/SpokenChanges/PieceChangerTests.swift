@@ -110,11 +110,13 @@ final class PieceChangerTests {
 
     private func rig(
         _ parsed: ParsedRequest, matcher: StandInMatcher? = nil, pageModels: Set<String> = [],
-        made: MadeModel = .overAllowance, cleanPhotos: Bool = true, mayReadLater: Bool = true
+        made: MadeModel = .overAllowance, cleanPhotos: Bool = true, mayReadLater: Bool = true,
+        artPhoto: Data? = nil
     ) throws -> Rig {
         let transport = StandInTransport()
         let pages = try Pages(withModel: pageModels)
         let photo = try file("photo.png", [0x89, 0x50, 0x4E, 0x47])
+        if let artPhoto { try artPhoto.write(to: photo) }
         let page = try JSONDecoder().decode(
             ProductPage.self,
             from: Data(
@@ -134,9 +136,11 @@ final class PieceChangerTests {
             generator: generator, spending: StandInSpending(), photos: StandInPhotoSampler(samples), extractor: nil)
         let finder = ProductLookFinder(
             services: services, placer: StandInPlacer(),
-            pictures: ArtImageReader(
-                preparer: StandInSurfaceImagePreparer(result: .failure(.notAnImage(name: "made-up"))),
-                coder: StandInSwatchImageCoder())
+            pictures: artPhoto != nil
+                ? ArtPhotos.reader()
+                : ArtImageReader(
+                    preparer: StandInSurfaceImagePreparer(result: .failure(.notAnImage(name: "made-up"))),
+                    coder: StandInSwatchImageCoder())
         ) { ProductLookFinder.page(of: $0, terms: nil) }
         let maker = StandInMaker(made)
         return Rig(
@@ -189,6 +193,37 @@ final class PieceChangerTests {
     }
 
     // MARK: Finding
+
+    /// Wall art is changed for a picture from its page, for nothing, hung where the old one was (decision 2119).
+    @Test func wallArtIsShownAsAPicture() async throws {
+        let size = ItemSize(width: 0.6, depth: 0.03, height: 0.9)
+        let art = try ItemFactory.mountedItem(
+            kind: .wallArt, at: Vec2(x: 1.8, z: 4.8), in: layout, room: room, size: size
+        ).get()
+        var hung = layout
+        hung.items.append(art)
+        let parsed = ParsedRequest.edits(
+            [
+                .swap(
+                    itemID: art.id,
+                    constraint: SwapConstraint(
+                        sizeWords: [], priceCeiling: nil, profileID: nil, otherWords: ["blue"], words: "blue"))
+            ], dropped: [])
+        let poster = ArtPhotos.encoded(MadeUpArtwork.poster(size: (width: 400, height: 600)))
+        let rig = try rig(
+            parsed, matcher: StandInMatcher([LookMatch(productID: "print", quality: .good)]), artPhoto: poster)
+        var asked = input([], items: [art.id], layout: hung)
+        asked.context.suggestions?.products = [ProductPlanBuilderTests.product("print", like: art, price: 90)]
+        let piece = try shown(await run(rig, asked).0)
+        guard case .picture(_, let turns, let file)? = piece.item.look else {
+            Issue.record("it is not shown as a picture")
+            return
+        }
+        #expect(turns == 0 && FileManager.default.fileExists(atPath: file.path))
+        #expect(rig.maker.requests.isEmpty && rig.generator.callCount == 0)
+        let changed = try #require(piece.room.layout.item(art.id))
+        #expect(changed.mount == .wall && changed.position == art.position && changed.elevation == art.elevation)
+    }
 
     @Test func aFreeModelAmongTheGoodMatchesIsShownAndNothingIsPaidFor() async throws {
         let matcher = StandInMatcher([

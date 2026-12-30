@@ -45,6 +45,8 @@ struct RoomImmersiveView: View {
     /// Where the panel was when the drag under way began.
     @State private var panelDragStart: SIMD3<Double>?
     @State private var textures = TextureStore()
+    /// Wall art's pictures, apart from the paint's, which lets go of any it does not draw.
+    @State private var pictures = TextureStore()
     @State private var pieceModels = PieceModelStore()
     @State private var ghostModels = GhostModelStore()
 
@@ -280,7 +282,7 @@ struct RoomImmersiveView: View {
             let world = root.convert(position: SIMD3<Float>(point), to: nil)
             return Float(CardSize.scale(distance: simd_distance(head.position, SIMD3<Double>(world)), now: Double(now)))
         }
-        if let point = model.changeCardPoint {
+        if let point = model.changeCard?.point {
             let next = scale(at: point, now: changeCardScale)
             if next != changeCardScale { changeCardScale = next }
         }
@@ -345,14 +347,14 @@ struct RoomImmersiveView: View {
             card.components.set(BillboardComponent())
             root.addChild(card)
         }
-        guard let point = model.changeCardPoint, model.alignment.showsPieces else {
+        guard let place = model.changeCard, model.alignment.showsPieces else {
             card.isEnabled = false
             return
         }
         card.isEnabled = true
         card.scale = SIMD3(repeating: changeCardScale)
-        let half = card.attachment.bounds.extents.y / 2 * changeCardScale
-        card.position = SIMD3<Float>(point) + [0, max(0, half - 0.15), 0]
+        let size = card.attachment.bounds.extents * changeCardScale
+        card.position = SIMD3<Float>(place.middle(width: Double(size.x), height: Double(size.y)))
     }
 
     private func placeSpinners(_ attachment: (String) -> Entity?) {
@@ -385,7 +387,7 @@ struct RoomImmersiveView: View {
     private var choosable: [String: String] {
         guard isChanging, let layout = model.scene?.message.layout else { return [:] }
         return Dictionary(
-            layout.items.filter(PieceChanging.canChange).map { ($0.id, $0.name) },
+            layout.items.map { ($0.id, $0.name) },
             uniquingKeysWith: { first, _ in first })
     }
 
@@ -444,17 +446,20 @@ struct RoomImmersiveView: View {
         let newPieces = Entity()
         if model.scene != nil {
             await pieceModels.load(for: state.pieces + state.faded)
+            // An older rebuild must not drop the pictures a newer one has loaded.
+            guard !Task.isCancelled, piecesState == state else { return }
+            await pictures.load((state.pieces + state.faded).compactMap(\.picture?.file))
             guard !Task.isCancelled, piecesState == state else { return }
             newPieces.addChild(
                 PieceEntities.make(
                     state.pieces, painted: state.paintedRugs, muted: state.muted, choosable: state.choosable,
-                    models: pieceModels))
+                    models: pieceModels, pictures: pictures))
             if !state.faded.isEmpty {
                 let faded = PieceEntities.make(
                     state.faded, muted: Set(state.faded.map(\.itemID)),
                     choosable: Dictionary(
                         state.faded.map { ($0.itemID, PieceChangingText.removed) },
-                        uniquingKeysWith: { first, _ in first }), models: pieceModels)
+                        uniquingKeysWith: { first, _ in first }), models: pieceModels, pictures: pictures)
                 faded.components.set(OpacityComponent(opacity: ChangeEntities.fadedOpacity))
                 newPieces.addChild(faded)
             }

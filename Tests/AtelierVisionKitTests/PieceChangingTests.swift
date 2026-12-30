@@ -43,7 +43,7 @@ struct PieceChangingTests {
         session.select("dining-chair-2", in: layout, at: start)
         #expect(session.selection == ["dining-chair-1", "dining-chair-2"] && session.isListening)
         session.select("wall-art-1", in: layout, at: start)
-        #expect(session.focus == "dining-chair-2")
+        #expect(session.focus == "wall-art-1" && session.selection == ["wall-art-1"])
         session.deselect()
         #expect(session.selection.isEmpty && !session.isListening)
     }
@@ -197,16 +197,25 @@ struct PieceChangingTests {
         #expect([5, 100, 1_005].map(PieceChangingText.dollars) == ["$0.05", "$1", "$10.05"])
     }
 
-    @Test func theCardStandsOverALowPieceAndAtTheOwnersSideOfATallOne() {
-        func piece(_ height: Double, y: Double = 0) -> PlacedPiece {
+    /// Over a low piece, and clear of one too tall or too high for that, toward the room's middle.
+    @Test func theCardNeverHidesWhatIsBeingChanged() throws {
+        func place(_ height: Double, y: Double = 0, owner: Vec2? = Vec2(x: 4, z: 1)) -> ChangeCardPlace {
             let item = placementItem(
                 "a", .bookshelf, width: 1, depth: 0.4, height: height, x: 1, z: 1, yaw: 90, elevation: y)
-            return PlacedPiece(itemID: "a", kind: .bookshelf, size: item.size, pose: ItemPose(item: item), model: nil)
+            return PieceChanging.cardPlace(
+                of: PlacedPiece(itemID: "a", kind: .bookshelf, size: item.size, pose: ItemPose(item: item), model: nil),
+                owner: owner, middle: Vec2(x: 2, z: 3))
         }
-        #expect(PieceChanging.cardPoint(of: piece(0.8), owner: nil) == SIMD3(1, 0.8 + 0.32, 1))
-        // Turned 90°, its 0.4 m depth lies along x.
-        let side = PieceChanging.cardPoint(of: piece(2), owner: Vec2(x: 4, z: 1))
-        #expect(abs(side.x - 1.3) < 1e-9 && side.y == 1.35 && abs(side.z - 1) < 1e-9)
-        #expect(PieceChanging.cardPoint(of: piece(0.2, y: 2.4), owner: nil).y == 2.4 - 0.32)
+        let over = place(0.8, owner: nil)
+        #expect(over == ChangeCardPlace(point: SIMD3(1, 0.8 + 0.32, 1)))
+        #expect(abs(over.middle(width: 1, height: 0.9).y - (over.point.y + 0.3)) < 1e-9)
+        // Turned 90°, its 1 m width lies along z and its 0.4 m depth along x, toward the owner.
+        for beside in [place(2), place(0.7, y: 1.2), place(2, owner: nil)] {
+            let middle = beside.middle(width: 1.2, height: 0.9)
+            #expect(abs(middle.x - 1.3) < 1e-9 && middle.y == 1.35 && abs(middle.z - (1 + 0.6 + 0.6)) < 1e-9)
+        }
+        let under = place(0.2, y: 2.4).middle(width: 1.2, height: 0.9)
+        // Out from the wall it hangs on, and a large one reaches down.
+        #expect(abs(under.x - (1 + 0.2 + 0.15)) < 1e-9 && abs(under.y - (1.35 - 0.3)) < 1e-9 && under.z == 1)
     }
 }

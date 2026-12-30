@@ -53,6 +53,27 @@ struct ScenePlacementTests {
         #expect(try boxes() == [whole])
     }
 
+    /// Wall art with its picture's file shows it, upright and not mirrored, a quarter turn at a time (decision 2119).
+    @Test func wallArtShowsItsPicture() throws {
+        var scene = try goodScene()
+        scene.layout.items.append(
+            placementItem(
+                "art-1", .wallArt, width: 0.6, depth: 0.03, height: 0.9, x: 2, z: 0.015, elevation: 1.2, mount: .wall))
+        let image = SurfaceImage(
+            digest: String(repeating: "b", count: 64), fileExtension: .png, quarterTurns: 1)
+        scene.artImages = [ArtImage(itemID: "art-1", image: image, byteCount: 10)]
+        let file = URL(fileURLWithPath: "/tmp/made-up.png")
+        let pieces = ScenePlacement.pieces(of: scene, modelFiles: [:], imageFiles: [image.fileName: file])
+        #expect(pieces.compactMap(\.picture) == [PiecePicture(file: file, quarterTurns: 1)])
+        #expect(pieces.last?.picture != nil)
+        #expect(ScenePlacement.pieces(of: scene, modelFiles: [:]).allSatisfy { $0.picture == nil })
+        #expect(
+            PiecePicture(file: file, quarterTurns: 0).corners == [
+                SIMD2(0, 0), SIMD2(1, 0), SIMD2(1, 1), SIMD2(0, 1),
+            ])
+        #expect(Set(PiecePicture(file: file, quarterTurns: 1).corners).count == 4)
+    }
+
     @Test func aRugOverAnotherIsRaised() throws {
         var scene = try goodScene()
         let rug = try #require(scene.layout.item("rug-1"))

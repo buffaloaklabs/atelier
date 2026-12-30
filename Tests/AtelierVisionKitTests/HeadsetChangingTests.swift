@@ -62,7 +62,7 @@ final class HeadsetChangingTests {
         #expect(await heard.next() == .action(ChangeAction(.allow, cents: 100)))
 
         model.changeSelect("sofa-1", owner: .zero, at: now)
-        #expect(model.changeCardPoint != nil && model.changeTitle == "Three-seat sofa")
+        #expect(model.changeCard != nil && model.changeTitle == "Three-seat sofa")
         model.changeHeard("something greener", at: now)
         model.changeTick(at: now.addingTimeInterval(2))
         guard case .request(let request)? = await heard.next() else {
@@ -79,7 +79,7 @@ final class HeadsetChangingTests {
         #expect(await heard.next() == .action(ChangeAction(.keep, changeID: request.id)))
         model.stopChanging()
         #expect(await heard.next() == .action(ChangeAction(.finish)))
-        #expect(model.changing == nil && model.changeCardPoint == nil && model.canPlacePieces)
+        #expect(model.changing == nil && model.changeCard == nil && model.canPlacePieces)
     }
 
     @Test func aPieceTakenAwayStaysFaintAndAnUnkeptSceneIsNotSaved() async throws {

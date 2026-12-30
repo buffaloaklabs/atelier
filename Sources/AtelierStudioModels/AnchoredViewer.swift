@@ -73,6 +73,11 @@
             } catch {
                 throw Self.viewerError(error, pairing: false)
             }
+            // Canceled as it opened: another may be opening in its place.
+            if Task.isCancelled {
+                await opened.stop()
+                throw .canceled
+            }
             sessionNumber += 1
             let number = sessionNumber
             session = opened
@@ -98,7 +103,7 @@
                 made = try await SceneMessage.make(
                     room: payload.room, layout: payload.layout, layoutName: payload.name,
                     invalidSummary: payload.invalidSummary, pieceModels: payload.pieceModels,
-                    imageFiles: payload.imageFiles, rugImages: payload.rugImages, digests: digests)
+                    imageFiles: payload.imageFiles, pieceImages: payload.pieceImages, digests: digests)
             } catch {
                 throw Self.sceneError(error)
             }

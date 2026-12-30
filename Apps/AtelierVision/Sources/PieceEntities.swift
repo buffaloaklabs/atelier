@@ -15,13 +15,13 @@ enum PieceEntities {
     /// drawn gray and faint (decision 2115).
     static func make(
         _ pieces: [PlacedPiece], painted: Set<String> = [], muted: Set<String> = [], choosable: [String: String] = [:],
-        models: PieceModelStore
+        models: PieceModelStore, pictures: TextureStore
     ) -> Entity {
         let root = Entity()
         for piece in pieces where !painted.contains(piece.itemID) || choosable[piece.itemID] != nil {
             // A painted rug being worked on is covered by its gray box.
             let isPaint = painted.contains(piece.itemID) && !muted.contains(piece.itemID)
-            let item = isPaint ? place(piece) : make(piece, models: models)
+            let item = isPaint ? place(piece) : make(piece, models: models, pictures: pictures)
             if muted.contains(piece.itemID) { ChangeEntities.mute(item) }
             if let name = choosable[piece.itemID] { ChangeEntities.makeChoosable(item, piece: piece, name: name) }
             root.addChild(item)
@@ -38,7 +38,7 @@ enum PieceEntities {
         return item
     }
 
-    private static func make(_ piece: PlacedPiece, models: PieceModelStore) -> Entity {
+    private static func make(_ piece: PlacedPiece, models: PieceModelStore, pictures: TextureStore) -> Entity {
         let item = place(piece)
         if let file = piece.model, let copy = models.copy(of: file), let model = fitted(copy, size: piece.size) {
             item.addChild(model)
@@ -47,6 +47,10 @@ enum PieceEntities {
                 under.position.y -= Float(piece.lift)
                 item.addChild(under)
             }
+        } else if let picture = piece.picture, let texture = pictures.loaded(picture.file),
+            let art = art(picture, texture: texture, size: piece.size)
+        {
+            item.addChild(art)
         } else {
             for (index, part) in piece.fallbackBoxes.enumerated() {
                 let box = box(width: piece.size.width, height: part.height, depth: part.depth, hasFront: index == 0)
@@ -88,6 +92,29 @@ enum PieceEntities {
         return fitted
     }
 
+    /// Wall art as a solid panel with its picture over its front (+z), clear of the panel's face.
+    private static func art(_ picture: PiecePicture, texture: TextureResource, size: ItemSize) -> Entity? {
+        let (x, height, z) = (Float(size.width / 2), Float(size.height), Float(size.depth / 2) + 0.001)
+        var descriptor = MeshDescriptor(name: "picture")
+        descriptor.positions = MeshBuffers.Positions([[-x, 0, z], [x, 0, z], [x, height, z], [-x, height, z]])
+        descriptor.normals = MeshBuffers.Normals(Array(repeating: [0, 0, 1], count: 4))
+        descriptor.textureCoordinates = MeshBuffers.TextureCoordinates(picture.corners.map { SIMD2<Float>($0) })
+        descriptor.primitives = .triangles([0, 1, 2, 0, 2, 3])
+        guard let mesh = try? MeshResource.generate(from: [descriptor]) else { return nil }
+        var material = PhysicallyBasedMaterial()
+        material.baseColor = .init(tint: .white, texture: .init(texture))
+        material.roughness = 0.9
+        material.metallic = 0.0
+        let panel = ModelEntity(
+            mesh: .generateBox(width: Float(size.width), height: height, depth: Float(size.depth)),
+            materials: [litMaterial(white: 0.82, opacity: 1)])
+        panel.position.y = height / 2
+        let art = Entity()
+        art.addChild(panel)
+        art.addChild(ModelEntity(mesh: mesh, materials: [material]))
+        return art
+    }
+
     /// A neutral, translucent box standing on y = 0, lit by the room's light, with a darker strip on its front (+z)
     /// when it `hasFront`.
     private static func box(width: Double, height: Double, depth: Double, hasFront: Bool) -> Entity {
@@ -111,7 +138,7 @@ enum PieceEntities {
         material.baseColor = .init(tint: UIColor(white: CGFloat(white), alpha: 1))
         material.roughness = .init(floatLiteral: 0.8)
         material.metallic = .init(floatLiteral: 0)
-        material.blending = .transparent(opacity: .init(floatLiteral: opacity))
+        if opacity < 1 { material.blending = .transparent(opacity: .init(floatLiteral: opacity)) }
         return material
     }
 }

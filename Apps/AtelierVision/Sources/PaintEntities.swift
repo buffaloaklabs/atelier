@@ -136,6 +136,14 @@ final class TextureStore {
         textures = textures.filter { kept.contains($0.key) }
     }
 
+    /// Loads `files` ahead, for `loaded(_:)`.
+    func load(_ files: [URL]) async {
+        prepare(files)
+        for file in files { _ = await texture(for: file) }
+    }
+
+    func loaded(_ file: URL) -> TextureResource? { textures[file] }
+
     func texture(for file: URL) async -> TextureResource? {
         if let texture = textures[file] { return texture }
         guard let image = Self.image(at: file, side: side),
