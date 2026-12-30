@@ -12,9 +12,9 @@ extension EvalCommand {
             discussion: """
                 Asks --model about each request in Evals/look-requests/cases.json with the prompt a change spoken in \
                 the headset uses, one counted call each and no fallback model, and prints whether it chose as \
-                expected, then the total. The products' photos are drawn. A request passes when the first product \
-                named is one of those expected and none that plainly does not suit is named; where none suits, when \
-                nothing is called good. No run directory is written. A real run needs the owner's approval.
+                expected, then the total. The products' photos are drawn. A request passes when the first product, \
+                good ones before close ones as the app takes them, is one of those expected and none that plainly \
+                does not suit is named; where none suits, when none is named. No run directory is written. A real run needs the owner's approval.
 
                 Exits 0 when every request has a result, passed or not; 2 on a usage or load error before any call, a \
                 model that cannot see photos included; 3 when the budget stopped it; 4 when a call ended in a \

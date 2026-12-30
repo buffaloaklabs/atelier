@@ -24,11 +24,12 @@ public struct LookRequestCase: Codable, Sendable, Equatable {
         self.never = never
     }
 
-    /// Whether `answers` suit the request: one of `best` first and none of `never`; where nothing suits, none called
-    /// good. Whether the first is good or close is not compared.
+    /// Whether `answers` suit the request, taken as the app takes them, every good one before any close one: one of
+    /// `best` first and none of `never`; where nothing suits, none at all, since the app tries a close one too. Whether
+    /// the first is good or close is not compared.
     public func passes(_ answers: [LookMatchAnswer]) -> Bool {
-        guard !best.isEmpty else { return answers.allSatisfy { !$0.isGood } }
-        guard let first = answers.first, best.contains(first.id) else { return false }
+        guard !best.isEmpty else { return answers.isEmpty }
+        guard let first = answers.first(where: \.isGood) ?? answers.first, best.contains(first.id) else { return false }
         return !answers.contains { never.contains($0.id) }
     }
 }

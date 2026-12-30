@@ -43,13 +43,16 @@ struct LookRequestCaseTests {
         }
         let item = LookRequestCase(
             words: "Made up", current: "Made up", products: ["a", "b", "c"], best: ["a"], never: ["c"])
-        #expect(item.passes([answer("a")]) && item.passes([answer("a", good: false), answer("b")]))
+        #expect(item.passes([answer("a")]) && item.passes([answer("a", good: false), answer("b", good: false)]))
         #expect(!item.passes([answer("b"), answer("a")]))
         #expect(!item.passes([answer("a"), answer("c", good: false)]))
         #expect(!item.passes([]))
+        // The app tries a good one before a close one, wherever they were named.
+        #expect(!item.passes([answer("a", good: false), answer("b")]))
+        #expect(item.passes([answer("b", good: false), answer("a")]))
         var none = item
         none.best = []
-        #expect(none.passes([]) && none.passes([answer("b", good: false)]) && !none.passes([answer("b")]))
+        #expect(none.passes([]) && !none.passes([answer("b", good: false)]) && !none.passes([answer("b")]))
     }
 
     /// A photo shows its color where the piece is, on white.
