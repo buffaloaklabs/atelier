@@ -507,11 +507,11 @@
         /// `terminateEveryGroup(grace:)` limited to the groups of `scopes`, or every scope's when nil; tests pass their
         /// own scopes, so they never end another test's CLI.
         static func terminateGroups(in scopes: Set<Scope>?, grace: Duration) async {
-            func tracked() -> [pid_t] {
+            @Sendable func tracked() -> [pid_t] {
                 guard let scopes else { return alive(in: nil) }
                 return scopes.flatMap { alive(in: $0) }
             }
-            func launching() -> Bool {
+            @Sendable func launching() -> Bool {
                 state.withLock { state in
                     state.launching.keys.contains { scopes == nil || scopes!.contains($0) }
                 }

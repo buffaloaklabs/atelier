@@ -79,7 +79,8 @@
         private func placingView(_ placing: StudioModel.CaptureSheetState.Placing) -> some View {
             VStack(alignment: .leading, spacing: 10) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.93))
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(PieceSheet.modelBackdrop(isDrawn: placing.preview != nil, colors))
                     if let preview = placing.preview {
                         Image(decorative: preview, scale: 2).resizable().scaledToFit()
                     } else {

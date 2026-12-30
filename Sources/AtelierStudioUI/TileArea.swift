@@ -84,7 +84,7 @@
         private var isWorking: Bool { working > 0 }
 
         /// The side of a candidate's thumbnail and the swatch preview's longest side, in points.
-        static let thumbnailSide: CGFloat = 44
+        nonisolated static let thumbnailSide: CGFloat = 44
         static let previewSize = CGSize(width: 220, height: 130)
 
         var body: some View {

@@ -78,7 +78,7 @@
                 notes.append(
                     "Drawing Room could not write the leg finish into the model's texture, so it was not applied.")
             }
-            var result = Finishing(applied: baked.applied, notes: notes, legTop: split.legTop)
+            let result = Finishing(applied: baked.applied, notes: notes, legTop: split.legTop)
             guard !baked.applied.isEmpty else { return result }
             let stem = target.textureURL.deletingPathExtension().lastPathComponent
             let written = target.textureURL.deletingLastPathComponent().appending(path: "\(stem)-finished.png")

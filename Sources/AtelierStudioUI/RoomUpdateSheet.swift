@@ -227,7 +227,7 @@
         }
 
         private func box(
-            _ label: String, isOn: Bool, accessibilityLabel: String, set: @escaping (Bool) -> Void
+            _ label: String, isOn: Bool, accessibilityLabel: String, set: @escaping @MainActor @Sendable (Bool) -> Void
         ) -> some View {
             Toggle(isOn: Binding(get: { isOn }, set: set)) {
                 Text(FeatureChoiceRows.keepingLengths(label))
@@ -251,7 +251,8 @@
 
         /// `title` over MagicPlan's and the owner's, one under the other, since two shapes do not fit side by side.
         private func choice(
-            _ title: String, magicPlans: String, yours: String, keepsOld: Bool, set: @escaping (Bool) -> Void
+            _ title: String, magicPlans: String, yours: String, keepsOld: Bool,
+            set: @escaping @MainActor @Sendable (Bool) -> Void
         ) -> some View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)

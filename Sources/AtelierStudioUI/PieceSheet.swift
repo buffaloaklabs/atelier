@@ -494,7 +494,7 @@
         }
 
         /// What is behind the model: the light gray `ModelPreview` draws it on, or, with nothing drawn, the card's own
-        /// fill, which follows the window's appearance (decision 2087).
+        /// fill, which follows the window's appearance (decisions 2087 and 2124).
         static func modelBackdrop(isDrawn: Bool, _ colors: StudioColors) -> Color {
             isDrawn ? Color(white: 0.93) : colors.card
         }

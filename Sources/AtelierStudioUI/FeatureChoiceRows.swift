@@ -43,7 +43,7 @@
             words.replacingOccurrences(of: "′ ", with: "′\u{00A0}")
         }
 
-        static func canChoose(_ proposal: FeatureProposal) -> Bool { proposal.placement == .placed }
+        nonisolated static func canChoose(_ proposal: FeatureProposal) -> Bool { proposal.placement == .placed }
 
         /// A binding per member of a group, for its box, each of which sets the whole group: a click on a mixed box
         /// checks every member, and the next unchecks them, by the state the box was drawn in and not the value written.

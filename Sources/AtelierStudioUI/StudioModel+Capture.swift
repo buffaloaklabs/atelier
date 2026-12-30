@@ -374,7 +374,7 @@
                     var full: URL?
                     if let source = placing.full {
                         let target = folder.appending(path: "piece-full.usdz")
-                        try PieceModelNormalizer.write(modelAt: source, turnedBy: placing.yawDegrees, to: target)
+                        _ = try PieceModelNormalizer.write(modelAt: source, turnedBy: placing.yawDegrees, to: target)
                         full = target
                     }
                     let shape = try? PieceModelCheck.shape(modelAt: working)

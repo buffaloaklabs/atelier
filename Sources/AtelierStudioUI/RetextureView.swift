@@ -79,11 +79,12 @@
         private func picture(_ image: CGImage?, _ title: String) -> some View {
             VStack(spacing: 4) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.93))
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(PieceSheet.modelBackdrop(isDrawn: image != nil, colors))
                     if let image {
                         Image(decorative: image, scale: 2).resizable().scaledToFit()
                     } else {
-                        Text("Not drawn").font(.caption).foregroundStyle(Color(white: 0.35))
+                        Text("Not drawn").font(.caption).foregroundStyle(colors.secondaryText)
                     }
                 }
                 .frame(width: 230, height: 190)
