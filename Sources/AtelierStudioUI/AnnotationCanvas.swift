@@ -163,10 +163,19 @@
                     let center =
                         room.outlinePolygon.vertices.reduce(Vec2(x: 0, z: 0), +)
                         * (1 / Double(max(room.outline.count, 1)))
-                    context.draw(
+                    // On the floor's color, so what the plan draws there does not run through the words (decision 2123).
+                    let words = context.resolve(
                         Text("\(Image(systemName: "ruler")) Ceiling \(Length.feetAndInches(room.ceilingHeight))")
-                            .font(.system(size: 11)).foregroundColor(colors.soft),
-                        at: map(center))
+                            .font(.system(size: 11)).foregroundColor(colors.soft))
+                    let point = map(center)
+                    let measured = words.measure(in: size)
+                    let back = CGRect(
+                        x: point.x - measured.width / 2, y: point.y - measured.height / 2, width: measured.width,
+                        height: measured.height
+                    ).insetBy(dx: -4, dy: -2)
+                    let floor = colors.plan.style(.floor).fill.map(StudioColors.color) ?? .clear
+                    context.fill(Path(roundedRect: back, cornerRadius: 4), with: .color(floor))
+                    context.draw(words, at: point)
                 }
             }
             .allowsHitTesting(false)

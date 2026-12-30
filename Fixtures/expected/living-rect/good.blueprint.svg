@@ -151,9 +151,9 @@
 <polyline class="ruler" points="150,143 150,157"/>
 <polyline class="label" data-id="side-table-1" points="470,608 484.28,560.96"/>
 <circle class="label" data-id="side-table-1" cx="470" cy="608" r="1.8"/>
-<polyline class="label" data-id="table-lamp-1" points="463.64,614.36 463.64,570.96"/>
+<polyline class="label" data-id="table-lamp-1" points="463.64,614.36 432.49,537.73"/>
 <circle class="label" data-id="table-lamp-1" cx="463.64" cy="614.36" r="1.8"/>
-<polyline class="label" data-id="floor-lamp-1" points="177.5,177.5 202.52,197.74"/>
+<polyline class="label" data-id="floor-lamp-1" points="177.5,177.5 269.04,225.3"/>
 <circle class="label" data-id="floor-lamp-1" cx="177.5" cy="177.5" r="1.8"/>
 <text class="label on-ground" x="25" y="29.55" font-size="13" font-weight="bold">Living room, rectangular — Media wall and reading corner</text>
 <text class="label on-ground" x="25" y="45.85" font-size="11">VALID · soft score 0.97</text>
@@ -197,6 +197,6 @@
 <text class="label on-floor" data-id="tv-1" x="419" y="178.68" font-size="10.5">tv-1</text>
 <text class="label on-floor" data-id="plant-1" x="545" y="575.88" font-size="10.5" text-anchor="middle">plant-1</text>
 <text class="label on-floor" data-id="side-table-1" x="523.34" y="558.34" font-size="10.5" text-anchor="middle">side-table-1</text>
-<text class="label on-item" data-id="table-lamp-1" x="426.66" y="568.34" font-size="10.5" text-anchor="middle">table-lamp-1</text>
-<text class="label on-floor" data-id="floor-lamp-1" x="241.58" y="207.72" font-size="10.5" text-anchor="middle">floor-lamp-1</text>
+<text class="label on-rug" data-id="table-lamp-1" x="393.43" y="535.1" font-size="10.5" text-anchor="middle">table-lamp-1</text>
+<text class="label on-floor" data-id="floor-lamp-1" x="308.1" y="235.27" font-size="10.5" text-anchor="middle">floor-lamp-1</text>
 </svg>

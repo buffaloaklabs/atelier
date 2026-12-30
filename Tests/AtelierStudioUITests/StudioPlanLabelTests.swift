@@ -18,9 +18,7 @@
         ]
 
         static let knownUnplaced: [String: [String: [String]]] = [
-            "planOptions": [
-                "living-narrow/walkway-50-cm": ["reading-chair-1"]
-            ],
+            "planOptions": [:],
             "compareOptions": [
                 "bedroom-bay/dresser-before-closet": ["dresser-1"],
                 "bedroom-bay/good": ["ceiling-light-1"],
@@ -30,20 +28,18 @@
                 "dining-rect/table-too-close-to-wall": ["built-in-1"],
                 "living-dining-open/sideboard-on-column": ["sideboard-1"],
                 "living-l-shaped/ottoman-at-fireplace": ["ottoman-1"],
-                "living-narrow/good": ["table-lamp-1"],
                 "living-narrow/route-through-seating": ["ceiling-light-2"],
                 "living-narrow/rug-wall-to-wall": ["table-lamp-1"],
                 "living-narrow/walkway-50-cm": ["ceiling-light-2", "reading-chair-1"],
                 "living-rect/chair-in-door-swing": ["armchair-1"],
-                "living-rect/coffee-table-30-inches": ["reading-chair-1"],
+                "living-rect/coffee-table-30-inches": ["plant-1"],
                 "living-rect/legroom-30-cm": ["sofa-1"],
                 "living-rect/plant-in-door-approach": ["plant-1"],
-                "living-rect/sofa-off-center": ["reading-chair-1"],
                 "living-rect/sofa-through-wall": ["sofa-1"],
-                "living-rect/table-overlaps-sofa": ["plant-1", "sofa-1"],
+                "living-rect/table-overlaps-sofa": ["sofa-1"],
                 "living-rect/walkway-20-inches": ["sofa-1", "bookshelf-1"],
                 "office-small/chair-boxed-in": ["floor-lamp-1", "ceiling-light-1", "radiator-1"],
-                "office-small/desk-chair-turned-away": ["floor-lamp-1", "ceiling-light-1", "radiator-1"],
+                "office-small/desk-chair-turned-away": ["ceiling-light-1", "radiator-1"],
                 "office-small/desk-facing-window": ["armchair-1", "floor-lamp-1", "radiator-1"],
                 "office-small/good": ["ceiling-light-1", "radiator-1"],
             ],
