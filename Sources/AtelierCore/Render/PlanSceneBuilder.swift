@@ -64,6 +64,10 @@ public struct PlanOptions: Sendable, Equatable {
     /// that name in place of its ID, and with its ID's number too when another item on the plan has the same name
     /// (decision 1886). Empty by default, and read by no other look, so every other plan is unchanged.
     public var pieceNames: [String: String]
+    /// Places the blueprint look's labels off the furniture and looks no further, in place of also trying them anywhere
+    /// and keeping the better (decision 2127): a plan drawn again and again during a drag, which must be quick and whose
+    /// labels must not all move at once. Read by no other look.
+    public var placesLabelsOnce: Bool
 
     public init(
         showClearances: ClearanceDisplay = .failing,
@@ -79,7 +83,8 @@ public struct PlanOptions: Sendable, Equatable {
         showTags: Bool = true,
         textScale: Double = 1,
         pieceOutlines: [String: PieceOutline] = [:],
-        pieceNames: [String: String] = [:]
+        pieceNames: [String: String] = [:],
+        placesLabelsOnce: Bool = false
     ) {
         self.showClearances = showClearances
         self.showDimensions = showDimensions
@@ -95,6 +100,7 @@ public struct PlanOptions: Sendable, Equatable {
         self.textScale = textScale
         self.pieceOutlines = pieceOutlines
         self.pieceNames = pieceNames
+        self.placesLabelsOnce = placesLabelsOnce
     }
 
     /// The label sizes the builder tries in `look`, largest first, at a text scale of 1 (decision 407).
@@ -122,7 +128,7 @@ public enum PlanSceneBuilder {
         var clear = builder
         clear.keepsLabelsOffItems = true
         let scene = clear.build()
-        guard !scene.unplacedLabels.isEmpty else { return scene }
+        guard !scene.unplacedLabels.isEmpty, !options.placesLabelsOnce else { return scene }
         let other = plain.build()
         return other.unplacedLabels.count < scene.unplacedLabels.count ? other : scene
     }

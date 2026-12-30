@@ -2089,6 +2089,13 @@
             return options
         }
 
+        /// The canvas's options for a scene drawn during a drag: its labels are placed once (decision 2127).
+        var dragPlanOptions: PlanOptions {
+            var options = canvasPlanOptions
+            options.placesLabelsOnce = true
+            return options
+        }
+
         /// The options of Compare All's pinned plans, three to a row: the canvas's, less the wall IDs and dimensions,
         /// which the editing canvas shows, at 45 scene units per meter, so the fixed-size labels read about a third
         /// larger against the room in a pane fitted to the plan (decision 298). The margin, 2.5 m, keeps the opening

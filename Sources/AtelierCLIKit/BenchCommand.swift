@@ -1,5 +1,6 @@
 import ArgumentParser
 import AtelierCore
+import AtelierStudio
 import Foundation
 
 /// `atelier bench`: times rule evaluation of one layout, for checking that a change to the rules keeps them fast.
@@ -15,7 +16,8 @@ public struct BenchCommand: ParsableCommand {
             --prepared prepares the room once before the timed runs instead of in each run. --drag <item-id> \
             prepares the room once and, as a drag does, moves the item 1 to 20 cm each run through the edit applier, \
             so no two runs in a row see the same layout, and times the edit, a hard-only evaluation and the mode's \
-            together; --scene adds building the plan scene. Run it in a release build. Exits 2 on a usage or load \
+            together; --scene adds building the plan scene, in the classic look or, with --look blueprint, as \
+            the studio draws it during a drag. Run it in a release build. Exits 2 on a usage or load \
             error, or when the drag's edit is refused.
             """
     )
@@ -44,6 +46,9 @@ public struct BenchCommand: ParsableCommand {
     @Flag(help: "With --drag, also build the plan scene each run.")
     var scene = false
 
+    @Option(help: "With --scene, the plan's look: classic, or blueprint as the studio draws a drag.")
+    var look = "classic"
+
     /// `EvaluationMode` as the command line spells it.
     enum Mode: String, ExpressibleByArgument, CaseIterable {
         case full
@@ -67,13 +72,17 @@ public struct BenchCommand: ParsableCommand {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case room, layout, runs, warmUp, mode, prepared, drag, scene
+        case room, layout, runs, warmUp, mode, prepared, drag, scene, look
     }
 
     public func validate() throws {
         guard runs >= 1 else { throw ArgumentParser.ValidationError("--runs must be at least 1.") }
         guard warmUp >= 0 else { throw ArgumentParser.ValidationError("--warm-up must be at least 0.") }
         guard !scene || drag != nil else { throw ArgumentParser.ValidationError("--scene needs --drag.") }
+        guard PlanOptions.Look(rawValue: look) != nil else {
+            throw ArgumentParser.ValidationError("--look must be classic or blueprint.")
+        }
+        guard look == "classic" || scene else { throw ArgumentParser.ValidationError("--look needs --scene.") }
     }
 
     public func run() throws {
@@ -172,12 +181,14 @@ public struct BenchCommand: ParsableCommand {
             print(refusal.message, to: &errors)
             throw ExitCode(2)
         }
-        return { run in
+        var options = look == "blueprint" ? PlanOptions.canvas : PlanOptions()
+        options.placesLabelsOnce = true
+        return { [options] run in
             let edited = try edit(run)
             _ = RuleCatalog.standard.evaluate(prepared: room, layout: edited, mode: .hardOnly)
             let report = RuleCatalog.standard.evaluate(prepared: room, layout: edited, mode: mode)
             if scene {
-                _ = PlanSceneBuilder.build(room: room.room, layout: edited, report: report, options: PlanOptions())
+                _ = PlanSceneBuilder.build(room: room.room, layout: edited, report: report, options: options)
             }
         }
     }

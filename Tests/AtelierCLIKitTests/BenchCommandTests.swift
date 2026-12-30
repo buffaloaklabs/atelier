@@ -75,6 +75,13 @@ struct BenchCommandTests {
         #expect(result.output.contains("with plan scene"))
     }
 
+    /// The studio's own drawing of a drag (decision 2127), which only a scene has.
+    @Test func benchDrawsTheBlueprintLookOnlyWithAScene() throws {
+        let arguments = ["living-rect", "good", "--drag", "armchair-1", "--look", "blueprint", "--runs", "1"]
+        #expect(try bench(arguments + ["--scene", "--warm-up", "0"]).status == 0)
+        #expect(throws: (any Error).self) { try BenchCommand.parse(arguments).validate() }
+    }
+
     @Test func benchExitsTwoOnAnUnknownDragItem() throws {
         let result = try bench(["living-rect", "good", "--drag", "no-such-item"])
         #expect(result.status == 2)

@@ -207,7 +207,7 @@
                     releaseReport = release.report
                 } else {
                     var scene = PlanSceneBuilder.build(
-                        room: session.room.room, layout: base, report: nil, options: canvasPlanOptions)
+                        room: session.room.room, layout: base, report: nil, options: dragPlanOptions)
                     if let bounds { scene.bounds = bounds }
                     dragScene = scene
                 }
@@ -409,7 +409,7 @@
                 // drag's offset against a scene built before it moved.
                 dragPreview = base
                 var scene = PlanSceneBuilder.build(
-                    room: session.room.room, layout: base, report: nil, options: canvasPlanOptions)
+                    room: session.room.room, layout: base, report: nil, options: dragPlanOptions)
                 if let dragBounds { scene.bounds = dragBounds }
                 dragScene = scene
                 dragSceneLayout = base
@@ -582,7 +582,7 @@
                     rebuildDragScene()
                 } else if dragScene != nil, let layout = dragSceneLayout, let session {
                     var scene = PlanSceneBuilder.build(
-                        room: session.room.room, layout: layout, report: releaseReport, options: options)
+                        room: session.room.room, layout: layout, report: releaseReport, options: dragPlanOptions)
                     if let dragBounds { scene.bounds = dragBounds }
                     dragScene = scene
                 }
@@ -648,7 +648,7 @@
         private func rebuildDragScene() {
             guard let check = liveCheck, let session else { return }
             var scene = PlanSceneBuilder.build(
-                room: session.room.room, layout: check.layout, report: check.hard, options: canvasPlanOptions)
+                room: session.room.room, layout: check.layout, report: check.hard, options: dragPlanOptions)
             if let dragBounds { scene.bounds = dragBounds }
             dragScene = scene
             dragSceneLayout = check.layout
