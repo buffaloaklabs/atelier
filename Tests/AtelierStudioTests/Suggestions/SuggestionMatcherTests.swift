@@ -200,6 +200,28 @@ struct SuggestionMatcherTests {
         #expect(newProfile.candidates.first?.style == .fromMaterials(share: 2.0 / 3, shared: ["oak", "linen"]))
     }
 
+    /// Only what Not Interested alone hides is counted and listed as such: one of another size or over the budget would
+    /// not come back with Show Again (decision 2100).
+    @Test func theDismissedListedAreThoseNothingElseHides() {
+        let list = SuggestionMatcher.candidates(
+            SuggestionQuery(
+                item: Self.sofa, profile: nil, budget: Money(amount: 2000, currency: "USD"),
+                dismissed: ["hidden", "small", "dear", "unsized"]),
+            products: [
+                Self.product("hidden", price: 900), Self.product("small", width: 1, price: 900),
+                Self.product("dear", price: 9000), Self.product("unsized", width: nil, depth: nil, price: 900),
+                Self.product("listed", price: 900),
+            ], judgments: [:])
+        #expect(list.candidates.map(\.product.id) == ["listed"])
+        #expect(list.dismissed.map(\.product.id) == ["hidden", "unsized"])
+        #expect(list.hidden.dismissed == 2 && list.hidden.sizeMismatch == 1 && list.hidden.overBudget == 1)
+        #expect(list.hidden.sizeUnknown == 0 && list.sizeUnknown.isEmpty)
+        #expect(SuggestionText.hidden(list.hidden, includingDismissed: false) == "1 in another size, 1 over budget")
+        #expect(SuggestionText.notInterested(list.dismissed.count) == "2 products hidden as Not Interested")
+        #expect(SuggestionText.notInterested(1) == "1 product hidden as Not Interested")
+        #expect(SuggestionText.notInterested(0) == nil)
+    }
+
     @Test func dismissalHidesOnlyWhatTheQueryNames() {
         let list = SuggestionMatcher.candidates(
             SuggestionQuery(item: Self.sofa, profile: nil, dismissed: ["a"]),

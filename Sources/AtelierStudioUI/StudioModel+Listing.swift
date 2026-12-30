@@ -39,7 +39,8 @@
             }
 
             var id = UUID()
-            var url: URL
+            /// The product's page; `nil` for the owner's photos (decision 2103).
+            var url: URL?
             /// The product's name once the page is read, else the waiting product's, else the page's site.
             var name: String
             /// When the row was added, which orders pasted rows among the waiting products.
@@ -65,6 +66,9 @@
             var offerBeforeArt: OfferBeforeArt?
             /// Whether the page's own model could not be downloaded and may be tried again (decision 1867).
             var pageModelMayPass = false
+            /// The offer of the owner's photos an earlier or a finished model took the place of, which Back to the
+            /// Photos makes again (decision 2103).
+            var photoOffer: Phase?
             /// The offer shown while the page's model is tried again, which comes back when it fails.
             var offerBeforeRetry: Phase?
             /// The placing step and the retexture, set aside while Tripo retextures (decision 615).
@@ -81,6 +85,9 @@
             /// Wall art's photos read and ranked, best first, held in memory for the piece sheet's crop; empty when
             /// none could be read, `nil` for any other product (decision 1199).
             var artCandidates: [ArtCandidate]?
+
+            /// Whether the row is of the owner's photos, with no product page (decision 2103).
+            var isFromPhotos: Bool { url == nil }
 
             /// Whether the row waits on the owner or has stopped: nothing runs for it.
             var isIdle: Bool {
@@ -151,7 +158,8 @@
 
         /// Whether any sheet holds the window, so a row's sheet or the address sheet waits.
         var isAnySheetOpen: Bool {
-            openListingRowID != nil || listingAddress != nil || captureSheet != nil || pieceSheet != nil
+            openListingRowID != nil || listingAddress != nil || photoPiece != nil
+                || captureSheet != nil || pieceSheet != nil
                 || retexture != nil
         }
 
@@ -578,7 +586,7 @@
             runListing(id) { studio in await studio.searchListing(id) }
         }
 
-        private func show(_ search: ModelSearch, review: ListingReview, in id: UUID) {
+        func show(_ search: ModelSearch, review: ListingReview, in id: UUID) {
             updateListingRow(id) { row in
                 // Wall art's line is the sheet's own, so it is not said again among the notes.
                 row.notes = Self.notes(review: review, search: search).filter {
@@ -587,7 +595,8 @@
                 row.entry = search.entry
                 row.pageModelMayPass = search.pageModelMayPass
                 if case .offerGeneration(let offer) = search.result {
-                    row.phase = .offer(offer, selected: offer.preselected)
+                    // Of the owner's own photos one is always chosen (decision 2103).
+                    row.phase = .offer(offer, selected: offer.preselected ?? (row.isFromPhotos ? 0 : nil))
                 } else {
                     row.phase = .review(review, search)
                 }
@@ -603,12 +612,12 @@
 
         /// A review made from what a pending generation or a waiting product says, for a row with no page read.
         nonisolated static func minimalReview(
-            url: URL, name: String?, maker: String? = nil, identifiers: [ProductIdentifier] = []
+            url: URL?, name: String?, maker: String? = nil, identifiers: [ProductIdentifier] = []
         ) -> ListingReview {
             ListingReview(
                 listing: ProductListing(
-                    name: name, maker: maker, identifiers: identifiers, productURL: url.absoluteString),
-                proposal: PieceFormProposal(name: name, maker: maker, productURL: url.absoluteString), notes: [])
+                    name: name, maker: maker, identifiers: identifiers, productURL: url?.absoluteString ?? ""),
+                proposal: PieceFormProposal(name: name, maker: maker, productURL: url?.absoluteString), notes: [])
         }
 
         /// Row `id` stopped with `failure`: a short hint on the row, the whole reason in the sheet.
@@ -663,6 +672,9 @@
             listingMonthTask = Task { [weak self] in
                 guard let month = await job.refreshedMonth() else { return }
                 self?.updateListingRow(id) { $0.phase = $0.phase.withMonth(month) }
+                // What was made from the owner's photos since the offer was (decision 2102).
+                guard let earlier = await job.refreshedEarlierModels() else { return }
+                self?.updateListingRow(id) { $0.phase = $0.phase.withEarlierModels(earlier) }
             }
         }
 
@@ -917,6 +929,13 @@
             let offerPhase = sheet.phase
             importSheetWentDown(.continued, row: sheet.id)
             openListingRowID = nil
+            if sheet.isFromPhotos {
+                // The photo chosen now says which model this is, once the consent is made (decision 2102).
+                updateListingRow(id) {
+                    $0.productKeys = []
+                    $0.photoOffer = offerPhase
+                }
+            }
             if productBusyElsewhere(id) {
                 // Another row of the product is generating or about to: this one waits for its model (decision 642).
                 updateListingRow(id) { $0.phase = .waitingForOther }
@@ -932,6 +951,10 @@
                     // The offer no longer holds the photo: back to the offer, so the row is never left waiting.
                     studio.updateListingRow(id) { $0.phase = offerPhase }
                     return
+                }
+                if sheet.isFromPhotos {
+                    let keys = Set(await job.identifiers.map(\.key))
+                    studio.updateListingRow(id) { $0.productKeys = keys }
                 }
                 guard studio.listingRow(id) != nil, !studio.isStoppingToQuit else { return }
                 if studio.productBusyElsewhere(id) {
@@ -975,8 +998,8 @@
                     let review =
                         row.review
                         ?? ListingReview(
-                            listing: ProductListing(productURL: url.absoluteString),
-                            proposal: PieceFormProposal(productURL: url.absoluteString), notes: [])
+                            listing: ProductListing(productURL: url?.absoluteString ?? ""),
+                            proposal: PieceFormProposal(productURL: url?.absoluteString), notes: [])
                     studio.updateListingRow(id) {
                         $0.entry = entry
                         $0.phase = .review(review, ModelSearch(result: .generated(entry), notes: []))
@@ -1073,18 +1096,21 @@
             for pending in services.catalog.pendingGenerations(now: now) where pending.isGeneration {
                 guard !listingRows.contains(where: { $0.productKeys.contains(where: pending.identifiers.contains) })
                 else { continue }
-                guard let url = URL(string: pending.productURL), url.scheme == "https" || url.scheme == "http"
-                else { continue }
-                let folder = Self.newListingFolder()
                 let identifiers = pending.identifiers.compactMap(ProductIdentifier.init(key:))
+                let url = URL(string: pending.productURL).flatMap {
+                    $0.scheme == "https" || $0.scheme == "http" ? $0 : nil
+                }
+                // A model made from the owner's photo has no page, and its piece is not named yet (decision 2103).
+                guard url != nil || identifiers.contains(where: { $0.photoSHA256 != nil }) else { continue }
+                let folder = Self.newListingFolder()
                 let review = Self.minimalReview(
-                    url: url, name: pending.name, maker: pending.maker, identifiers: identifiers)
+                    url: url, name: url == nil ? nil : pending.name, maker: pending.maker, identifiers: identifiers)
                 var row = ListingRow(url: url, name: pending.name, phase: .reading, workFolder: folder)
                 row.review = review
                 row.productKeys = Set(pending.identifiers)
                 listingRows.insert(row, at: 0)
                 listingRowServices[row.id] = services
-                listingJobs[row.id] = ListingJob(url: url, services: services, workFolder: folder)
+                listingJobs[row.id] = Self.newJob(for: row, services: services)
                 if pending.canRetry && services.generator != nil {
                     resumePending(pending, in: row.id, atLaunch: true)
                 } else {
@@ -1101,13 +1127,13 @@
 
         /// The piece sheet with the page's proposal applied, and the product page; it keeps the waiting product the
         /// listing read, which saving the piece removes (decision 506), and the row, which saving ends (decision 610).
-        private func pieceSheetProposing(_ row: ListingRow) -> PieceSheetState {
+        func pieceSheetProposing(_ row: ListingRow) -> PieceSheetState {
             var form = PieceForm(unit: preferredPieceUnit)
             if let review = row.review { form.apply(review.proposal) }
             // A suggestion's chosen size fills what the page left empty, proposed (decision 1142).
             if let proposal = row.origin?.sizeProposal(missingFrom: form) { form.apply(proposal) }
-            if form.text(.productURL).isEmpty {
-                form.set(.productURL, to: row.review?.listing.productURL ?? row.url.absoluteString)
+            if form.text(.productURL).isEmpty, let url = row.url {
+                form.set(.productURL, to: row.review?.listing.productURL ?? url.absoluteString)
             }
             var state = PieceSheetState(
                 pieceID: nil, form: form, extractionNotes: row.review?.proposal.dropped ?? [],
@@ -1265,8 +1291,20 @@
                 // The job keeps the page it read, in the new folder (decision 644).
                 job.moveWork(to: folder)
             } else if let services = listingRowServices[id] ?? listingServices {
-                listingJobs[id] = ListingJob(url: row.url, services: services, workFolder: folder)
+                var row = row
+                row.workFolder = folder
+                listingJobs[id] = Self.newJob(for: row, services: services)
             }
+        }
+
+        /// A job for `row` in its work folder: its page's, or its photos', known by the photo it was made from.
+        private static func newJob(for row: ListingRow, services: ListingServices) -> ListingJob {
+            guard let url = row.url else {
+                return ListingJob(
+                    photosNamed: row.name, identity: row.productKeys.compactMap(ProductIdentifier.init(key:)),
+                    services: services, workFolder: row.workFolder)
+            }
+            return ListingJob(url: url, services: services, workFolder: row.workFolder)
         }
 
         /// Mirror in the placing step: the catalog's models finished again with the mirror turned over, so mirroring

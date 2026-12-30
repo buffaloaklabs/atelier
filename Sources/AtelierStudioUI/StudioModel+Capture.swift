@@ -110,6 +110,8 @@
             var triangles = 0
             /// Set for a model from a product page, whose house copies are written scaled to the saved piece's size.
             var listing: ListingAttachment? = nil
+            /// Made from the owner's photo, so its measure is not the piece's size (decision 2103).
+            var isFromPhoto = false
 
             struct BoundsBox: Equatable {
                 var min: Vec2
@@ -402,7 +404,14 @@
                     pending.listing = listing
                 }
                 var state = sheet.returnTo ?? PieceSheetState(pieceID: nil, form: PieceForm(unit: preferredPieceUnit))
-                if state.pieceID == nil {
+                // A model made from the owner's photo has a size of its own making, so the fields stay empty for the
+                // owner's (decision 2103).
+                let fromPhoto = state.listingRowID.flatMap(listingRow)?.isFromPhotos == true
+                if fromPhoto {
+                    pending.isFromPhoto = true
+                    state.extractionNotes = [PhotoPieceText.typeTheSize]
+                }
+                if state.pieceID == nil, !fromPhoto {
                     let unit = state.form.unit
                     // A page's dimensions stand over the model's measure, which the piece's size then scales; a size
                     // the page did not give is the model's scaled as the given ones scale it (decision 835).

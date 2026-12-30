@@ -197,6 +197,7 @@ mac-app-shots:
     swift run atelier capture synthesize --room living-l-shaped --source vision --noise standard --seed 1 --output "$PWD/build/import-shot/vision-capture.json" >&2
     # A made-up before and after plan of one room, for the room update's review (decision 1048).
     swift run atelier capture synthesize-magicplan --room living-rect --output "$PWD/build/import-shot/update-before" --after "$PWD/build/import-shot/update-after" >&2
+    swift run atelier capture synthesize-magicplan --room living-rect --several-rooms --output "$PWD/build/import-shot/several-before" --after "$PWD/build/import-shot/several-after" >&2
     # A made-up suite before and after its closets change (decision 1466): one moves, one is deeper, one is gone, one new.
     swift run atelier capture synthesize-magicplan --closets --output "$PWD/build/import-shot/closets-before" --after "$PWD/build/import-shot/closets-after" >&2
     # The same suite with built-ins in its closets (decision 1819).
@@ -233,6 +234,11 @@ mac-app-shots:
         shot living-rect-multi-select --fixture-house "$house" --room living-rect --layout good --select-items sofa-1,coffee-table-1,armchair-1
         shot living-rect-select-rectangle --fixture-house "$house" --room living-rect --layout good --select-rectangle 1.3,1.2:3.6,3.8
         shot living-rect-new-layout --fixture-house "$house" --room living-rect --layout good --new-layout
+        # A layout deleted into a stand-in Trash and brought back (decision 2096).
+        shot living-rect-delete-layout --fixture-house "$house" --room living-rect --layout good --delete-layout no-lamps@ask
+        shot living-rect-deleted-layout --fixture-house "$house" --room living-rect --layout good --delete-layout no-lamps@deleted
+        shot living-rect-restore-layout-menu --fixture-house "$house" --room living-rect --layout good --delete-layout no-lamps@put-back
+        shot living-rect-restore-layout --fixture-house "$house" --room living-rect --layout good --delete-layout no-lamps@restore
         shot living-rect-rename-layout --fixture-house "$house" --room living-rect --layout good --rename-layout
         shot living-rect-group-drag --fixture-house "$house" --room living-rect --layout good --select-items armchair-1,side-table-1 --drag armchair-1@3.35,2.5
         # One piece on another (decisions 1830 to 1838): a stack of three on the plan, the inspector's Stands on row, a drag
@@ -326,6 +332,8 @@ mac-app-shots:
         shot living-rect-suggest --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest sofa-1
         # The first suggestion's photo opened larger beside its row, drawn at launch (decision 1540).
         shot living-rect-suggest-photo --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest sofa-1 --suggest-photo
+        # Three products marked Not Interested, and the list Show… opens to show any of them again (decision 2100).
+        shot living-rect-suggest-not-interested --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest sofa-1 --not-interested 3
         # Suggest… over rug-1: a made-up rug sold in six sizes, each only in its name, suggested at the size closest to
         # the item with that size's price and page, "6′ 0″ × 9′ 0″ · 1 of 6 sizes" (decisions 1140 and 1141).
         shot living-rect-suggest-rug-sizes --fixture-house "$house" --room living-rect --layout style-japandi --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --suggest rug-1
@@ -352,6 +360,8 @@ mac-app-shots:
         products_shot living-rect-products --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json"
         products_shot living-rect-products-budget --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --catalogs-demo --pin-product armchair-1=example-furniture-ce148fd94c --room-budget 4000 --products-select armchair-1
         products_shot living-rect-products-import-all --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --listing-script "$auto_read" --products-import-all
+        # Products marked Not Interested, listed from the footer with Show Again (decision 2100).
+        products_shot living-rect-products-not-interested --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --not-interested 3
         # See the Room with These (decision 1891): the one question, each product offered a made-up generation, then the
         # room in 3D with the products in it, the page's free made-up model on those of its shape and boxes for the rest.
         products_shot living-rect-products-preview --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --listing-script "$PWD/Fixtures/studio/listing-script-offer.json" --products-preview ask
@@ -443,6 +453,19 @@ mac-app-shots:
         # Several imports at once as rows, no sheet up: failed, ready to place, a photo to choose, generating and reading
         # (decision 616).
         ATELIER_DATA_DIR="$PWD/build/listing-shot" TZ=America/Los_Angeles shot listing-rows --fixture-house "$house" --room living-rect --layout good --listing-rows "$PWD/Fixtures/studio/listing-rows.json"
+        # New Piece from a Photo…, with no page, over the same made-up scripts (decision 2105): its sheet, the offer of a
+        # busy photo, the same photo again once its model is made, the finished model, the size asked for, and a rug.
+        photo_shot() {
+            local name="$1" script="$2"
+            shift 2
+            ATELIER_DATA_DIR="$PWD/build/listing-shot" shot "$name" --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-$script.json" --photo-piece "$@"
+        }
+        photo_shot photo-piece-choose offer choose
+        photo_shot photo-piece-offer offer-busy offer
+        photo_shot photo-piece-made generated made
+        photo_shot photo-piece-ready generated ready
+        photo_shot photo-piece-size generated piece
+        photo_shot photo-piece-rug generated rug
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot settings-generation --fixture-house "$house" --room living-rect --layout good --listing-script "$listing.json" --generation-settings
         # Settings' Accounts tab over the made-up Claude account a screenshot launch always reads (decision 1181).
         TZ=America/Los_Angeles shot living-rect-settings-accounts --fixture-house "$house" --room living-rect --layout good --account-settings
@@ -580,6 +603,11 @@ mac-app-shots:
         # A room updated from a newer plan (decision 1048): the review over the made-up after plan, then the checklist after Update Room.
         shot import-update-review --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/update-before" --add-found 0=Made-up-Living --update-from "$PWD/build/import-shot/update-after" --now 2026-12-17T18:00:00Z
         shot import-updated --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/update-before" --add-found 0=Made-up-Living --update-from "$PWD/build/import-shot/update-after" --apply-update --now 2026-12-17T18:00:00Z
+        # A plan's rooms updated one review after another (decisions 2090 to 2092): the button, the second room's review, one of a room matched by name and the notice at the end.
+        shot import-update-rooms --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/several-before" --add-found 0=Made-up-Living --add-found 1=Made-up-Den --add-found 2=Made-up-Office --add-found 3=Made-up-Studio --update-from "$PWD/build/import-shot/several-after" --update-rooms offered --now 2026-12-29T18:00:00Z
+        shot import-update-rooms-second --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/several-before" --add-found 0=Made-up-Living --add-found 1=Made-up-Den --add-found 2=Made-up-Office --add-found 3=Made-up-Studio --update-from "$PWD/build/import-shot/several-after" --update-rooms second --now 2026-12-29T18:00:00Z
+        shot import-update-rooms-named --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/several-before" --add-found 0=Made-up-Living --add-found 1=Made-up-Den --add-found 2=Made-up-Office --add-found 3=Made-up-Studio --update-from "$PWD/build/import-shot/several-after" --update-rooms named --now 2026-12-29T18:00:00Z
+        shot import-update-rooms-done --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/several-before" --add-found 0=Made-up-Living --add-found 1=Made-up-Den --add-found 2=Made-up-Office --add-found 3=Made-up-Studio --update-from "$PWD/build/import-shot/several-after" --update-rooms done --now 2026-12-29T18:00:00Z
         # The suite's closets in the review and after Update Room (decision 1466): the launch adds a closet drawn by hand
         # and puts a bookcase in the closet the after plan no longer has.
         shot import-update-closets --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/closets-before" --add-found 0=Made-up-Suite --update-from "$PWD/build/import-shot/closets-after" --now 2026-12-23T18:00:00Z

@@ -39,6 +39,14 @@ public enum AnchorPose {
         return forward * (1 / length)
     }
 
+    /// Where the head of someone wearing the headset is and faces, from the device's world transform; nil when `facing`
+    /// is.
+    public static func head(device matrix: simd_double4x4) -> HeadPose? {
+        guard let facing = facing(device: matrix) else { return nil }
+        let place = matrix.columns.3
+        return HeadPose(position: SIMD3(place.x, place.y, place.z), facing: facing)
+    }
+
     /// The points of a mesh in its anchor's space, put in the world through `originFromAnchor` and dropped onto the
     /// floor as (x, z): what `DetectedWall.fitted(toFloorPoints:)` reads for a wall plane.
     public static func floorPoints(_ local: [SIMD3<Double>], originFromAnchor: simd_double4x4) -> [Vec2] {

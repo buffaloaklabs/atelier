@@ -300,6 +300,7 @@
             }
             #expect(model.queuedCommitCount == 1)
             model.selectVariant("good")
+            model.roomTrash = try temporaryTrash()
             await model.deleteVariant("chair-in-door-swing")
             // The deletion waited: an edit that lands after it finds no session, and applies nothing.
             let outcome = await edit.value
@@ -333,6 +334,7 @@
 
         @Test func theVariantShownCannotBeDeleted() async throws {
             let model = try await openLivingRect()
+            model.roomTrash = try temporaryTrash()
             await model.deleteVariant("good")
             #expect(model.notice != nil)
             #expect(model.openedSession("good") != nil)

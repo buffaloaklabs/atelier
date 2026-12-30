@@ -10,10 +10,36 @@ extension SuggestionMatcher {
         _ query: SuggestionQuery, products: [SuggestionProduct], judgments: [String: SuggestionJudgmentLine],
         pageSizes: SuggestionPageSizes = .none
     ) -> SuggestionCandidate? {
+        outsideTolerance(query, products: products, judgments: judgments, pageSizes: pageSizes, dismissed: false)
+            .min(by: isNearer)?.candidate
+    }
+
+    /// The dismissed products nearer than `nearestOutsideTolerance`'s, nearest first, or every one outside the
+    /// tolerances when it finds none: each would be the nearest if it were shown again (decision 2100).
+    static func dismissedNearest(
+        _ query: SuggestionQuery, products: [SuggestionProduct], judgments: [String: SuggestionJudgmentLine],
+        pageSizes: SuggestionPageSizes = .none
+    ) -> [SuggestionCandidate] {
+        let dismissed = outsideTolerance(
+            query, products: products, judgments: judgments, pageSizes: pageSizes, dismissed: true)
+        guard !dismissed.isEmpty else { return [] }
+        let nearest = outsideTolerance(
+            query, products: products, judgments: judgments, pageSizes: pageSizes, dismissed: false
+        ).min(by: isNearer)
+        return dismissed.filter { candidate in nearest.map { isNearer(candidate, than: $0) } ?? true }
+            .sorted(by: isNearer).map(\.candidate)
+    }
+
+    /// The products of the item's kind that the size tolerances alone hid, each with its distance: those dismissed, or
+    /// those not.
+    private static func outsideTolerance(
+        _ query: SuggestionQuery, products: [SuggestionProduct], judgments: [String: SuggestionJudgmentLine],
+        pageSizes: SuggestionPageSizes, dismissed: Bool
+    ) -> [(candidate: SuggestionCandidate, distance: Double)] {
         let item = query.item
         let taste = TastePieces(query.tastePieces)
-        var best: (candidate: SuggestionCandidate, distance: Double)?
-        for stored in products where stored.kind == item.kind && !query.dismissed.contains(stored.id) {
+        var outside: [(candidate: SuggestionCandidate, distance: Double)] = []
+        for stored in products where stored.kind == item.kind && query.dismissed.contains(stored.id) == dismissed {
             var (product, pageSize) = pageSizes.applied(to: stored)
             let measured: (distance: Double, swapped: Bool)
             var choice: SuggestionSizeChoice?
@@ -39,10 +65,9 @@ extension SuggestionMatcher {
             let candidate = candidate(
                 product, judgment: judgment, style: style, closeness: 0, swapped: measured.swapped, query: query,
                 taste: taste, pageSize: pageSize, choice: choice)
-            if let current = best, !isNearer((candidate, measured.distance), than: current) { continue }
-            best = (candidate, measured.distance)
+            outside.append((candidate, measured.distance))
         }
-        return best?.candidate
+        return outside
     }
 
     /// The nearer: the smaller distance; then name and ID, so the choice never depends on the file's order.

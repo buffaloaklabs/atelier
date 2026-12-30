@@ -64,6 +64,14 @@
                         }
                     }
                     .background {
+                        // New Piece from a Photo…'s sheet, whose photos become a row (decision 2103).
+                        Color.clear.sheet(isPresented: photoPiecePresented) {
+                            if let state = model.photoPiece {
+                                PhotoPieceSheet(model: model, state: state)
+                            }
+                        }
+                    }
+                    .background {
                         // The piece sheet's host: the center pane is always there, so the sheet shows with the
                         // sidebar hidden too (the review's I4).
                         Color.clear.sheet(isPresented: pieceSheetPresented) {
@@ -149,6 +157,12 @@
             .background {
                 Color.clear.sheet(isPresented: renameLayoutPresented) {
                     if let sheet = model.layoutRename { RenameLayoutSheet(model: model, layout: sheet.layout) }
+                }
+            }
+            // Restore a Deleted Layout (decision 2094).
+            .background {
+                Color.clear.sheet(isPresented: restoreLayoutPresented) {
+                    if let sheet = model.layoutRestore { RestoreLayoutSheet(model: model, state: sheet) }
                 }
             }
             // Rename House (decision 417).
@@ -315,6 +329,10 @@
             Binding(get: { model.layoutRename != nil }, set: { if !$0 { model.dismissRenameLayout() } })
         }
 
+        private var restoreLayoutPresented: Binding<Bool> {
+            Binding(get: { model.layoutRestore != nil }, set: { if !$0 { model.dismissRestoreLayout() } })
+        }
+
         private var newLayoutPresented: Binding<Bool> {
             Binding(get: { model.newLayout != nil }, set: { if !$0 { model.dismissNewLayout() } })
         }
@@ -365,6 +383,10 @@
 
         private var listingAddressPresented: Binding<Bool> {
             Binding(get: { model.listingAddress != nil }, set: { if !$0 { model.cancelListingAddress() } })
+        }
+
+        private var photoPiecePresented: Binding<Bool> {
+            Binding(get: { model.photoPiece != nil }, set: { if !$0 { model.cancelPhotoPiece() } })
         }
 
         private var captureSheetPresented: Binding<Bool> {

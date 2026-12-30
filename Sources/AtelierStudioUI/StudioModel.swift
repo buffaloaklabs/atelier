@@ -69,6 +69,8 @@
             var reloads: CommitTarget?
             /// A file the notice offers to show in Finder: an export's (decision 402).
             var revealedFile: URL?
+            /// The layout deletion its Undo takes back (decision 2095).
+            var undoes: LayoutDeletion?
             /// An error's own words, which `message` leaves out: the notice's tooltip (decision 1853).
             var detail: String?
 
@@ -215,6 +217,13 @@
         var houseRename: String?
         /// The New Layout sheet; `nil` while it is down (decision 1863).
         var newLayout: NewLayoutSheetState?
+        /// The layout files in the open room's folder that the room does not list (decision 2094).
+        var unlistedLayouts = UnlistedLayouts()
+        @ObservationIgnored var unlistedLayoutsTask: Task<Void, Never>?
+        /// The Restore a Deleted Layout sheet; `nil` while it is down.
+        var layoutRestore: LayoutRestoreState?
+        /// Whether a notice's Undo of a deletion is under way.
+        var isUndoingLayoutDeletion = false
         /// The Rename Layout sheet; `nil` while it is down (decision 1865).
         var layoutRename: LayoutRenameState?
         /// The names given to the open room's renamed layouts, by the name each is kept under (decision 1865).
@@ -857,6 +866,10 @@
         var openListingRowID: UUID?
         /// The address sheet; `nil` when it is down.
         var listingAddress: ListingAddressState?
+        /// New Piece from a Photo…'s sheet; `nil` when it is down (decision 2103).
+        var photoPiece: PhotoPieceState?
+        /// A rug's photo being stored for its piece sheet, for tests and screenshots to wait for.
+        @ObservationIgnored var rugPhotoTask: Task<Void, Never>?
         /// The import row highlighted once its sheet has shrunk into it (decision 700); `nil` when none is.
         var highlightedImportRowID: UUID?
         /// Draws a sheet shrinking into its row: set by the window, `nil` in tests, where the row is highlighted at once.
@@ -1383,6 +1396,8 @@
             selectedRoom = slug
             variants = []
             layoutTitles = manifest.titles
+            unlistedLayouts = UnlistedLayouts()
+            refreshUnlistedLayouts()
             thumbnails = [:]
             referenceVariant = nil
             selectedItemID = nil
@@ -1838,7 +1853,8 @@
         /// Deletes a variant of the selected room from its project. Refuses the variant shown on the canvas, and makes
         /// that one the room's active layout when the manifest still names the one deleted (decision 1640). Waits first
         /// for the commits queued, so a save of that variant still landing cannot put it back after the store removed
-        /// it (decision 266), and drops its session.
+        /// it (decision 266), and drops its session. The file goes to the Trash, and the notice offers Undo (decisions
+        /// 2093 and 2095).
         func deleteVariant(_ name: String) async {
             guard let openRoom else { return }
             let key = StudioModel.key(openRoom.slug, name)
@@ -1853,13 +1869,19 @@
                 notice = Notice(message: ProjectStoreError.activeVariant(name: name).description)
                 return
             }
+            guard let trash = roomTrash else {
+                notice = Notice(message: StudioModel.noLayoutTrashMessage)
+                return
+            }
             let deletion = tasteDeletion(of: name, in: openRoom)
             // Another room may have been opened meanwhile; this one opens again on the layout it was left on.
             let successor = selectedRoom == openRoom.slug ? activeVariant : lastVariant[openRoom.slug]
+            let removed: RemovedVariant
             do {
-                try openRoom.store.removeVariant(named: name, activating: successor)
+                removed = try openRoom.store.removeVariant(named: name, activating: successor, moving: trash.trash)
             } catch {
                 notice = Notice(message: error.description)
+                refreshUnlistedLayouts()
                 return
             }
             recordDeletion(deletion)
@@ -1875,6 +1897,11 @@
                 thumbnails[name] = nil
                 if referenceVariant == name { referenceVariant = nil }
             }
+            var deleted = Notice(message: LayoutDeletionText.deleted(removed))
+            if removed.movedTo != nil || removed.contents != nil {
+                deleted.undoes = LayoutDeletion(room: openRoom.slug, removed: removed)
+            }
+            notice = deleted
             await forgetProductChoices(room: openRoom.slug, variant: name)
         }
 

@@ -237,6 +237,8 @@ public struct ProductPlan: Sendable {
     /// hidden, it is dismissed, off the style, over the item's budget or without a size now, another row's pin claimed
     /// it, or the layout could not be checked (decision 1225).
     public var dormantPins: [String: String]
+    /// The dismissed products the rows would otherwise show, each once, in the rows' order (decision 2100).
+    public var dismissed: [SuggestionCandidate]
     public var total: ProductPlanTotal
 
     /// Every item the rows hold.
@@ -252,13 +254,14 @@ public struct ProductPlan: Sendable {
 
     public init(
         variant: String, rows: [ProductPlanRow], notCovered: [String], stalePins: [String: String],
-        dormantPins: [String: String] = [:], total: ProductPlanTotal
+        dormantPins: [String: String] = [:], dismissed: [SuggestionCandidate] = [], total: ProductPlanTotal
     ) {
         self.variant = variant
         self.rows = rows
         self.notCovered = notCovered
         self.stalePins = stalePins
         self.dormantPins = dormantPins
+        self.dismissed = dismissed
         self.total = total
     }
 }

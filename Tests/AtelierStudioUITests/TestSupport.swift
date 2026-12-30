@@ -54,4 +54,9 @@
     /// draws four layouts for the strip rather than all of the room's (the final review's I4). Tests that read the
     /// whole room, such as Compare All's, use `fixtureHouse()`.
     func smallFixtureHouse() throws -> House { try HouseTemplates.copy(HouseTemplates.small) }
+
+    /// A stand-in Trash in a folder of its own.
+    func temporaryTrash() throws -> StandInTrash {
+        StandInTrash(folder: try temporaryDirectory().appending(path: "Trash"))
+    }
 #endif

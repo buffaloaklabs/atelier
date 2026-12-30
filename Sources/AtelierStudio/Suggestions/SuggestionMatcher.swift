@@ -110,6 +110,7 @@ public struct SuggestionHiddenCounts: Sendable, Equatable {
     public var offStyle = 0
     public var overBudget = 0
     public var unpriced = 0
+    /// Dismissed, and hidden by nothing else (decision 2100).
     public var dismissed = 0
 
     public init() {}
@@ -121,11 +122,16 @@ public struct SuggestionList: Sendable {
     /// The products of the item's kind with no matchable size that pass every other filter, ranked by style and
     /// taste (decision 980); never fit-checked.
     public var sizeUnknown: [SuggestionCandidate]
+    /// The dismissed products that pass every other filter, so that would be listed if they were shown again (decision
+    /// 2100): `hidden.dismissed` of them, best first.
+    public var dismissed: [SuggestionCandidate]
     public var hidden: SuggestionHiddenCounts
 
     public init(
-        candidates: [SuggestionCandidate], sizeUnknown: [SuggestionCandidate] = [], hidden: SuggestionHiddenCounts
+        candidates: [SuggestionCandidate], sizeUnknown: [SuggestionCandidate] = [],
+        dismissed: [SuggestionCandidate] = [], hidden: SuggestionHiddenCounts
     ) {
+        self.dismissed = dismissed
         self.candidates = candidates
         self.sizeUnknown = sizeUnknown
         self.hidden = hidden
@@ -144,14 +150,11 @@ public enum SuggestionMatcher {
         var hidden = SuggestionHiddenCounts()
         var list: [SuggestionCandidate] = []
         var unknown: [SuggestionCandidate] = []
+        var dismissed: [SuggestionCandidate] = []
         let item = query.item
         let taste = TastePieces(query.tastePieces)
         for stored in products where stored.kind == item.kind {
             hidden.ofKind += 1
-            if query.dismissed.contains(stored.id) {
-                hidden.dismissed += 1
-                continue
-            }
             var (product, pageSize) = pageSizes.applied(to: stored)
             var closeness = 0.0
             var swapped = false
@@ -193,7 +196,10 @@ public enum SuggestionMatcher {
             let candidate = candidate(
                 product, judgment: judgment, style: style, closeness: closeness, swapped: swapped, query: query,
                 taste: taste, pageSize: pageSize, choice: choice)
-            if sized {
+            if query.dismissed.contains(stored.id) {
+                hidden.dismissed += 1
+                dismissed.append(candidate)
+            } else if sized {
                 list.append(candidate)
             } else {
                 hidden.sizeUnknown += 1
@@ -204,10 +210,11 @@ public enum SuggestionMatcher {
             query.profile?.selection.heightBias == .low && SuggestionConstants.lownessKinds.contains(item.kind)
         list.sort { order($0, $1, lowFirst: low) }
         unknown.sort { order($0, $1, lowFirst: false) }
-        return SuggestionList(candidates: list, sizeUnknown: unknown, hidden: hidden)
+        dismissed.sort { order($0, $1, lowFirst: low) }
+        return SuggestionList(candidates: list, sizeUnknown: unknown, dismissed: dismissed, hidden: hidden)
     }
 
-    /// Whether a product passes the filters after kind, dismissal and size: off-style hidden unless shown, then the
+    /// Whether a product passes the filters after kind and size: off-style hidden unless shown, then the
     /// budget, an unpriced product hidden under one unless included.
     enum Admission: Equatable {
         case offStyle

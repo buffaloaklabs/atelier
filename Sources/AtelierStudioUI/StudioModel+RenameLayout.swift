@@ -14,8 +14,8 @@
             var error: String?
         }
 
-        /// Whether a sheet that names a layout is up.
-        var showsLayoutSheet: Bool { newLayout != nil || layoutRename != nil }
+        /// Whether a sheet that names or restores a layout is up.
+        var showsLayoutSheet: Bool { newLayout != nil || layoutRename != nil || layoutRestore != nil }
 
         /// What to call the open room's layout `id`.
         func layoutName(_ id: String) -> String { layoutTitles[id] ?? id }

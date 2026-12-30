@@ -9,7 +9,10 @@ import Foundation
 /// +y that brings the model's front to +z, and `planOutline` is traced in that turned frame, centered on
 /// `outlineBounds`. A house copy is written turned, centered, floored and scaled to the piece's size.
 public struct CatalogEntry: Codable, Sendable, Equatable, Identifiable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
+    /// The version of an entry with no product page, a model made from the owner's own photo (decision 2102); every other
+    /// entry is still written at 1, so an older build reads it.
+    public static let photoSchemaVersion = 2
     /// 1 to 80 characters of `[a-z0-9-]`; never changes once made.
     public static let idPattern = "^[a-z0-9-]{1,80}$"
     /// The only name the working model may have.
@@ -29,6 +32,7 @@ public struct CatalogEntry: Codable, Sendable, Equatable, Identifiable {
     public var dimensions: ItemSize?
     /// Every distinct price seen, oldest first.
     public var prices: [PriceSighting]
+    /// The product's page; empty only for a model made from the owner's own photo (decision 2102).
     public var productURL: String
     public var photoURLs: [String]
     /// `photos/<n>.<ext>`, relative to the entry's folder.
@@ -52,7 +56,7 @@ public struct CatalogEntry: Codable, Sendable, Equatable, Identifiable {
     public var updatedAt: Date
 
     public init(
-        schemaVersion: Int = CatalogEntry.currentSchemaVersion,
+        schemaVersion: Int? = nil,
         id: String,
         identifiers: [String],
         name: String,
@@ -74,7 +78,7 @@ public struct CatalogEntry: Codable, Sendable, Equatable, Identifiable {
         createdAt: Date,
         updatedAt: Date
     ) {
-        self.schemaVersion = schemaVersion
+        self.schemaVersion = schemaVersion ?? (productURL.isEmpty ? CatalogEntry.photoSchemaVersion : 1)
         self.id = id
         self.identifiers = identifiers
         self.name = name
@@ -141,7 +145,13 @@ public struct CatalogEntry: Codable, Sendable, Equatable, Identifiable {
             issues.checkPositive(dimensions.depth, at: "/dimensions/depth")
             issues.checkPositive(dimensions.height, at: "/dimensions/height")
         }
-        if !Piece.isWebAddress(productURL) {
+        if productURL.isEmpty {
+            if !productIdentifiers.contains(where: { $0.photoSHA256 != nil }) {
+                issues.add("/productURL", "is empty; only a model made from the owner's photo has no page")
+            } else if schemaVersion < CatalogEntry.photoSchemaVersion {
+                issues.add("/schemaVersion", "is \(schemaVersion); an entry with no page needs version 2")
+            }
+        } else if !Piece.isWebAddress(productURL) {
             issues.add("/productURL", "is '\(productURL)', not an http or https address with a host")
         }
         for (index, url) in photoURLs.enumerated() where !Piece.isWebAddress(url) {

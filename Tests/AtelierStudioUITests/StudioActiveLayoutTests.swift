@@ -33,8 +33,9 @@
         /// active one.
         @Test func aRoomsFirstLayoutCanBeDeletedOnceAnotherIsShown() async throws {
             let model = await open("no-lamps")
+            model.roomTrash = try temporaryTrash()
             await model.deleteVariant("good")
-            #expect(model.notice == nil)
+            #expect(model.notice?.undoes != nil)
             #expect(!model.variants.contains { $0.id == "good" })
             #expect(try manifest().activeVariant == "no-lamps")
             #expect(!(try manifest().variants.contains { $0.name == "good" }))

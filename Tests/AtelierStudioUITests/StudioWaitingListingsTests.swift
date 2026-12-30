@@ -87,7 +87,7 @@
             let opened = try #require(model.listingRow(id))
             #expect(opened.phase == .reading)
             #expect(opened.queuedID == Self.chair)
-            #expect(opened.url.absoluteString == "https://shop.example.com/p/made-up-lounge-chair/?color=oak")
+            #expect(opened.url?.absoluteString == "https://shop.example.com/p/made-up-lounge-chair/?color=oak")
             #expect(model.importItems.first { $0.waiting?.id == Self.chair }?.rowID == id)
             #expect(model.importItems.count == 3)
             // Starting it again changes nothing.

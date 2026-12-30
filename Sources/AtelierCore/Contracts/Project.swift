@@ -14,6 +14,9 @@ public struct ProjectManifest: Codable, Sendable, Equatable {
     /// The `name` of the variant being worked on.
     public var activeVariant: String
     public var variants: [VariantInfo]
+    /// The variants moved to the Trash, each as it was listed, so one put back comes back under its name and title
+    /// (decision 2093); `nil` with none. It raises no version: an older build drops it and loses only those names.
+    public var removed: [VariantInfo]?
 
     public init(
         schemaVersion: Int? = nil,
@@ -22,7 +25,8 @@ public struct ProjectManifest: Codable, Sendable, Equatable {
         createdAt: Date,
         modifiedAt: Date,
         activeVariant: String,
-        variants: [VariantInfo]
+        variants: [VariantInfo],
+        removed: [VariantInfo]? = nil
     ) {
         self.id = id
         self.name = name
@@ -30,6 +34,7 @@ public struct ProjectManifest: Codable, Sendable, Equatable {
         self.modifiedAt = modifiedAt
         self.activeVariant = activeVariant
         self.variants = variants
+        self.removed = removed
         self.schemaVersion = schemaVersion ?? 1
         if schemaVersion == nil { self.schemaVersion = lowestSchemaVersion }
     }

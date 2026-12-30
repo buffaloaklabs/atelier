@@ -432,7 +432,8 @@
       "type" : "array"
     },
     "productURL" : {
-      "pattern" : "^[Hh][Tt][Tt][Pp][Ss]?://[^/?#\\s]+",
+      "description" : "The product's page; empty for a model made from the owner's own photo.",
+      "pattern" : "^$|^[Hh][Tt][Tt][Pp][Ss]?://[^/?#\\s]+",
       "type" : "string"
     },
     "provenance" : {

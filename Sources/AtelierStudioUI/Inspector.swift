@@ -559,6 +559,12 @@
                         Button("Open Again") { model.openAgain(notice) }
                             .controlSize(.small)
                     }
+                    if let deletion = notice.undoes {
+                        Button("Undo") { Task { await model.undoLayoutDeletion(deletion) } }
+                            .controlSize(.small)
+                            .disabled(!model.canUndoLayoutDeletion)
+                            .help("Bring the layout back")
+                    }
                     if let file = notice.revealedFile {
                         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
                             .controlSize(.small)

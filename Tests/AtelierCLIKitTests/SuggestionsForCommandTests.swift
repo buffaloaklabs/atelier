@@ -184,7 +184,7 @@
             try SuggestionStore(dataDirectory: data).dismiss(productID: id, profileID: nil)
             let captured = try await Self.run(["for", "living-rect", "good", "sofa-1"], data: data)
             #expect(!captured.outputText.contains("Low Linen Sofa"), "\(captured.outputText)")
-            #expect(captured.outputText.contains("1 dismissed"), "\(captured.outputText)")
+            #expect(captured.outputText.contains("1 marked Not Interested"), "\(captured.outputText)")
         }
 
         @Test func anUnknownItemExitsTwo() async throws {

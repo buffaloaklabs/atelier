@@ -62,6 +62,7 @@
                 case .rated: "rated"
                 case .suggestionUsed: "suggestionUsed"
                 case .suggestionDismissed: "suggestionDismissed"
+                case .suggestionShownAgain: "suggestionShownAgain"
                 case .pieceStyleChosen: "pieceStyleChosen"
                 }
             }
@@ -81,21 +82,25 @@
             let model = await open(Self.result, taste: nil)
             await model.apply(.move(itemID: "armchair-1", position: Self.openSpot))
             model.selectVariant("good")
+            model.roomTrash = try temporaryTrash()
             await model.deleteVariant(Self.result)
             #expect(!model.variants.contains { $0.id == Self.result })
             #expect(!model.hasTasteToWrite)
             #expect(model.tasteState.writes == nil)
-            #expect(model.notice == nil && model.tasteProblem == nil)
+            #expect(model.notice?.undoes != nil && model.tasteProblem == nil)
         }
 
         @Test func deletingADesignerResultRecordsDiscardedOnce() async throws {
             try addResult()
             let model = await open("good", taste: log)
             let deleted = TasteSnapshot.digest(of: try store().layout(variant: Self.result))
+            model.roomTrash = try temporaryTrash()
             await model.deleteVariant(Self.result)
             // Refused, since it is gone: nothing more is recorded.
+            model.roomTrash = try temporaryTrash()
             await model.deleteVariant(Self.result)
             // A layout no run made.
+            model.roomTrash = try temporaryTrash()
             await model.deleteVariant("no-lamps")
             await model.waitForTasteWrites()
             #expect(!model.variants.contains { $0.id == "no-lamps" })
@@ -114,6 +119,7 @@
             try addResult()
             let model = await open(isShown ? Self.result : "good", taste: log)
             if !isShown { try store().removeVariant(named: Self.result) }
+            model.roomTrash = try temporaryTrash()
             await model.deleteVariant(Self.result)
             await model.waitForTasteWrites()
             #expect(try store().manifest().variants.contains { $0.name == Self.result } == isShown)
@@ -124,6 +130,7 @@
         @Test func aKeptResultIsStillRecordedDiscarded() async throws {
             try addResult(endedHoursAgo: 48)
             let model = await open("good", taste: log)
+            model.roomTrash = try temporaryTrash()
             await model.deleteVariant(Self.result)
             await model.waitForTasteWrites()
             #expect(names(log.appended) == ["kept", "discarded"])
@@ -471,6 +478,7 @@
             let model = await open("no-lamps", taste: log)
             await model.rate(4)
             model.selectVariant("good")
+            model.roomTrash = try temporaryTrash()
             await model.deleteVariant("no-lamps")
             try store().addVariant(named: "no-lamps", layout: try store().layout(variant: "good"))
             model.selectVariant("no-lamps")
@@ -1185,6 +1193,29 @@
                 ])
         }
 
+        /// Show Again takes the dismissal back in the log, once it is written (decision 2101).
+        @Test func aProductShownAgainNoLongerCountsAgainstIt() async throws {
+            let model = await open("good", taste: log)
+            let suggestions = SuggestionStore(dataDirectory: try temporaryDirectory())
+            try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
+                .install(into: suggestions, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
+            model.suggestionStore = suggestions
+            model.pieceFitChecker = CheckedProfiles().checker
+            model.selectedItemID = "sofa-1"
+            model.openSuggestions()
+            await model.waitForSuggestions()
+            let id = try #require(model.suggestionSheet?.candidates.first).product.id
+            model.dismissSuggestion(id)
+            await model.waitForChoices()
+            await model.waitForTasteWrites()
+            #expect(TasteEvidence.dismissedProducts(from: log.appended).count == 1)
+            model.showSuggestionAgain(id)
+            await model.waitForChoices()
+            await model.waitForTasteWrites()
+            #expect(names(log.appended) == ["suggestionDismissed", "suggestionShownAgain"])
+            #expect(TasteEvidence.dismissedProducts(from: log.appended).isEmpty)
+        }
+
         @Test func aDismissalAndAUseAreRecordedWithoutNames() async throws {
             let model = await open("good", taste: log)
             let suggestions = SuggestionStore(dataDirectory: try temporaryDirectory())
@@ -1296,10 +1327,11 @@
             #expect(model.tasteProblem?.contains("the disk is full") == true)
             model.notice = nil
             model.selectVariant("good")
+            model.roomTrash = try temporaryTrash()
             await model.deleteVariant(Self.result)
             await model.waitForTasteWrites()
             #expect(!model.variants.contains { $0.id == Self.result })
-            #expect(model.notice == nil)
+            #expect(model.notice?.undoes != nil)
         }
 
         /// The failure leaves another notice up, and is told the next time.

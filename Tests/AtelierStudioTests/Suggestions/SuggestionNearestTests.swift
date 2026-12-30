@@ -51,6 +51,22 @@ struct SuggestionNearestTests {
                 == "off")
     }
 
+    /// The dismissed products that would be the nearest if they were shown again, nearest first (decision 2100).
+    @Test func theDismissedNearestAreThoseNearerThanTheOneShown() {
+        let products = [
+            Made.product("far", width: 3), Made.product("near", width: 2.5), Made.product("next", width: 2.6),
+            Made.product("shown", width: 2.7), Made.product("within", width: 2.25),
+        ]
+        func dismissed(_ ids: Set<String>) -> [String] {
+            SuggestionMatcher.dismissedNearest(
+                SuggestionQuery(item: Made.sofa, profile: nil, dismissed: ids), products: products, judgments: [:]
+            ).map(\.product.id)
+        }
+        #expect(dismissed(["next", "near", "far", "within"]) == ["near", "next"])
+        #expect(dismissed(["next", "near", "far", "shown"]) == ["near", "next", "shown", "far"])
+        #expect(dismissed([]).isEmpty)
+    }
+
     @Test func theBudgetStillFilters() throws {
         let products = [Made.product("dear", width: 2.5, price: 3000), Made.product("cheap", width: 2.7, price: 900)]
         let query = SuggestionQuery(item: Made.sofa, profile: nil, budget: Money(amount: 2000, currency: "USD"))

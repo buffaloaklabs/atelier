@@ -1,7 +1,7 @@
 import AtelierCore
 import Foundation
 
-/// Moves a file or folder to the Trash, so a deleted room can be got back from Finder (decision 720). The studio sets
+/// Moves a file or folder to the Trash, so a deleted room or layout can be got back from Finder (decisions 720 and 2093). The studio sets
 /// `SystemTrash`; tests use `StandInTrash`, so no test touches the real Trash (`noTestTouchesTheRealTrash`).
 public protocol Trashing: Sendable {
     /// Moves the item at `url` to the Trash and returns where it went, when the system says.
@@ -36,7 +36,14 @@ public struct StandInTrash: Trashing {
     public func trash(_ url: URL) throws -> URL? {
         if let refusal { throw Refused(errorDescription: refusal) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let destination = folder.appending(path: url.lastPathComponent)
+        // Numbered as the Trash numbers a second item of a name.
+        var destination = folder.appending(path: url.lastPathComponent)
+        var number = 1
+        while (try? destination.checkResourceIsReachable()) == true {
+            number += 1
+            let name = "\(url.deletingPathExtension().lastPathComponent) \(number)"
+            destination = folder.appending(path: name).appendingPathExtension(url.pathExtension)
+        }
         try FileManager.default.moveItem(at: url, to: destination)
         return destination
     }

@@ -1028,6 +1028,7 @@
         @Test func aDeletedLayoutsCardHasNoProducts() async throws {
             let model = try await savedRun()
             #expect(model.showsCardProducts)
+            model.roomTrash = try temporaryTrash()
             await model.deleteVariant(Self.japandi)
             #expect(model.runCards.map(\.id) == [0])
             #expect(model.designRun?.cards.first?.products == nil && !model.showsCardProducts)
@@ -1039,6 +1040,7 @@
             await model.waitForRun()
             try await waitForChecks(gate)
             let variant = try #require(model.designRun?.cards.first?.variant)
+            model.roomTrash = try temporaryTrash()
             await model.deleteVariant(variant)
             gate.open()
             await model.waitForCardProducts()

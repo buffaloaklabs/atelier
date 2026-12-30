@@ -34,6 +34,9 @@
                 Button("Add from Product Page…") { launch.model?.openListing() }
                     .keyboardShortcut("n", modifiers: [.option, .command])
                     .disabled(launch.model?.canAddFromProductPage != true)
+                // The owner's own photo, with no page (decision 2103).
+                Button(PhotoPieceText.command) { launch.model?.openPhotoPiece() }
+                    .disabled(launch.model?.canAddFromProductPage != true)
                 // Every piece without a reading judged, after a question (decision 1396).
                 Button(JudgeAllStylesText.command) {
                     if let model = launch.model { Task { await model.requestJudgeAllStyles() } }
@@ -189,7 +192,8 @@
         }
     }
 
-    /// The Layout menu: New Layout… (decision 1863); Editing and Reference, the layout edited and the one drawn beside it, each a submenu of the
+    /// The Layout menu: New Layout… (decision 1863), Rename Layout… and
+    /// Restore a Deleted Layout… (decision 2094); Editing and Reference, the layout edited and the one drawn beside it, each a submenu of the
     /// room's layouts with the chosen one checked; Style, the edited layout's style with the style gallery (decisions
     /// 285 and 289); Products (⇧⌘P) and Export Shopping List… (decision 1233); Repair… and Improve… (decision 271);
     /// Select Next Item and Select Previous Item (⌥⌘] and ⌥⌘[; decision 1700); and Next Layout and Previous Layout
@@ -202,6 +206,8 @@
                 .disabled(!model.canAddLayout)
             Button("Rename Layout…") { model.openRenameLayout() }
                 .disabled(!model.canAddLayout || model.activeVariant == nil)
+            Button(LayoutDeletionText.restoreCommand) { model.openRestoreLayout() }
+                .disabled(!model.canRestoreLayout)
             Divider()
             Picker("Editing", selection: edited) {
                 ForEach(model.variants) { variant in

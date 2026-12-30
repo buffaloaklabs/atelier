@@ -88,26 +88,27 @@ public enum PhotoInstructionText {
     /// Shown when an edit finished for an import that had ended or gone on without it.
     public static let editUnusedLine =
         "The photo's edit finished after its import had moved on. It was paid for and not used; it comes back if this "
-        + "product is offered a generated model within 7 days."
+        + "product or photo is offered a generated model within 7 days."
     /// Shown when an edit finished while the piece sheet was over its import's offer, which the sheet may go back to.
     public static let editReturnLine =
         "The photo's edit is done and paid for. It is kept with its import while the import is open."
     /// The quit's question while a model is generated.
     public static let quitDuringGenerationLine =
-        "A model is being generated. Tripo finishes it and charges for it; Drawing Room downloads it the next time you "
-        + "add this product, within 7 days. Quit anyway?"
+        "A model is being generated. Tripo finishes it and charges for it; Drawing Room downloads it when it next "
+        + "opens, within 7 days. Quit anyway?"
     /// The quit's question while a piece's model is retextured (decision 1494).
     public static let quitDuringRetextureLine =
         "A model is being retextured. Tripo finishes it and charges for it; Drawing Room downloads it the next time "
         + "you retexture this piece the same way, within 7 days. Quit anyway?"
     /// The quit's question while a photo is edited.
     public static let quitDuringEditLine =
-        "Tripo is editing a photo and charges for it; Drawing Room downloads it the next time you add this product, "
-        + "within 7 days. Quit anyway?"
+        "Tripo is editing a photo and charges for it; Drawing Room downloads it the next time you add this product "
+        + "or photo, within 7 days. Quit anyway?"
     /// The quit's question while a model is generated and a photo edited.
     public static let quitDuringBothLine =
         "A model is being generated and a photo edited. Tripo finishes both and charges for them; Drawing Room "
-        + "downloads both the next time you add this product, within 7 days. Quit anyway?"
+        + "downloads the model when it next opens, and the edit the next time you add this product or photo, within "
+        + "7 days. Quit anyway?"
 
     /// The quit's question for the paid work under way; `nil` with none (decision 1494).
     public static func quitLine(generating: Bool, retexturing: Bool, editing: Bool) -> String? {

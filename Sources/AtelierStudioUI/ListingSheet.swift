@@ -51,9 +51,10 @@
         var body: some View {
             FittedSheet {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Add from Product Page").font(.title2.weight(.semibold))
-                    Text(state.url.absoluteString).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                        .truncationMode(.middle)
+                    Text(state.isFromPhotos ? PhotoPieceText.title : "Add from Product Page")
+                        .font(.title2.weight(.semibold))
+                    Text(state.url?.absoluteString ?? state.name).font(.callout).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle)
                     content
                     ForEach(state.notes, id: \.self) { note in
                         Label(note, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
@@ -118,10 +119,17 @@
                     Text(ListingSheetText.noCleanPhoto)
                         .font(.callout).foregroundStyle(.secondary)
                 }
+                if let earlier = model.earlierPhotoModels { EarlierPhotoModelLine(model: model, earlier: earlier) }
                 if model.showsListingInstructions { ListingPromptArea(model: model, row: state) }
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(ListingSheetText.wallArtHint).font(.callout).foregroundStyle(.secondary)
+                    Text(state.isFromPhotos ? PhotoPieceText.pictureHint : ListingSheetText.wallArtHint)
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
+                    if state.isFromPhotos {
+                        Button("This Is a Rug") { model.takeListingAsRug() }
+                            .disabled(!model.canTakeListingAsRug)
+                            .help("Uses the chosen photo as the rug's picture, for free, in place of a model")
+                    }
                     Button("This Is Wall Art") { model.takeListingAsWallArt() }
                         .disabled(!model.canTakeListingAsWallArt)
                         .help("Uses one of these photos as the picture, for free, in place of a model")
@@ -144,7 +152,8 @@
                 if let review = state.review { reviewLines(review) }
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text(ListingSheetText.waitingForOther).foregroundStyle(.secondary)
+                    Text(state.isFromPhotos ? PhotoPieceText.waitingForOther : ListingSheetText.waitingForOther)
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             case .retextured, .placing:
                 if let review = state.review { reviewLines(review) }
@@ -154,13 +163,22 @@
                     .fixedSize(horizontal: false, vertical: true)
                 // A reason that already says what is left needs no hint under it, until photos are dragged over.
                 if isTargeted || !reason.hasSuffix(ListingFailure.fallback) {
-                    Text(isTargeted ? "Drop to generate from these photos." : ListingSheetText.dropHint)
-                        .font(.callout).foregroundStyle(isTargeted ? colors.accent : .secondary)
+                    Text(
+                        isTargeted
+                            ? "Drop to generate from these photos."
+                            : state.isFromPhotos ? PhotoPieceText.failedHint : ListingSheetText.dropHint
+                    )
+                    .font(.callout).foregroundStyle(isTargeted ? colors.accent : .secondary)
                 }
             }
         }
 
-        private func reviewLines(_ review: ListingReview) -> some View {
+        /// What the page says of the product; nothing for the owner's photos, which say nothing (decision 2103).
+        @ViewBuilder private func reviewLines(_ review: ListingReview) -> some View {
+            if !state.isFromPhotos { pageLines(review) }
+        }
+
+        private func pageLines(_ review: ListingReview) -> some View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(review.proposal.name ?? review.listing.name ?? "No name found").font(.headline)
                 if let maker = review.proposal.maker ?? review.listing.maker { Text(maker).foregroundStyle(.secondary) }
@@ -182,7 +200,8 @@
             if let best = state.artCandidates?.first {
                 HStack(spacing: 10) {
                     ListingArtThumbnail(bytes: best.prepared.bytes, coder: model.swatchCoder)
-                    Text(ListingSheetText.artLine(best)).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Text(ListingSheetText.artLine(best, isOwnPhoto: state.isFromPhotos)).font(.callout).fixedSize(
+                        horizontal: false, vertical: true)
                 }
             } else if case .none(let reason)? = search?.result {
                 Label(reason, systemImage: "photo.badge.exclamationmark").font(.callout).foregroundStyle(.secondary)
@@ -191,10 +210,18 @@
         }
 
         private func modelLine(_ search: ModelSearch) -> some View {
-            Label(
-                ListingSheetText.modelLine(search), systemImage: search.entry == nil ? "cube.transparent" : "cube.fill"
-            )
-            .foregroundStyle(search.entry == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(colors.accent))
+            VStack(alignment: .leading, spacing: 6) {
+                Label(
+                    (state.isFromPhotos ? PhotoPieceText.modelLine(search) : nil) ?? ListingSheetText.modelLine(search),
+                    systemImage: search.entry == nil ? "cube.transparent" : "cube.fill"
+                )
+                .foregroundStyle(search.entry == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(colors.accent))
+                .fixedSize(horizontal: false, vertical: true)
+                if state.isFromPhotos, search.entry != nil {
+                    Text(PhotoPieceText.modelReady).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
 
         @ViewBuilder private var buttons: some View {
@@ -220,6 +247,7 @@
                         Button("Retry Download") { model.retryPendingGeneration() }
                             .disabled(!pending.canRetry)
                     }
+                    if model.canReturnToPhotos, state.review?.isWallArt != true { returnToPhotosButton }
                     if model.canLookAgain {
                         Button("Look Again") { model.lookForModelAgain() }
                             .help("Download the photos and read the month's spend again; nothing is paid for")
@@ -235,7 +263,9 @@
                     Button(
                         state.review?.isWallArt == true
                             ? ListingSheetText.artButton(hasPicture: !(state.artCandidates ?? []).isEmpty)
-                            : ListingSheetText.placeButton(entry: state.entry, housePiece: model.listingHousePiece)
+                            : ListingSheetText.placeButton(
+                                entry: state.entry, housePiece: model.listingHousePiece,
+                                isFromPhotos: state.isFromPhotos)
                     ) {
                         model.continueToPlacing()
                     }
@@ -256,10 +286,20 @@
                         Button("Try Again") { model.readListingAgain(state.id) }
                             .help("Read the page again, once what stopped it is fixed")
                     }
-                    Button("Paste a Description…") { model.continueToPlacing() }
-                        .keyboardShortcut(.defaultAction)
+                    if model.canReturnToPhotos { returnToPhotosButton }
+                    Button(state.isFromPhotos ? "Add Piece Without a Model" : "Paste a Description…") {
+                        model.continueToPlacing()
+                    }
+                    .keyboardShortcut(.defaultAction)
                 }
             }
+        }
+
+        private var returnToPhotosButton: some View {
+            Button("Back to the Photos") { model.returnToPhotos() }
+                .help(
+                    "Choose again. A model already made stays saved, and nothing is paid for until you confirm a price."
+                )
         }
 
         /// The file URLs of dropped items.
@@ -276,6 +316,38 @@
             group.notify(queue: .main) {
                 let urls = collected.values
                 MainActor.assumeIsolated { deliver(urls) }
+            }
+        }
+    }
+
+    /// On the owner's photo's offer: a model made from it before, being made now, or paid for and waiting, and the way to
+    /// it for nothing (decision 2102).
+    private struct EarlierPhotoModelLine: View {
+        @Environment(\.studioColors) private var colors
+        let model: StudioModel
+        let earlier: PhotoPieceText.Earlier
+
+        var body: some View {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Label(PhotoPieceText.line(earlier), systemImage: "exclamationmark.circle")
+                    .font(.callout).foregroundStyle(colors.soft)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                switch earlier {
+                case .beingMade: EmptyView()
+                case .paidFor(let pending): Button("Show It") { model.showPaidPhotoModel(pending) }
+                case .made(let entries):
+                    if let only = entries.first, entries.count == 1 {
+                        Button("Use That Model") { model.useEarlierPhotoModel(only) }
+                    } else {
+                        Menu("Use a Saved Model") {
+                            ForEach(entries) { entry in
+                                Button(model.earlierModelTitle(entry)) { model.useEarlierPhotoModel(entry) }
+                            }
+                        }
+                        .fixedSize()
+                    }
+                }
             }
         }
     }
@@ -367,9 +439,9 @@
 
         /// The review's button on: Add Piece without a model; with one, Open Piece for a piece the house has with
         /// it, Add Model to Piece… for one without, else Confirm Fields… (decision 835).
-        static func placeButton(entry: CatalogEntry?, housePiece: Piece?) -> String {
+        static func placeButton(entry: CatalogEntry?, housePiece: Piece?, isFromPhotos: Bool = false) -> String {
             guard entry != nil else { return "Add Piece" }
-            guard let housePiece else { return "Confirm Fields…" }
+            guard let housePiece else { return isFromPhotos ? "Continue…" : "Confirm Fields…" }
             return housePiece.modelFile == nil ? "Add Model to Piece…" : "Open Piece"
         }
 
@@ -379,8 +451,10 @@
         }
 
         /// The best photo of wall art, by its place on the page.
-        static func artLine(_ candidate: ArtCandidate) -> String {
-            "Photo \(candidate.pageIndex + 1) of the page shows the artwork best. Confirm its crop in the piece sheet."
+        static func artLine(_ candidate: ArtCandidate, isOwnPhoto: Bool = false) -> String {
+            if isOwnPhoto { return "Confirm the picture's crop and its size in the piece sheet." }
+            return
+                "Photo \(candidate.pageIndex + 1) of the page shows the artwork best. Confirm its crop in the piece sheet."
         }
 
         /// Beside This Is Wall Art, on an offer (decision 1493).

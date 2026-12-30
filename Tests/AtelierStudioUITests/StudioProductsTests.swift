@@ -293,7 +293,7 @@
             model.importProduct(chosen.product.id, row: "armchair-1")
             let listing = try #require(model.listingRows.first)
             #expect(listing.target?.itemIDs == ["armchair-1", "reading-chair-1"])
-            #expect(listing.url.absoluteString == chosen.product.pageURL)
+            #expect(listing.url?.absoluteString == chosen.product.pageURL)
             #expect(listing.origin?.source == "made-up")
             #expect(model.mode == .products)
             await model.waitForListing()
@@ -327,7 +327,7 @@
             #expect(model.listingRows.count == before + expected)
             // Each import remembers every item of its row, so Use for… puts the piece on all of them.
             for item in asked {
-                let listing = model.listingRows.first { $0.url.absoluteString == item.candidate.product.pageURL }
+                let listing = model.listingRows.first { $0.url?.absoluteString == item.candidate.product.pageURL }
                 #expect(listing?.target?.itemIDs == plan.rows.first { $0.id == item.rowID }?.itemIDs)
             }
             #expect(asked.contains { $0.itemIDs == ["armchair-1", "reading-chair-1"] })
@@ -1040,7 +1040,7 @@
             let before = model.listingRows.count
             model.importAllProducts(asked)
             #expect(model.listingRows.count == before + asked.count - 2)
-            #expect(model.listingRows.contains { $0.url.absoluteString == sofa.pageURL })
+            #expect(model.listingRows.contains { $0.url?.absoluteString == sofa.pageURL })
             #expect(!model.listingRows.contains { $0.target?.itemIDs.contains("armchair-1") == true })
             await model.waitForListing()
         }
@@ -1310,6 +1310,7 @@
                 try store.setPin("made-up", for: layout.item("sofa-1"), keepingItems: ["sofa-1"])
                 try store.setRoomBudget(budget, for: layout)
             }
+            model.roomTrash = try temporaryTrash()
             await model.deleteVariant("no-lamps")
             #expect(try store.pins(for: other).isEmpty && store.roomBudget(for: other) == nil)
             #expect(try store.pins(for: layoutKey).count == 1 && store.roomBudget(for: layoutKey) == budget)
@@ -1325,10 +1326,11 @@
             let (model, store, _) = try await openGood()
             let bytes = Data("not JSON".utf8)
             try bytes.write(to: store.pinsFile)
+            model.roomTrash = try temporaryTrash()
             await model.deleteVariant("no-lamps")
             #expect(try !house.store(forRoom: "living-rect").manifest().variants.map(\.name).contains("no-lamps"))
             #expect(try Data(contentsOf: store.pinsFile) == bytes)
-            #expect(model.notice == nil)
+            #expect(model.notice?.message == "“no-lamps” was moved to the Trash as no-lamps.json.")
         }
 
         // MARK: Catalogs and pieces that change under the plan (decision 1231)

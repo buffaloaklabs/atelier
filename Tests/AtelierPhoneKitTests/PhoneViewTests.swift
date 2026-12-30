@@ -249,7 +249,8 @@ struct PhoneGuardTests {
             .deletingLastPathComponent()
         let writers = [
             "openOrCreate(", "addRoom(", ".rename(", "moveRoom(", "removeRoom(", ".save(", "addVariant(",
-            "setActiveVariant(", "removeVariant(", "replaceRoom(", "updateRoom(", "setRoomType(", "HistoryEntry",
+            "setActiveVariant(", "removeVariant(", "restoreVariant(", "replaceRoom(", "updateRoom(", "setRoomType(",
+            "HistoryEntry",
             "attachModel(", "setSurfaceImage(", "setStyleChoice(", "setJudgedStyle(", "ProjectStore.create(",
             "coordinateWriting(", "FixtureHouse", "evictUbiquitousItem", "setUbiquitous(",
         ]

@@ -117,11 +117,14 @@ final class RoomTracking {
     }
 
     /// Where the owner faces on the floor now.
-    func facing() -> Vec2? {
+    func facing() -> Vec2? { head()?.facing }
+
+    /// Where the owner's head is and faces now.
+    func head() -> HeadPose? {
         guard let world, world.state == .running,
             let device = world.queryDeviceAnchor(atTimestamp: CACurrentMediaTime())
         else { return nil }
-        return AnchorPose.facing(device: simd_double4x4(device.originFromAnchorTransform))
+        return AnchorPose.head(device: simd_double4x4(device.originFromAnchorTransform))
     }
 
     /// Tells the model where the room's remembered anchor is, and the alignment whether it is tracked. The place goes

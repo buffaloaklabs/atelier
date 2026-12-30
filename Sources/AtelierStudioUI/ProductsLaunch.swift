@@ -228,6 +228,11 @@
                     if let request = state.thumbnails[candidate.product.id] { suggestionThumbnails.want(request) }
                 }
             }
+            if state.showsDismissed {
+                for candidate in plan.dismissed {
+                    if let request = state.thumbnails[candidate.product.id] { suggestionThumbnails.want(request) }
+                }
+            }
             await suggestionThumbnails.waitForLoads()
         }
     }

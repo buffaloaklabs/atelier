@@ -19,6 +19,9 @@
             var candidates: [SuggestionCandidate] = []
             /// The products of the item's kind whose size is unknown, listed apart (decision 980).
             var sizeUnknown: [SuggestionCandidate] = []
+            /// The products only Not Interested keeps out of the list, and whether they are shown (decision 2100).
+            var dismissed: [SuggestionCandidate] = []
+            var showsDismissed = false
             var hidden = SuggestionHiddenCounts()
             var budget: Money?
             /// The budget as typed, kept until it reads.
@@ -55,7 +58,7 @@
             var isLoading = true
             var isChecking = false
             var problem: String?
-            /// Why the last dismissal could not be written; the product is listed again (decision 1761).
+            /// Why the last dismissal, or the last Show Again, could not be written; it is taken back (decision 1761).
             var choiceProblem: String?
         }
 
@@ -183,7 +186,10 @@
                     guard let indexed = try cache.products(of: store) else { return }
                     let products = SuggestionSources.showable(indexed, registry: registry, now: now)
                     let judgments = try store.judgments()
-                    let dismissed = try store.dismissed(profileID: query.profile?.id).union(pendingDismissals)
+                    var dismissed = try store.dismissed(profileID: query.profile?.id)
+                    for (productID, isDismissed) in pendingDismissals {
+                        if isDismissed { dismissed.insert(productID) } else { dismissed.remove(productID) }
+                    }
                     let (pageSizes, pageSizesProblem) = store.pageSizesForMatching()
                     annotations.pageSizesProblem = pageSizesProblem
                     guard !Task.isCancelled else { return }
@@ -196,7 +202,9 @@
                             products: products, judgments: judgments, pageSizes: pageSizes))
                     if case .success(let list) = read {
                         let shown = (list.candidates + list.sizeUnknown).map(\.product)
-                        for product in shown {
+                        // The hidden products are listed on their own, each with its credit, photo and price.
+                        let listed = shown + list.dismissed.map(\.product)
+                        for product in listed {
                             annotations.credits[product.id] = SuggestionAttribution.credits(
                                 for: product, registry: registry)
                         }
@@ -207,13 +215,13 @@
                         annotations.outOfDateLine = SuggestionSheetText.outOfDate(
                             SuggestionAttribution.outOfDateSources(of: shown, registry: registry, now: now))
                         annotations.outOfDate = Set(
-                            shown.filter { SuggestionAttribution.isOutOfDate($0, now: now, registry: registry) }
+                            listed.filter { SuggestionAttribution.isOutOfDate($0, now: now, registry: registry) }
                                 .map(\.id))
                         annotations.autoReadable = SuggestionAutoSizeRead.readable(
                             list.sizeUnknown.map(\.product), registry: registry)
                         if let hosts = query.thumbnailHosts {
                             annotations.thumbnails = SuggestionThumbnailPolicy.requests(
-                                for: shown, registry: registry, now: now, hosts: hosts, scripted: scripted)
+                                for: listed, registry: registry, now: now, hosts: hosts, scripted: scripted)
                         }
                     }
                 } catch {
@@ -235,7 +243,10 @@
                     + list.candidates.dropFirst(SuggestionConstants.shortlist)
                 guard !Task.isCancelled else { return }
                 await self?.receiveSuggestions(
-                    .success(SuggestionList(candidates: checked, sizeUnknown: list.sizeUnknown, hidden: list.hidden)),
+                    .success(
+                        SuggestionList(
+                            candidates: checked, sizeUnknown: list.sizeUnknown, dismissed: list.dismissed,
+                            hidden: list.hidden)),
                     generation: generation, checking: false, annotations: annotations)
             }
         }
@@ -250,6 +261,8 @@
             case .success(let list):
                 state.candidates = list.candidates
                 state.sizeUnknown = list.sizeUnknown
+                state.dismissed = list.dismissed
+                if list.dismissed.isEmpty { state.showsDismissed = false }
                 state.hidden = list.hidden
                 state.credits = annotations.credits
                 state.footerCredits = annotations.footerCredits
@@ -267,6 +280,8 @@
                 state.candidates = []
                 state.outOfDateLine = nil
                 state.sizeUnknown = []
+                state.dismissed = []
+                state.showsDismissed = false
                 state.thumbnails = [:]
                 state.autoReadable = []
                 state.isChecking = false
@@ -302,6 +317,7 @@
             guard let state = suggestionSheet else { return }
             var shown = state.candidates.prefix(rows).map(\.product.id)
             if state.showsSizeUnknown { shown += state.sizeUnknown.prefix(rows).map(\.product.id) }
+            if state.showsDismissed { shown += state.dismissed.prefix(rows).map(\.product.id) }
             for id in shown {
                 if let request = state.thumbnails[id] { suggestionThumbnails.want(request) }
             }
@@ -370,8 +386,8 @@
             let profileID = state.profile?.id
             let target = state.target
             let date = Date()
-            let taste = (state.candidates + state.sizeUnknown).first { $0.product.id == productID }
-                .flatMap(dismissalEvent(of:))
+            let candidate = (state.candidates + state.sizeUnknown).first { $0.product.id == productID }
+            let taste = candidate.flatMap { dismissalEvent(of: $0) }
             state.choiceProblem = nil
             writeChoice(.dismissal(productID: productID, profileID: profileID), in: store) {
                 store throws(SuggestionStoreError) in
@@ -392,8 +408,68 @@
             } else {
                 state.candidates.removeAll { $0.product.id == productID }
             }
+            if let candidate { state.dismissed.insert(candidate, at: 0) }
             state.hidden.dismissed += 1
             suggestionSheet = state
+            // A reading under way began before the product was hidden, and would list it again.
+            if state.isLoading || state.isChecking { refreshSuggestions() }
+        }
+
+        /// Shows or hides the products marked Not Interested (decision 2100).
+        func setDismissedShown(_ shown: Bool) {
+            suggestionSheet?.showsDismissed = shown
+        }
+
+        /// Show Again: the product back in its place at once, under the layout's style alone, and the dismissal taken
+        /// back off the main actor (decision 2100).
+        func showSuggestionAgain(_ productID: String) {
+            guard var state = suggestionSheet, let store = suggestionStore,
+                let candidate = state.dismissed.first(where: { $0.product.id == productID })
+            else { return }
+            let target = state.target
+            state.choiceProblem = nil
+            state.dismissed.removeAll { $0.product.id == productID }
+            state.hidden.dismissed -= 1
+            if state.dismissed.isEmpty { state.showsDismissed = false }
+            suggestionSheet = state
+            writeShowAgain(candidate, profileID: state.profile?.id, in: store) { model, error in
+                guard model.suggestionSheet?.target == target else { return }
+                model.suggestionSheet?.choiceProblem = error.description
+                model.refreshSuggestions()
+            }
+            refreshSuggestions()
+        }
+
+        /// The first `count` products listed marked Not Interested, one after another, and the list of them opened, for
+        /// `--not-interested`.
+        func markSuggestionsNotInterested(_ count: Int) async {
+            for _ in 0..<count {
+                guard let first = suggestionSheet?.candidates.first else { break }
+                dismissSuggestion(first.product.id)
+            }
+            await waitForSuggestions()
+            setDismissedShown(true)
+        }
+
+        /// Writes that a product is shown again under `profileID`, then tells the taste log; `failed` with why when it
+        /// cannot be written.
+        func writeShowAgain(
+            _ candidate: SuggestionCandidate, profileID: String?, in store: SuggestionStore,
+            failed: @escaping @MainActor (StudioModel, SuggestionStoreError) -> Void
+        ) {
+            let productID = candidate.product.id
+            let taste = dismissalEvent(of: candidate, shownAgain: true)
+            let date = Date()
+            writeChoice(.shownAgain(productID: productID, profileID: profileID), in: store) {
+                store throws(SuggestionStoreError) in
+                try store.showAgain(productID: productID, profileID: profileID, date: date)
+            } then: { model, result in
+                switch result {
+                case .success:
+                    if let taste { model.recordDismissal(taste) }
+                case .failure(let error): failed(model, error)
+                }
+            }
         }
 
         /// Import: the product's page started as an import row that remembers the item, through Add from Product

@@ -43,6 +43,25 @@ public enum TasteEvidence {
         }
     }
 
+    /// The products the owner still has no interest in: each dismissal, oldest first, less those taken back (decision
+    /// 2101). Nothing learns from dismissals yet; whatever does reads them here, never from the events. The log keeps no
+    /// product's name or ID, so a product shown again takes back the latest earlier dismissal of the same kind and
+    /// maker, one judged typical of the same styles first, since a product may be judged again in between. The house does
+    /// not matter: a dismissal hides the product in every house.
+    public static func dismissedProducts(from events: [TasteEvent]) -> [TasteEvent.Product] {
+        var kept: [TasteEvent.Product] = []
+        for event in inOrder(events) {
+            switch event.kind {
+            case .suggestionDismissed(let product): kept.append(product)
+            case .suggestionShownAgain(let product):
+                let alike = kept.lastIndex { $0.kind == product.kind && $0.maker == product.maker }
+                if let index = kept.lastIndex(of: product) ?? alike { kept.remove(at: index) }
+            case .kept, .discarded, .rated, .handEdited, .suggestionUsed, .pieceStyleChosen: break
+            }
+        }
+        return kept
+    }
+
     /// The samples counted by what decides each: its stars, being kept or being discarded.
     public static func counts(from events: [TasteEvent]) -> TasteCounts {
         judgments(from: events).reduce(into: TasteCounts(rated: 0, kept: 0, discarded: 0)) { counts, judgment in
@@ -113,7 +132,8 @@ public enum TasteEvidence {
             switch event.kind {
             case .kept(let snapshot, let run): record(.kept, snapshot, run: run)
             case .discarded(let snapshot, let run): record(.discarded, snapshot, run: run)
-            case .rated, .handEdited, .suggestionUsed, .suggestionDismissed, .pieceStyleChosen: break
+            case .rated, .handEdited, .suggestionUsed, .suggestionDismissed, .suggestionShownAgain, .pieceStyleChosen:
+                break
             }
         }
         var judgments: [String: Judgment] = [:]

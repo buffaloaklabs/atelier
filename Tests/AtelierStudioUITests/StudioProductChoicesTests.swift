@@ -1,6 +1,7 @@
 #if os(macOS)
     import AppKit
     import AtelierCore
+    import AtelierTestSupport
     import Foundation
     import Testing
 
@@ -90,6 +91,91 @@
             #expect(try store.budget(for: layoutKey.item("sofa-1")) == dollars(2000))
             #expect(try store.dismissed(profileID: nil).contains(dismissed))
             #expect(model.pendingChoices.isEmpty)
+        }
+
+        /// Show Again puts the product back in its place at once, before it is written, and under the style alone
+        /// (decision 2100).
+        @Test func showAgainPutsTheProductBackAtOnce() async throws {
+            let (model, store) = try await openGood()
+            model.openSuggestions()
+            await model.waitForSuggestions()
+            let before = try #require(model.suggestionSheet).candidates.map(\.product.id)
+            try store.dismiss(productID: before[1], profileID: "japandi")
+            model.dismissSuggestion(before[1])
+            #expect(model.suggestionSheet?.dismissed.map(\.product.id) == [before[1]])
+            await model.waitForChoices()
+            model.refreshSuggestions()
+            await model.waitForSuggestions()
+            #expect(model.suggestionSheet?.candidates.contains { $0.product.id == before[1] } == false)
+            #expect(model.suggestionSheet?.dismissed.map(\.product.id) == [before[1]])
+
+            let held = try HeldLock(store)
+            defer { held.release() }
+            model.setDismissedShown(true)
+            model.showSuggestionAgain(before[1])
+            #expect(model.suggestionSheet?.dismissed.isEmpty == true && model.suggestionSheet?.showsDismissed == false)
+            await model.waitForSuggestions()
+            #expect(held.isHeld)
+            #expect(model.suggestionSheet?.candidates.map(\.product.id) == before)
+            #expect(model.suggestionSheet?.hidden.dismissed == 0)
+            held.release()
+            await model.waitForChoices()
+            #expect(try store.dismissed(profileID: nil).isEmpty)
+            #expect(try store.dismissed(profileID: "japandi") == [before[1]])
+        }
+
+        /// A product marked while the fits are still being checked is not listed again by those checks (decision 2100).
+        @Test func aProductMarkedDuringTheChecksStaysHidden() async throws {
+            let (model, _) = try await openGood()
+            model.openSuggestions()
+            try await Wait.until("the list to be shown") { model.suggestionSheet?.candidates.isEmpty == false }
+            model.suggestionSheet?.isChecking = true
+            let first = try #require(model.suggestionSheet?.candidates.first).product.id
+            model.dismissSuggestion(first)
+            await model.waitForSuggestions()
+            #expect(model.suggestionSheet?.candidates.contains { $0.product.id == first } == false)
+            #expect(model.suggestionSheet?.dismissed.map(\.product.id) == [first])
+        }
+
+        /// A Show Again that cannot be written is taken back and said.
+        @Test func aShowAgainNotWrittenIsTakenBack() async throws {
+            let (model, store) = try await openGood()
+            model.openSuggestions()
+            await model.waitForSuggestions()
+            let first = try #require(model.suggestionSheet?.candidates.first).product.id
+            model.dismissSuggestion(first)
+            await model.waitForChoices()
+            try FileManager.default.setAttributes([.posixPermissions: 0o400], ofItemAtPath: store.feedbackFile.path)
+            model.showSuggestionAgain(first)
+            await model.waitForChoices()
+            await model.waitForSuggestions()
+            #expect(model.suggestionSheet?.choiceProblem != nil)
+            #expect(model.suggestionSheet?.dismissed.map(\.product.id) == [first])
+        }
+
+        /// In Products the product comes back to its row, and one that was only the nearest does too.
+        @Test func productsShowsAProductAgain() async throws {
+            let (model, store) = try await openGood()
+            model.enterProducts()
+            await model.waitForProductPlan()
+            func chosen() -> String? {
+                guard
+                    case .proposal(let sofa)? = model.products?.plan?.rows.first(where: { $0.id == "sofa-1" })?.content
+                else { return nil }
+                return sofa.chosen.product.id
+            }
+            let first = try #require(chosen())
+            #expect(model.products?.plan?.dismissed.isEmpty == true)
+            model.dismissProduct(first)
+            await model.waitForProductPlan()
+            #expect(chosen() != first)
+            #expect(model.products?.plan?.dismissed.map(\.product.id) == [first])
+            model.setDismissedProductsShown(true)
+            model.showProductAgain(first)
+            await model.waitForProductPlan()
+            #expect(chosen() == first)
+            #expect(model.products?.plan?.dismissed.isEmpty == true && model.products?.showsDismissed == false)
+            #expect(try store.dismissed(profileID: nil).isEmpty)
         }
 
         /// So with Products: the plan lands once the pins and the budget it is built with are written, in the order

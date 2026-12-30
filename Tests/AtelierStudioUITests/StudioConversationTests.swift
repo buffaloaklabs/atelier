@@ -204,6 +204,7 @@
             let model = await open()
             let proposal = try #require(try await proposals(Self.nudge, of: model).first)
             model.selectVariant("no-lamps")
+            model.roomTrash = try temporaryTrash()
             await model.deleteVariant("good")
             let words = try #require(ConversationPaneText.state(model.proposalState(proposal)))
             #expect(!words.contains("Open it"))
@@ -763,7 +764,7 @@
             let row = try #require(model.listingRows.first)
             #expect(row.target == SuggestionTarget(roomSlug: "living-rect", variant: "good", itemID: "armchair-1"))
             #expect(row.origin?.source == "made-up")
-            #expect(row.url.absoluteString == candidate.product.pageURL)
+            #expect(row.url?.absoluteString == candidate.product.pageURL)
             #expect(
                 model.proposalState(proposal)
                     == .importing("Importing \(candidate.product.name); Use for armchair-1 when it is saved."))

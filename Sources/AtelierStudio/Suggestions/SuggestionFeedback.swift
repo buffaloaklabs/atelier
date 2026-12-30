@@ -1,7 +1,12 @@
 import AtelierCore
 import Foundation
 
-/// One line of `feedback.jsonl`: a product the owner dismissed, under one style (decision 871).
+/// One line of `feedback.jsonl`: a product the owner dismissed, or asked to be shown again, under one style (decisions
+/// 871 and 2100).
+///
+/// A line that shows a product again keeps version 1 and every field a dismissal has. A build that does not know
+/// `shownAgain` reads it as the same dismissal made twice, so the product stays hidden there and every other line holds;
+/// a newer version would have made that build refuse the whole file.
 public struct SuggestionFeedbackLine: Codable, Sendable, Equatable {
     public static let currentSchemaVersion = 1
     /// The profile word for a layout with no profile.
@@ -12,12 +17,15 @@ public struct SuggestionFeedbackLine: Codable, Sendable, Equatable {
     /// The layout's profile when dismissed, or `none`.
     public var profileID: String
     public var date: Date
+    /// `true` when the line takes the product's earlier dismissals under this style back; absent on a dismissal.
+    public var shownAgain: Bool?
 
-    public init(productID: String, profileID: String?, date: Date) {
+    public init(productID: String, profileID: String?, date: Date, shownAgain: Bool = false) {
         self.schemaVersion = Self.currentSchemaVersion
         self.productID = productID
         self.profileID = profileID ?? Self.noProfile
         self.date = date
+        self.shownAgain = shownAgain ? true : nil
     }
 }
 
@@ -30,11 +38,28 @@ extension SuggestionStore {
         }
     }
 
-    /// The products dismissed under `profileID` (nil for no profile).
+    /// Appends a line that shows a dismissed product again under the style alone (decision 2100); nothing is rewritten.
+    public func showAgain(productID: String, profileID: String?, date: Date = Date()) throws(SuggestionStoreError) {
+        try withLock { () throws(SuggestionStoreError) in
+            try JSONLines.append(
+                SuggestionFeedbackLine(productID: productID, profileID: profileID, date: date, shownAgain: true),
+                to: feedbackFile)
+        }
+    }
+
+    /// The products dismissed under `profileID` (nil for no profile): those whose last line, in the file's order, is a
+    /// dismissal.
     public func dismissed(profileID: String?) throws(SuggestionStoreError) -> Set<String> {
         let word = profileID ?? SuggestionFeedbackLine.noProfile
         let lines = try JSONLines.read(SuggestionFeedbackLine.self, from: feedbackFile)
-        return Set(lines.filter { $0.profileID == word }.map(\.productID))
+        return lines.reduce(into: []) { dismissed, line in
+            guard line.profileID == word else { return }
+            if line.shownAgain == true {
+                dismissed.remove(line.productID)
+            } else {
+                dismissed.insert(line.productID)
+            }
+        }
     }
 
     /// Runs `body` holding an exclusive `flock` on `suggestions/.lock`.

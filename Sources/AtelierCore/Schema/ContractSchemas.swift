@@ -685,7 +685,9 @@ extension ProjectManifest: SchemaDescribed {
                 "modifiedAt": .date,
                 "activeVariant": .text,
                 "variants": .array(items: VariantInfo.reference, minItems: nil),
+                "removed": .array(items: VariantInfo.reference, minItems: nil),
             ],
+            optional: ["removed"],
             description: "project.json in a <Name>.atelier project package.")
     }
 }
@@ -1197,7 +1199,9 @@ extension CatalogEntry: SchemaDescribed {
                 "maker": .text,
                 "dimensions": ItemSize.reference,
                 "prices": .array(items: PriceSighting.reference, minItems: nil),
-                "productURL": .string(enum: nil, pattern: "^[Hh][Tt][Tt][Pp][Ss]?://[^/?#\\s]+", description: nil),
+                "productURL": .string(
+                    enum: nil, pattern: "^$|^[Hh][Tt][Tt][Pp][Ss]?://[^/?#\\s]+",
+                    description: "The product's page; empty for a model made from the owner's own photo."),
                 "photoURLs": .array(items: .text, minItems: nil),
                 "photoFiles": .array(
                     items: .string(enum: nil, pattern: "^photos/[^/\\\\]+$", description: nil), minItems: nil),

@@ -8,21 +8,34 @@ import simd
 /// The room in the real one (decision 528): a root entity in the room's frame, placed where the alignment puts it or
 /// at the room's tracked world anchor, holding the outline, the pieces and the paint (decision 847), and while the
 /// owner places the real pieces, their ghosts, the guidance and its card (decision 1304); the alignment's or the
-/// placement's panel beside the owner; and a pinch on the real room's mesh, which the two-corner alignment reads, or on
+/// placement's panel, which has a handle and comes along with the owner (decision 2106); and a pinch on the real room's mesh, which the two-corner alignment reads, or on
 /// a ghost, which makes its piece the active one.
 struct RoomImmersiveView: View {
     static let spaceID = "room"
+    /// Where the panel opens: in front of where the owner stood when the room opened.
+    private static let panelStart = SIMD3<Double>(0, 1.2, -0.8)
+    /// How often the panel looks where the owner is, and how long it takes to come to them.
+    private static let panelInterval: Duration = .milliseconds(100)
+    private static let panelMoveTime: TimeInterval = 0.4
 
     let model: HeadsetModel
     let tracking: RoomTracking
     let pieceTracking: PieceTracking
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var root = Entity()
     @State private var outline = Entity()
     @State private var pieces = Entity()
     @State private var paint = Entity()
     @State private var ghosts = Entity()
     @State private var guidance = Entity()
+    /// Holds the panel and its handle, at `panelFollowing.position`.
+    @State private var panelRoot = Entity()
+    @State private var panelHandle = PanelHandle.make()
+    @State private var panelFollowing = PanelFollowing(position: Self.panelStart)
+    @GestureState private var isDraggingPanel = false
+    /// Where the panel was when the drag under way began.
+    @State private var panelDragStart: SIMD3<Double>?
     @State private var textures = TextureStore()
     @State private var pieceModels = PieceModelStore()
     @State private var ghostModels = GhostModelStore()
@@ -52,12 +65,20 @@ struct RoomImmersiveView: View {
             content.add(root)
             content.add(tracking.meshRoot)
             if let panel = attachments.entity(for: "panel") {
-                panel.position = [0, 1.2, -0.8]
-                content.add(panel)
+                panelRoot.addChild(panel)
+                PanelHandle.place(panelHandle, under: panel)
             }
+            panelRoot.addChild(panelHandle)
+            panelRoot.position = SIMD3<Float>(panelFollowing.position)
+            content.add(panelRoot)
             placeCard(attachments.entity(for: "card"))
         } update: { _, attachments in
             place()
+            if let panel = attachments.entity(for: "panel") {
+                // The attachment may not have been ready when the room was made.
+                if panel.parent == nil { panelRoot.addChild(panel) }
+                PanelHandle.place(panelHandle, under: panel)
+            }
             placeCard(attachments.entity(for: "card"))
         } attachments: {
             Attachment(id: "panel") {
@@ -89,7 +110,21 @@ struct RoomImmersiveView: View {
             // ghost the owner was looking at.
             isEnabled: model.placement?.isMeasuring != true
         )
+        .gesture(
+            DragGesture(minimumDistance: 0).targetedToEntity(panelHandle)
+                .onChanged { value in
+                    let from = value.convert(value.startLocation3D, from: .local, to: .scene)
+                    let to = value.convert(value.location3D, from: .local, to: .scene)
+                    dragPanel(by: SIMD3<Double>(to - from))
+                }
+                // A drag the system cuts off lets go too, which `onEnded` would not hear.
+                .updating($isDraggingPanel) { _, isDragging, _ in isDragging = true }
+        )
+        .onChange(of: isDraggingPanel) { _, isDragging in
+            if !isDragging { dropPanel() }
+        }
         .task { await tracking.run(model: model) }
+        .task { await followOwner() }
         .task(id: piecesState) { await rebuild() }
         .task(id: PaintState(sendID: model.scene?.message.sendID, paint: model.paint, panels: model.panels)) {
             await rebuildPaint()
@@ -127,9 +162,13 @@ struct RoomImmersiveView: View {
 
     /// Where the root is, what shows, and how translucent the pieces are.
     private func place() {
-        // The two-corner alignment alone reads the real room's mesh, and it never runs while placing. A real piece in
-        // its place would take the pinch meant for its ghost.
-        tracking.meshRoot.isEnabled = !isPlacing
+        // The two-corner alignment alone reads the real room's mesh. At any other time a real piece or wall in front
+        // would take the pinch meant for a ghost or for the panel's handle.
+        if case .corners = model.alignment.phase {
+            tracking.meshRoot.isEnabled = !isPlacing
+        } else {
+            tracking.meshRoot.isEnabled = false
+        }
         guard let matrix = rootMatrix() else {
             root.isEnabled = false
             return
@@ -149,6 +188,46 @@ struct RoomImmersiveView: View {
         } else {
             pieces.components.remove(OpacityComponent.self)
             paint.components.remove(OpacityComponent.self)
+        }
+    }
+
+    /// Looks where the owner is while the room is open, and brings the panel along once they have walked off and
+    /// stopped (decision 2106); not while a piece's corners are measured, when it could come between them and a corner.
+    private func followOwner() async {
+        while !Task.isCancelled {
+            if let head = tracking.head(),
+                panelFollowing.saw(head, isHeld: model.placement?.isMeasuring == true, at: Date())
+            {
+                movePanel(facing: head, animated: !reduceMotion)
+            }
+            try? await Task.sleep(for: Self.panelInterval)
+        }
+    }
+
+    private func dragPanel(by offset: SIMD3<Double>) {
+        let start = panelDragStart ?? panelFollowing.position
+        panelDragStart = start
+        panelFollowing.dragged(to: start + offset)
+        movePanel(facing: tracking.head(), animated: false)
+    }
+
+    private func dropPanel() {
+        panelDragStart = nil
+        panelFollowing.dropped(from: tracking.head())
+    }
+
+    /// Puts the panel where `panelFollowing` has it, turned to the owner.
+    private func movePanel(facing head: HeadPose?, animated: Bool) {
+        var transform = panelRoot.transform
+        transform.translation = SIMD3<Float>(panelFollowing.position)
+        if let head, let yaw = panelFollowing.yaw(toward: head) {
+            transform.rotation = simd_quatf(angle: Float(yaw), axis: [0, 1, 0])
+        }
+        if animated {
+            panelRoot.move(to: transform, relativeTo: panelRoot.parent, duration: Self.panelMoveTime)
+        } else {
+            panelRoot.stopAllAnimations()
+            panelRoot.transform = transform
         }
     }
 

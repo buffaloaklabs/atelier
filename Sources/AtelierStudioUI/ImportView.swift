@@ -21,6 +21,16 @@
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(colors.soft.opacity(0.15))
                 }
+                if let turn = model.offeredRoomUpdates {
+                    // Over the list and outside its scrolling: it is about the whole plan (decision 2090).
+                    Button(turn.buttonTitle) { model.openRoomUpdates() }
+                        .disabled(!model.canUpdateRooms)
+                        .help(RoomUpdateTurn.buttonHelp)
+                        .padding(.horizontal, 12)
+                        // Clear of a notice's band; the heading keeps its own space.
+                        .padding(.top, model.notice == nil ? 0 : 10)
+                        .padding(.bottom, 10)
+                }
                 Divider()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
