@@ -48,8 +48,10 @@
             ], dropped: [])
 
         /// The window with `living-rect/good` shown in the made-up headset, its products' pages with models or without.
-        private func open(freeModels: Bool = true, reading parsed: ParsedRequest = greener) async throws -> Room {
-            let model = StudioModel(house: house, playbook: nil)
+        private func open(
+            freeModels: Bool = true, reading parsed: ParsedRequest = greener, playbook: Playbook? = nil
+        ) async throws -> Room {
+            let model = StudioModel(house: house, playbook: playbook)
             let store = SuggestionStore(dataDirectory: directory.appending(path: "data"))
             try SuggestionScript.read(repoRoot.appending(path: "Fixtures/studio/suggestion-script.json"))
                 .install(into: store, fixturesRoot: repoRoot.appending(path: "Fixtures"), profiles: [])
@@ -442,6 +444,27 @@
                 try room.model.suggestionStore?.dismissed(profileID: style) == [shown.candidate.product.id])
         }
 
+        /// The owner's learned targets describe no style, so a thumb down under them hides the product where no style is
+        /// set, which is where Suggest… and Products look for such a layout (decision 2121).
+        @Test func aThumbDownUnderLearnedTargetsAloneHidesTheProductUnderNoStyle() async throws {
+            var playbook = try Playbook.load(from: repoRoot.appending(path: "Tests/Support/Playbook/shipped"))
+            playbook.personal = .learnedOnly([Tendency(measure: .floated, minimum: 0.01, maximum: nil)])
+            let room = try await open(playbook: playbook)
+            room.model.taste = StandInTasteLog()
+            await room.model.setStyle(DesignProfile.learnedOnlyID)
+            await room.model.waitForAnchoredSends()
+            #expect(room.model.session?.layout.provenance.profileID == DesignProfile.learnedOnlyID)
+            act(room, .begin)
+            let state = try await ask(room)
+            let shown = try #require(room.model.spoken.session?.change(state.id)?.product?.item)
+            _ = await thumbs(room)
+            room.viewer.heard?(.thumb(PieceThumb(pieceID: shown.piece.id, isUp: false)))
+            #expect(await thumbs(room)?.down == [shown.piece.id])
+            let store = try #require(room.model.suggestionStore)
+            #expect(try store.dismissed(profileID: nil) == [shown.candidate.product.id])
+            #expect(try store.dismissed(profileID: DesignProfile.learnedOnlyID).isEmpty)
+        }
+
         @Test func whereTasteIsNotRecordedNoThumbIsOffered() async throws {
             let room = try await open()
             act(room, .begin)
@@ -466,6 +489,23 @@
                 room.model.spoken.session?.change(state.id)?.product?.item.look == turned
             }
             #expect(room.model.spoken.session?.change(state.id)?.trail.results.count == 1)
+        }
+
+        /// What hangs on the wall and shows no picture is not turned, and the card says why (decision 2120).
+        @Test func aTurnOfWhatHangsOnTheWallIsRefusedInWords() async throws {
+            let room = try await open(reading: .edits([.rotate(itemID: "sofa-1", target: .half)], dropped: []))
+            await room.model.beginAdding(.wallArt)
+            await room.model.placePending(at: Vec2(x: 1.8, z: 4.8))
+            await room.model.waitForAnchoredSends()
+            let art = try #require(room.model.session?.layout.items.first { $0.kind == .wallArt })
+            #expect(art.mount == .wall)
+            let state = try await ask(room, [art.id])
+            act(room, .turn, state.id)
+            try await Wait.until("the card to say why") {
+                self.states(room, state.id).last?.line == ChangeText.hangsOnTheWall
+            }
+            #expect(states(room, state.id).last?.phase == .failed)
+            #expect(room.viewer.sent.last?.layout.item(art.id)?.yawDegrees == art.yawDegrees)
         }
 
         @Test func anotherOneAfterUndoIsOfWhatWasAskedAndNotTheOneUndone() async throws {

@@ -58,6 +58,19 @@
             #expect(Self.covered(scene, layout: layout).isEmpty)
         }
 
+        /// During a drag the labels are placed once (decision 2127): the same scene where every label has a clean spot,
+        /// and off the armchair too.
+        @Test func labelsPlacedOnceAreTheSameWhereAllAreClean() throws {
+            let catalog = try FixtureCatalog()
+            let room = try catalog.room("living-l-shaped")
+            let layout = try catalog.layout(room: "living-l-shaped", variant: "good")
+            var options = StudioModel.planOptions
+            let scene = PlanSceneBuilder.build(room: room, layout: layout, report: nil, options: options)
+            options.placesLabelsOnce = true
+            #expect(scene.unplacedLabels.isEmpty)
+            #expect(PlanSceneBuilder.build(room: room, layout: layout, report: nil, options: options) == scene)
+        }
+
         /// A ratchet over every fixture layout, 112 before decision 2123: lower it when a change clears more.
         @Test func fewLabelsCoverFurniture() throws {
             let catalog = try FixtureCatalog()
