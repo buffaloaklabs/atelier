@@ -34,6 +34,9 @@ struct RoomImmersiveView: View {
     /// The edges of the pieces chosen in Change Pieces, and its spinners.
     @State private var changeMarks = Entity()
     @State private var spinners = Entity()
+    /// How large each piece's card is drawn, so that it reads from where the owner stands.
+    @State private var cardScale: Float = 1
+    @State private var changeCardScale: Float = 1
     /// Holds the panel and its handle, at `panelFollowing.position`.
     @State private var panelRoot = Entity()
     @State private var panelHandle = PanelHandle.make()
@@ -261,12 +264,33 @@ struct RoomImmersiveView: View {
     /// stopped (decision 2106); not while a piece's corners are measured, when it could come between them and a corner.
     private func followOwner() async {
         while !Task.isCancelled {
+            if let head = tracking.head() { sizeCards(from: head) }
             if let head = tracking.head(),
                 panelFollowing.saw(head, isHeld: model.placement?.isMeasuring == true, at: Date())
             {
                 movePanel(facing: head, animated: !reduceMotion)
             }
             try? await Task.sleep(for: Self.panelInterval)
+        }
+    }
+
+    /// Sizes the cards and spinners at the pieces for the owner's distance from them.
+    private func sizeCards(from head: HeadPose) {
+        func scale(at point: SIMD3<Double>, now: Float) -> Float {
+            let world = root.convert(position: SIMD3<Float>(point), to: nil)
+            return Float(CardSize.scale(distance: simd_distance(head.position, SIMD3<Double>(world)), now: Double(now)))
+        }
+        if let point = model.changeCardPoint {
+            let next = scale(at: point, now: changeCardScale)
+            if next != changeCardScale { changeCardScale = next }
+        }
+        if let point = activeGhost?.cardPoint {
+            let next = scale(at: point, now: cardScale)
+            if next != cardScale { cardScale = next }
+        }
+        for spinner in spinners.children {
+            let next = scale(at: SIMD3<Double>(spinner.position), now: spinner.scale.x)
+            if next != spinner.scale.x { spinner.scale = SIMD3(repeating: next) }
         }
     }
 
@@ -311,6 +335,7 @@ struct RoomImmersiveView: View {
         }
         card.isEnabled = true
         card.position = SIMD3<Float>(active.cardPoint)
+        card.scale = SIMD3(repeating: cardScale)
     }
 
     /// Change Pieces' card at the chosen piece, its lower edge in one place as what it says grows; turned to the owner.
@@ -325,7 +350,8 @@ struct RoomImmersiveView: View {
             return
         }
         card.isEnabled = true
-        let half = card.attachment.bounds.extents.y / 2
+        card.scale = SIMD3(repeating: changeCardScale)
+        let half = card.attachment.bounds.extents.y / 2 * changeCardScale
         card.position = SIMD3<Float>(point) + [0, max(0, half - 0.15), 0]
     }
 

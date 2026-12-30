@@ -136,7 +136,8 @@ struct ChangeCard: View {
 
     private func buttons(_ changing: PieceChanging) -> some View {
         let all = changing.buttons(isConnected: model.isConnected)
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 120))], alignment: .leading) {
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: changing.isListening ? 170 : 120))], alignment: .leading)
+        {
             ForEach(all) { button in
                 if button == .keep {
                     Button(button.title) { model.changePress(button) }.buttonStyle(.borderedProminent)

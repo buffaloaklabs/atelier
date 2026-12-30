@@ -11,7 +11,7 @@ enum ChangeEntities {
     static let namePrefix = "change:"
     static let spinnerPrefix = "spinner:"
     private static let edgeThickness: Float = 0.006
-    private static let mutedOpacity: Float = 0.35
+    private static let mutedOpacity: Float = 0.6
     static let fadedOpacity: Float = 0.2
 
     /// Makes `item` one the owner may choose.
@@ -32,11 +32,11 @@ enum ChangeEntities {
         item.components.set(accessibility)
     }
 
-    /// Draws everything under `entity` in one faint gray, its shape kept.
+    /// Draws everything under `entity` in one translucent gray, its shape kept.
     static func mute(_ entity: Entity) {
         if var model = entity.components[ModelComponent.self] {
             var gray = PhysicallyBasedMaterial()
-            gray.baseColor = .init(tint: UIColor(white: 0.7, alpha: 1))
+            gray.baseColor = .init(tint: UIColor(white: 0.55, alpha: 1))
             gray.roughness = 0.9
             gray.metallic = 0.0
             gray.blending = .transparent(opacity: .init(floatLiteral: mutedOpacity))
