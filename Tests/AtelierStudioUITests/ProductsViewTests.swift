@@ -263,6 +263,25 @@
             return model
         }
 
+        /// What a thumb in the headset hides leaves Products once it is written (decision 2121).
+        @Test func productsFollowWhatAThumbHides() async throws {
+            let model = try await openProducts()
+            model.taste = StandInTasteLog()
+            func shown() -> [String] {
+                (model.products?.plan?.rows ?? []).compactMap {
+                    if case .proposal(let proposal) = $0.content { proposal.chosen.product.id } else { nil }
+                }
+            }
+            let first = try #require(shown().first)
+            let store = try #require(model.suggestionStore)
+            let layout = try #require(model.session?.layout)
+            let profileID = model.productsProfile(for: layout)?.id
+            model.changeThumb { _ in try store.dismiss(productID: first, profileID: profileID) }
+            await model.waitForTasteWrites()
+            await model.waitForProductPlan()
+            #expect(!shown().contains(first) && !shown().isEmpty)
+        }
+
         @Test func importAllAsksBeforeStarting() async throws {
             let model = try await openProducts()
             let count = model.importAllCount

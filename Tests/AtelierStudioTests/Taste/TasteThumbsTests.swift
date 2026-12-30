@@ -88,7 +88,7 @@ struct TasteThumbsTests {
             try Data("not JSON".utf8).write(to: suggestions.appending(path: "products.json"))
         }
         let taste = StandInTasteLog()
-        #expect(throws: (any Error).self) {
+        #expect(throws: TasteThumbs.NotHidden.self) {
             try TasteThumbs.give(
                 false, to: piece, productID: isIndexed ? "made-up-1" : nil, profileID: nil, key: "k",
                 event: Self.event(false), in: taste, suggestions: SuggestionStore(dataDirectory: folder))

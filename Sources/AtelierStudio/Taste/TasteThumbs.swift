@@ -96,6 +96,15 @@ public struct TasteThumbs: Codable, Sendable, Equatable {
 }
 
 extension TasteThumbs {
+    /// The thumb is kept, and the product it is for is still suggested.
+    public struct NotHidden: Error, CustomStringConvertible {
+        public var reason: String
+
+        public var description: String {
+            "Your thumb down was kept, but Drawing Room could not hide the product: \(reason)"
+        }
+    }
+
     /// Gives `piece` a thumb, or takes it back with nil, and tells the log. A thumb down hides the product it came from
     /// under `profileID`, unless the owner had; what a thumb hid is shown again once it is not down. Runs in the taste
     /// log's turn, off the main actor.
@@ -136,7 +145,7 @@ extension TasteThumbs {
             }
         }
         try taste.append(event)
-        if let problem { throw problem }
+        if let problem { throw NotHidden(reason: String(describing: problem)) }
     }
 
     /// The indexed product a piece imported from a suggestion came from.

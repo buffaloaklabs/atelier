@@ -97,15 +97,15 @@
             tasteState.pendingWrites += 1
             tasteState.writes = Task { [weak self] in
                 await previous?.value
-                let problem = await Task.detached(priority: .utility) { () -> String? in
+                let failure = await Task.detached(priority: .utility) { () -> (any Error)? in
                     do {
                         try await work(taste)
                         return nil
                     } catch {
-                        return String(describing: error)
+                        return error
                     }
                 }.value
-                self?.tasteWriteEnded(problem)
+                self?.tasteWriteEnded(failure)
             }
         }
 
@@ -117,14 +117,17 @@
             await tasteState.writes?.value
         }
 
-        private func tasteWriteEnded(_ problem: String?) {
+        private func tasteWriteEnded(_ failure: (any Error)?) {
             tasteState.pendingWrites -= 1
-            guard let problem else { return }
+            guard let failure else { return }
+            let problem = String(describing: failure)
             tasteProblem = problem
             // It never replaces another notice. A failure not told is told the next time.
             guard !tasteState.toldProblem, notice == nil else { return }
             tasteState.toldProblem = true
-            notice = Notice(message: "Drawing Room could not record your choice: \(problem)")
+            notice = Notice(
+                message: failure is TasteThumbs.NotHidden
+                    ? problem : "Drawing Room could not record your choice: \(problem)")
         }
 
         /// Returns once every write queued so far, and any queued while it waits, has ended.
@@ -647,12 +650,13 @@
             if endsChange { tasteState.thumbsInFlight -= 1 }
             if let read { tasteState.storedThumbs = read }
             guard tasteState.thumbsInFlight == 0 else { return }
-            if thumbs != tasteState.storedThumbs {
+            let changed = thumbs != tasteState.storedThumbs
+            if changed {
                 thumbs = tasteState.storedThumbs
                 sayThumbs()
             }
             // What is listed on the Mac follows, now that what the thumb hides is written.
-            guard endsChange else { return }
+            guard endsChange || changed else { return }
             rebuildProductPlan()
             refreshSuggestions()
         }
