@@ -43,7 +43,7 @@ struct SuggestionNormalizerTests {
             into: [], seenAt: Self.seen)
         let size = try #require(products.first?.size)
         #expect(size.readFrom == .text)
-        #expect(size.isMatchable)
+        #expect(size.isMatchable(as: .sofa))
     }
 
     @Test func noSizeWhenNeitherReads() {
@@ -59,7 +59,55 @@ struct SuggestionNormalizerTests {
             seenAt: Self.seen)
         let size = try #require(products.first?.size)
         #expect(size.heldOut)
-        #expect(!size.isMatchable)
+        #expect(!size.isMatchable(as: .sofa))
+    }
+
+    /// A plant's height alone is a size (decision 2146); a sofa's is none.
+    @Test func aPlantKeepsItsHeightAlone() throws {
+        let tall = FeedDimensions(height: "60 in")
+        let plant = SuggestionNormalizer.size(
+            of: Self.record("P", category: "Plants", fields: tall), kind: .plant)
+        #expect(abs((plant?.height ?? 0) - 1.524) < 0.0005)
+        #expect(plant?.isMatchable(as: .plant) == true)
+        let written = SuggestionNormalizer.size(
+            of: Self.record("P", category: "Plants", fields: FeedDimensions(), description: "60\"H"), kind: .plant)
+        #expect(written?.readFrom == .text && written?.isMatchable(as: .plant) == true)
+        #expect(SuggestionNormalizer.size(of: Self.record("S", fields: tall), kind: .sofa) == nil)
+    }
+
+    /// A pile height kept while the kind was unknown does not hide the size in a rug's name (decision 2146).
+    @Test func aHeightAloneGivesWayToARugsName() throws {
+        var record = Self.record("R", category: "Made-Up Things", fields: FeedDimensions(height: "0.4 in"))
+        record.name = "Made-Up Rug 8' x 10'"
+        let product = try #require(
+            SuggestionNormalizer.normalize([record], source: "made-up", into: [], seenAt: Self.seen).first)
+        #expect(product.kind == nil && product.size?.width == nil && product.size?.height != nil)
+        let rug = SuggestionNormalizer.proposing(.kind(.rug), for: product)
+        #expect(rug.size?.readFrom == .name && rug.size?.isMatchable(as: .rug) == true)
+        #expect(SuggestionNormalizer.proposing(.kind(.plant), for: product).size?.width == nil)
+        #expect(SuggestionNormalizer.proposing(.kind(.sofa), for: product).size == nil)
+    }
+
+    /// A lamp sized by its width and height takes the fuller size its page gave (decision 2146).
+    @Test func aFullerPageSizeWinsOverAPartialOne() throws {
+        let lamp = SuggestionMatcherTests.product("lamp", kind: .tableLamp, width: 0.35, depth: nil, height: 0.6)
+        #expect(SuggestionPageSizes.none.applied(to: lamp).product.size?.width == 0.35)
+        let sizes = SuggestionPageSizes([
+            PageSizeRecord(
+                source: "made-up", itemID: "lamp", productID: "lamp", width: 0.36, depth: 0.3, height: 0.6,
+                pageURL: lamp.pageURL, readAt: Self.seen)
+        ])
+        let read = sizes.applied(to: lamp)
+        #expect(read.product.size?.depth == 0.3 && read.record != nil)
+        let flat = PageSizeRecord(
+            source: "made-up", itemID: "lamp", productID: "lamp", width: 0.3048, depth: 0.3048, height: nil,
+            pageURL: lamp.pageURL, readAt: Self.seen)
+        #expect(!SuggestionPageSizeReading.size(of: flat, kind: .tableLamp).isMatchable(as: .tableLamp))
+        #expect(
+            SuggestionText.pageSizeRead(
+                flat, name: "Made-Up Lamp", itemID: "table-lamp-1", listed: false, heldOut: false, isPartial: true)
+                == "Read 1\u{2032} 0\u{2033} × 1\u{2032} 0\u{2033} × ? from the page of Made-Up Lamp; its height is not "
+                + "given, so its size stays unknown.")
     }
 
     @Test func twoSourcesShareAGTINAndMerge() throws {

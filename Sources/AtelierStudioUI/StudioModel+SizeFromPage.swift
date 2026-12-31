@@ -151,7 +151,8 @@
                 let message = SuggestionText.pageSizeRead(
                     record, name: product.name, itemID: target.itemID,
                     listed: SuggestionPageSizeReading.isListed(record, kind: product.kind, item: item),
-                    heldOut: sizes.allSatisfy(\.heldOut))
+                    heldOut: sizes.allSatisfy(\.heldOut),
+                    isPartial: !sizes.contains { $0.isMatchable(as: product.kind) })
                 if sheetUp {
                     suggestionSheet?.sizeReadMessage = message
                 } else if !automatic {

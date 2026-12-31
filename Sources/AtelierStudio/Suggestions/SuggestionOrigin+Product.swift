@@ -19,7 +19,9 @@ extension SuggestionOrigin {
         // the validator would refuse (manifests keep to the limit; a hand-placed catalog file might not).
         let version = entry.termsVersion.map { String($0.prefix(SuggestionOrigin.maximumTermsVersionLength)) }
         let itemID = entry.itemID.isEmpty ? nil : String(entry.itemID.prefix(SuggestionOrigin.maximumItemIDLength))
-        let size = product.size.flatMap { $0.width != nil && $0.depth != nil ? $0 : nil }
+        let size = product.size.flatMap {
+            ($0.width != nil && $0.depth != nil) || $0.isMatchable(as: product.kind) ? $0 : nil
+        }
         return SuggestionOrigin(
             source: entry.source, termsVersion: version?.isEmpty == true ? nil : version, fetchedAt: entry.fetchedAt,
             expiresAt: entry.expiresAt, itemID: itemID, width: size?.width, depth: size?.depth, height: size?.height)

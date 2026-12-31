@@ -373,7 +373,7 @@ private struct GroupWork {
     /// known size are among them.
     func dismissed(input: ProductPlanInput, products: [SuggestionProduct]) -> [SuggestionCandidate] {
         guard !query.dismissed.isEmpty else { return [] }
-        if locked { return list.dismissed.filter { $0.product.size?.isMatchable != true } }
+        if locked { return list.dismissed.filter { $0.product.size?.isMatchable(as: $0.product.kind) != true } }
         guard chosen == nil, checked == 0, takenByOthers == 0 else { return list.dismissed }
         return list.dismissed
             + SuggestionMatcher.dismissedNearest(

@@ -160,7 +160,7 @@ public enum SuggestionMatcher {
             var swapped = false
             var choice: SuggestionSizeChoice?
             let options = product.sizeVariants
-            let sized = !options.isEmpty || product.size?.isMatchable == true
+            let sized = !options.isEmpty || product.size?.isMatchable(as: item.kind) == true
             if !options.isEmpty {
                 // A product sold in several sizes is matched by the one closest to the item (decision 1141).
                 guard let best = closestVariant(options, item: item) else {
@@ -304,7 +304,7 @@ public enum SuggestionMatcher {
 
     /// Whether `size` would be listed for `item` by size: matchable and within the tolerances (decision 982).
     public static func isWithinTolerance(_ size: ProductSize, item: PlacedItem) -> Bool {
-        size.isMatchable && sizeFit(size, item: item) != nil
+        size.isMatchable(as: item.kind) && sizeFit(size, item: item) != nil
     }
 
     /// Whether `size` is within tolerance of the item on every axis both know, and how close: the mean over those
@@ -406,9 +406,13 @@ public enum SuggestionMatcher {
     }
 
     /// A transient piece built from a candidate's measured size, for `PieceFit`, never saved: the item's own size
-    /// on an axis the product does not give, and a rug matched across built with its axes swapped to the item's.
+    /// on an axis the product does not give, and a rug matched across built with its axes swapped to the item's. A
+    /// table or floor lamp sold by one of its width and depth is as deep as it is wide (decision 2146).
     public static func transientPiece(for candidate: SuggestionCandidate, item: PlacedItem) -> Piece {
-        let size = candidate.orientedSize
+        var size = candidate.orientedSize
+        if item.kind == .tableLamp || item.kind == .floorLamp {
+            (size.width, size.depth) = (size.width ?? size.depth, size.depth ?? size.width)
+        }
         return Piece(
             id: "suggestion-\(candidate.product.id)", name: candidate.product.name, maker: candidate.product.maker,
             productURL: candidate.product.pageURL, kind: item.kind,

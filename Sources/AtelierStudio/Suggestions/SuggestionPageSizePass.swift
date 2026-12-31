@@ -26,7 +26,7 @@ public struct SuggestionPagePlan: Sendable {
         var again: Set<String> = []
         for product in products {
             guard let entry = product.sources.first, entry.source == source, product.kind != nil,
-                product.size?.isMatchable != true, product.sizeVariants.isEmpty,
+                product.size?.isMatchable(as: product.kind) != true, product.sizeVariants.isEmpty,
                 known.record(for: product)?.pageURL != product.pageURL
             else { continue }
             let attempt = tried[PageSizeKey(entry)].flatMap { $0.pageURL == product.pageURL ? $0 : nil }
