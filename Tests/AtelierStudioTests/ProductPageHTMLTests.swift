@@ -144,6 +144,10 @@ struct ProductPageHTMLTests {
         #expect(
             Self.size("<h2>Details</h2><p>You'll also love the wipe-clean fabric.</p><p>84\"W x 36\"D x 30\"H</p>")
                 == [84, 36, 30])
+        #expect(
+            Self.size(
+                "<h2>Size</h2><div><span>Size (<!-- -->in.<!-- -->): </span><span>11.8 (width) x 23.6 (Height) x"
+                    + " 25.2 (Length)</span></div>") == [12, 25, 24])
         #expect(Self.size("<p>Shipping carton dimensions</p><p>40\"W x 20\"D x 8\"H</p>") == [nil, nil, nil])
         #expect(
             Self.size("<h2>Dimensions</h2><div>You'll also love</div><div>Other 72\"W x 30\"D x 33\"H</div>")
