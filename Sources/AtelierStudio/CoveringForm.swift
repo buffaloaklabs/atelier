@@ -13,6 +13,11 @@ public struct CoveringForm: Sendable, Equatable {
     public var description: String
     public var length: DraperyLength?
     public var product: CoveringProduct?
+    /// The product's cloth and how it is made (decision 2132). They come with a product and leave with it.
+    public var texture: CoveringTexture?
+    public var construction: CoveringConstruction?
+    /// The color entered when `texture` was taken: once another is, that color is drawn and not the cloth.
+    var texturedColor: LabColor?
     /// The covering the form opened over, given back unchanged when an imported or designer covering is saved as is.
     public let original: WindowCovering?
 
@@ -70,7 +75,13 @@ public struct CoveringForm: Sendable, Equatable {
                 source: Self.colorEntrySource($0.source))
         }
         colorForm = FinishForm(surface)
+        texture = covering?.texture
+        construction = covering?.construction
+        texturedColor = enteredColor
     }
+
+    /// The color the fields give, or `nil` for none or one that cannot be read.
+    var enteredColor: LabColor? { try? colorForm.finish().get().color }
 
     /// Whether the form still holds a color the designer suggested, in the L*a*b* fields it opened in: one nobody
     /// measured, as `FinishForm.isDesigners` says of a finish (decision 1504). A covering suggested with no color has
@@ -131,6 +142,8 @@ public struct CoveringForm: Sendable, Equatable {
             description: trimmedDescription.isEmpty ? nil : trimmedDescription,
             length: type == .drapery ? length : nil,
             product: product,
+            texture: parsedColor.color == texturedColor ? texture : nil,
+            construction: construction,
             source: parsedColor.source)
 
         if let original, Self.preservesSource(original),
@@ -141,7 +154,9 @@ public struct CoveringForm: Sendable, Equatable {
             original.color == made.color,
             original.description == made.description,
             original.length == made.length,
-            original.product == made.product
+            original.product == made.product,
+            original.texture == made.texture,
+            original.construction == made.construction
         {
             return .success(original)
         }

@@ -248,6 +248,8 @@
         /// Where the studio reads the owner's covering catalogs from; `nil` in tests unless set, so tests never read
         /// the owner's data folder (decision 886).
         @ObservationIgnored var coveringCatalogSource: (any CoveringCatalogSource)?
+        /// The catalogs' swatches, decoded for the browser (decision 2132).
+        @ObservationIgnored let coveringSwatches = CoveringSwatches()
         /// The covering catalogs and per-file problems last read from `coveringCatalogSource`.
         var coveringCatalogScan = CoveringCatalogScan(catalogs: [], problems: [])
         /// The background read of `coveringCatalogSource`, which `--screenshot` and tests can await.

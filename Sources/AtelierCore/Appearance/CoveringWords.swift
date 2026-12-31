@@ -1,6 +1,7 @@
 import Foundation
 
-/// A window covering in plain words for a prompt (decision 1261), never naming a catalog product.
+/// A window covering in plain words for a prompt (decision 1261). It never reads the catalog product; a material may still be a cloth's
+/// name, as the owner, the window board or a catalog wrote it.
 public enum CoveringWords {
     /// How the covering's color is written, and with it the owner's typed text.
     public enum ColorStyle: Sendable {

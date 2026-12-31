@@ -77,6 +77,8 @@
         /// `--covering-sheet <opening-id>` or `proposed@<opening-id>`: open the covering sheet at launch (decision
         /// 888). Needs `--room`.
         var coveringSheet: CoveringSheetLaunch?
+        /// `--browse-coverings <words>`: open the catalog in the covering sheet, searched for the words (decision 2132).
+        var browseCoverings: String?
         /// `--save-sheet <refused|changed>`: types a made-up value into the finish or covering sheet opened at launch and
         /// presses its Save, with the room's folder locked for the moment or changed as another Mac would, so the sheet
         /// shows a save that was not written (decision 1848). Needs `--fixture-house` and `--finish-sheet` or
@@ -1089,6 +1091,7 @@
                     let text = try value(for: argument)
                     guard let sheet = CoveringSheetLaunch(text) else { throw .invalidValue(argument, text) }
                     options.coveringSheet = sheet
+                case "--browse-coverings": options.browseCoverings = try value(for: argument)
                 case "--save-sheet":
                     let text = try value(for: argument)
                     guard let save = SheetSaveLaunch(rawValue: text) else { throw .invalidValue(argument, text) }
@@ -1590,6 +1593,9 @@
                 if finishSheet == nil, coveringSheet == nil {
                     throw .conflicting("--save-sheet", "without --finish-sheet or --covering-sheet")
                 }
+            }
+            if browseCoverings != nil, coveringSheet == nil {
+                throw .conflicting("--browse-coverings", "without --covering-sheet")
             }
             if coverings != nil && (house != nil || fixtureHouse == nil) {
                 throw .conflicting("--coverings", house != nil ? "--house" : "without --fixture-house")

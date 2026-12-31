@@ -19,6 +19,8 @@ enum Palette {
     static let ceiling = Color(red: 0.96, green: 0.96, blue: 0.95)
     /// A drapery's rod: a dark bronze (decision 2129).
     static let rod = Look(color: Color(red: 0.06, green: 0.05, blue: 0.045), roughness: 0.45)
+    /// A roller's metal fascia (decision 2130): a satin off-white, whatever the cloth.
+    static let fascia = Look(color: Color(red: 0.80, green: 0.80, blue: 0.78), roughness: 0.5)
     static let feature = Color(red: 0.60, green: 0.60, blue: 0.62)
 
     /// How rough a surface of `kind` is drawn: `SurfaceKind.roughness`, Core's table (decision 840).
@@ -67,6 +69,10 @@ enum Palette {
             // Made-up values, changeable. A sheer blind has two cloths, one behind the other.
             if covering.type == .sheerBlind {
                 opacity = 0.35
+            } else if let openness = covering.construction?.openness, openness > 0 {
+                // One sees through a screen better than its open share suggests, since outside is brighter (decision
+                // 2130).
+                opacity = max(0.5, 1 - 4 * openness)
             } else if covering.opacity == .sheer {
                 opacity = 0.6
             }

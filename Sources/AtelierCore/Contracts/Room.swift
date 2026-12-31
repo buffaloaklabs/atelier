@@ -8,18 +8,22 @@ public struct Room: Codable, Sendable, Equatable {
     /// version 8 the room's `sourceUID` (decision 1040), version 9 a floor image or a tiled image (decisions 1183
     /// and 1184), version 10 its `closets` (decision 1310), `cabinetrySchemaVersion` cabinetry and a fixed
     /// feature's elevation, finishes and `sourceUID` (decision 1361) and `closetFeaturesSchemaVersion` what is built
-    /// into a closet (decision 1810); a build refuses a room newer than it reads. A room is written at the lowest
+    /// into a closet (decision 1810) and `coveringMakeSchemaVersion` a covering's texture and construction (decision
+    /// 2130); a build refuses a room newer than it reads. A room is written at the lowest
     /// version that holds it (`schemaVersion(forPeak:surfaces:openings:coverings:sourceUID:closets:fixedFeatures:)`), so
     /// a flat room without finishes, coverings, closets, cabinetry or pairs of doors stays version 1.
-    public static let currentSchemaVersion = closetFeaturesSchemaVersion
+    public static let currentSchemaVersion = coveringMakeSchemaVersion
 
     /// The version of a room with a fixed feature that `needsCabinetryVersion` (decision 1361).
     public static let cabinetrySchemaVersion = 11
     /// The version of a room with something built into one of its closets (decision 1810).
     public static let closetFeaturesSchemaVersion = 12
+    /// The version of a room with a covering that has a texture or a construction (decision 2130).
+    public static let coveringMakeSchemaVersion = 13
 
     /// The lowest version that holds a room with this peak, these finishes, these openings, these coverings, this
-    /// source ID, these closets and these fixed features: `closetFeaturesSchemaVersion` with a closet that has built-ins,
+    /// source ID, these closets and these fixed features: `coveringMakeSchemaVersion` with a covering
+    /// that has a texture or a construction, `closetFeaturesSchemaVersion` with a closet that has built-ins,
     /// `cabinetrySchemaVersion` with a feature that `needsCabinetryVersion`, 10 with at least one closet, 9 with a floor
     /// image or a tiled image among the finishes, 8 with a `sourceUID`, 7 with a drapery over a covering, 6 with
     /// coverings or an opening that says `glazed` or a `sourceUID`, 5 with a door that says its `leaves` (a pair of
@@ -28,6 +32,7 @@ public struct Room: Codable, Sendable, Equatable {
         forPeak peak: Double?, surfaces: RoomSurfaces?, openings: [Opening], coverings: [OpeningCovering]? = nil,
         sourceUID: String? = nil, closets: [Closet]? = nil, fixedFeatures: [FixedFeature] = []
     ) -> Int {
+        if OpeningCovering.anyMade(coverings) { return coveringMakeSchemaVersion }
         if closets?.contains(where: { $0.fixedFeatures?.isEmpty == false }) == true {
             return closetFeaturesSchemaVersion
         }

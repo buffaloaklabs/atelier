@@ -278,6 +278,7 @@ mac-app-shots:
         # matches, and a proposed covering's sheet with the style note under Japandi.
         shot living-rect-coverings --fixture-house "$house" --room living-rect --layout style-japandi --coverings "$PWD/Fixtures/studio/coverings.json"
         shot living-rect-covering-sheet --fixture-house "$house" --room living-rect --layout style-japandi --coverings "$PWD/Fixtures/studio/coverings.json" --covering-catalog "$PWD/Fixtures/coverings" --covering-sheet window-1
+        shot living-rect-covering-browse --fixture-house "$house" --room living-rect --layout style-japandi --coverings "$PWD/Fixtures/studio/coverings.json" --covering-catalog "$PWD/Fixtures/coverings" --covering-sheet window-1 --browse-coverings ""
         shot living-rect-covering-sheet-refused --fixture-house "$house" --room living-rect --layout style-japandi --coverings "$PWD/Fixtures/studio/coverings.json" --covering-catalog "$PWD/Fixtures/coverings" --covering-sheet window-1 --save-sheet refused
         shot living-rect-covering-sheet-changed --fixture-house "$house" --room living-rect --layout style-japandi --coverings "$PWD/Fixtures/studio/coverings.json" --covering-catalog "$PWD/Fixtures/coverings" --covering-sheet proposed@window-1 --save-sheet changed
         shot living-rect-proposed-covering --fixture-house "$house" --room living-rect --layout style-japandi --coverings "$PWD/Fixtures/studio/coverings.json" --covering-catalog "$PWD/Fixtures/coverings" --covering-sheet proposed@window-1

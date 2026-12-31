@@ -7,15 +7,18 @@ public struct Layout: Codable, Sendable, Equatable {
     /// (decision 882), version 6 a drapery over a proposed covering (decision 902), version 7 a proposed floor image or
     /// a tiled image (decisions 1183 and 1184), version 8, `ignoredFindingsSchemaVersion`, a finding the owner ignored
     /// (decision 1403) version 9, `designerFinishSchemaVersion`, a proposed finish of the designer's (decision
-    /// 1263) and version 10, `seatHeightSchemaVersion`, an item's seat height (decision 1871); a build refuses a layout
+    /// 1263) and version 10, `seatHeightSchemaVersion`, an item's seat height (decision 1871) and version 11,
+    /// `coveringMakeSchemaVersion`, a proposed covering's texture or construction (decision 2130); a build refuses a layout
     /// newer than it reads. A layout is written at the lowest version that holds it (`lowestSchemaVersion`, which
     /// `init` and `validated(in:)` apply), so a layout without proposals, later kinds, ignores or seat heights stays
     /// version 1.
-    public static let currentSchemaVersion = seatHeightSchemaVersion
+    public static let currentSchemaVersion = coveringMakeSchemaVersion
     /// The version that first holds a proposed finish whose source is `designer` (decision 1263).
     public static let designerFinishSchemaVersion = 9
     /// The version that first holds an item's `seatHeight` (decision 1871).
     public static let seatHeightSchemaVersion = 10
+    /// The version that first holds a proposed covering's texture or construction (decision 2130).
+    public static let coveringMakeSchemaVersion = 11
 
     /// The lowest version that holds a layout with these proposals: 9 with a designer's finish among them, 7 with a
     /// floor image or a tiled image, 3 with another image, 2 with proposals, else 1.
@@ -25,13 +28,15 @@ public struct Layout: Codable, Sendable, Equatable {
         return proposed.hasFloorImageOrTile ? 7 : proposed.hasImage ? 3 : 2
     }
 
-    /// The lowest version that holds a layout with these proposals and items: 10 with an item's seat height, 9
+    /// The lowest version that holds a layout with these proposals and items: 11 with a proposed covering's
+    /// texture or construction, 10 with an item's seat height, 9
     /// with a designer's finish, 7 with a
     /// proposed floor image or a tiled image, 6 with a drapery over a proposed covering, 5 with proposed coverings, 4
     /// when an item is of a later kind, else `schemaVersion(forProposedSurfaces:)`.
     public static func schemaVersion(
         forProposedSurfaces proposed: RoomSurfaces?, items: [PlacedItem], proposedCoverings: [OpeningCovering]? = nil
     ) -> Int {
+        if OpeningCovering.anyMade(proposedCoverings) { return coveringMakeSchemaVersion }
         if items.contains(where: { $0.seatHeight != nil }) { return seatHeightSchemaVersion }
         if proposed?.hasDesignerFinish == true { return designerFinishSchemaVersion }
         if proposed?.hasFloorImageOrTile == true { return 7 }

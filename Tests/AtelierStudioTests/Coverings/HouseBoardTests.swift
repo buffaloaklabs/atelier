@@ -77,6 +77,32 @@ struct HouseBoardTests {
         #expect(!encoded.contains("EX-1") && !encoded.contains("Example Window"))
     }
 
+    /// A choice that names one catalog product is that product (decision 2133).
+    @Test func aChoiceInTheCatalogIsItsProduct() throws {
+        let room = try room()
+        let windows = windows(of: room)
+        let board = try board(
+            for: room,
+            choices: [
+                1: "{\"type\": \"wood\", \"fabric\": \"example ash\", \"color\": \"Sand\"}",
+                2: "{\"type\": \"full\", \"fabric\": \"Example Linen\", \"color\": \"Not There\"}",
+            ])
+        var catalogs = CoveringBrowseTests.catalogs
+        catalogs[0].entries[3].construction = CoveringConstruction(slatDepth: 0.05)
+        let proposal = board.proposal(for: room, products: CoveringProductIndex(catalogs))
+        let found = proposal.entries[0]
+        #expect(found.openingID == windows[0].id && found.product?.entry.id == "d")
+        #expect(found.covering.product?.entryID == "d" && found.covering.construction?.slatDepth == 0.05)
+        #expect(found.covering.color == catalogs[0].entries[3].color && found.covering.texture == nil)
+        #expect(found.covering.source == .imported(from: .houseProject, value: "wood"))
+        // The same product in two catalogs, or a cloth in two weaves, is not guessed at.
+        let several = board.proposal(for: room, products: CoveringProductIndex(catalogs + catalogs)).entries[0]
+        #expect(several.product == nil && several.note?.contains("2 products") == true)
+        #expect(found.note == nil)
+        #expect(proposal.entries[1].product == nil && proposal.entries[1].covering.product == nil)
+        #expect(throws: Never.self) { try room.answering(.coverings(proposal.applied(to: room))) }
+    }
+
     @Test func anUnmappedTypeWordIsSkippedAndNamed() throws {
         let room = try room()
         let board = try board(for: room, choices: [1: "{\"type\": \"shutters\"}", 2: "{\"type\": \"roman\"}"])

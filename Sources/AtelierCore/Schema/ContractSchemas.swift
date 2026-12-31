@@ -38,7 +38,8 @@ public enum ContractSchemas {
             SelectedOption.self, ProductSelection.self, LabColor.self, AppliedFinish.self, RetextureRecord.self,
             SuggestionOrigin.self, PieceStyle.self, StyleJudgment.self,
             SurfaceFinish.self, WallFinish.self, RoomSurfaces.self, SurfaceImage.self, SurfaceTile.self,
-            WindowCovering.self, CoveringProduct.self, OpeningCovering.self, OpeningSourceUID.self, NewClosetDoor.self,
+            WindowCovering.self, CoveringProduct.self, CoveringTexture.self, CoveringConstruction.self,
+            OpeningCovering.self, OpeningSourceUID.self, NewClosetDoor.self,
             FinishChange.self,
             CatalogTerms.self, CatalogHeader.self, CatalogFetchGroup.self, CatalogOffer.self, CatalogMedia.self,
             CatalogOption.self,
@@ -1794,6 +1795,8 @@ extension WindowCovering: SchemaDescribed {
                     enum: nil, pattern: "\\S", description: "1 to 300 characters after trimming: plain words."),
                 "length": .cases(of: DraperyLength.self, description: "A drapery's length; only on a drapery."),
                 "product": CoveringProduct.reference,
+                "texture": CoveringTexture.reference,
+                "construction": CoveringConstruction.reference,
                 "source": .oneOf([
                     .tagged(FinishSource.Tag.lab.rawValue),
                     .tagged(FinishSource.Tag.hex.rawValue),
@@ -1804,11 +1807,42 @@ extension WindowCovering: SchemaDescribed {
                         ["from": .cases(of: ImportSource.self), "value": label]),
                 ]),
             ],
-            optional: ["mount", "opacity", "material", "color", "description", "length", "product"],
+            optional: [
+                "mount", "opacity", "material", "color", "description", "length", "product", "texture", "construction",
+            ],
             description:
                 "What covers a window or a glazed door: its type, mount, opacity, material, color in CIELAB under D65 "
                 + "(absent means the type's default), a plain description, a drapery's length, a product taken from "
-                + "the owner's catalog, and where it came from.")
+                + "the owner's catalog, the image and construction it is drawn with, and where it came from.")
+    }
+}
+
+extension CoveringTexture: SchemaDescribed {
+    public static let schemaName = "CoveringTexture"
+    public static var jsonSchema: JSONSchema {
+        let size = JSONSchema.number(minimum: sizes.lowerBound, maximum: sizes.upperBound, description: "Meters.")
+        return .record(
+            ["image": SurfaceImage.reference, "width": size, "height": size],
+            description: "An image of a covering's cloth or wood, repeated at the size it covers.")
+    }
+}
+
+extension CoveringConstruction: SchemaDescribed {
+    public static let schemaName = "CoveringConstruction"
+    public static var jsonSchema: JSONSchema {
+        func meters(_ range: ClosedRange<Double>, _ what: String) -> JSONSchema {
+            .number(minimum: range.lowerBound, maximum: range.upperBound, description: "\(what), in meters.")
+        }
+        return .record(
+            [
+                "cellHeight": meters(cellHeights, "A honeycomb's cell, top to bottom"),
+                "slatDepth": meters(slatDepths, "A slat or vane, front to back"),
+                "top": .cases(of: CoveringTop.self),
+                "topHeight": meters(topHeights, "The height of the fascia or valance"),
+                "openness": .number(minimum: 0, maximum: 1, description: "The share of a screen that is open."),
+            ],
+            optional: ["cellHeight", "slatDepth", "top", "topHeight", "openness"],
+            description: "How a covering is made; a value left out is drawn at a common size.")
     }
 }
 

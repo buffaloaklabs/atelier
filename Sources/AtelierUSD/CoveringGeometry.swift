@@ -10,6 +10,8 @@ struct CoveringShape: Equatable, Sendable {
     var solids = MeshData()
     /// The rod a drapery hangs from.
     var rod = MeshData()
+    /// A roller's or sheer blind's metal fascia (decision 2130).
+    var fascia = MeshData()
 }
 
 /// How a window covering is drawn (decisions 884 and 2129), in room coordinates, from drawing values that are working
@@ -69,6 +71,15 @@ enum CoveringGeometry {
     static let cellHeight = 0.019
     static let clothThickness = 0.002
 
+    /// How deep `covering` is: its type's depth, and more for a slat or vane its construction makes deeper.
+    static func depth(of covering: WindowCovering) -> Double {
+        let usual = depth(of: covering.type)
+        guard covering.type == .woodBlind || covering.type == .sheerBlind,
+            let slat = covering.construction?.slatDepth
+        else { return usual }
+        return max(usual, slat + 0.005)
+    }
+
     /// How deep a shade or blind of `type` is.
     static func depth(of type: CoveringType) -> Double {
         switch type {
@@ -88,7 +99,8 @@ enum CoveringGeometry {
     /// The drapery over `covering`, `nil` when it has none.
     static func overShape(for covering: OpeningCovering, in room: Room) -> CoveringShape? {
         guard let over = covering.over, over.type == .drapery, covering.covering.type != .none else { return nil }
-        return shape(of: over, openingID: covering.openingID, in: room, draperyNear: layeredDraperyOffset)
+        let near = max(layeredDraperyOffset, 0.01 + depth(of: covering.covering) + 0.005)
+        return shape(of: over, openingID: covering.openingID, in: room, draperyNear: near)
     }
 
     private static func shape(
@@ -111,9 +123,14 @@ enum CoveringGeometry {
             return CoveringBox(
                 origin: wall.start + wall.segment.direction * start + wall.inwardNormal * near,
                 along: wall.segment.direction, inward: wall.inwardNormal, width: end - start,
-                depth: depth(of: covering.type), bottom: bottom, top: top)
+                depth: depth(of: covering), bottom: bottom, top: top)
         }
 
+        func texture(_ shape: inout CoveringShape, in space: CoveringBox) {
+            guard let texture = covering.texture else { return }
+            space.addTexture(texture, to: &shape.body)
+            space.addTexture(texture, to: &shape.solids)
+        }
         var shape = CoveringShape()
         if covering.type == .drapery {
             let stack = max(draperyMinimumStack, opening.width * draperyStackRatio)
@@ -127,7 +144,10 @@ enum CoveringGeometry {
                 guard let panel = box(from: start, to: end, near: near, bottom: bottom, top: outsideTop) else {
                     continue
                 }
-                panel.addPleats(to: &shape.body)
+                var pleats = MeshData()
+                panel.addPleats(to: &pleats)
+                if let texture = covering.texture { panel.addTexture(texture, to: &pleats) }
+                shape.body.append(pleats)
             }
             // The rod's height keeps it inside the panels, which hang from it by their tops.
             let height = outsideTop - 0.03
@@ -148,21 +168,26 @@ enum CoveringGeometry {
         let front = covering.mount == .outside || covering.mount == .onDoor
         guard
             let space = box(
-                from: left + side, to: right - side, near: front ? 0.01 : -0.03 - depth(of: covering.type),
+                from: left + side, to: right - side,
+                near: front ? 0.01 : max(-0.03 - depth(of: covering), 0.005 - USDExporter.wallThickness),
                 bottom: isFullyDown ? max(sill, floorClearance) : top - shadeLowered * (top - sill), top: top)
         else { return nil }
+        let made = covering.construction ?? CoveringConstruction()
         switch covering.type {
-        case .honeycomb: space.addHoneycomb(to: &shape.body, rails: &shape.solids)
-        case .roller: space.addRoller(to: &shape.body, hardware: &shape.solids)
+        case .honeycomb: space.addHoneycomb(to: &shape.body, rails: &shape.solids, made: made)
+        case .roller:
+            space.addRoller(to: &shape.body, hardware: &shape.solids, fascia: &shape.fascia, made: made)
         case .roman: space.addRoman(to: &shape.body)
-        case .woodBlind: space.addSlats(to: &shape.body)
-        case .sheerBlind: space.addSheer(cloth: &shape.body, solids: &shape.solids)
+        case .woodBlind: space.addSlats(to: &shape.body, made: made)
+        case .sheerBlind:
+            space.addSheer(cloth: &shape.body, solids: &shape.solids, fascia: &shape.fascia, made: made)
         case .drapery, .none: break
         }
         if Palette.Look(covering).opacity == 1 {
             shape.body.append(shape.solids)
             shape.solids = MeshData()
         }
+        texture(&shape, in: space)
         return shape
     }
 }
@@ -283,12 +308,12 @@ struct CoveringBox: Equatable, Sendable {
     }
 
     /// Cells one over another between two rails: two creased cloths that come close at each crease and part between them.
-    func addHoneycomb(to mesh: inout MeshData, rails: inout MeshData) {
+    func addHoneycomb(to mesh: inout MeshData, rails: inout MeshData, made: CoveringConstruction) {
         let rail = min(0.025, height / 4)
         addBox(&rails, across: 0...width, out: 0...depth, y: (top - rail)...top)
         addBox(&rails, across: 0...width, out: 0...depth, y: bottom...(bottom + rail / 2))
         let (high, low) = (top - rail, bottom + rail / 2)
-        let cells = max(1, Int(((high - low) / CoveringGeometry.cellHeight).rounded()))
+        let cells = max(1, Int(((high - low) / (made.cellHeight ?? CoveringGeometry.cellHeight)).rounded()))
         let step = (high - low) / Double(cells * 2)
         let middle = depth / 2
         let reach = middle - CoveringGeometry.clothThickness
@@ -300,11 +325,23 @@ struct CoveringBox: Equatable, Sendable {
         }
     }
 
-    /// A cassette, a flat cloth and a hem bar.
-    func addRoller(to mesh: inout MeshData, hardware: inout MeshData) {
-        let cassette = min(0.07, height / 3)
+    /// A cassette, a flat cloth and a hem bar. An open top shows the roll in the cassette's place, and a metal fascia is
+    /// a board of its own.
+    func addRoller(
+        to mesh: inout MeshData, hardware: inout MeshData, fascia: inout MeshData, made: CoveringConstruction
+    ) {
+        let isOpen = made.top == .open
+        let cassette = min(isOpen ? depth : made.topHeight ?? 0.07, height / 3)
         let hem = min(0.025, height / 6)
-        addBox(&hardware, across: 0...width, out: 0...depth, y: (top - cassette)...top)
+        if isOpen {
+            var roll = self
+            roll.bottom = top - cassette
+            roll.addRod(to: &hardware)
+        } else if made.top == .metalFascia {
+            addBox(&fascia, across: 0...width, out: 0...depth, y: (top - cassette)...top)
+        } else {
+            addBox(&hardware, across: 0...width, out: 0...depth, y: (top - cassette)...top)
+        }
         let middle = depth / 2
         let inset = min(0.012, width / 10)
         addBox(
@@ -347,19 +384,22 @@ struct CoveringBox: Equatable, Sendable {
     }
 
     /// A valance, slats tilted open on two or more pairs of cords, and a bottom rail.
-    func addSlats(to mesh: inout MeshData) {
-        let valance = min(CoveringGeometry.valanceHeight, height / 4)
+    func addSlats(to mesh: inout MeshData, made: CoveringConstruction) {
+        let isOpen = made.top == .open
+        let valance = min(isOpen ? 0.045 : made.topHeight ?? CoveringGeometry.valanceHeight, height / 4)
+        let slat = made.slatDepth ?? CoveringGeometry.slatDepth
         let rail = min(0.018, height / 8)
         // The slats hang below the valance, a little nearer the wall than the middle.
         let middle = depth / 2 - 0.002
-        addBox(&mesh, across: 0...width, out: (depth - 0.012)...depth, y: (top - valance)...top)
+        if !isOpen { addBox(&mesh, across: 0...width, out: (depth - 0.012)...depth, y: (top - valance)...top) }
         addBox(&mesh, across: 0...width, out: 0...(depth - 0.012), y: (top - valance * 0.7)...top)
-        addBox(&mesh, across: 0...width, out: (middle - 0.0254)...(middle + 0.0254), y: bottom...(bottom + rail))
+        addBox(&mesh, across: 0...width, out: (middle - slat / 2)...(middle + slat / 2), y: bottom...(bottom + rail))
         let (high, low) = (top - valance, bottom + rail)
-        let count = max(1, Int(((high - low) / CoveringGeometry.slatSpacing).rounded(.down)))
+        let count = max(
+            1, Int(((high - low) / (slat * CoveringGeometry.slatSpacing / CoveringGeometry.slatDepth)).rounded(.down)))
         let step = (high - low) / Double(count)
         let tilt = CoveringGeometry.slatTilt * .pi / 180
-        let half = CoveringGeometry.slatDepth / 2
+        let half = slat / 2
         for index in 0..<count {
             let y = high - (Double(index) + 0.5) * step
             // The room's edge is the lower one.
@@ -384,22 +424,57 @@ struct CoveringBox: Equatable, Sendable {
     }
 
     /// Two see-through cloths with solid vanes between them, under a cassette and over a bottom rail.
-    func addSheer(cloth: inout MeshData, solids: inout MeshData) {
-        let cassette = min(0.07, height / 3)
+    func addSheer(
+        cloth: inout MeshData, solids: inout MeshData, fascia: inout MeshData, made: CoveringConstruction
+    ) {
+        let cassette = min(made.top == .open ? 0.045 : made.topHeight ?? 0.07, height / 3)
         let rail = min(0.02, height / 8)
-        addBox(&solids, across: 0...width, out: 0...depth, y: (top - cassette)...top)
+        if made.top == .metalFascia {
+            addBox(&fascia, across: 0...width, out: 0...depth, y: (top - cassette)...top)
+        } else {
+            addBox(&solids, across: 0...width, out: 0...depth, y: (top - cassette)...top)
+        }
         addBox(&solids, across: 0...width, out: 0...depth, y: bottom...(bottom + rail))
         let (high, low) = (top - cassette, bottom + rail)
         for out in [0.001, depth - 0.001] {
             addBox(&cloth, across: 0...width, out: (out - 0.0005)...(out + 0.0005), y: low...high)
         }
-        let count = max(1, Int(((high - low) / 0.065).rounded(.down)))
+        let count = max(1, Int(((high - low) / ((made.slatDepth ?? CoveringGeometry.slatDepth) * 1.28)).rounded(.down)))
         let step = (high - low) / Double(count)
         for index in 0..<count {
             let y = high - (Double(index) + 0.5) * step
             addCloth(
                 &solids, line: [(0.003, y + 0.01), (depth - 0.003, y - 0.01)],
                 thickness: CoveringGeometry.clothThickness, isCreased: true)
+        }
+    }
+
+    /// Puts `texture` on every face of `mesh`, repeated at its real size: its width along the wall and its height up the
+    /// wall, or front to back on a face that lies nearly flat, such as a slat. A slat takes a different part of the image
+    /// from its neighbors, so no two show the same grain. Seen from the room the wall's start is on the right, so the image
+    /// runs from the wall's end to its start, as an image on the wall does, and reads the right way round.
+    func addTexture(_ texture: CoveringTexture, to mesh: inout MeshData) {
+        var next = 0
+        for (face, count) in mesh.faceVertexCounts.enumerated() {
+            let corners = next..<(next + Int(count))
+            next += Int(count)
+            // One side of the image for the whole face, by its middle's normal, or a curved face would be torn.
+            let normal = mesh.normals[corners.lowerBound]
+            let isEnd = abs(normal.x * along.x + normal.z * along.z) > 0.7
+            let isFlat = abs(normal.y) > 0.7
+            let slope = isFlat ? abs(normal.y) : 1
+            let middle = corners.reduce(0) { $0 + mesh.points[$1].y } / Double(count)
+            for index in corners {
+                let point = mesh.points[index]
+                let plan = Vec2(x: point.x, z: point.z) - origin
+                let across = -plan.dot(along)
+                // The top of a slat has the image's top at the back, its underside at the front.
+                let out = plan.dot(inward) * (isFlat && normal.y > 0 ? -1 : 1)
+                mesh.textureCoordinates[index] = Vec2(
+                    x: (isEnd ? out : across) / texture.width,
+                    z: (isFlat ? out / slope + middle : point.y) / texture.height)
+            }
+            mesh.imageFaces.append(Int32(face))
         }
     }
 

@@ -21,6 +21,14 @@ public struct OpeningCovering: Codable, Sendable, Equatable {
         coverings?.contains { $0.over != nil } == true
     }
 
+    /// Whether any layer of `coverings` has a texture or a construction: what takes a room to version 13, a layout to
+    /// version 11 and a history line to version 24 (decision 2130).
+    static func anyMade(_ coverings: [OpeningCovering]?) -> Bool {
+        coverings?.contains { entry in
+            [entry.covering, entry.over].contains { $0?.texture != nil || $0?.construction != nil }
+        } == true
+    }
+
     /// What covers each opening, the one reader every export and view uses (decision 882): one entry per opening that
     /// has a covering, in opening order, the layout's proposal for it, else the room's. An opening without an entry is
     /// drawn bare; a `none` entry is kept, and draws nothing.

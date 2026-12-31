@@ -22,6 +22,10 @@
         var form: LayeredCoveringForm?
         /// Whether a Save's write is under way: the sheet stays up, with its fields and buttons off (decision 1848).
         var isSaving = false
+        /// Whether a product's swatch is being stored: the fields and Save are off (decision 2132).
+        var isTaking = false
+        /// The catalog open in the fields' place.
+        var browsing: CoveringBrowsing?
         /// Why the last Save was not written, until the next one.
         var refusal: String?
 
@@ -110,6 +114,7 @@
                 }.value
                 guard let self, !Task.isCancelled else { return }
                 self.coveringCatalogScan = scan
+                self.coveringSwatches.forget()
             }
         }
 

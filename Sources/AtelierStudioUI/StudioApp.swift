@@ -866,6 +866,10 @@
                     }
                     if let sheet = options.coveringSheet {
                         model.openCoveringSheet(sheet.target, openingID: sheet.openingID)
+                        if let words = options.browseCoverings {
+                            await model.waitForCoveringCatalogs()
+                            model.browseCoverings(isDrapery: false, search: words)
+                        }
                     }
                 }
             }
@@ -1877,6 +1881,7 @@
             StudioLaunch.watchdog?.reached("waiting for the launch's edit, sheet or run")
             await pendingEdit?.value
             await model?.waitForCoveringCatalogs()
+            await model?.coveringSwatches.waitForDecodes()
             StudioLaunch.watchdog?.reached("reading the plugin to install")
             await model?.catalogsModel?.waitForIdle()
             StudioLaunch.watchdog?.reached("reading the taste log")

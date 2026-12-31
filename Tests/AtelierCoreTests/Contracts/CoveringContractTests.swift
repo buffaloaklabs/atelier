@@ -101,7 +101,7 @@ struct CoveringContractTests {
     }
 
     @Test func coveringsGlassAndASourceUIDEachMakeVersionSix() throws {
-        #expect(Room.currentSchemaVersion == Room.closetFeaturesSchemaVersion)
+        #expect(Room.currentSchemaVersion == Room.coveringMakeSchemaVersion)
         #expect(Samples.room.schemaVersion == 1)
         let covered = Self.covered([OpeningCovering(openingID: "window-1", covering: Self.honeycomb)])
         #expect(try covered.validated().schemaVersion == 6)
@@ -146,7 +146,7 @@ struct CoveringContractTests {
     // MARK: On the layout
 
     @Test func aLayoutWithProposedCoveringsIsVersionFiveAndBackToOneWhenCleared() throws {
-        #expect(Layout.currentSchemaVersion == Layout.seatHeightSchemaVersion)
+        #expect(Layout.currentSchemaVersion == Layout.coveringMakeSchemaVersion)
         var layout = Samples.layout
         layout.proposedCoverings = [OpeningCovering(openingID: "window-1", covering: Self.linen)]
         let proposed = try layout.validated(in: Samples.room)

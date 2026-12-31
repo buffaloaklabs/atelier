@@ -79,8 +79,8 @@ public struct VisionExport: Sendable, Equatable {
             pieceImages: images.pieceImages)
     }
 
-    /// Every image the room's and layout's floor and walls and the layout's pieces draw (decisions 825, 1185 and
-    /// 1194): the floor's and the walls' from `RoomSurfaces.effective(room:layout:)`, the pieces' from each piece the
+    /// Every image the room's and layout's floor, walls and window coverings and the layout's pieces draw (decisions
+    /// 825, 1185, 1194 and 2130): the floor's and the walls' from `RoomSurfaces.effective(room:layout:)`, the pieces' from each piece the
     /// layout's items name, its `drawnImage` (a rug's only without a model, wall art's always). `files` holds each
     /// whose file `library` has, by its name (none without a library); `pieceImages` each such piece's image, by piece
     /// ID, file or not, so the exporter can say which surface it drew in its color.
@@ -90,6 +90,7 @@ public struct VisionExport: Sendable, Equatable {
         let surfaces = RoomSurfaces.effective(room: room, layout: layout)
         var named: [SurfaceImage] = [surfaces.floor?.image].compactMap { $0 }
         named += surfaces.wallFinishes.compactMap(\.finish.image)
+        named += coveringImages(room: room, layout: layout)
         var pieceImages: [String: SurfaceImage] = [:]
         let byID = Dictionary(pieces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for item in layout?.items ?? [] {
@@ -106,12 +107,19 @@ public struct VisionExport: Sendable, Equatable {
         return (files, pieceImages)
     }
 
-    /// Every image the room's or layout's floor or walls, or a piece the layout names, draw (`Piece.drawnImage`), each
+    /// The images the window coverings are drawn in (decision 2130), a drapery's over a covering after the covering's.
+    private static func coveringImages(room: Room, layout: Layout?) -> [SurfaceImage] {
+        OpeningCovering.effective(room: room, layout: layout)
+            .flatMap { [$0.covering.texture?.image, $0.over?.texture?.image] }.compactMap { $0 }
+    }
+
+    /// Every image the room's or layout's floor, walls or window coverings, or a piece the layout names, draw (`Piece.drawnImage`), each
     /// once: what a send asks iCloud Drive for by name before it exports (decisions 825, 1185 and 1194).
     public static func namedImages(room: Room, layout: Layout, pieces: [Piece]) -> [SurfaceImage] {
         let surfaces = RoomSurfaces.effective(room: room, layout: layout)
         var named: [SurfaceImage] = [surfaces.floor?.image].compactMap { $0 }
         named += surfaces.wallFinishes.compactMap(\.finish.image)
+        named += coveringImages(room: room, layout: layout)
         let byID = Dictionary(pieces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for item in layout.items {
             if let piece = item.pieceID.flatMap({ byID[$0] }), piece.kind == item.kind, let image = piece.drawnImage {

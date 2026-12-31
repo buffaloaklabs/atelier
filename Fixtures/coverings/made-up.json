@@ -10,11 +10,15 @@
       "opacity": "lightFiltering",
       "color": "#F2EDE4",
       "colorName": "Cloud White",
-      "mounts": ["inside", "outside"],
+      "mounts": [
+        "inside",
+        "outside"
+      ],
       "minWidth": 0.35,
-      "maxWidth": 2.40,
-      "maxHeight": 2.50,
-      "notes": "Single-cell honeycomb shade in a warm neutral."
+      "maxWidth": 2.4,
+      "maxHeight": 2.5,
+      "notes": "Single-cell honeycomb shade in a warm neutral.",
+      "family": "Example Cellular"
     },
     {
       "id": "hc-oat-lf",
@@ -22,13 +26,21 @@
       "type": "honeycomb",
       "material": "linen-weave polyester",
       "opacity": "lightFiltering",
-      "color": {"l": 86.0, "a": 1.0, "b": 7.0},
+      "color": {
+        "l": 86.0,
+        "a": 1.0,
+        "b": 7.0
+      },
       "colorName": "Oat",
-      "mounts": ["inside", "outside"],
+      "mounts": [
+        "inside",
+        "outside"
+      ],
       "minWidth": 0.35,
-      "maxWidth": 2.40,
-      "maxHeight": 2.50,
-      "notes": "Slightly warmer woven texture."
+      "maxWidth": 2.4,
+      "maxHeight": 2.5,
+      "notes": "Slightly warmer woven texture.",
+      "family": "Example Cellular"
     },
     {
       "id": "hc-slate-bo",
@@ -38,11 +50,15 @@
       "opacity": "blackout",
       "color": "#4A4D50",
       "colorName": "Slate Gray",
-      "mounts": ["inside", "outside"],
-      "minWidth": 0.40,
-      "maxWidth": 2.20,
-      "maxHeight": 2.40,
-      "notes": "Foil-lined cellular shade for bedrooms."
+      "mounts": [
+        "inside",
+        "outside"
+      ],
+      "minWidth": 0.4,
+      "maxWidth": 2.2,
+      "maxHeight": 2.4,
+      "notes": "Foil-lined cellular shade for bedrooms.",
+      "family": "Example Cellular"
     },
     {
       "id": "rl-linen-lf",
@@ -52,11 +68,24 @@
       "opacity": "lightFiltering",
       "color": "#EAE2D3",
       "colorName": "Natural Linen",
-      "mounts": ["inside", "outside", "onDoor"],
-      "minWidth": 0.30,
-      "maxWidth": 2.60,
-      "maxHeight": 2.80,
-      "notes": "Low-profile roller fabric with subtle slub."
+      "mounts": [
+        "inside",
+        "outside",
+        "onDoor"
+      ],
+      "minWidth": 0.3,
+      "maxWidth": 2.6,
+      "maxHeight": 2.8,
+      "notes": "Low-profile roller fabric with subtle slub.",
+      "image": "made-up/rl-linen-lf.png",
+      "imageWidth": 0.102,
+      "imageHeight": 0.076,
+      "construction": {
+        "top": "metalFascia",
+        "topHeight": 0.0889,
+        "openness": 0.05
+      },
+      "family": "Example Roller"
     },
     {
       "id": "rl-screen-sh",
@@ -64,13 +93,21 @@
       "type": "roller",
       "material": "coated screen",
       "opacity": "sheer",
-      "color": {"l": 84.0, "a": 0.0, "b": 2.0},
+      "color": {
+        "l": 84.0,
+        "a": 0.0,
+        "b": 2.0
+      },
       "colorName": "Mist",
-      "mounts": ["inside", "outside"],
+      "mounts": [
+        "inside",
+        "outside"
+      ],
       "minWidth": 0.45,
-      "maxWidth": 2.80,
-      "maxHeight": 3.00,
-      "notes": "Open-weave solar screen that keeps the view."
+      "maxWidth": 2.8,
+      "maxHeight": 3.0,
+      "notes": "Open-weave solar screen that keeps the view.",
+      "family": "Example Roller"
     },
     {
       "id": "rl-charcoal-bo",
@@ -80,10 +117,17 @@
       "opacity": "blackout",
       "color": "#383836",
       "colorName": "Charcoal",
-      "mounts": ["inside", "outside"],
+      "mounts": [
+        "inside",
+        "outside"
+      ],
       "minWidth": 0.45,
-      "maxWidth": 2.40,
-      "maxHeight": 2.60
+      "maxWidth": 2.4,
+      "maxHeight": 2.6,
+      "image": "made-up/rl-charcoal-bo.png",
+      "imageWidth": 0.102,
+      "imageHeight": 0.076,
+      "family": "Example Roller"
     },
     {
       "id": "wb-oak-rd",
@@ -93,11 +137,22 @@
       "opacity": "roomDarkening",
       "color": "#C8A97E",
       "colorName": "Natural Oak",
-      "mounts": ["inside", "outside"],
-      "minWidth": 0.40,
-      "maxWidth": 2.10,
-      "maxHeight": 2.30,
-      "notes": "2-inch horizontal slats."
+      "mounts": [
+        "inside",
+        "outside"
+      ],
+      "minWidth": 0.4,
+      "maxWidth": 2.1,
+      "maxHeight": 2.3,
+      "notes": "2-inch horizontal slats.",
+      "image": "made-up/wb-oak-rd.png",
+      "imageWidth": 0.152,
+      "imageHeight": 0.114,
+      "construction": {
+        "slatDepth": 0.0508,
+        "top": "valance"
+      },
+      "family": "Example Basswood"
     },
     {
       "id": "wb-walnut-rd",
@@ -105,13 +160,21 @@
       "type": "woodBlind",
       "material": "basswood",
       "opacity": "roomDarkening",
-      "color": {"l": 42.0, "a": 9.0, "b": 22.0},
+      "color": {
+        "l": 42.0,
+        "a": 9.0,
+        "b": 22.0
+      },
       "colorName": "Deep Walnut",
-      "mounts": ["inside", "outside"],
-      "minWidth": 0.40,
-      "maxWidth": 1.90,
-      "maxHeight": 2.20,
-      "notes": "Stained hardwood slats."
+      "mounts": [
+        "inside",
+        "outside"
+      ],
+      "minWidth": 0.4,
+      "maxWidth": 1.9,
+      "maxHeight": 2.2,
+      "notes": "Stained hardwood slats.",
+      "family": "Example Basswood"
     },
     {
       "id": "sb-ivory-sh",
@@ -121,10 +184,13 @@
       "opacity": "sheer",
       "color": "#F5F2EB",
       "colorName": "Ivory",
-      "mounts": ["inside", "outside"],
-      "minWidth": 0.50,
-      "maxWidth": 2.50,
-      "maxHeight": 2.60,
+      "mounts": [
+        "inside",
+        "outside"
+      ],
+      "minWidth": 0.5,
+      "maxWidth": 2.5,
+      "maxHeight": 2.6,
       "notes": "Fabric vanes suspended between two sheer layers."
     },
     {
@@ -133,12 +199,19 @@
       "type": "roman",
       "material": "linen",
       "opacity": "lightFiltering",
-      "color": {"l": 89.0, "a": 1.0, "b": 6.0},
+      "color": {
+        "l": 89.0,
+        "a": 1.0,
+        "b": 6.0
+      },
       "colorName": "Warm Chalk",
-      "mounts": ["inside", "outside"],
+      "mounts": [
+        "inside",
+        "outside"
+      ],
       "minWidth": 0.45,
-      "maxWidth": 2.20,
-      "maxHeight": 2.50,
+      "maxWidth": 2.2,
+      "maxHeight": 2.5,
       "notes": "Flat-fold tailored shade."
     },
     {
@@ -149,10 +222,12 @@
       "opacity": "lightFiltering",
       "color": "#EDE7DC",
       "colorName": "Flax",
-      "mounts": ["outside"],
-      "minWidth": 0.60,
-      "maxWidth": 3.60,
-      "maxHeight": 3.20,
+      "mounts": [
+        "outside"
+      ],
+      "minWidth": 0.6,
+      "maxWidth": 3.6,
+      "maxHeight": 3.2,
       "notes": "Unlined tailored pleat panels."
     },
     {
@@ -161,12 +236,18 @@
       "type": "drapery",
       "material": "cotton twill",
       "opacity": "roomDarkening",
-      "color": {"l": 64.0, "a": 1.5, "b": 6.5},
+      "color": {
+        "l": 64.0,
+        "a": 1.5,
+        "b": 6.5
+      },
       "colorName": "Pebble",
-      "mounts": ["outside"],
-      "minWidth": 0.60,
-      "maxWidth": 3.60,
-      "maxHeight": 3.20,
+      "mounts": [
+        "outside"
+      ],
+      "minWidth": 0.6,
+      "maxWidth": 3.6,
+      "maxHeight": 3.2,
       "notes": "Lined drapery panels."
     }
   ]
