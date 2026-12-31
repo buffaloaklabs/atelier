@@ -107,4 +107,32 @@ struct HeadsetClosetsTests {
         #expect(stripped.room == room)
         #expect(!stripped.changed)
     }
+
+    /// The headset draws no coverings, and an older one refuses a room or layout that says what they are made of
+    /// (decision 2130).
+    @Test func whatACoveringIsMadeOfIsNotSent() throws {
+        var room = try linkFixtures.room("living-rect").validated()
+        var layout = try linkFixtures.layout(room: "living-rect", variant: "good").validated(in: room)
+        let made = CoveringConstruction(slatDepth: 0.05)
+        let image = SurfaceImage(digest: String(repeating: "a", count: 64), fileExtension: .jpg)
+        let blind = WindowCovering(
+            type: .woodBlind, texture: CoveringTexture(image: image, width: 0.1, height: 0.05), construction: made,
+            source: .lab)
+        let entry = OpeningCovering(
+            openingID: "window-1", covering: blind,
+            over: WindowCovering(type: .drapery, texture: blind.texture, source: .lab))
+        room.coverings = [entry]
+        layout.proposedCoverings = [entry]
+        room = try room.validated()
+        layout = try layout.validated(in: room)
+        #expect(room.schemaVersion == Room.coveringMakeSchemaVersion)
+        #expect(layout.schemaVersion == Layout.coveringMakeSchemaVersion)
+        let sent = try HeadsetSurfaces.stripped(room: room, layout: layout)
+        #expect(!sent.changed && sent.room.schemaVersion == 7 && sent.layout.schemaVersion == 6)
+        for coverings in [sent.room.coverings, sent.layout.proposedCoverings] {
+            let plain = try #require(coverings?.first)
+            #expect(plain.covering.type == .woodBlind && plain.over?.type == .drapery)
+            #expect(plain.covering.texture == nil && plain.covering.construction == nil && plain.over?.texture == nil)
+        }
+    }
 }

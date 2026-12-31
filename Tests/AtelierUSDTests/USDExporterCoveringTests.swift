@@ -30,6 +30,14 @@ final class USDExporterCoveringTests {
         return (url, try StageGeometry(url: url))
     }
 
+    private func export(
+        _ room: Room, _ layout: Layout?, options: USDExportOptions
+    ) throws -> (USDExportResult, StageGeometry) {
+        let url = directory.appendingPathComponent("\(UUID().uuidString).usdz")
+        let result = try USDExporter.export(room: room, layout: layout, to: url, options: options)
+        return (result, try StageGeometry(url: url))
+    }
+
     private func livingRect() throws -> (Room, Layout) {
         (try catalog.room("living-rect"), try catalog.layout(room: "living-rect", variant: "good"))
     }
@@ -327,5 +335,102 @@ final class USDExporterCoveringTests {
         let result = try ModelConverter.run(
             "usdchecker", ["--arkit", url.path], in: directory, names: [url], allowFailure: true)
         #expect(result.status == 0, "\(result.output)")
+    }
+
+    /// A made-up cloth: the exporter reads the file only into the package.
+    private func withCloth(_ body: (SurfaceImage, URL) throws -> Void) throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let png = Data(
+            base64Encoded:
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")!
+        let image = SurfaceImage(digest: SHA256Digest.hex(of: png), fileExtension: .png)
+        let file = folder.appending(path: image.fileName)
+        try png.write(to: file)
+        try body(image, file)
+    }
+
+    @Test func aCoveringIsDrawnInItsTextureAtItsRealSize() throws {
+        try withCloth { image, file in
+            var (room, layout) = try livingRect()
+            var roller = WindowCovering(type: .roller, mount: .outside, source: .lab)
+            roller.texture = CoveringTexture(image: image, width: 0.1, height: 0.05)
+            room.coverings = [OpeningCovering(openingID: "window-1", covering: roller)]
+            let options = USDExportOptions(imageFiles: [image.fileName: file])
+            let (result, geometry) = try export(room, layout, options: options)
+            #expect(!result.notes.contains { $0.contains("window-1") })
+            let faces = geometry.stage.prim(at: USDLayer.Path("/Room/Coverings/window_1/ImageFaces"))
+            let look = try #require(faces.relationship(named: USDToken("material:binding")).targets.first)
+            #expect(look == USDLayer.Path("/Room/Looks/TiledImage"))
+
+            let mesh = try #require(CoveringGeometry.shape(for: room.coverings![0], in: room)).body
+            #expect(mesh.imageFaces.count == mesh.faceVertexCounts.count)
+            // The whole width of the cassette, 1.2 m and 3″ each side, and the drop from it to the hem's bottom.
+            let across = mesh.textureCoordinates.map(\.x)
+            #expect(abs((across.max()! - across.min()!) - (1.2 + 6 * 0.0254) / 0.1) < 1e-6)
+
+            // A file that has not arrived is noted, and the covering keeps its color.
+            let (missing, plain) = try export(room, layout, options: USDExportOptions())
+            #expect(missing.notes.contains { $0.contains("window-1") && $0.contains(image.fileName) })
+            #expect(!plain.stage.prim(at: USDLayer.Path("/Room/Coverings/window_1/ImageFaces")).isValid)
+        }
+    }
+
+    /// Two slats, one over the other, take different rows of the image.
+    @Test func twoSlatsDoNotShowTheSameGrain() throws {
+        try withCloth { image, _ in
+            let (room, _) = try livingRect()
+            var blind = WindowCovering(type: .woodBlind, mount: .inside, source: .lab)
+            blind.texture = CoveringTexture(image: image, width: 0.15, height: 0.05)
+            let entry = OpeningCovering(openingID: "window-1", covering: blind)
+            let mesh = try #require(CoveringGeometry.shape(for: entry, in: room)).body
+            var rows: Set<Int> = []
+            var next = 0
+            for count in mesh.faceVertexCounts {
+                if mesh.normals[next].y > 0.8, mesh.normals[next].y < 0.95 {
+                    rows.insert(
+                        Int((mesh.textureCoordinates[next].z.truncatingRemainder(dividingBy: 1) * 1000).rounded()))
+                }
+                next += Int(count)
+            }
+            #expect(rows.count > 5)
+        }
+    }
+
+    @Test func aConstructionChangesTheShape() throws {
+        let (room, _) = try livingRect()
+        func shape(_ type: CoveringType, _ made: CoveringConstruction?) throws -> CoveringShape {
+            let covering = WindowCovering(type: type, mount: .outside, construction: made, source: .lab)
+            return try #require(
+                CoveringGeometry.shape(for: OpeningCovering(openingID: "window-1", covering: covering), in: room))
+        }
+        let faces = { (shape: CoveringShape) in shape.body.faceVertexCounts.count }
+        #expect(
+            try faces(shape(.honeycomb, CoveringConstruction(cellHeight: 0.0095)))
+                > faces(shape(.honeycomb, CoveringConstruction(cellHeight: 0.019))))
+        #expect(
+            try faces(shape(.woodBlind, CoveringConstruction(slatDepth: 0.025)))
+                > faces(shape(.woodBlind, CoveringConstruction(slatDepth: 0.0635))))
+        let metal = try shape(.roller, CoveringConstruction(top: .metalFascia, topHeight: 0.1))
+        #expect(metal.fascia.faceVertexCounts.count == 6 && metal.body.faceVertexCounts.count == 12)
+        #expect(abs((metal.fascia.extent.max.y - metal.fascia.extent.min.y) - 0.1) < 1e-9)
+        #expect(try shape(.roller, nil).fascia.isEmpty)
+        // A screen that is a little open is seen through; a solid cloth is not.
+        let screen = WindowCovering(type: .roller, construction: CoveringConstruction(openness: 0.05), source: .lab)
+        #expect(Palette.Look(screen).opacity < 1 && Palette.Look(screen, isSolid: true).opacity == 1)
+    }
+
+    /// The deepest vane there is still clears a drapery over it.
+    @Test func aDraperyClearsADeepVane() throws {
+        let (room, _) = try livingRect()
+        let vane = CoveringConstruction(slatDepth: 0.0762)
+        let entry = OpeningCovering(
+            openingID: "window-1",
+            covering: WindowCovering(type: .sheerBlind, mount: .outside, construction: vane, source: .lab),
+            over: WindowCovering(type: .drapery, source: .lab))
+        let under = try #require(CoveringGeometry.shape(for: entry, in: room))
+        let over = try #require(CoveringGeometry.overShape(for: entry, in: room))
+        #expect((under.body.points + under.solids.points).map(\.x).max()! < over.body.points.map(\.x).min()!)
     }
 }

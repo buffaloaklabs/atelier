@@ -164,4 +164,31 @@ struct CoveringCatalogTests {
     private static func catalogJSON(_ entries: String) -> String {
         #"{"maker":"Example","title":"T","entries":[\#(entries)]}"#
     }
+
+    /// A swatch, its size, its family and how it is made (decision 2131).
+    @Test func readsASwatchAndAConstruction() throws {
+        func read(_ fields: String) throws -> CoveringCatalogEntry {
+            let json = """
+                {"maker": "Example Shades Co.", "title": "Example", "entries": [
+                  {"id": "a", "name": "Example Linen Sand", "type": "roller", \(fields)}]}
+                """
+            return try #require(
+                try CoveringCatalogFile.read(Data(json.utf8), id: "x", fileName: "x.json").entries.first)
+        }
+        let entry = try read(
+            #""family": "Example Linen", "image": "x/a.jpg", "imageWidth": 0.1, "imageHeight": 0.08, "#
+                + #""construction": {"openness": 0.03, "top": "metalFascia"}"#)
+        #expect(entry.family == "Example Linen" && entry.image == "x/a.jpg")
+        #expect(entry.imageWidth == 0.1 && entry.imageHeight == 0.08)
+        #expect(entry.construction == CoveringConstruction(top: .metalFascia, openness: 0.03))
+        for bad in [
+            #""image": "../a.jpg", "imageWidth": 0.1, "imageHeight": 0.1"#,
+            #""image": "/a.jpg", "imageWidth": 0.1, "imageHeight": 0.1"#,
+            #""image": "x/a.gif", "imageWidth": 0.1, "imageHeight": 0.1"#,
+            #""image": "x/a.jpg""#, #""image": "x/a.jpg", "imageWidth": 0, "imageHeight": 0.1"#,
+            #""imageWidth": 0.1, "imageHeight": 0.1"#, #""construction": {"openness": 2}"#, #""construction": {}"#,
+        ] {
+            #expect(throws: CoveringCatalogError.self, "\(bad)") { try read(bad) }
+        }
+    }
 }

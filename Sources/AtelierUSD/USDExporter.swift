@@ -180,6 +180,11 @@ public enum USDExporter {
         let rodMaterial =
             coverings.contains { $0.covering.type == .drapery || $0.over?.type == .drapery }
             ? coveringLooks.name(of: Palette.rod) : nil
+        let shapes = coverings.map {
+            (own: CoveringGeometry.shape(for: $0, in: room), over: CoveringGeometry.overShape(for: $0, in: room))
+        }
+        let fasciaMaterial =
+            shapes.contains { $0.own?.fascia.isEmpty == false } ? coveringLooks.name(of: Palette.fascia) : nil
         writer.materials(coveringLooks)
 
         // Images last (decision 824): one material per distinct file, roughness, opacity and wrap, in the floor's,
@@ -266,6 +271,25 @@ public enum USDExporter {
             guard let pieceID = item.pieceID, let image = options.pieceImages[pieceID] else { continue }
             addPieceImage(item, image)
         }
+        // The coverings' last of all (decision 2130): the covering's, a sheer blind's vanes', then the drapery's over it.
+        func coveringImage(_ covering: WindowCovering?, _ id: String, isSolid: Bool = false) -> String? {
+            guard let covering, let image = covering.texture?.image else { return nil }
+            guard let file = options.imageFiles[image.fileName] else {
+                if !isSolid { missing(id, image) }
+                return nil
+            }
+            let look = Palette.Look(covering, isSolid: isSolid)
+            return imageMaterial(
+                ImageMaterialKey(file: file, roughness: look.roughness, opacity: look.opacity, wrap: .repeat))
+        }
+        let coveringImages = coverings.map { entry in
+            (
+                own: coveringImage(entry.covering, entry.openingID),
+                solid: Palette.Look(entry.covering).opacity < 1
+                    ? coveringImage(entry.covering, entry.openingID, isSolid: true) : nil,
+                over: coveringImage(entry.over, "\(entry.openingID) (drapery over)")
+            )
+        }
         for key in imageKeys {
             writer.imageMaterial(
                 imageMaterial(key), file: key.file, roughness: key.roughness, opacity: key.opacity, wrap: key.wrap)
@@ -344,25 +368,33 @@ public enum USDExporter {
             // Every part's name is made in one call, so a drapery's `<opening>_over` never collides with an opening's.
             let ids = coverings.map(\.openingID)
             let names = USDNames.primNames(
-                for: ids + ["_over", "_solid", "_rod"].flatMap { end in ids.map { $0 + end } })
-            func add(_ mesh: MeshData?, _ part: Int, of index: Int, material: String?, displayName: String) throws {
+                for: ids + ["_over", "_solid", "_rod", "_fascia"].flatMap { end in ids.map { $0 + end } })
+            func add(
+                _ mesh: MeshData?, _ part: Int, of index: Int, material: String?, displayName: String,
+                image: String? = nil
+            ) throws {
                 guard let mesh, !mesh.isEmpty, let material else { return }
                 try writer.mesh(
                     "/Room/Coverings/\(names[part * ids.count + index])", mesh, material: material,
-                    displayName: displayName)
+                    displayName: displayName, imageMaterial: image)
             }
             for (index, covering) in coverings.enumerated() {
                 let id = covering.openingID
-                let shape = CoveringGeometry.shape(for: covering, in: room)
-                let over = CoveringGeometry.overShape(for: covering, in: room)
-                try add(shape?.body, 0, of: index, material: coveringMaterials[index], displayName: id)
-                try add(over?.body, 1, of: index, material: overMaterials[index], displayName: "\(id) (drapery over)")
+                let (shape, over) = shapes[index]
+                let images = coveringImages[index]
                 try add(
-                    shape?.solids, 2, of: index, material: solidMaterials[index], displayName: "\(id) (solid parts)")
+                    shape?.body, 0, of: index, material: coveringMaterials[index], displayName: id, image: images.own)
+                try add(
+                    over?.body, 1, of: index, material: overMaterials[index], displayName: "\(id) (drapery over)",
+                    image: images.over)
+                try add(
+                    shape?.solids, 2, of: index, material: solidMaterials[index], displayName: "\(id) (solid parts)",
+                    image: images.solid)
                 // A drapery over a drapery hangs from a rod of its own.
                 var rod = shape?.rod ?? MeshData()
                 if let over { rod.append(over.rod) }
                 try add(rod, 3, of: index, material: rodMaterial, displayName: "\(id) (rod)")
+                try add(shape?.fascia, 4, of: index, material: fasciaMaterial, displayName: "\(id) (fascia)")
             }
         }
 

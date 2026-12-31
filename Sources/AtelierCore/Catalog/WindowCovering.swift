@@ -84,6 +84,10 @@ public struct WindowCovering: Codable, Sendable, Equatable {
     /// A drapery's length; refused on any other type.
     public var length: DraperyLength?
     public var product: CoveringProduct?
+    /// The cloth or wood it is drawn in, in place of its flat color (decision 2130). Refused on `none`.
+    public var texture: CoveringTexture?
+    /// How it is made (decision 2130). Refused on `none`.
+    public var construction: CoveringConstruction?
     /// Typed (`lab`, `hex`, `photo`), imported (`imported(from: .houseProject, value:)`) or `designer`.
     public var source: FinishSource
 
@@ -95,7 +99,8 @@ public struct WindowCovering: Codable, Sendable, Equatable {
     public init(
         type: CoveringType, mount: CoveringMount? = nil, opacity: CoveringOpacity? = nil, material: String? = nil,
         color: LabColor? = nil, description: String? = nil, length: DraperyLength? = nil,
-        product: CoveringProduct? = nil, source: FinishSource
+        product: CoveringProduct? = nil, texture: CoveringTexture? = nil, construction: CoveringConstruction? = nil,
+        source: FinishSource
     ) {
         self.type = type
         self.mount = mount
@@ -105,6 +110,8 @@ public struct WindowCovering: Codable, Sendable, Equatable {
         self.description = description
         self.length = length
         self.product = product
+        self.texture = texture
+        self.construction = construction
         self.source = source
     }
 
@@ -131,8 +138,14 @@ public struct WindowCovering: Codable, Sendable, Equatable {
             Self.checkText(
                 product.name, limit: Self.maximumMaterialLength, at: "\(path)/product/name", into: &issues)
         }
+        texture?.check(at: "\(path)/texture", into: &issues)
+        construction?.check(at: "\(path)/construction", into: &issues)
+        if type == .none {
+            if texture != nil { issues.add("\(path)/texture", "is set on none, which draws nothing") }
+            if construction != nil { issues.add("\(path)/construction", "is set on none, which draws nothing") }
+        }
         switch source {
-        case .image: issues.add("\(path)/source", "is image; a covering has no image")
+        case .image: issues.add("\(path)/source", "is image; a covering's image is its texture")
         case .imported(_, let value):
             Self.checkText(value, limit: Self.maximumMaterialLength, at: "\(path)/source/value", into: &issues)
         case .lab, .hex, .photo, .designer: break

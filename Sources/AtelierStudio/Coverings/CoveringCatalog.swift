@@ -18,6 +18,14 @@ public struct CoveringCatalogEntry: Codable, Sendable, Equatable, Identifiable {
     /// Maximum supported opening height in meters.
     public var maxHeight: Double?
     public var notes: String?
+    /// The maker's name for the cloth or wood that comes in several colors (decision 2131).
+    public var family: String?
+    /// Its swatch, a PNG or JPEG named by its path in the catalog's folder (decision 2131).
+    public var image: String?
+    /// How wide and how high the swatch is on the covering, in meters. Given with `image`, and only then.
+    public var imageWidth: Double?
+    public var imageHeight: Double?
+    public var construction: CoveringConstruction?
 
     public init(
         id: String,
@@ -31,7 +39,12 @@ public struct CoveringCatalogEntry: Codable, Sendable, Equatable, Identifiable {
         minWidth: Double? = nil,
         maxWidth: Double? = nil,
         maxHeight: Double? = nil,
-        notes: String? = nil
+        notes: String? = nil,
+        family: String? = nil,
+        image: String? = nil,
+        imageWidth: Double? = nil,
+        imageHeight: Double? = nil,
+        construction: CoveringConstruction? = nil
     ) {
         self.id = id
         self.name = name
@@ -45,6 +58,11 @@ public struct CoveringCatalogEntry: Codable, Sendable, Equatable, Identifiable {
         self.maxWidth = maxWidth
         self.maxHeight = maxHeight
         self.notes = notes
+        self.family = family
+        self.image = image
+        self.imageWidth = imageWidth
+        self.imageHeight = imageHeight
+        self.construction = construction
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -60,6 +78,11 @@ public struct CoveringCatalogEntry: Codable, Sendable, Equatable, Identifiable {
         case maxWidth
         case maxHeight
         case notes
+        case family
+        case image
+        case imageWidth
+        case imageHeight
+        case construction
     }
 
     public init(from decoder: any Decoder) throws {
@@ -75,6 +98,11 @@ public struct CoveringCatalogEntry: Codable, Sendable, Equatable, Identifiable {
         maxWidth = try container.decodeIfPresent(Double.self, forKey: .maxWidth)
         maxHeight = try container.decodeIfPresent(Double.self, forKey: .maxHeight)
         notes = try container.decodeIfPresent(String.self, forKey: .notes)
+        family = try container.decodeIfPresent(String.self, forKey: .family)
+        image = try container.decodeIfPresent(String.self, forKey: .image)
+        imageWidth = try container.decodeIfPresent(Double.self, forKey: .imageWidth)
+        imageHeight = try container.decodeIfPresent(Double.self, forKey: .imageHeight)
+        construction = try container.decodeIfPresent(CoveringConstruction.self, forKey: .construction)
 
         if container.contains(.color), !(try container.decodeNil(forKey: .color)) {
             if let hex = try? container.decode(String.self, forKey: .color) {
@@ -111,6 +139,11 @@ public struct CoveringCatalogEntry: Codable, Sendable, Equatable, Identifiable {
         try container.encodeIfPresent(maxWidth, forKey: .maxWidth)
         try container.encodeIfPresent(maxHeight, forKey: .maxHeight)
         try container.encodeIfPresent(notes, forKey: .notes)
+        try container.encodeIfPresent(family, forKey: .family)
+        try container.encodeIfPresent(image, forKey: .image)
+        try container.encodeIfPresent(imageWidth, forKey: .imageWidth)
+        try container.encodeIfPresent(imageHeight, forKey: .imageHeight)
+        try container.encodeIfPresent(construction, forKey: .construction)
     }
 }
 
@@ -357,6 +390,9 @@ public enum CoveringCatalogFile {
                 file: fileName, entry: entryLabel, reason: "minWidth (\(minWidth)) exceeds maxWidth (\(maxWidth))")
         }
 
+        try checkImage(decoded, fileName: fileName, entryLabel: entryLabel)
+        try checkConstruction(decoded.construction, fileName: fileName, entryLabel: entryLabel)
+
         return CoveringCatalogEntry(
             id: id,
             name: name,
@@ -369,7 +405,48 @@ public enum CoveringCatalogFile {
             minWidth: decoded.minWidth,
             maxWidth: decoded.maxWidth,
             maxHeight: decoded.maxHeight,
-            notes: trimmedNonEmpty(decoded.notes))
+            notes: trimmedNonEmpty(decoded.notes),
+            family: trimmedNonEmpty(decoded.family),
+            image: decoded.image,
+            imageWidth: decoded.imageWidth,
+            imageHeight: decoded.imageHeight,
+            construction: decoded.construction)
+    }
+
+    /// A swatch stays inside the catalog's folder and says how much cloth it shows.
+    private static func checkImage(
+        _ entry: CoveringCatalogEntry, fileName: String, entryLabel: String
+    ) throws(CoveringCatalogError) {
+        guard let image = entry.image else {
+            guard entry.imageWidth == nil, entry.imageHeight == nil else {
+                throw .malformedEntry(
+                    file: fileName, entry: entryLabel, reason: "an image size is given without 'image'")
+            }
+            return
+        }
+        let parts = image.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") }), !image.contains("\\"), !image.contains("\0"),
+            ["png", "jpg", "jpeg"].contains((image as NSString).pathExtension.lowercased())
+        else {
+            throw .malformedEntry(
+                file: fileName, entry: entryLabel,
+                reason: "'image' must be a PNG's or JPEG's path inside the catalog's folder")
+        }
+        for (value, field) in [(entry.imageWidth, "imageWidth"), (entry.imageHeight, "imageHeight")] {
+            guard let value, CoveringTexture.sizes.contains(value) else {
+                throw .malformedEntry(
+                    file: fileName, entry: entryLabel,
+                    reason: "'\(field)' must be from \(CoveringTexture.sizes.lowerBound) to "
+                        + "\(CoveringTexture.sizes.upperBound) meters")
+            }
+        }
+    }
+
+    private static func checkConstruction(
+        _ construction: CoveringConstruction?, fileName: String, entryLabel: String
+    ) throws(CoveringCatalogError) {
+        guard let problem = construction?.problem else { return }
+        throw .malformedEntry(file: fileName, entry: entryLabel, reason: "'construction\(problem)")
     }
 
     private static func checkDimension(

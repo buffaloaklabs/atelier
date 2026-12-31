@@ -110,6 +110,46 @@
       ],
       "type" : "object"
     },
+    "CoveringConstruction" : {
+      "additionalProperties" : false,
+      "description" : "How a covering is made; a value left out is drawn at a common size.",
+      "properties" : {
+        "cellHeight" : {
+          "description" : "A honeycomb's cell, top to bottom, in meters.",
+          "maximum" : 0.1,
+          "minimum" : 0.005,
+          "type" : "number"
+        },
+        "openness" : {
+          "description" : "The share of a screen that is open.",
+          "maximum" : 1,
+          "minimum" : 0,
+          "type" : "number"
+        },
+        "slatDepth" : {
+          "description" : "A slat or vane, front to back, in meters.",
+          "maximum" : 0.15,
+          "minimum" : 0.01,
+          "type" : "number"
+        },
+        "top" : {
+          "enum" : [
+            "open",
+            "metalFascia",
+            "fabricFascia",
+            "valance"
+          ],
+          "type" : "string"
+        },
+        "topHeight" : {
+          "description" : "The height of the fascia or valance, in meters.",
+          "maximum" : 0.4,
+          "minimum" : 0.01,
+          "type" : "number"
+        }
+      },
+      "type" : "object"
+    },
     "CoveringProduct" : {
       "additionalProperties" : false,
       "description" : "An entry of the owner's covering catalog taken onto a covering: a label.",
@@ -132,6 +172,33 @@
         "catalogID",
         "entryID",
         "name"
+      ],
+      "type" : "object"
+    },
+    "CoveringTexture" : {
+      "additionalProperties" : false,
+      "description" : "An image of a covering's cloth or wood, repeated at the size it covers.",
+      "properties" : {
+        "height" : {
+          "description" : "Meters.",
+          "maximum" : 5,
+          "minimum" : 0.005,
+          "type" : "number"
+        },
+        "image" : {
+          "$ref" : "#/$defs/SurfaceImage"
+        },
+        "width" : {
+          "description" : "Meters.",
+          "maximum" : 5,
+          "minimum" : 0.005,
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "height",
+        "image",
+        "width"
       ],
       "type" : "object"
     },
@@ -2278,10 +2345,13 @@
     },
     "WindowCovering" : {
       "additionalProperties" : false,
-      "description" : "What covers a window or a glazed door: its type, mount, opacity, material, color in CIELAB under D65 (absent means the type's default), a plain description, a drapery's length, a product taken from the owner's catalog, and where it came from.",
+      "description" : "What covers a window or a glazed door: its type, mount, opacity, material, color in CIELAB under D65 (absent means the type's default), a plain description, a drapery's length, a product taken from the owner's catalog, the image and construction it is drawn with, and where it came from.",
       "properties" : {
         "color" : {
           "$ref" : "#/$defs/LabColor"
+        },
+        "construction" : {
+          "$ref" : "#/$defs/CoveringConstruction"
         },
         "description" : {
           "description" : "1 to 300 characters after trimming: plain words.",
@@ -2399,6 +2469,9 @@
               "type" : "object"
             }
           ]
+        },
+        "texture" : {
+          "$ref" : "#/$defs/CoveringTexture"
         },
         "type" : {
           "enum" : [

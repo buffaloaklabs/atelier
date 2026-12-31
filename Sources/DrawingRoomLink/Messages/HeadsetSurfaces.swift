@@ -20,12 +20,14 @@ public enum HeadsetSurfaces {
     /// as given.
     ///
     /// The room never has closets (`HeadsetClosets.stripped`, decision 1320) or cabinetry (`HeadsetCabinetry.stripped`,
-    /// decision 1370), neither of which `changed` counts, since the headset shows the same without them; the layout
+    /// decision 1370), and its and the layout's coverings no texture or construction (`HeadsetCoverings.stripped`,
+    /// decision 2130), none of which `changed` counts, since the headset shows the same without them; the layout
     /// keeps the items that stand in the closets.
     public static func stripped(room: Room, layout: Layout) throws(ValidationError) -> (
         room: Room, layout: Layout, changed: Bool
     ) {
-        let room = HeadsetCabinetry.stripped(HeadsetClosets.stripped(room), for: layout)
+        let (plainRoom, layout) = HeadsetCoverings.stripped(room: room, layout: layout)
+        let room = HeadsetCabinetry.stripped(HeadsetClosets.stripped(plainRoom), for: layout)
         var copyRoom = room
         var copyLayout = layout
         var changed = false
