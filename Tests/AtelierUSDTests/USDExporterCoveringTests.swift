@@ -388,7 +388,7 @@ final class USDExporterCoveringTests {
             let (room, _) = try livingRect()
             let window = try #require(room.opening("window-1"))
             let wall = try #require(room.wall(window.wallID))
-            for type in [CoveringType.roller, .woodBlind] {
+            for type in [CoveringType.roller, .woodBlind, .vertical, .panel] {
                 var covering = WindowCovering(type: type, mount: .outside, source: .lab)
                 covering.texture = CoveringTexture(image: image, width: 0.1, height: 0.05)
                 let mesh = try #require(
@@ -492,18 +492,104 @@ final class USDExporterCoveringTests {
         #expect(try bands(nil) == bands(CoveringGeometry.bandHeight))
     }
 
+    /// A vertical blind's vanes reach from side to side, and wider ones are fewer; sliding panels cover half the width, each
+    /// clear of the next (decision 2138).
+    @Test func vanesFillTheWidthAndPanelsHalfOfIt() throws {
+        let (room, _) = try livingRect()
+        let window = try #require(room.opening("window-1"))
+        let wall = try #require(room.wall(window.wallID))
+        func body(_ type: CoveringType, _ made: CoveringConstruction? = nil) throws -> MeshData {
+            // Recorded as sheer, so that the cloth is apart from the rails.
+            let covering = WindowCovering(
+                type: type, mount: .outside, opacity: .sheer, construction: made, source: .lab)
+            return try #require(
+                CoveringGeometry.shape(for: OpeningCovering(openingID: "window-1", covering: covering), in: room)
+            ).body
+        }
+        func span(_ mesh: MeshData) -> Double {
+            let across = mesh.points.map { (Vec2(x: $0.x, z: $0.z) - wall.start).dot(wall.segment.direction) }
+            return across.max()! - across.min()!
+        }
+        let width = window.width + 2 * CoveringGeometry.outsideSideAllowance
+        let vanes = try body(.vertical)
+        #expect(abs(span(vanes) - width) < 0.005)
+        let wideVanes = try body(.vertical, CoveringConstruction(slatDepth: 0.127))
+        #expect(wideVanes.points.count < vanes.points.count)
+        let panels = try body(.panel, CoveringConstruction(panelWidth: 0.3))
+        #expect(abs(span(panels) - width / 2) < 0.005)
+        let count = panels.points.count / 24
+        #expect(count >= 3)
+        let outs = stride(from: 0, to: panels.points.count, by: 24).map { start in
+            let out = panels.points[start..<(start + 24)].map {
+                (Vec2(x: $0.x, z: $0.z) - wall.start).dot(wall.inwardNormal)
+            }
+            return out.min()!...out.max()!
+        }.sorted { $0.lowerBound < $1.lowerBound }
+        for (near, far) in zip(outs, outs.dropFirst()) { #expect(far.lowerBound - near.upperBound > 0.004) }
+    }
+
+    /// However wide the opening and narrow the panels, no gap shows between two of them (decision 2138).
+    @Test func panelsLeaveNoGap() throws {
+        for (width, panel) in [(3.0, 0.2), (3.66, 0.3), (7.9, 0.6), (0.3, 1.2), (1.2, 0.2)] {
+            let box = CoveringBox(
+                origin: .zero, along: Vec2(x: 1, z: 0), inward: Vec2(x: 0, z: 1), width: width, depth: 0.055,
+                bottom: 0, top: 2)
+            var (cloth, rails) = (MeshData(), MeshData())
+            box.addPanels(to: &cloth, rails: &rails, made: CoveringConstruction(panelWidth: panel))
+            let spans = stride(from: 0, to: cloth.points.count, by: 24).map { start in
+                let across = cloth.points[start..<(start + 24)].map(\.x)
+                return across.min()!...across.max()!
+            }.sorted { $0.lowerBound < $1.lowerBound }
+            #expect(spans.count <= CoveringGeometry.maximumPanels)
+            #expect(spans[0].lowerBound < 1e-9 && abs(spans.last!.upperBound - width / 2) < 1e-9)
+            for (one, next) in zip(spans, spans.dropFirst()) { #expect(next.lowerBound <= one.upperBound) }
+        }
+    }
+
+    /// A vane shows its cloth at its real size, measured along the vane, and two vanes show different parts of it.
+    @Test func aVaneIsDrawnInItsClothAtItsRealSize() throws {
+        try withCloth { image, _ in
+            let (room, _) = try livingRect()
+            var blind = WindowCovering(type: .vertical, mount: .outside, opacity: .sheer, source: .lab)
+            blind.texture = CoveringTexture(image: image, width: 0.1, height: 0.05)
+            let entry = OpeningCovering(openingID: "window-1", covering: blind)
+            let mesh = try #require(CoveringGeometry.shape(for: entry, in: room)).body
+            var next = 0
+            var starts: [Double] = []
+            for count in mesh.faceVertexCounts {
+                let corners = next..<(next + Int(count))
+                next += Int(count)
+                let points = mesh.points[corners]
+                let across = Vec2(
+                    x: points.map(\.x).max()! - points.map(\.x).min()!,
+                    z: points.map(\.z).max()! - points.map(\.z).min()!
+                ).length
+                // The vane's two broad faces, not its cut edges.
+                guard across > 0.05, points.map(\.y).max()! - points.map(\.y).min()! > 0.1 else { continue }
+                let shown = mesh.textureCoordinates[corners].map(\.x)
+                // The first and the last vane lose a fraction of a millimeter of a corner at the blind's sides.
+                #expect(abs((shown.max()! - shown.min()!) * 0.1 - across) < 0.0005)
+                starts.append(shown.min()!)
+            }
+            #expect(starts.count > 10 && Set(starts.map { Int(($0 * 1000).rounded()) }).count >= starts.count / 2)
+        }
+    }
+
     /// The deepest slat there may be stays inside the wall's outer face.
     @Test func aDeepInsideBlindStaysInTheWall() throws {
         let (room, _) = try livingRect()
         let window = try #require(room.opening("window-1"))
         let wall = try #require(room.wall(window.wallID))
         let made = CoveringConstruction(slatDepth: CoveringConstruction.slatDepths.upperBound)
-        let blind = WindowCovering(type: .woodBlind, mount: .inside, construction: made, source: .lab)
-        let mesh = try #require(
-            CoveringGeometry.shape(for: OpeningCovering(openingID: "window-1", covering: blind), in: room)
-        ).body
-        let outs = mesh.points.map { (Vec2(x: $0.x, z: $0.z) - wall.start).dot(wall.inwardNormal) }
-        #expect(outs.min()! > -USDExporter.wallThickness)
+        for type in [CoveringType.woodBlind, .vertical] {
+            let blind = WindowCovering(type: type, mount: .inside, construction: made, source: .lab)
+            let mesh = try #require(
+                CoveringGeometry.shape(for: OpeningCovering(openingID: "window-1", covering: blind), in: room)
+            ).body
+            let outs = mesh.points.map { (Vec2(x: $0.x, z: $0.z) - wall.start).dot(wall.inwardNormal) }
+            #expect(outs.min()! > -USDExporter.wallThickness)
+            if type == .vertical { #expect(outs.max()! < 0) }
+        }
     }
 
     /// The deepest vane there is still clears a drapery over it.

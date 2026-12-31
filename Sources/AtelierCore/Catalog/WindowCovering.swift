@@ -8,9 +8,22 @@ public enum CoveringType: String, Codable, Sendable, CaseIterable {
     case sheerBlind
     /// A roller of two layers with solid and sheer bands, also sold as day and night or dual shades (decision 2135).
     case zebra
+    /// Vanes that hang from a rail and turn (decision 2138).
+    case vertical
+    /// Flat cloth panels that slide one behind another (decision 2138).
+    case panel
     case roman
     case drapery
     case none
+
+    /// Whether the type came after the first ones, so that a build older than it refuses what holds one (decisions 2135
+    /// and 2138). A designer is not offered one, and a headset is sent a roller in its place.
+    public var isLater: Bool {
+        switch self {
+        case .zebra, .vertical, .panel: true
+        case .honeycomb, .roller, .woodBlind, .sheerBlind, .roman, .drapery, .none: false
+        }
+    }
 
     /// The color a covering of this type is drawn in when it records none (decision 880). Made-up, approximate
     /// starting values, changeable: a warm white for the fabric shades, a mid wood for a wood blind, a pale gray for a
@@ -22,6 +35,7 @@ public enum CoveringType: String, Codable, Sendable, CaseIterable {
         case .woodBlind: LabColor(l: 55, a: 10, b: 28)
         case .sheerBlind: LabColor(l: 88, a: 0, b: 2)
         case .zebra: LabColor(l: 90, a: 0, b: 3)
+        case .vertical, .panel: LabColor(l: 90, a: 0, b: 3)
         case .roman: LabColor(l: 88, a: 1, b: 8)
         case .drapery: LabColor(l: 90, a: 1, b: 7)
         case .none: LabColor(l: 90, a: 0, b: 0)

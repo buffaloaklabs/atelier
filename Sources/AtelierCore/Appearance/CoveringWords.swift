@@ -52,6 +52,8 @@ public enum CoveringWords {
         case .woodBlind: "wood blind"
         case .sheerBlind: "sheer blind"
         case .zebra: "zebra shade"
+        case .vertical: "vertical blind"
+        case .panel: "sliding panels"
         case .roman: "Roman"
         case .drapery: "drapery"
         case .none: "none"

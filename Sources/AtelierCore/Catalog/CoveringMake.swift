@@ -47,7 +47,7 @@ public enum CoveringTop: String, Codable, Sendable, CaseIterable {
 public struct CoveringConstruction: Codable, Sendable, Equatable {
     /// A honeycomb's cell, top to bottom, in meters.
     public var cellHeight: Double?
-    /// A wood blind's slat or a sheer blind's vane, front to back, in meters.
+    /// A wood blind's slat, or a sheer or vertical blind's vane, from edge to edge, in meters.
     public var slatDepth: Double?
     public var top: CoveringTop?
     /// The height of `top`, in meters.
@@ -56,15 +56,18 @@ public struct CoveringConstruction: Codable, Sendable, Equatable {
     public var openness: Double?
     /// A zebra shade's solid band, top to bottom, in meters (decision 2135).
     public var bandHeight: Double?
+    /// One sliding panel, side to side, in meters (decision 2138).
+    public var panelWidth: Double?
 
     public static let cellHeights = 0.005...0.1
     public static let slatDepths = 0.01...0.15
     public static let topHeights = 0.01...0.4
     public static let bandHeights = 0.02...0.3
+    public static let panelWidths = 0.2...1.2
 
     public init(
         cellHeight: Double? = nil, slatDepth: Double? = nil, top: CoveringTop? = nil, topHeight: Double? = nil,
-        openness: Double? = nil, bandHeight: Double? = nil
+        openness: Double? = nil, bandHeight: Double? = nil, panelWidth: Double? = nil
     ) {
         self.cellHeight = cellHeight
         self.slatDepth = slatDepth
@@ -72,6 +75,7 @@ public struct CoveringConstruction: Codable, Sendable, Equatable {
         self.topHeight = topHeight
         self.openness = openness
         self.bandHeight = bandHeight
+        self.panelWidth = panelWidth
     }
 
     /// The first thing wrong with it, as its field's path and why, or `nil`: for a catalog, which is checked outside a
@@ -89,6 +93,7 @@ public struct CoveringConstruction: Codable, Sendable, Equatable {
         if let topHeight { Self.check(topHeight, in: Self.topHeights, at: "\(path)/topHeight", into: &issues) }
         if let openness { Self.check(openness, in: 0...1, at: "\(path)/openness", into: &issues) }
         if let bandHeight { Self.check(bandHeight, in: Self.bandHeights, at: "\(path)/bandHeight", into: &issues) }
+        if let panelWidth { Self.check(panelWidth, in: Self.panelWidths, at: "\(path)/panelWidth", into: &issues) }
     }
 
     static func check(_ value: Double, in range: ClosedRange<Double>, at path: String, into issues: inout IssueList) {

@@ -43,7 +43,8 @@ struct HouseBoardTests {
             ("honeycomb", .honeycomb), ("wood", .woodBlind), ("sheerblind", .sheerBlind), ("drapery", .drapery),
             ("select", .roller), ("full", .roller), ("roman", .roman), ("none", CoveringType.none),
             ("Wood", .woodBlind), ("roller", .roller), ("solar", .roller), ("outdoor", .roller), ("dual", .roller),
-            ("woven", .roman), ("zebra", .zebra), ("shutters", nil), ("", nil),
+            ("woven", .roman), ("zebra", .zebra), ("vertical", .vertical), ("panel", .panel), ("shutters", nil),
+            ("", nil),
         ]
         for (word, type) in words { #expect(HouseBoard.coveringType(of: word) == type, "\(word)") }
     }

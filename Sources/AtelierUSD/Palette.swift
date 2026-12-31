@@ -32,7 +32,7 @@ enum Palette {
         switch type {
         case .honeycomb, .roman, .drapery, .none: 1.0
         case .roller: 0.9
-        case .sheerBlind, .zebra: 0.95
+        case .sheerBlind, .zebra, .vertical, .panel: 0.95
         case .woodBlind: 0.6
         }
     }
