@@ -54,6 +54,21 @@ struct CoveringBrowseTests {
         #expect(ids("walnut").isEmpty)
     }
 
+    @Test func aMakerNarrowsTheListAndProductsOnlyAPersonPicksComeLast() {
+        var outdoor = Self.entry("x", .roller, "Example Outdoor", "Sand")
+        outdoor.suggested = false
+        let catalogs =
+            [CoveringCatalog(id: "zero", maker: "Example Abroad", title: "Zero", entries: [outdoor])] + Self.catalogs
+        #expect(
+            CoveringBrowse(type: .roller).families(in: catalogs).map(\.name)
+                == ["Example Linen", "Example Weave", "Example Plain Slate", "Example Outdoor"])
+        #expect(
+            CoveringBrowse(type: .roller, maker: "Example Abroad").families(in: catalogs).map(\.name)
+                == ["Example Outdoor"])
+        #expect(CoveringBrowse.makers(of: .roller, in: catalogs) == ["Example Abroad", "Example Shades Co."])
+        #expect(CoveringBrowse.makers(of: .woodBlind, in: catalogs) == ["Example Shades Co."])
+    }
+
     @Test func productsAreFoundByTheirFamilyAndColor() {
         func find(_ type: CoveringType, _ family: String?, _ color: String?, _ list: [CoveringCatalog]) -> [String] {
             CoveringProductIndex(list).products(type: type, family: family, color: color).map(\.entry.id)

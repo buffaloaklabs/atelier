@@ -67,6 +67,7 @@ public enum CoveringMatcher {
     private static let ignoredMaterialWords: Set<String> = ["and", "in", "of", "or", "the", "with"]
 
     /// Returns up to `limit` best matches for `covering` at `opening`, ranked by CIEDE2000 then shared material words.
+    /// A product only a person picks (`suggested` is `false`) is never one (decision 2144).
     public static func matches(
         for covering: WindowCovering,
         opening: Opening?,
@@ -95,7 +96,7 @@ public enum CoveringMatcher {
         var candidates: [CoveringMatch] = []
         for catalog in catalogs {
             for entry in catalog.entries {
-                guard entry.type == covering.type else { continue }
+                guard entry.type == covering.type, entry.suggested != false else { continue }
                 if let requiredOpacity = covering.opacity, entry.opacity != requiredOpacity {
                     continue
                 }
