@@ -413,23 +413,30 @@ public enum FinishBake {
 
     // MARK: Bands
 
-    /// Runs `body` over `0..<count` whole, or with `parallel` in bands on at most half the cores.
     /// Runs `body` over `0..<count` in bands of at most `bandSize`, on at most half the cores when `parallel`; a band
-    /// not yet started when `canceled` turns true is skipped (decision 551).
+    /// not yet started when `canceled` turns true is skipped (decision 551). `body` may run on several threads at once,
+    /// so it writes only what belongs to its own band.
     static func inBands(
         _ count: Int, parallel: Bool, canceled: () -> Bool = { false }, _ body: (Range<Int>) -> Void
     ) {
         let bands = (count + bandSize - 1) / bandSize
         let lanes = parallel ? min(bands, max(1, ProcessInfo.processInfo.activeProcessorCount / 2)) : 1
-        func run(_ lane: Int) {
-            for band in stride(from: lane, to: bands, by: max(1, lanes)) where !canceled() {
-                body((band * bandSize)..<min(count, (band + 1) * bandSize))
+        withoutActuallyEscaping(canceled) { canceled in
+            withoutActuallyEscaping(body) { body in
+                // Safe: bands never overlap, and `concurrentPerform` returns only once every lane has ended.
+                nonisolated(unsafe) let canceled = canceled
+                nonisolated(unsafe) let body = body
+                let run: @Sendable (Int) -> Void = { lane in
+                    for band in stride(from: lane, to: bands, by: max(1, lanes)) where !canceled() {
+                        body((band * bandSize)..<min(count, (band + 1) * bandSize))
+                    }
+                }
+                if lanes > 1 {
+                    DispatchQueue.concurrentPerform(iterations: lanes, execute: run)
+                } else {
+                    run(0)
+                }
             }
-        }
-        if lanes > 1 {
-            DispatchQueue.concurrentPerform(iterations: lanes) { run($0) }
-        } else {
-            run(0)
         }
     }
 

@@ -44,14 +44,17 @@ public enum SuggestionText {
             parts.append("same maker as \(candidate.tasteMatches.joined(separator: ", "))")
         }
         guard parts.isEmpty else { return parts.joined(separator: " · ") }
-        return candidate.product.size?.isMatchable == true && !isNearest ? "Matches by size" : "Matches by kind"
+        return candidate.product.size?.isMatchable(as: candidate.product.kind) == true && !isNearest
+            ? "Matches by size" : "Matches by kind"
     }
 
     /// The size as the item would carry it, width × depth × height in feet and inches, "?" for an axis not known;
     /// "Size unknown" with none.
     public static func size(_ candidate: SuggestionCandidate) -> String {
         let size = candidate.orientedSize
-        guard size.width != nil || size.depth != nil else { return "Size unknown" }
+        guard size.width != nil || size.depth != nil else {
+            return size.height.map { "\(Length.feetAndInches($0)) tall" } ?? "Size unknown"
+        }
         return [size.width, size.depth, size.height].map { $0.map(Length.feetAndInches) ?? "?" }
             .joined(separator: " × ")
     }
@@ -60,7 +63,7 @@ public enum SuggestionText {
     /// none is; "Size unknown" without a size.
     public static func difference(_ candidate: SuggestionCandidate, item: ItemSize) -> String {
         let size = candidate.orientedSize
-        guard size.width != nil || size.depth != nil else { return "Size unknown" }
+        guard size.width != nil || size.depth != nil || size.height != nil else { return "Size unknown" }
         let axes: [(Double?, Double, String, String)] = [
             (size.width, item.width, "wider", "narrower"), (size.depth, item.depth, "deeper", "shallower"),
             (size.height, item.height, "taller", "lower"),
@@ -203,10 +206,17 @@ public enum SuggestionText {
         return "\(Length.feetAndInches(min(width, depth))) × \(Length.feetAndInches(max(width, depth)))"
     }
 
+    /// The measurements of a size that lacks a width or a depth: a picture's "2′ 0″ × 3′ 0″" (decision 2146).
+    private static func flatSize(_ size: ProductSize?) -> String? {
+        let known = [size?.width, size?.depth, size?.height].compactMap { $0 }
+        return known.isEmpty ? nil : known.map(Length.feetAndInches).joined(separator: " × ")
+    }
+
     /// Which size of a product sold in several was chosen, and how many it is sold in: "9′ 3″ × 13′ 0″ · 1 of 8
     /// sizes"; nil for a product of one size, or whose sizes all read the same.
     public static func sizeChoice(_ candidate: SuggestionCandidate) -> String? {
-        guard let choice = candidate.sizeChoice, choice.sizeCount > 1, let size = planSize(choice.variant.size)
+        guard let choice = candidate.sizeChoice, choice.sizeCount > 1,
+            let size = planSize(choice.variant.size) ?? flatSize(choice.variant.size)
         else { return nil }
         return "\(size) · 1 of \(choice.sizeCount) sizes"
     }
@@ -231,13 +241,16 @@ public enum SuggestionText {
 
     /// What a read found, for the sheet or a notice: "Read 7′ 2″ × 3′ 2″ × 2′ 7″ from the page of Marrow & Co Daybed
     /// Sofa; it is listed with sofa-1's suggestions." or "…; it is another size than sofa-1, so it is hidden."
+    /// `isPartial` when no size read has the measurements the product's kind is matched by (decision 2146).
     public static func pageSizeRead(
-        _ record: PageSizeRecord, name: String, itemID: String, listed: Bool, heldOut: Bool
+        _ record: PageSizeRecord, name: String, itemID: String, listed: Bool, heldOut: Bool, isPartial: Bool = false
     ) -> String {
+        let partial = "; its height is not given, so its size stays unknown."
         if let options = record.options, options.count > 1 {
             // Several sizes on the page (decision 1143): matching lists the one closest to the item.
             let read = "Read \(options.count) sizes from the page of \(name)"
             if heldOut { return read + "; each is far outside the kind's usual size, so its size stays unknown." }
+            if isPartial { return read + partial }
             return listed
                 ? read + "; the one closest to \(itemID) is listed with its suggestions."
                 : read + "; none is near \(itemID)'s size, so it is hidden."
@@ -247,6 +260,7 @@ public enum SuggestionText {
             + [record.height.map(Length.feetAndInches) ?? "?"]
         let read = "Read \(size.joined(separator: " × ")) from the page of \(name)"
         if heldOut { return read + "; it is far outside the kind's usual size, so its size stays unknown." }
+        if isPartial { return read + partial }
         return listed
             ? read + "; it is listed with \(itemID)'s suggestions."
             : read + "; it is another size than \(itemID), so it is hidden."

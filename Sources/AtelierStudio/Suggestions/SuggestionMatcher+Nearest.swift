@@ -54,7 +54,7 @@ extension SuggestionMatcher {
                 choice = SuggestionSizeChoice(
                     variant: nearest.variant, sizeCount: SuggestionProduct.distinctSizeCount(options))
                 product = product.presenting(nearest.variant)
-            } else if let size = product.size, size.isMatchable {
+            } else if let size = product.size, size.isMatchable(as: item.kind) {
                 guard sizeFit(size, item: item) == nil, let distance = sizeDistance(size, item: item) else { continue }
                 measured = distance
             } else {
@@ -89,9 +89,9 @@ extension SuggestionMatcher {
     ) -> (variant: ProductVariant, distance: Double, swapped: Bool)? {
         var best: (variant: ProductVariant, distance: Double, swapped: Bool)?
         for variant in variants {
-            guard let size = variant.size, size.isMatchable, let measured = sizeDistance(size, item: item) else {
-                continue
-            }
+            guard let size = variant.size, size.isMatchable(as: item.kind),
+                let measured = sizeDistance(size, item: item)
+            else { continue }
             guard let current = best else {
                 best = (variant, measured.distance, measured.swapped)
                 continue

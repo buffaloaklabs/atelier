@@ -183,4 +183,70 @@ struct ProductDimensionsLineFormTests {
     func aPartsLengthInARunIsPassedOver(_ text: String, _ expected: [Double?]) {
         #expect(Self.inches(text) == expected, "\(text): \(Self.inches(text))")
     }
+
+    /// Lengths with no unit take the one their line states for them all, in parentheses or in words (decision 2145).
+    @Test(
+        arguments: [
+            ("Size (in.): 11.8 (width) x 23.6 (Height) x 25.2 (Length)", [11.8, 25.2, 23.6]),
+            ("Dimensions (in): 30 W x 20 D x 10 H", [30, 20, 10]),
+            ("Dimensions in inches: 84W x 38D x 33H", [84, 38, 33]), ("84W x 38D x 33H (in)", [84, 38, 33]),
+            ("Dimensions in inches (W x D x H): 84 x 38 x 33", [84, 38, 33]),
+            ("Dimensions (W x D x H) (in): 84 x 38 x 33", [84, 38, 33]),
+            ("Size (cm): 25.4 (width) x 50.8 (height)", [10, nil, 20]),
+            ("Dimensions in millimeters: 254W x 508D", [10, 20, nil]),
+            ("Dimensions (in.): 25.4 cm W x 50.8 cm D", [10, 20, nil]),
+        ] as [(String, [Double?])])
+    func aUnitStatedForTheLineIsItsLengths(_ text: String, _ expected: [Double?]) {
+        #expect(Self.inches(text) == expected, "\(text): \(Self.inches(text))")
+    }
+
+    /// Two stated units, or none, say nothing, and what stands before the statement is not measured in it.
+    @Test(
+        arguments: [
+            ("Dimensions (in/cm): 30W x 20D x 10H", [nil, nil, nil]),
+            ("Dimensions (in): 30W x 20D (cm): 76W x 50D", [nil, nil, nil]), ("30W x 20D x 10H", [nil, nil, nil]),
+            ("Dimensions (W x D x H): 84 x 38 x 33", [nil, nil, nil]),
+            ("Max. 60W bulb, Size (in): 12W x 20H", [12, nil, 20]),
+            ("Max. 60 W bulb; Size (in): 12 W x 20 H", [12, nil, 20]),
+            ("Overall (in): 84W x 38D x 33H, Seat Height (in): 18H", [84, 38, 33]),
+        ] as [(String, [Double?])])
+    func aStatedUnitGoesNoFurtherThanItsLengths(_ text: String, _ expected: [Double?]) {
+        #expect(Self.inches(text) == expected, "\(text): \(Self.inches(text))")
+    }
+
+    /// Two lengths with a slash between them are no fraction, and neither is read; a ruler's fraction is, and so is a
+    /// length that starts with its point (decision 2145).
+    @Test(
+        arguments: [
+            ("42\"D x 42/60\"W x 30\"H", [nil, 42, 30]), ("12/20\"D x 42\"W x 78\"H", [42, nil, 78]),
+            ("3/4\"D x 20 5/8\"W x 2/3\"H", [20.63, 0.75, 0.67]),
+            ("5'7\" w | 7'11\" L | .39\" h | 19.8 lbs.", [67, 95, 0.39]), ("30.5\"W x .5\"D", [30.5, 0.5, nil]),
+        ] as [(String, [Double?])])
+    func twoLengthsAreNoFraction(_ text: String, _ expected: [Double?]) {
+        #expect(Self.inches(text) == expected, "\(text): \(Self.inches(text))")
+    }
+
+    /// Lengths beside a pair, an abbreviation, a bulb's watts or a package's note keep their own (decision 2145).
+    @Test(
+        arguments: [
+            ("34/35.8\"H x 20\"W", [20, nil, nil]), ("42/60 1/2\"W x 30\"D", [nil, 30, nil]),
+            ("Set of 2 42/60\"W x 30\"D", [nil, 30, nil]), ("Seats 4 (42/60\"W x 36\"D)", [nil, 36, nil]),
+            ("W: 42/60\" x D: 30\"", [nil, 30, nil]), ("Approx.30\"W x 20\"D", [30, 20, nil]),
+            ("H.30\" x W.24\"", [24, nil, 30]), ("20\"W x.5\"H", [20, nil, 0.5]),
+            ("Dimensions (W x D x H) (packaged): 40 x 20 x 8 in", [nil, nil, nil]),
+            ("Dimensions (W x D x H) (in inches): 84 x 38 x 33", [84, 38, 33]),
+            ("Dimensions (in): 26H x 15D, 9W LED", [nil, 15, 26]),
+            ("Dimensions (in): 26H x 15D, 60W bulb", [nil, 15, 26]),
+            ("Max 60W bulb. Size (in): 20H x 12D", [nil, 12, 20]), ("30W, 20D, 15H (in), 60W max", [30, 20, 15]),
+            ("Size (in): 12 W x 12 D x 18 H, 6 ft cord", [12, 12, 18]),
+            ("84\"W x 38\"D, seat height (in): 18", [84, 38, nil]),
+            ("Size (in): 20 H x 12 D, 12 W LED, 6 ft cord", [nil, 12, 20]),
+            ("Size (in): 12W x 20H, 6 ft cord", [12, nil, 20]), ("Size (in): 26H x 15D, 2 x 60W", [nil, 15, 26]),
+            ("24/26/30\"H x 20\"W", [20, nil, nil]), ("30/36/42\"W x 20\"D", [nil, 20, nil]),
+            ("W 42/60\" H 30\"", [nil, nil, 30]), ("20 6/8\"W x 30\"D", [20.75, 30, nil]),
+            ("30W, 20D, 15H (in), 12 lbs", [30, 20, 15]),
+        ] as [(String, [Double?])])
+    func whatStandsBesideALengthIsNotIt(_ text: String, _ expected: [Double?]) {
+        #expect(Self.inches(text) == expected, "\(text): \(Self.inches(text))")
+    }
 }

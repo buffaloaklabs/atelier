@@ -121,16 +121,21 @@ public struct SuggestionPageSizes: Sendable {
         return nil
     }
 
-    /// `product` with its page size in place when its own is not matchable, and the record applied; `product` as it is
+    /// `product` with its page size in place when its own is not matchable or lacks a width or a depth, and the record applied; `product` as it is
     /// and `nil` when its own size stands, no page was read, or the product's page is no longer the one read
     /// (decision 989).
     /// A product sold in several sizes the index already knows keeps them too. A record that keeps several sizes gives
     /// the product one variant for each, which matching chooses among (decision 1143).
     public func applied(to product: SuggestionProduct) -> (product: SuggestionProduct, record: PageSizeRecord?) {
-        if product.size?.isMatchable == true || !product.sizeVariants.isEmpty { return (product, nil) }
+        guard product.sizeVariants.isEmpty else { return (product, nil) }
+        let own = product.size.flatMap { $0.isMatchable(as: product.kind) ? $0 : nil }
+        if let own, own.width != nil, own.depth != nil { return (product, nil) }
         guard let record = record(for: product), record.pageURL == product.pageURL else { return (product, nil) }
+        let read = SuggestionPageSizeReading.size(of: record, kind: product.kind)
+        // A size that lacks a width or a depth gives way to a fuller one its page gave (decision 2146).
+        if own != nil, !read.isMatchable(as: product.kind) { return (product, nil) }
         var sized = product
-        sized.size = SuggestionPageSizeReading.size(of: record, kind: product.kind)
+        sized.size = read
         if let options = record.options, options.count > 1, let entry = product.sources.first {
             let seen = record.readAt
             sized.variants = options.map { option in

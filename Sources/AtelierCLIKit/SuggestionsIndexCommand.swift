@@ -433,7 +433,7 @@ extension SuggestionsCommand {
             for product in products { if let kind = product.kind { byKind[kind, default: []].append(product) } }
             for kind in FurnitureKind.allCases {
                 guard let list = byKind[kind] else { continue }
-                let sized = list.filter { $0.size?.isMatchable == true }.count
+                let sized = list.filter { $0.size?.isMatchable(as: kind) == true }.count
                 let heldOut = list.filter { $0.size?.heldOut == true }.count
                 let proposed = list.filter(\.kindProposed).count
                 let byKeywords = list.filter { $0.kindProposedBy == .keywords }.count

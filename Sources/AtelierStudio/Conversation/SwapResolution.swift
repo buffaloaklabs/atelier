@@ -73,16 +73,25 @@ enum SwapResolution {
                         item: shownConstrained, profile: profile, budget: budget, dismissed: snapshot.dismissed,
                         tastePieces: context.tastePieces ?? context.pieces),
                     products: snapshot.products, judgments: snapshot.judgments, pageSizes: snapshot.pageSizes)
-                // A product that gives no height, its width and depth known to be here, meets no word for one.
-                let needsHeight = constraint.sizeWords.contains(.lower)
+                // A product that does not give the measurement a word asks about meets no such word.
+                func lacksWhatIsAsked(_ size: (width: Double?, depth: Double?, height: Double?)) -> Bool {
+                    constraint.sizeWords.contains { word in
+                        switch word {
+                        case .narrower: size.width == nil
+                        case .shallower: size.depth == nil
+                        case .lower: size.height == nil
+                        case .smaller, .larger: size.width == nil || size.depth == nil
+                        }
+                    }
+                }
                 let sized = list.candidates.filter { candidate in
                     let size = candidate.orientedSize
                     return withinSize(
                         ItemSize(width: size.width ?? .nan, depth: size.depth ?? .nan, height: size.height ?? .nan),
                         item: shownItem.size, constrained: shownConstrained.size, words: constraint.sizeWords)
                 }
-                let noHeight = needsHeight ? list.candidates.count { $0.orientedSize.height == nil } : 0
-                return (sized, list.sizeUnknown.count + noHeight)
+                let unmeasured = list.candidates.count { lacksWhatIsAsked($0.orientedSize) }
+                return (sized, list.sizeUnknown.count + unmeasured)
             }
             let (sized, sizeUnknown) = matching(within: budget)
             let ranked = rankedByName(sized, words: constraint.otherWords) { $0.product.name }

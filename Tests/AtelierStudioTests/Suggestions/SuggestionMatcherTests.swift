@@ -65,6 +65,59 @@ struct SuggestionMatcherTests {
         #expect(ids(list) == ["a"])
     }
 
+    /// Each kind is matched by the measurements it is chosen by (decision 2146).
+    @Test(
+        arguments: [
+            (FurnitureKind.tableLamp, 0.35, nil, 0.6, true), (.tableLamp, 0.35, nil, nil, false),
+            (.tableLamp, nil, nil, 0.6, false), (.floorLamp, nil, 0.4, 1.6, true), (.ceilingLight, 0.5, nil, 0.3, true),
+            (.wallLamp, 0.2, nil, 0.3, true), (.mirror, 0.7, nil, 0.9, true), (.mirror, nil, 0.05, 0.9, false),
+            (.wallArt, 0.7, nil, 0.9, true), (.wallArt, 0.7, nil, nil, false), (.plant, nil, nil, 1.5, true),
+            (.plant, 0.5, nil, nil, false), (.sofa, 2.2, nil, 0.85, false), (.diningTable, 1.2, nil, 0.75, false),
+            (.diningTable, 1.2, 1.2, nil, true), (.plant, 0.3, 0.3, nil, false), (.wallArt, 0.7, 0.05, nil, false),
+        ] as [(FurnitureKind, Double?, Double?, Double?, Bool)])
+    func theMeasurementsAKindIsChosenBy(
+        kind: FurnitureKind, width: Double?, depth: Double?, height: Double?, isMatchable: Bool
+    ) {
+        var size = ProductSize(width: width, depth: depth, height: height, readFrom: .fields)
+        #expect(size.isMatchable(as: kind) == isMatchable)
+        size.heldOut = true
+        #expect(!size.isMatchable(as: kind))
+    }
+
+    @Test func aLampIsMatchedByItsWidthAndHeight() throws {
+        let lamp = PlacedItem(
+            id: "table-lamp-1", kind: .tableLamp, name: "Lamp", size: ItemSize(width: 0.35, depth: 0.35, height: 0.6),
+            position: Vec2(x: 1, z: 1), yawDegrees: 0, placedBy: .user)
+        let list = SuggestionMatcher.candidates(
+            SuggestionQuery(item: lamp, profile: nil),
+            products: [
+                Self.product("near", kind: .tableLamp, width: 0.36, depth: nil, height: 0.62),
+                Self.product("tall", kind: .tableLamp, width: 0.36, depth: nil, height: 0.9),
+                Self.product("one", kind: .tableLamp, width: 0.36, depth: nil, height: nil),
+            ], judgments: [:])
+        #expect(ids(list) == ["near"])
+        #expect(list.hidden.sizeMismatch == 1)
+        #expect(list.sizeUnknown.map(\.product.id) == ["one"])
+        let candidate = try #require(list.candidates.first)
+        #expect(SuggestionText.size(candidate).contains("?"))
+        // A round shade is as deep as it is wide, whatever the item's depth.
+        #expect(SuggestionMatcher.transientPiece(for: candidate, item: lamp).size.depth == 0.36)
+    }
+
+    @Test func aPlantIsMatchedByItsHeight() throws {
+        let plant = PlacedItem(
+            id: "plant-1", kind: .plant, name: "Plant", size: ItemSize(width: 0.5, depth: 0.5, height: 1.5),
+            position: Vec2(x: 1, z: 1), yawDegrees: 0, placedBy: .user)
+        var tree = Self.product("tree", kind: .plant)
+        tree.size = ProductSize(width: nil, depth: nil, height: 1.524, readFrom: .fields)
+        let list = SuggestionMatcher.candidates(
+            SuggestionQuery(item: plant, profile: nil), products: [tree], judgments: [:])
+        let candidate = try #require(list.candidates.first)
+        #expect(SuggestionText.size(candidate) == "5\u{2032} 0\u{2033} tall")
+        #expect(SuggestionText.difference(candidate, item: plant.size) == "1\u{2033} taller")
+        #expect(SuggestionMatcher.transientPiece(for: candidate, item: plant).size.width == 0.5)
+    }
+
     @Test func sizePrefilterUsesTheLargerTolerance() {
         // Width tolerance: max(0.15, 0.22) = 0.22; depth: max(0.10, 0.095) = 0.10; height: max(0.10, 0.1275).
         let products = [

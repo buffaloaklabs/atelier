@@ -54,16 +54,26 @@ public enum ProductDimensions {
 
     /// An overall dimensions run such as `32.3'' H X 65.8'' W X 32.3'' D` or `30"D x 60"W x 34"H`: each length lands in
     /// the field its letter or word names (W or width; D, depth, L or length for depth; H or height), case ignored. A
-    /// length with no unit takes the unit another length in the run names. Feet and inches together (`7'6"W`) are one
+    /// length with no unit takes the one the line states for them all
+    /// (`Size (in.): 11.8 (width) x 23.6 (height)`; decision 2145), else the unit another length in the run names. Feet and inches together (`7'6"W`) are one
     /// length (decision 1612). A run with no letters yields nothing, since the order of an unlettered run is the
     /// page's to say. The length is the number beside its letter, never one in the words before it (`65-Inch TV Stand:
     /// 70"W`), and one named as a part's in the middle of a run is passed over (`Width: 30", Seat Height: 18"`;
     /// decision 2020).
     public static func overall(_ text: String) -> (width: Double?, depth: Double?, height: Double?) {
         let normalized = normalize(text)
-        if let ordered = labeledOrder(normalized) { return ordered }
-        let segments = runSegments(normalized.replacing(axisOrder, with: " ").replacing(inclusionNote, with: ""))
-        let runUnit = segments.lazy.compactMap { unitWord(in: $0.text) }.first
+        let statedUnit = statedUnit(normalized)
+        if let ordered = labeledOrder(normalized, statedUnit: statedUnit) { return ordered }
+        func segments(of text: String) -> [(text: String, followsAnX: Bool)] {
+            runSegments(text.replacing(axisOrder, with: " ").replacing(inclusionNote, with: ""))
+        }
+        var segments = segments(of: normalized)
+        var runUnit = segments.lazy.compactMap { unitWord(in: $0.text) }.first
+        if let statedUnit {
+            segments = runSegments(statedRun(normalized, isAlone: runUnit == nil))
+            // The unit stated for the line, over one another length has: `Size (in): 12 W x 18 H, 6 ft cord`.
+            runUnit = statedUnit
+        }
         var width: Double?
         var depth: Double?
         var height: Double?
@@ -109,7 +119,7 @@ public enum ProductDimensions {
     nonisolated(unsafe) private static let axisOrder =
         /(?i)\(\s*[wdhl]\s*[x×*]\s*[wdhl](?:\s*[x×*]\s*[wdhl])?\s*\)/
 
-    /// A run split at its commas, semicolons and x's, each part with whether it follows an x. An x inside a word ("Box",
+    /// A run split at its commas, semicolons, bars and x's, each part with whether it follows an x. An x inside a word ("Box",
     /// "Extra", "XL") parts nothing.
     private static func runSegments(_ text: String) -> [(text: String, followsAnX: Bool)] {
         let characters = Array(text)
@@ -129,7 +139,7 @@ public enum ProductDimensions {
         }
         for (index, character) in characters.enumerated() {
             let isX = character == "×" || ("xX".contains(character) && partsLengths(at: index))
-            guard isX || character == "," || character == ";" else {
+            guard isX || ",;|".contains(character) else {
                 current.append(character)
                 continue
             }
@@ -250,8 +260,10 @@ public enum ProductDimensions {
 
     /// A run whose label gives its axes' order: `Dimensions (WxHxD): 56.7" x 32.5" x 1.0"` (decision 1859). `nil` when the
     /// label gives no order of three different axes, or the lengths after it are not three plain ones, each with a unit
-    /// or taking the last one's: a run that letters its lengths, or gives a range (`34 / 35.8"`), is not read here.
-    private static func labeledOrder(_ normalized: String) -> (width: Double?, depth: Double?, height: Double?)? {
+    /// or taking the last one's, else `statedUnit`: a run that letters its lengths, or gives a range (`34 / 35.8"`), is not read here.
+    private static func labeledOrder(
+        _ normalized: String, statedUnit: String?
+    ) -> (width: Double?, depth: Double?, height: Double?)? {
         let axes = "([WDHL])"
         let by = "\\s*[x×*]\\s*"
         guard
@@ -265,11 +277,15 @@ public enum ProductDimensions {
         let letters = [match.output.1, match.output.2, match.output.3].map {
             $0.uppercased() == "L" ? "D" : $0.uppercased()
         }
-        let parts = normalized[match.range.upperBound...].split { "xX×".contains($0) }
+        // The unit in parentheses may follow the order: `(W x D x H) (in): 84 x 38 x 33`.
+        // Any other words there, `(packaged)`, say the lengths are not the product's, so none is read.
+        let lengths = normalized[match.range.upperBound...].replacing(
+            /(?i)^\s*\(\s*(?:in\s+)?(?:inches|inch|in|centimeters|cm|millimeters|mm)\.?\s*\)\s*:?/, with: "")
+        let parts = lengths.split { "xX×".contains($0) }
             .map { $0.trimmingCharacters(in: .whitespaces) }
         guard Set(letters).count == 3, parts.count == 3 else { return nil }
         let numbers = parts.map { $0.wholeMatch(of: /([0-9]+(?:\.[0-9]+)?)\s*("|in\.?|inches|inch|cm|mm|ft|m)?/) }
-        guard let unit = numbers[2]?.output.2 else { return nil }
+        guard let last = numbers[2], let unit = last.output.2 ?? statedUnit.map({ Substring($0) }) else { return nil }
         var found: [String: Double] = [:]
         for (letter, number) in zip(letters, numbers) {
             guard let number else { return nil }
@@ -560,6 +576,39 @@ public enum ProductDimensions {
     nonisolated(unsafe) private static let numberPattern =
         /(?<number>[0-9]+(?:\.[0-9]+)?)\s*(?:(?:'|(?i:feet|ft)\b\.?)\s*-?\s*(?<inches>[0-9]+(?:\.[0-9]+)?)\s*(?:"|(?i:inches|inch|in)\b)|(?<unit>"|(?i:inches|inch|in|cm|mm|ft|m)\b|'))?/
 
+    /// The unit a line states apart from its lengths, `(in.)` or `in inches`; `nil` when it states two.
+    private static func statedUnit(_ text: String) -> String? {
+        let units = text.matches(of: statedUnitPattern).compactMap { $0.output.1 ?? $0.output.2 }.map {
+            let unit = unitWord($0)
+            return unit.hasPrefix("centi") ? "cm" : unit.hasPrefix("milli") ? "mm" : unit
+        }
+        return Set(units).count == 1 ? units[0] : nil
+    }
+
+    /// The part of a line whose unit is stated apart that the unit is for: from the phrase that states it on, when
+    /// lettered lengths follow it and no other length has a unit (`isAlone`). A bulb's watts ("60W bulb", "9W LED") are no width and are left out. A number and its letter
+    /// may be one word there (`84W x 38D`), and are parted.
+    private static func statedRun(_ text: String, isAlone: Bool) -> String {
+        var run = text.replacing(axisOrder, with: " ").replacing(inclusionNote, with: "").replacing(watts, with: " ")
+        if isAlone, let unit = run.firstMatch(of: statedUnitPattern)?.range,
+            run[unit.upperBound...].contains(letteredLength),
+            let mark = run[..<unit.lowerBound].matches(of: /[,;]|\.\s/).last
+        {
+            run.removeSubrange(..<mark.range.upperBound)
+        }
+        return run.replacing(/([0-9])([wdhlWDHL])\b/) { "\($0.output.1) \($0.output.2)" }
+    }
+
+    nonisolated(unsafe) private static let letteredLength =
+        /(?i)[0-9][\s"(]*(?:width|wide|depth|deep|height|high|length|w|d|h|l)\b|\b(?:width|depth|height|length|w|d|h|l)[\s:=)]*[0-9]/
+
+    /// A bulb's watts: "60W bulb", "Max. 60W", "2 x 60W".
+    nonisolated(unsafe) private static let watts =
+        /(?i)\b(?:max(?:imum)?|up\s+to|led|bulbs?|watts?|wattage)\b[.:\s]*[0-9]+(?:\.[0-9]+)?\s*w\b|\b[0-9]+(?:\.[0-9]+)?\s*w\b(?=[\s\-(]*(?:max|led|bulb|watt|incandescent|halogen|equivalent|fluorescent|cfl|type|dimmable)\b)|(?:^|[^0-9.\s"])\s*[0-9]{1,2}\s*x\s*[0-9]+\s*w\b/
+
+    nonisolated(unsafe) private static let statedUnitPattern =
+        /(?i)\(\s*(?:in\s+)?(inches|inch|in|centimeters|cm|millimeters|mm)\.?\s*\)|(?:^|[^0-9.\s])\s*\bin\s+(inches|centimeters|cm|millimeters|mm)\b/
+
     private static func unitWord(in segment: String) -> String? {
         let units = ["\"", "in", "inches", "inch", "cm", "mm", "m", "ft", "'"]
         let compact = segment.lowercased()
@@ -587,19 +636,44 @@ public enum ProductDimensions {
             let whole = Double(match.output.1) ?? 0
             return decimal(whole + (vulgar[match.output.2.first!] ?? 0))
         }
-        text = text.replacing(/([0-9]+)[ -]+([0-9]+)\/([0-9]+)/) { match in
-            guard let whole = Double(match.output.1), let numerator = Double(match.output.2),
-                let denominator = Double(match.output.3), denominator > 0
+        text = text.replacing(/([0-9]+)[ -]+([0-9]+)\/([0-9]+)(?!\.?[0-9])/) { match in
+            guard let whole = Double(match.output.1), let numerator = Int(match.output.2),
+                let denominator = Int(match.output.3), isRulerFraction(numerator, over: denominator, isAfterWhole: true)
             else { return String(match.output.0) }
-            return decimal(whole + numerator / denominator)
+            return decimal(whole + Double(numerator) / Double(denominator))
         }
         // A bare fraction, not one inside a number: the character before it, if any, is kept.
-        text = text.replacing(/(^|[^0-9.])([0-9]+)\/([0-9]+)/) { match in
-            guard let numerator = Double(match.output.2), let denominator = Double(match.output.3), denominator > 0
+        text = text.replacing(/(^|[^0-9.])([0-9]+)\/([0-9]+)(?!\.?[0-9])/) { match in
+            guard let numerator = Int(match.output.2), let denominator = Int(match.output.3),
+                isRulerFraction(numerator, over: denominator)
             else { return String(match.output.0) }
-            return String(match.output.1) + decimal(numerator / denominator)
+            return String(match.output.1) + decimal(Double(numerator) / Double(denominator))
         }
+        // Any other pair is two lengths of one axis, which goes with them, so that no other number takes its place.
+        text = text.replacing(axisThenPair, with: " ").replacing(pairThenAxis) { "\($0.output.1) " }
+        // `.39"` is 0.39 inch, not 39; the point of an abbreviation (`Approx.30"`) is none.
+        text = text.replacing(/(^|[^0-9.\p{L}])\.([0-9])/) { "\($0.output.1)0.\($0.output.2)" }
+            .replacing(/((?:^|[^\p{L}])[xX])\.([0-9])/) { "\($0.output.1)0.\($0.output.2)" }
         return plainCommas(text)
+    }
+
+    /// `W: 42/60"`: two lengths under one axis.
+    nonisolated(unsafe) private static let axisThenPair =
+        /(?i)\b(?:width|depth|height|length|w|d|h|l)\s*[:=]\s*[0-9]+(?:\.[0-9]+)?(?:\/[0-9]+(?:\.[0-9]+)?)+(?:\s*(?:"|(?:inches|inch|in|cm|mm|ft)\b))?/
+    /// `42/60"W` or `34/35.8 in H`, with the axis when one follows that names no other number; the character before it is kept.
+    nonisolated(unsafe) private static let pairThenAxis =
+        /(?i)(^|[^0-9.\/])[0-9]+(?:\.[0-9]+)?(?:\/[0-9]+(?:\.[0-9]+)?)+(?:\s*(?:"|(?:inches|inch|in|cm|mm|ft)\b))?(?:\s*(?:width|wide|depth|deep|height|high|length|w|d|h|l)\b(?!\s*[:=]?\s*[0-9]))?/
+
+    /// Whether `numerator/denominator` is a fraction of an inch as a ruler gives them, in lowest terms unless a whole number leads
+    /// it (`20 6/8`). `42/60"W` is a
+    /// table closed and open, and `12/20"D` a hutch and its desk: two lengths, of which none is read (decision 2145).
+    private static func isRulerFraction(
+        _ numerator: Int, over denominator: Int, isAfterWhole: Bool = false
+    ) -> Bool {
+        guard [2, 3, 4, 8, 16, 32, 64].contains(denominator), numerator > 0, numerator < denominator else {
+            return false
+        }
+        return isAfterWhole || denominator == 3 || numerator % 2 == 1
     }
 
     /// `text` with a decimal comma made a point (`45,5 cm`) and a comma that groups thousands dropped (`1,200 mm`), by

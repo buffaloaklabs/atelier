@@ -124,7 +124,8 @@
             let data = try Self.dataDirectory()
             defer { try? FileManager.default.removeItem(at: data) }
             let store = SuggestionStore(dataDirectory: data)
-            try store.write(products: try store.products().filter { $0.kind != .sofa || $0.size?.isMatchable != true })
+            try store.write(
+                products: try store.products().filter { $0.kind != .sofa || $0.size?.isMatchable(as: .sofa) != true })
             let asked = try await Self.run(
                 ["for", "living-rect", "good", "sofa-1", "--include-size-unknown"], data: data
             ).outputText

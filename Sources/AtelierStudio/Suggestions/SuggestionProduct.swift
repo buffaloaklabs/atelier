@@ -68,16 +68,33 @@ public struct ProductSize: Codable, Sendable, Equatable {
     }
 
     /// Whether `other` gives the same width and depth, within a millimeter, either way round: two sizes of a product
-    /// that read the same are one size (decision 1141).
+    /// that read the same are one size (decision 1141). Sizes that lack one of the two are the same when each
+    /// measurement is, the height too (decision 2146).
     public func isSamePlanSize(as other: ProductSize) -> Bool {
-        guard let width, let depth, let otherWidth = other.width, let otherDepth = other.depth else { return false }
+        guard let width, let depth, let otherWidth = other.width, let otherDepth = other.depth else {
+            return [(self.width, other.width), (self.depth, other.depth), (height, other.height)].allSatisfy { a, b in
+                guard let a, let b else { return a == nil && b == nil }
+                return abs(a - b) < 0.001
+            }
+        }
         let straight = abs(width - otherWidth) < 0.001 && abs(depth - otherDepth) < 0.001
         let across = abs(width - otherDepth) < 0.001 && abs(depth - otherWidth) < 0.001
         return (straight || across) && (isRound == true) == (other.isRound == true)
     }
 
-    /// Width and depth both known and not held out: the size matching reads.
-    public var isMatchable: Bool { width != nil && depth != nil && !heldOut }
+    /// Whether matching may read this size for a product of `kind`: not held out, with the measurements that kind is
+    /// chosen by (decision 2146). That is width and depth for most. A light is often sold by its width and height, its
+    /// shade round; a mirror or a picture hangs flat, so its depth decides nothing; and a plant is sold by its height.
+    /// Matching compares the measurements the size has and the list shows "?" for the rest.
+    public func isMatchable(as kind: FurnitureKind?) -> Bool {
+        guard !heldOut else { return false }
+        switch kind {
+        case .tableLamp, .floorLamp, .wallLamp, .ceilingLight: return (width != nil || depth != nil) && height != nil
+        case .mirror, .wallArt: return width != nil && height != nil
+        case .plant: return height != nil
+        default: return width != nil && depth != nil
+        }
+    }
 }
 
 /// One size of a product sold in several (decision 1141): a catalog entry merged into the product, with its own size,
@@ -239,7 +256,7 @@ public struct SuggestionProduct: Codable, Sendable, Equatable, Identifiable {
     /// least two variants; else none, and the product's own size stands.
     public var sizeVariants: [ProductVariant] {
         guard let variants, variants.count > 1 else { return [] }
-        return variants.filter { $0.size?.isMatchable == true }
+        return variants.filter { $0.size?.isMatchable(as: kind) == true }
     }
 
     /// How many distinct plan sizes `variants` give.
