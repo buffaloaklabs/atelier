@@ -241,13 +241,16 @@ public enum SuggestionText {
 
     /// What a read found, for the sheet or a notice: "Read 7′ 2″ × 3′ 2″ × 2′ 7″ from the page of Marrow & Co Daybed
     /// Sofa; it is listed with sofa-1's suggestions." or "…; it is another size than sofa-1, so it is hidden."
+    /// `isPartial` when no size read has the measurements the product's kind is matched by (decision 2146).
     public static func pageSizeRead(
-        _ record: PageSizeRecord, name: String, itemID: String, listed: Bool, heldOut: Bool
+        _ record: PageSizeRecord, name: String, itemID: String, listed: Bool, heldOut: Bool, isPartial: Bool = false
     ) -> String {
+        let partial = "; its height is not given, so its size stays unknown."
         if let options = record.options, options.count > 1 {
             // Several sizes on the page (decision 1143): matching lists the one closest to the item.
             let read = "Read \(options.count) sizes from the page of \(name)"
             if heldOut { return read + "; each is far outside the kind's usual size, so its size stays unknown." }
+            if isPartial { return read + partial }
             return listed
                 ? read + "; the one closest to \(itemID) is listed with its suggestions."
                 : read + "; none is near \(itemID)'s size, so it is hidden."
@@ -257,6 +260,7 @@ public enum SuggestionText {
             + [record.height.map(Length.feetAndInches) ?? "?"]
         let read = "Read \(size.joined(separator: " × ")) from the page of \(name)"
         if heldOut { return read + "; it is far outside the kind's usual size, so its size stays unknown." }
+        if isPartial { return read + partial }
         return listed
             ? read + "; it is listed with \(itemID)'s suggestions."
             : read + "; it is another size than \(itemID), so it is hidden."

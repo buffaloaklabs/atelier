@@ -240,6 +240,11 @@ struct ProductDimensionsLineFormTests {
             ("Max 60W bulb. Size (in): 20H x 12D", [nil, 12, 20]), ("30W, 20D, 15H (in), 60W max", [30, 20, 15]),
             ("Size (in): 12 W x 12 D x 18 H, 6 ft cord", [12, 12, 18]),
             ("84\"W x 38\"D, seat height (in): 18", [84, 38, nil]),
+            ("Size (in): 20 H x 12 D, 12 W LED, 6 ft cord", [nil, 12, 20]),
+            ("Size (in): 12W x 20H, 6 ft cord", [12, nil, 20]), ("Size (in): 26H x 15D, 2 x 60W", [nil, 15, 26]),
+            ("24/26/30\"H x 20\"W", [20, nil, nil]), ("30/36/42\"W x 20\"D", [nil, 20, nil]),
+            ("W 42/60\" H 30\"", [nil, nil, 30]), ("20 6/8\"W x 30\"D", [20.75, 30, nil]),
+            ("30W, 20D, 15H (in), 12 lbs", [30, 20, 15]),
         ] as [(String, [Double?])])
     func whatStandsBesideALengthIsNotIt(_ text: String, _ expected: [Double?]) {
         #expect(Self.inches(text) == expected, "\(text): \(Self.inches(text))")

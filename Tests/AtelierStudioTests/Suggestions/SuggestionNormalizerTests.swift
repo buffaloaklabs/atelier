@@ -99,6 +99,15 @@ struct SuggestionNormalizerTests {
         ])
         let read = sizes.applied(to: lamp)
         #expect(read.product.size?.depth == 0.3 && read.record != nil)
+        let flat = PageSizeRecord(
+            source: "made-up", itemID: "lamp", productID: "lamp", width: 0.3048, depth: 0.3048, height: nil,
+            pageURL: lamp.pageURL, readAt: Self.seen)
+        #expect(!SuggestionPageSizeReading.size(of: flat, kind: .tableLamp).isMatchable(as: .tableLamp))
+        #expect(
+            SuggestionText.pageSizeRead(
+                flat, name: "Made-Up Lamp", itemID: "table-lamp-1", listed: false, heldOut: false, isPartial: true)
+                == "Read 1\u{2032} 0\u{2033} × 1\u{2032} 0\u{2033} × ? from the page of Made-Up Lamp; its height is not "
+                + "given, so its size stays unknown.")
     }
 
     @Test func twoSourcesShareAGTINAndMerge() throws {
