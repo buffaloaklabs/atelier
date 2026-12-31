@@ -94,7 +94,8 @@ public struct SuggestionPageSizeSummary: Sendable, Equatable {
 /// `SuggestionPageSizeReading`, the app's own reading, into the app's own `page-sizes.json`. Every page is kept as
 /// soon as it is read, so a pass that stops anywhere is gone on with by the next. No model is called.
 public struct SuggestionPageSizePass: Sendable {
-    /// Pages in a row that do not load before the store is taken for down.
+    /// Pages in a row that do not load, or that all lead to one other address, before the store is taken for down or
+    /// for turning visits away.
     static let maximumFailuresInARow = 5
     static let throttleWait = 60.0
     static let maximumThrottleWait = 600.0
@@ -151,13 +152,17 @@ public struct SuggestionPageSizePass: Sendable {
         var listed = ListedEntries()
         var throttles = 0
         var failures = 0
+        var detour: (address: String, count: Int) = ("", 0)
         for page in plan.pages {
             if Task.isCancelled { return summary.ending(.interrupted) }
             if let limit, summary.asked >= limit { return summary.ending(.stoppedAtLimit) }
             if let why = withdrawal() { return summary.ending(.withdrawn(why)) }
             let isAllowed = await access.robots.allows(page.url)
             if Task.isCancelled { return summary.ending(.interrupted) }
-            summary.troubles += await access.robots.takeTroubles()
+            let troubles = await access.robots.takeTroubles()
+            // A `robots.txt` that could not be read keeps its whole host out, so nothing is finished.
+            if !isAllowed, let trouble = troubles.first { return summary.ending(.stopped(trouble)) }
+            summary.troubles += troubles
             guard isAllowed else {
                 summary.disallowed += 1
                 progress(summary)
@@ -167,31 +172,40 @@ public struct SuggestionPageSizePass: Sendable {
             var answer = await fetch(page.url)
             if case .throttled(let wait) = answer {
                 throttles += 1
-                guard throttles < 2 else {
-                    return summary.ending(.stopped("The store asked for fewer requests a second time (429)."))
+                var why: String?
+                if throttles > 1 {
+                    why = "The store asked for fewer requests a second time (429)."
+                } else if wait > Self.maximumThrottleWait {
+                    why = "The store asked for fewer requests (429), and for a longer wait than this reading makes."
+                } else {
+                    do { try await sleep(.seconds(wait)) } catch { return summary.ending(.interrupted) }
+                    answer = await fetch(page.url)
+                    if case .throttled = answer { why = "The store asked for fewer requests a second time (429)." }
                 }
-                guard wait <= Self.maximumThrottleWait else {
-                    return summary.ending(
-                        .stopped("The store asked for fewer requests (429), and for a wait of \(Int(wait)) s."))
-                }
-                do { try await sleep(.seconds(wait)) } catch { return summary.ending(.interrupted) }
-                answer = await fetch(page.url)
-                if case .throttled = answer {
-                    return summary.ending(.stopped("The store asked for fewer requests a second time (429)."))
+                if let why {
+                    // Asked for last next time, so one page cannot stop every run at the same place.
+                    if withdrawal() == nil {
+                        summary.failed += 1
+                        try store.recordPage(sizes: [], attempts: attempts(page.products, .failed), listed: &listed)
+                    }
+                    return summary.ending(.stopped(why))
                 }
             }
+            summary.troubles += await access.robots.takeTroubles()
             // Asked again after the page: a source removed meanwhile keeps nothing of it.
             if let why = withdrawal() { return summary.ending(.withdrawn(why)) }
             var stop: SuggestionPageSizeSummary.Status?
             switch answer {
             case .canceled, .throttled: return summary.ending(.interrupted)
-            case .page(let read):
+            case .page(let read, let target):
                 failures = 0
                 summary.read += 1
-                let listing = read.map(ListingParser.parse)
+                let move = PageMove(from: page.url, to: target)
+                let listing = ProductPageHTML.listing(of: read)
                 let time = now()
                 let sizes = page.products.compactMap { product in
-                    listing.flatMap { SuggestionPageSizeReading.record(from: $0, product: product, readAt: time) }
+                    move.isStillAbout(product, page: read, listing: listing)
+                        ? SuggestionPageSizeReading.record(from: listing, product: product, readAt: time) : nil
                 }
                 let found = Set(sizes.map(\.key))
                 let rest = attempts(
@@ -200,8 +214,12 @@ public struct SuggestionPageSizePass: Sendable {
                     }, .noSize)
                 summary.productsSized += try store.recordPage(sizes: sizes, attempts: rest, listed: &listed)
                 if sizes.isEmpty { summary.withoutSize += 1 } else { summary.sized += 1 }
-            case .disallowed:
+                let elsewhere = sizes.isEmpty && move != .same ? target : nil
+                stop = Self.detouring(to: elsewhere, &detour)
+            case .disallowed(let target):
                 summary.disallowed += 1
+                try store.recordPage(sizes: [], attempts: attempts(page.products, .disallowed), listed: &listed)
+                stop = Self.detouring(to: target, &detour)
             case .gone:
                 failures = 0
                 summary.gone += 1
@@ -227,9 +245,11 @@ public struct SuggestionPageSizePass: Sendable {
     // MARK: Internals
 
     private enum Answer {
-        /// The page, or `nil` for one that no longer shows the product.
-        case page(ProductPage?)
-        case gone, disallowed, canceled
+        /// The page, and the address it was redirected to, if it was.
+        case page(ProductPage, URL?)
+        /// `robots.txt` does not allow the address it redirects to.
+        case disallowed(URL?)
+        case gone, canceled
         case refused(String)
         case failed(String)
         case throttled(wait: Double)
@@ -240,8 +260,8 @@ public struct SuggestionPageSizePass: Sendable {
         do throws(TransportError) {
             response = try await access.pages.data(for: HTTPRequest(url: url, headers: ["Accept": "text/html"]))
         } catch {
-            _ = await access.hops.takeLast()
-            if await access.robots.takeRefusedRedirect() { return .disallowed }
+            let target = await access.hops.takeLast()
+            if await access.robots.takeRefusedRedirect() { return .disallowed(target) }
             if error == .canceled || Task.isCancelled { return .canceled }
             return .failed(error.description)
         }
@@ -254,18 +274,41 @@ public struct SuggestionPageSizePass: Sendable {
         case 401, 403: return .refused("The store refused a page (\(response.status)).")
         case 404, 410: return .gone
         case 429:
-            let asked = header("retry-after").flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }
-            return .throttled(wait: max(asked.flatMap { $0.isFinite ? $0 : nil } ?? 0, Self.throttleWait))
+            return .throttled(wait: Self.wait(asked: header("retry-after"), now: now()))
         default: return .failed("The server answered with status \(response.status).")
         }
         let page = ProductPageHTML.page(
             response.body, contentType: header("content-type"), address: (target ?? url).absoluteString)
         if page.refusal != nil { return .refused("The store answered with a page that refuses automated visits.") }
-        // A product no longer sold often redirects to a category's page or the home page, whose sizes are not its own.
-        if let target, target.path() != url.path(), !page.jsonLD.contains(where: { $0.contains("\"Product") }) {
-            return .page(nil)
+        return .page(page, target)
+    }
+
+    /// The seconds a `Retry-After` asks for, a number or a date, at least `throttleWait`; one that cannot be read is
+    /// longer than any wait made here.
+    static func wait(asked: String?, now: Date) -> Double {
+        guard let asked = asked?.trimmingCharacters(in: .whitespaces), !asked.isEmpty else { return throttleWait }
+        if let seconds = Double(asked) { return seconds.isFinite ? max(seconds, throttleWait) : .infinity }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = TimeZone(identifier: "GMT")
+        format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        guard let date = format.date(from: asked) else { return .infinity }
+        return max(date.timeIntervalSince(now), throttleWait)
+    }
+
+    /// Counts pages in a row that lead to one other address, `nil` for a page that did not: a wall that turns visits
+    /// away under a name of its own looks like this.
+    private static func detouring(
+        to target: URL?, _ detour: inout (address: String, count: Int)
+    ) -> SuggestionPageSizeSummary.Status? {
+        guard let target else {
+            detour = ("", 0)
+            return nil
         }
-        return .page(page)
+        let address = "\(target.host() ?? "")\(target.path())"
+        detour = address == detour.address ? (address, detour.count + 1) : (address, 1)
+        guard detour.count >= maximumFailuresInARow else { return nil }
+        return .stopped("\(detour.count) pages in a row led to the same other page of the store.")
     }
 
     private func attempts(_ products: [SuggestionProduct], _ outcome: PageAttempt.Outcome) -> [PageAttempt] {
@@ -293,5 +336,61 @@ extension SuggestionPageSizeSummary {
         var ended = self
         ended.status = status
         return ended
+    }
+}
+
+/// Where a product's page led (decision 2139): a product no longer sold often redirects to a category's page, the home
+/// page or its successor, whose sizes are not its own.
+enum PageMove: Equatable {
+    /// The page asked for, its host or a tracking parameter aside.
+    case same
+    /// The same page with part of its query lost, such as the variant: the size shown may be another variant's.
+    case lostQuery
+    case elsewhere
+
+    init(from url: URL, to target: URL?) {
+        guard let target else {
+            self = .same
+            return
+        }
+        func path(_ url: URL) -> Substring {
+            let path = url.path()[...]
+            return path.hasSuffix("/") ? path.dropLast() : path
+        }
+        guard path(url) == path(target) else {
+            self = .elsewhere
+            return
+        }
+        func query(_ url: URL) -> Set<URLQueryItem> {
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            return Set(items.filter { !$0.name.lowercased().hasPrefix("utm_") })
+        }
+        self = query(url).isSubset(of: query(target)) ? .same : .lostQuery
+    }
+
+    /// Whether the page read still shows `product`: after a move to another address, only when the page's own product
+    /// record has its name or its item ID.
+    func isStillAbout(_ product: SuggestionProduct, page: ProductPage, listing: ProductListing) -> Bool {
+        switch self {
+        case .same: return true
+        case .lostQuery: return false
+        case .elsewhere: break
+        }
+        func words(_ name: String) -> [Substring] {
+            name.lowercased().split { !$0.isLetter && !$0.isNumber }
+        }
+        let nodes = page.jsonLD.compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
+            .flatMap(ListingParser.flatten)
+        let canonical = page.canonicalURL.flatMap(ProductIdentifier.canonicalURL)
+        guard
+            let node = ListingParser.chooseProductNode(nodes: nodes, canonical: canonical, address: page.finalURL)
+        else { return false }
+        if let name = ListingParser.text(node["name"]), !words(name).isEmpty, words(name) == words(product.name) {
+            return true
+        }
+        let itemID = product.sources.first?.itemID
+        return [node["sku"], node["productID"]].contains { value in
+            ListingParser.text(value).map { $0 == itemID } ?? false
+        }
     }
 }

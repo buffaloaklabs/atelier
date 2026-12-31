@@ -1,3 +1,4 @@
+import AtelierCore
 import Foundation
 
 /// A product page read from its HTML alone, with no scripts run and nothing else loaded (decision 2140): its JSON-LD,
@@ -13,11 +14,62 @@ enum ProductPageHTML {
         let html = text(of: body, contentType: contentType)
         var reader = Reader(html)
         reader.read()
-        let details = (sections(of: reader.lines) + dataSizes(in: reader.dataBlocks)).joined(separator: "\n")
+        let lines = withoutPackaging(reader.lines)
+        let details = (sections(of: lines) + dataSizes(in: reader.dataBlocks)).joined(separator: "\n")
         return ProductPage(
             finalURL: address, canonicalURL: reader.canonical, title: reader.title,
-            jsonLD: JSONLDExtractor.blocks(in: html), visibleText: reader.lines.map(\.text).joined(separator: "\n"),
+            jsonLD: JSONLDExtractor.blocks(in: html), visibleText: lines.map(\.text).joined(separator: "\n"),
             detailsText: details.isEmpty ? nil : details)
+    }
+
+    /// The page as `ListingParser` reads it, without the size read from its text when the text gives several and nothing
+    /// says which is the product's: HTML alone does not show which option is chosen. The sizes its variants give stay.
+    static func listing(of page: ProductPage) -> ProductListing {
+        var listing = ListingParser.parse(page)
+        let nodes = page.jsonLD.compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
+            .flatMap(ListingParser.flatten)
+        let node = ListingParser.chooseProductNode(
+            nodes: nodes, canonical: page.canonicalURL.flatMap(ProductIdentifier.canonicalURL),
+            address: page.finalURL)
+        let isRecorded = ["width", "depth"].allSatisfy { ListingParser.length(node?[$0]) != nil }
+        if !isRecorded, givesSeveralSizes(page) { listing.dimensions = StructuredDimensions() }
+        return listing
+    }
+
+    /// Whether the text gives two different widths and depths, those labeled as the product's own alone counting when
+    /// there are any.
+    static func givesSeveralSizes(_ page: ProductPage) -> Bool {
+        let runs = [page.detailsText ?? "", ListingParser.ownText(page.visibleText)].flatMap(ListingParser.sizeRuns)
+            .filter { $0.axes[0] != nil && $0.axes[1] != nil }
+        let own = runs.filter(\.isOwn)
+        let sizes = own.isEmpty ? runs : own
+        return sizes.contains { !$0.agrees(with: sizes[0]) }
+    }
+
+    /// `lines` without what the product is packed or shipped in: under a heading that opens with such a word, all up to
+    /// the next heading; under a short line that says only that ("Box 1"), the lines with a number that follow.
+    static func withoutPackaging(_ lines: [Line]) -> [Line] {
+        let heading = #/(shipping|delivery|packag(e|es|ing)|packed|cartons?|box(es)?( [0-9]+| dimensions| size|$))\b.*/#
+            .ignoresCase()
+        let label =
+            #/(shipping|package|packaging|packed|cartons?|box(es)?)( (dimensions|size|weight|details|information|of|[0-9]+))*/#
+            .ignoresCase()
+        var kept: [Line] = []
+        var isInSection = false
+        var isUnderLabel = false
+        for line in lines {
+            let name = line.text.trimmingCharacters(in: .alphanumerics.inverted)
+            if line.isToggle {
+                isInSection = line.text.count <= 60 && name.wholeMatch(of: heading) != nil
+                isUnderLabel = false
+            } else if line.text.count <= 40, name.wholeMatch(of: label) != nil {
+                isUnderLabel = true
+            } else if isUnderLabel, !line.text.contains(where: \.isNumber) {
+                isUnderLabel = false
+            }
+            if !isInSection, !isUnderLabel { kept.append(line) }
+        }
+        return kept
     }
 
     private static func text(of body: Data, contentType: String?) -> String {
@@ -38,20 +90,22 @@ enum ProductPageHTML {
 
     // MARK: Sections
 
-    /// The lines under each heading or button named for dimensions, then for details, up to the next heading or
-    /// button; at most six sections.
+    /// The lines under each heading or button named for dimensions, then for details, up to the next heading, button or
+    /// line that opens a section of other products; at most six sections.
     static func sections(of lines: [Line]) -> [String] {
         let dimensions =
             #/(product |item |overall |size (and|&) )?(dimensions|measurements|specifications|specs|size)( (and|&) (specifications|care|materials|details|dimensions))?/#
             .ignoresCase()
         let details = #/(product |item )?details( (and|&) (dimensions|specifications|care|materials))?/#.ignoresCase()
+        let others = ListingParser.otherProductsHeading
         var first: [String] = []
         var second: [String] = []
         for (index, line) in lines.enumerated() where line.isToggle && line.text.count <= 60 {
             let name = line.text.trimmingCharacters(in: .alphanumerics.inverted)
             let isDimensions = name.wholeMatch(of: dimensions) != nil
             guard isDimensions || name.wholeMatch(of: details) != nil else { continue }
-            let section = lines[(index + 1)...].prefix { !$0.isToggle }.map(\.text).joined(separator: "\n")
+            let section = lines[(index + 1)...].prefix { !$0.isToggle && $0.text.firstMatch(of: others) == nil }
+                .map(\.text).joined(separator: "\n")
             guard !section.isEmpty, section.count <= maximumSection else { continue }
             if isDimensions { first.append(section) } else { second.append(section) }
         }
@@ -134,9 +188,12 @@ enum ProductPageHTML {
 
         private let bytes: [UInt8]
         private var line: [UInt8] = []
-        private var isToggle = false
+        /// The heading or button being read; its words are one line, whatever blocks it holds.
+        private var toggle: String?
         /// Elements left out so far; each is one scan for its end, so a hostile page cannot ask for many.
         private var skips = 0
+        /// Bytes those scans may still read.
+        private var skipBudget: Int
         /// Elements such as `script` that are not closed in the rest of the page, so it is not searched again.
         private var unclosed: Set<String> = []
 
@@ -150,7 +207,10 @@ enum ProductPageHTML {
             "form", "fieldset", "blockquote", "figure", "figcaption", "pre", "body",
         ]
 
-        init(_ html: String) { bytes = Array(html.utf8) }
+        init(_ html: String) {
+            bytes = Array(html.utf8)
+            skipBudget = bytes.count * 4
+        }
 
         mutating func read() {
             var index = 0
@@ -178,10 +238,24 @@ enum ProductPageHTML {
         }
 
         private mutating func close(_ name: String) {
-            if Self.blocks.contains(name) {
+            if name == toggle {
                 flush()
+                toggle = nil
+            } else if Self.blocks.contains(name) {
+                breakLine()
             } else if name == "td" || name == "th" {
                 line.append(UInt8(ascii: " "))
+            }
+        }
+
+        /// Ends the line at a block's edge. Inside a heading or button the line goes on, unless it is so long that its
+        /// end tag must be missing.
+        private mutating func breakLine() {
+            if toggle != nil, line.count <= 300 {
+                line.append(UInt8(ascii: " "))
+            } else {
+                toggle = nil
+                flush()
             }
         }
 
@@ -212,15 +286,17 @@ enum ProductPageHTML {
                 canonical = Self.attribute("href", in: attributes)
             }
             if isChrome(name, attributes: attributes), skips < 200, let past = elementEnd(name, from: after) {
-                flush()
+                breakLine()
                 return past
             }
-            if Self.blocks.contains(name) {
+            if Self.toggles.contains(name), toggle == nil || toggle == name {
                 flush()
+                toggle = name
+            } else if Self.blocks.contains(name) {
+                breakLine()
             } else if name == "td" || name == "th" {
                 line.append(UInt8(ascii: " "))
             }
-            if Self.toggles.contains(name) { isToggle = true }
             return after
         }
 
@@ -247,8 +323,10 @@ enum ProductPageHTML {
         /// half the page or more, which site furniture does not.
         private mutating func elementEnd(_ name: String, from start: Int) -> Int? {
             skips += 1
+            guard skipBudget > 0 else { return nil }
             var depth = 1
             var index = start
+            defer { skipBudget -= index - start }
             while index < bytes.count {
                 guard bytes[index] == UInt8(ascii: "<") else {
                     index += 1
@@ -269,13 +347,10 @@ enum ProductPageHTML {
         }
 
         private mutating func flush() {
-            defer {
-                line.removeAll(keepingCapacity: true)
-                isToggle = false
-            }
+            defer { line.removeAll(keepingCapacity: true) }
             guard line.contains(where: { $0 > 0x20 }) else { return }
             let text = ListingParser.clean(ProductPageHTML.decoded(String(decoding: line, as: UTF8.self)))
-            if !text.isEmpty { lines.append(Line(text: text, isToggle: isToggle)) }
+            if !text.isEmpty { lines.append(Line(text: text, isToggle: toggle != nil)) }
         }
 
         // MARK: Bytes
@@ -337,11 +412,47 @@ enum ProductPageHTML {
             return bytes.count
         }
 
-        /// The value of the attribute named exactly `name`.
+        /// The value of the first attribute named exactly `name`, in one pass.
         static func attribute(_ name: String, in attributes: String) -> String? {
-            for match in attributes.matches(of: #/([^\s=\/"']+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+))/#)
-            where match.1.lowercased() == name {
-                return ProductPageHTML.decoded(String(match.2 ?? match.3 ?? match.4 ?? ""))
+            let bytes = Array(attributes.utf8)
+            let quotes = [UInt8(ascii: "\""), UInt8(ascii: "'")]
+            let equals = UInt8(ascii: "=")
+            var index = 0
+            func text(_ range: Range<Int>) -> String { String(decoding: bytes[range], as: UTF8.self) }
+            func skipSpace() { while index < bytes.count, bytes[index] <= 0x20 { index += 1 } }
+            while index < bytes.count {
+                let start = index
+                while index < bytes.count, bytes[index] > 0x20, bytes[index] != equals,
+                    bytes[index] != UInt8(ascii: "/"),
+                    !quotes.contains(bytes[index])
+                {
+                    index += 1
+                }
+                guard index > start else {
+                    index += 1
+                    continue
+                }
+                let found = start..<index
+                skipSpace()
+                guard index < bytes.count, bytes[index] == equals else { continue }
+                index += 1
+                skipSpace()
+                guard index < bytes.count else { return nil }
+                let value: Range<Int>
+                if quotes.contains(bytes[index]) {
+                    let quote = bytes[index]
+                    let first = index + 1
+                    index = bytes[first...].firstIndex(of: quote) ?? bytes.count
+                    value = first..<index
+                    index += 1
+                } else {
+                    let first = index
+                    while index < bytes.count, bytes[index] > 0x20, !quotes.contains(bytes[index]) { index += 1 }
+                    value = first..<index
+                }
+                if found.count == name.utf8.count, text(found).lowercased() == name {
+                    return ProductPageHTML.decoded(text(value))
+                }
             }
             return nil
         }

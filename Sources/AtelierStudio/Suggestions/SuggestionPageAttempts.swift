@@ -11,7 +11,9 @@ public struct PageAttempt: Codable, Sendable, Equatable {
         case gone
         /// The store refused it: 401, 403 or a page shown in place of the product.
         case refused
-        /// It did not load.
+        /// It redirects to an address `robots.txt` does not allow.
+        case disallowed
+        /// It did not load, or the store asked for fewer requests.
         case failed
     }
 
@@ -34,10 +36,11 @@ public struct PageAttempt: Codable, Sendable, Equatable {
     /// How long a page with no size stands when its source's terms set no refresh days.
     public static let defaultDays = 30
 
-    /// Whether the page is not asked for again yet: it had no size, or was gone, less than `refreshDays` ago. A refused
-    /// or failed page may be asked for at once, after the pages never tried.
+    /// Whether the page is not asked for again yet: it had no size, was gone or led where
+    /// `robots.txt` keeps out, less than `refreshDays` ago. A refused or failed page may be asked for at once, after the
+    /// pages never tried.
     public func stands(refreshDays: Int?, now: Date) -> Bool {
-        guard outcome == .noSize || outcome == .gone else { return false }
+        guard ![.refused, .failed].contains(outcome) else { return false }
         return now < readAt.addingTimeInterval(Double(refreshDays ?? Self.defaultDays) * 86_400)
     }
 }
@@ -75,7 +78,8 @@ struct ListedEntries {
 extension SuggestionStore {
     public var pageAttemptsFile: URL { root.appending(path: "page-attempts.json") }
 
-    /// Every page read or asked for in bulk with no size to show for it; none before the first.
+    /// Every page read or asked for in bulk with no size to show for it; none before the first, or when the file is
+    /// damaged, since it only saves requests. One a newer version wrote is refused, not overwritten.
     public func pageAttempts() throws(SuggestionStoreError) -> [PageAttempt] {
         struct Version: Decodable { var schemaVersion: Int }
         let path = pageAttemptsFile.path
@@ -90,13 +94,13 @@ extension SuggestionStore {
         } catch let error as SuggestionStoreError {
             throw error
         } catch {
-            throw .unreadable(path: path, reason: error.localizedDescription)
+            return []
         }
     }
 
     /// Keeps what one page gave the products that share it, under one hold of the index's lock and merged into what
-    /// the files hold now, so a size the app reads meanwhile stays (decision 2142): each record in place of its key's
-    /// earlier one, with the key's attempt dropped, and each attempt in place of its key's earlier one. An entry no
+    /// the files hold now (decision 2142). A size already there for the same page stays, since the app read it meanwhile
+    /// from the page as a browser shows it; any other is replaced, with the key's attempt dropped, and each attempt in place of its key's earlier one. An entry no
     /// product lists any more is left out (decision 987). Returns how many sizes were kept.
     @discardableResult
     func recordPage(
@@ -107,8 +111,11 @@ extension SuggestionStore {
             let sizes = sizes.filter { keys.contains($0.key) }
             let attempts = attempts.filter { keys.contains($0.key) }
             if !sizes.isEmpty {
-                let replaced = Set(sizes.map(\.key))
-                try writePageSizes(try pageSizes().filter { !replaced.contains($0.key) } + sizes)
+                let earlier = try pageSizes()
+                let read = Dictionary(earlier.map { ($0.key, $0.pageURL) }, uniquingKeysWith: { _, later in later })
+                let new = sizes.filter { read[$0.key] != $0.pageURL }
+                let replaced = Set(new.map(\.key))
+                if !new.isEmpty { try writePageSizes(earlier.filter { !replaced.contains($0.key) } + new) }
             }
             let settled = Set(sizes.map(\.key)).union(attempts.map(\.key))
             let earlier = try pageAttempts()

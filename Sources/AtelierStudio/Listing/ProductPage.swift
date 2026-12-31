@@ -203,7 +203,8 @@ public struct ProductPage: Codable, Sendable, Equatable {
     public static let refusalPhrases = [
         "access denied", "attention required", "just a moment", "are you a robot", "are you a human",
         "pardon our interruption", "request blocked", "request unsuccessful", "security check", "captcha",
-        "verify you are human", "bot verification", "403 forbidden",
+        "verify you are human", "bot verification", "403 forbidden", "robot check", "robot or human",
+        "access to this page has been denied",
     ]
 
     /// `.blocked` when the page is a refusal shown in place of the product: its title says so, or, with no title, its

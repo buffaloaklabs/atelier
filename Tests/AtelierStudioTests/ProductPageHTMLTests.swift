@@ -82,4 +82,61 @@ struct ProductPageHTMLTests {
         }
         #expect(Self.page("<nav><p>kept, since it never closes").visibleText == "kept, since it never closes")
     }
+
+    static func size(_ html: String) -> [Double?] {
+        let found = ProductPageHTML.listing(of: page("<h1>Made-Up Bench</h1>" + html)).dimensions
+        return [found.width, found.depth, found.height].map { $0.map { ($0.value / 0.0254).rounded() } }
+    }
+
+    /// No other product's size, no box's, and none of several that nothing tells apart.
+    @Test func aSizeIsReadOnlyWhenItIsTheProducts() {
+        #expect(
+            Self.size(
+                "<h2>Dimensions</h2><p>84\"W x 36\"D</p><div>You may also like</div><div>Other 72\"W x 30\"D x 33\"H</div>"
+            )
+                == [84, 36, nil])
+        #expect(
+            Self.size("<details><summary>Shipping</summary><p>Box 1</p><p>40\"W x 20\"D x 8\"H</p></details>")
+                == [nil, nil, nil])
+        #expect(
+            Self.size("<h2>Dimensions</h2><p>84\"W x 36\"D x 30\"H</p><p>Box 1</p><p>90\"W x 40\"D x 20\"H</p>")
+                == [84, 36, 30])
+        #expect(Self.size("<p>Twin: 40\"W x 80\"D</p><p>Queen: 62\"W x 85\"D</p>") == [nil, nil, nil])
+        #expect(
+            Self.size("<p>Chaise: 40\"W x 60\"D</p><p>Overall: 90\"W x 60\"D x 33\"H</p>") == [90, 60, 33])
+        let record =
+            #"<script type="application/ld+json">{"@type":"Product","name":"Bench","width":"50 in","depth":"20 in"}</script>"#
+        #expect(Self.size(record + "<p>Twin: 40\"W x 80\"D</p><p>Queen: 62\"W x 85\"D</p>") == [50, 20, nil])
+    }
+
+    @Test func aButtonsBlocksAreOneLineAndNameTheSection() {
+        let lines = Self.page(
+            "<button><div>Dimensions</div><div>+</div></button><p>30\"W x 20\"D</p>"
+                + "<h3><button><span>Care</span></button></h3><p>Wipe.</p>")
+        #expect(lines.visibleText == "Dimensions +\n30\"W x 20\"D\nCare\nWipe.")
+        #expect(lines.detailsText == "30\"W x 20\"D")
+        let unclosed = Self.page("<button>Open" + String(repeating: "<p>Made-up words.</p>", count: 40))
+        #expect(unclosed.visibleText.split(separator: "\n").count > 15)
+    }
+
+    @Test func attributesAreReadInOnePass() {
+        let attribute = { ProductPageHTML.Reader.attribute($0, in: $1) }
+        #expect(attribute("rel", #" data-rel="no" REL = 'canonical' href=/p/1"#) == "canonical")
+        #expect(attribute("href", #" rel="canonical" href=/p/1"#) == "/p/1")
+        #expect(attribute("role", " disabled role") == nil && attribute("id", #" id="open"#) == "open")
+        // Quadratic before: a run this long took hours.
+        #expect(attribute("role", " " + String(repeating: "a", count: 2_000_000) + " role=menu") == "menu")
+        let hostile = "<div role " + String(repeating: "a", count: 1_000_000) + "><p>Made-up words.</p>"
+        #expect(Self.page(hostile).visibleText == "Made-up words.")
+    }
+
+    @Test(
+        arguments: [
+            (nil, 60), ("5", 60), ("90", 90), ("Thu, 31 Dec 2026 12:05:00 GMT", 300), ("soon", .infinity),
+            ("1e999", .infinity),
+        ] as [(String?, Double)])
+    func aRetryAfterIsSecondsOrADate(asked: String?, wait: Double) throws {
+        let now = try #require(ISO8601DateFormatter().date(from: "2026-12-31T12:00:00Z"))
+        #expect(SuggestionPageSizePass.wait(asked: asked, now: now) == wait)
+    }
 }

@@ -10,16 +10,18 @@ extension SuggestionsCommand {
             commandName: "sizes",
             abstract: "Read the sizes a catalog source leaves out from its products' own pages, resumably.",
             discussion: """
-                Only for an installed plugin whose terms, with your tightenings, have automated access allowed and let \
-                its products be stored. Takes the source's furniture with no usable size and asks for each page once, \
-                one at a time, at the plugin's pace and never above one a second, following each host's robots.txt. \
-                Only the page's HTML is fetched; no script runs and no model is called. Sizes go to \
-                suggestions/page-sizes.json, where the app keeps those it reads, and a page with no size is not asked \
-                for again within the source's refresh days. Each page is kept as it is read, so run it again to go on. \
-                Exit 0 when it ends, finished or at --limit; 3 when the store refuses a page, asks twice for fewer \
-                requests or stops answering; 130 when interrupted, by you or because the source was removed or its \
-                terms became stricter meanwhile; 1 when the index cannot be read or written; 2 on a usage error or a \
-                source whose terms do not allow it.
+                Only for an installed plugin whose terms, with your tightenings, have automated access allowed and \
+                let its products be stored. Takes the source's furniture with no usable size and asks for each page \
+                once, one at a time, at the plugin's pace and never above one a second, following each host's \
+                robots.txt. Only the page's HTML is fetched; no script runs and no model is called. Sizes go to \
+                suggestions/page-sizes.json, where the app keeps those it reads, and a page with no size is not \
+                asked for again within the source's refresh days; nor is a size kept when the page gives several and \
+                does not say which is the product's. The plugin cannot be run, updated or removed meanwhile. Each \
+                page is kept as it is read, so run it again to go on. Exit 0 when it ends, finished or at --limit; 3 \
+                when the store refuses a page, asks twice for fewer requests, has a robots.txt that cannot be read \
+                or stops answering; 130 when interrupted, by you or because the source was removed or its terms \
+                became stricter meanwhile; 1 when the index cannot be read or written or the plugin is busy; 2 on a \
+                usage error or a source whose terms do not allow it.
                 """
         )
 
@@ -60,14 +62,20 @@ extension SuggestionsCommand {
                 throw ExitCode(1)
             }
             let found: PluginPageAccess?
+            // Held for the whole reading, as a run holds it: no run asks the store at the same time with a pace of its
+            // own, and no update changes the hosts or the pace meanwhile.
+            let lock: PluginLock
             do throws(PluginInstallError) {
                 let plugins = PluginStore(
                     dataDirectory: DataDirectory.url(environment: CommandEnvironment.current.variables))
+                lock = try plugins.lockPlugin(source)
                 found = try plugins.pageAccess(for: source, base: base, sleep: SuggestionsCommand.pageSleep)
             } catch {
                 console.error(PlainText.oneLine(error.description))
+                if case .busy = error { throw ExitCode(1) }
                 throw ExitCode(2)
             }
+            defer { lock.release() }
             guard let access = found else {
                 console.error("\(source) is not an installed plugin, so no hosts or pace are declared for its pages.")
                 throw ExitCode(2)

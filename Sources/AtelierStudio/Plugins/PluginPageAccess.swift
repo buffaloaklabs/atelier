@@ -20,12 +20,11 @@ actor PageHops: FetchHopChecking {
     init(robots: CrawlRobots) { self.robots = robots }
 
     func refusal(forHop url: URL, hop: Int) async -> String? {
-        if let why = await robots.refusal(forHop: url, hop: hop) { return why }
         if hop > 0 { last = url }
-        return nil
+        return await robots.refusal(forHop: url, hop: hop)
     }
 
-    /// The address the page fetched since the last call was redirected to, if it was.
+    /// The address the page asked for since the last call was redirected to, if it was, allowed or not.
     func takeLast() -> URL? {
         defer { last = nil }
         return last

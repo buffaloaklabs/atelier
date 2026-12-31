@@ -228,7 +228,7 @@
             }
             let moved = StandInTransport.Stub.body(
                 Data(
-                    (#"<title>Made-Up C</title><script type="application/ld+json">{"@type":"Product","name":"C"}</script>"#
+                    (#"<title>Made-Up C</title><script type="application/ld+json">{"@type":"Product","name":"Made-Up C"}</script>"#
                         + "<h2>Dimensions</h2><p>84\"W x 36\"D x 30\"H</p>").utf8))
             let transport = StandInTransport([
                 Self.robots: .body(Data("User-agent: *\nDisallow: /p/private/\n".utf8)),
@@ -240,7 +240,8 @@
             let store = SuggestionStore(dataDirectory: data)
             // A product page that now leads to the home page takes none of its sizes.
             #expect(try store.pageSizes().map(\.itemID) == ["c"])
-            #expect(try store.pageAttempts().map(\.itemID) == ["d"])
+            #expect(try store.pageAttempts().map(\.itemID) == ["a", "d"])
+            #expect(try store.pageAttempts().first?.outcome == .disallowed)
             #expect(run.console.outputText.contains("2 kept out by robots.txt"), "\(run.console.outputText)")
         }
 
@@ -251,6 +252,7 @@
                 Self.robots: .body(Data(), status: 500), Self.address("a"): Self.sized,
             ])
             let run = try await Self.run(data: data, transport: transport)
+            #expect(run.code == 3)
             #expect(Self.pages(transport).isEmpty)
             #expect(run.console.outputText.contains("robots.txt answered with status 500"), "\(run.console.outputText)")
         }
@@ -315,6 +317,66 @@
             #expect(try SuggestionStore(dataDirectory: data).pageSizes().map(\.itemID) == ["a"])
         }
 
+        /// A page that leads to another product, to a list of products or to its own address without the variant gives
+        /// none of the sizes it finds there.
+        @Test func aRedirectTakesNoOtherProductsSize() async throws {
+            let data = try await Self.dataDirectory([
+                Self.product("next"), Self.product("list"), Self.product("kept"),
+                Self.product("variant", page: Self.address("v") + "?variant=2"),
+            ])
+            defer { Self.clean(data) }
+            func to(_ path: String) -> StandInTransport.Stub {
+                .body(Data(), status: 302, headers: ["Location": "https://shop.example.com\(path)"])
+            }
+            func shown(_ record: String) -> StandInTransport.Stub {
+                let size = "<h2>Dimensions</h2><p>84\"W x 36\"D x 30\"H</p>"
+                let script = #"<script type="application/ld+json">\#(record)</script>"#
+                return .body(Data("<title>Made-Up Page</title>\(script)\(size)".utf8))
+            }
+            let transport = StandInTransport([
+                Self.robots: Self.allowsAll, Self.address("next"): to("/p/successor"),
+                Self.address("successor"): shown(#"{"@type":"Product","name":"Made-Up Successor"}"#),
+                Self.address("list"): to("/sofas"),
+                "https://shop.example.com/sofas": shown(
+                    #"{"@type":"ItemList","itemListElement":[{"@type":"Product","name":"Made-Up list"}]}"#),
+                Self.address("kept"): to("/sofas/kept"),
+                "https://shop.example.com/sofas/kept": shown(#"{"@type":"Product","name":"Another","sku":"kept"}"#),
+                Self.address("v") + "?variant=2": to("/p/v"),
+                Self.address("v"): shown(#"{"@type":"Product","name":"Made-Up variant"}"#),
+            ])
+            _ = try await Self.run(data: data, transport: transport)
+            let store = SuggestionStore(dataDirectory: data)
+            #expect(try store.pageSizes().map(\.itemID) == ["kept"])
+            #expect(try store.pageAttempts().map(\.itemID) == ["list", "next", "variant"])
+        }
+
+        @Test func pagesThatAllLeadToOneOtherStopTheReading() async throws {
+            let products = (1...8).map { Self.product("p\($0)") }
+            let data = try await Self.dataDirectory(products)
+            defer { Self.clean(data) }
+            var stubs = [Self.robots: Self.allowsAll, "https://shop.example.com/visit": Self.html(nil)]
+            for product in products {
+                stubs[product.pageURL] = .body(Data(), status: 302, headers: ["Location": "/visit"])
+            }
+            let run = try await Self.run(data: data, transport: StandInTransport(stubs))
+            #expect(run.code == 3 && run.console.outputText.contains("5 pages in a row led to the same other page"))
+        }
+
+        @Test func aThrottledPageComesLastNextTime() async throws {
+            let data = try await Self.dataDirectory([Self.product("a"), Self.product("b")])
+            defer { Self.clean(data) }
+            let throttled = StandInTransport.Stub.body(
+                Data(), status: 429, headers: ["Retry-After": "Fri, 01 Jan 2100 00:00:00 GMT"])
+            let first = StandInTransport([Self.robots: Self.allowsAll, Self.address("a"): throttled])
+            #expect(try await Self.run(data: data, transport: first).code == 3)
+            #expect(Self.pages(first) == [Self.address("a")])
+            let next = StandInTransport([
+                Self.robots: Self.allowsAll, Self.address("a"): Self.sized, Self.address("b"): Self.sized,
+            ])
+            _ = try await Self.run(data: data, transport: next)
+            #expect(Self.pages(next) == ["b", "a"].map(Self.address))
+        }
+
         @Test func aStoreThatStopsAnsweringStopsTheReading() async throws {
             let data = try await Self.dataDirectory((1...8).map { Self.product("p\($0)") })
             defer { Self.clean(data) }
@@ -369,6 +431,36 @@
             }
             _ = try await Self.run(data: data, transport: transport)
             #expect(try store.pageSizes().map(\.itemID) == ["a", "app"])
+        }
+
+        /// The app reads the very page on its way: its record stays, since a browser saw more of the page.
+        @Test func theAppsOwnReadingOfThePageStays() async throws {
+            let data = try await Self.dataDirectory([Self.product("a")])
+            defer { Self.clean(data) }
+            let store = SuggestionStore(dataDirectory: data)
+            let own = PageSizeRecord(
+                source: Self.source, itemID: "a", productID: "a", width: 1, depth: 1, height: nil,
+                pageURL: Self.address("a"), readAt: Self.now)
+            let base = StandInTransport([Self.robots: Self.allowsAll, Self.address("a"): Self.sized])
+            let transport = HookedTransport(base: base) { url in
+                if url.absoluteString == Self.address("a") { _ = try? store.recordPageSize(own) }
+            }
+            _ = try await Self.run(data: data, transport: transport)
+            #expect(try store.pageSizes() == [own])
+        }
+
+        @Test func aBusyPluginIsNotReadAndADamagedAttemptsFileIsForgotten() async throws {
+            let data = try await Self.dataDirectory([Self.product("a")])
+            defer { Self.clean(data) }
+            let store = SuggestionStore(dataDirectory: data)
+            try Data("{".utf8).write(to: store.pageAttemptsFile)
+            let lock = try PluginStore(dataDirectory: data).lockPlugin(Self.source)
+            let refused = StandInTransport()
+            #expect(try await Self.run(data: data, transport: refused).code == 1 && refused.requests.isEmpty)
+            lock.release()
+            let transport = StandInTransport([Self.robots: Self.allowsAll, Self.address("a"): Self.html(nil)])
+            #expect(try await Self.run(data: data, transport: transport).code == 0)
+            #expect(try store.pageAttempts().map(\.itemID) == ["a"])
         }
 
         /// A source removed while its page is on its way keeps nothing of it.
