@@ -220,7 +220,7 @@ public enum CoveringMatcher {
         return parts.joined(separator: ", ")
     }
 
-    private static func fits(entry: CoveringCatalogEntry, width: Double?, height: Double?) -> Bool {
+    static func fits(entry: CoveringCatalogEntry, width: Double?, height: Double?) -> Bool {
         if let width {
             if let minWidth = entry.minWidth, width + sizeTolerance < minWidth { return false }
             if let maxWidth = entry.maxWidth, width - sizeTolerance > maxWidth { return false }

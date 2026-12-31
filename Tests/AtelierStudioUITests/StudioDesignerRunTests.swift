@@ -272,6 +272,38 @@
                     == "Keep the 2 locked pieces of good, and what they stand on")
         }
 
+        /// A proposed covering becomes the nearest product of the catalog, its swatch in the house (decision 2137).
+        @Test func proposedCoveringsAreSavedAsRealProducts() async throws {
+            var layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+            layout.proposedCoverings = [
+                OpeningCovering(
+                    openingID: "window-1",
+                    covering: WindowCovering(
+                        type: .roller, mount: .inside, opacity: .lightFiltering, material: "linen",
+                        color: LabColor(srgbHex: "#EAE2D3"), source: .designer))
+            ]
+            for hasCatalog in [true, false] {
+                let model = await open(designer: StandIn(["none": .made(layout)]))
+                if hasCatalog {
+                    model.coveringCatalogSource = CoveringCatalogFolder(
+                        url: repoRoot.appending(path: "Fixtures/coverings"))
+                }
+                model.openDesigner()
+                await model.refreshTally()
+                model.designerSheet?.brief = "Movies."
+                await model.startDesign()
+                await model.waitForRun()
+                let name = try #require(model.designRun?.cards.first?.variant)
+                let saved = try model.house.store(forRoom: "living-rect").layout(variant: name)
+                let covering = try #require(saved.proposedCoverings?.first?.covering)
+                #expect(covering.product?.entryID == (hasCatalog ? "rl-linen-lf" : nil))
+                #expect((covering.texture != nil) == hasCatalog)
+                if let image = covering.texture?.image {
+                    #expect(throws: Never.self) { try model.surfaceImageLibrary.fileURL(for: image).get() }
+                }
+            }
+        }
+
         @Test func suggestCoveringsDefaultsOnAndTurningItOffReachesTheJob() async throws {
             let designer = StandIn(["none": .layout("good")])
             let model = await open(designer: designer)

@@ -9,6 +9,7 @@
     final class StandIn: DesignCalling {
         enum Answer: Sendable {
             case layout(String)
+            case made(Layout)
             case gated
             /// Held until the gate opens, a stop or not: a call that outlives a quit's bound.
             case stubborn
@@ -52,9 +53,12 @@
             }
             progress(.waitingForModel)
             var variant = "good"
+            var given: Layout?
             switch answers[call.brief.profileID ?? "none"] ?? .layout("good") {
             case .layout(let name):
                 variant = name
+            case .made(let layout):
+                given = layout
             case .gated:
                 while !state.withLock({ $0.open }) {
                     if Task.isCancelled {
@@ -66,7 +70,7 @@
             case .stubborn:
                 while !state.withLock({ $0.open }) { try? await Task.sleep(for: .milliseconds(5)) }
             }
-            var layout = try! fixtureCatalog.layout(room: "living-rect", variant: variant)
+            var layout = given ?? (try! fixtureCatalog.layout(room: "living-rect", variant: variant))
             layout.provenance = LayoutProvenance(
                 path: .intent, model: call.modelName, createdAt: Date(), profileID: call.brief.profileID)
             return DesignCallResult(layout: layout, counted: true)

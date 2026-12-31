@@ -26,6 +26,9 @@ public struct CoveringCatalogEntry: Codable, Sendable, Equatable, Identifiable {
     public var imageWidth: Double?
     public var imageHeight: Double?
     public var construction: CoveringConstruction?
+    /// `false` for a product only a person picks, such as an outdoor shade or one layer of a two-layer shade; a designer's
+    /// proposal is never made one (decision 2137).
+    public var suggested: Bool?
 
     public init(
         id: String,
@@ -44,7 +47,8 @@ public struct CoveringCatalogEntry: Codable, Sendable, Equatable, Identifiable {
         image: String? = nil,
         imageWidth: Double? = nil,
         imageHeight: Double? = nil,
-        construction: CoveringConstruction? = nil
+        construction: CoveringConstruction? = nil,
+        suggested: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -63,6 +67,7 @@ public struct CoveringCatalogEntry: Codable, Sendable, Equatable, Identifiable {
         self.imageWidth = imageWidth
         self.imageHeight = imageHeight
         self.construction = construction
+        self.suggested = suggested
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -83,6 +88,7 @@ public struct CoveringCatalogEntry: Codable, Sendable, Equatable, Identifiable {
         case imageWidth
         case imageHeight
         case construction
+        case suggested
     }
 
     public init(from decoder: any Decoder) throws {
@@ -103,6 +109,7 @@ public struct CoveringCatalogEntry: Codable, Sendable, Equatable, Identifiable {
         imageWidth = try container.decodeIfPresent(Double.self, forKey: .imageWidth)
         imageHeight = try container.decodeIfPresent(Double.self, forKey: .imageHeight)
         construction = try container.decodeIfPresent(CoveringConstruction.self, forKey: .construction)
+        suggested = try container.decodeIfPresent(Bool.self, forKey: .suggested)
 
         if container.contains(.color), !(try container.decodeNil(forKey: .color)) {
             if let hex = try? container.decode(String.self, forKey: .color) {
@@ -144,6 +151,7 @@ public struct CoveringCatalogEntry: Codable, Sendable, Equatable, Identifiable {
         try container.encodeIfPresent(imageWidth, forKey: .imageWidth)
         try container.encodeIfPresent(imageHeight, forKey: .imageHeight)
         try container.encodeIfPresent(construction, forKey: .construction)
+        try container.encodeIfPresent(suggested, forKey: .suggested)
     }
 }
 
@@ -415,7 +423,8 @@ public enum CoveringCatalogFile {
             image: decoded.image,
             imageWidth: decoded.imageWidth,
             imageHeight: decoded.imageHeight,
-            construction: decoded.construction)
+            construction: decoded.construction,
+            suggested: decoded.suggested)
     }
 
     /// A swatch stays inside the catalog's folder and says how much cloth it shows.

@@ -387,13 +387,15 @@
             let notes =
                 sheet.sendsAppearance
                 ? Task { await appearanceNotes(room: room.room, layout: nil, keptItems: kept) } : nil
+            let dress = request.includeCoverings ? coveringDresser() : nil
             let (events, sink) = AsyncStream.makeStream(of: DesignJobEvent.self)
             let job = Task.detached(priority: .userInitiated) {
                 var request = request
                 request.appearance = await notes?.value
                 let record = await DesignJob.run(
                     request, room: room, store: store, library: library, designer: designer, playbook: playbook,
-                    profiles: profiles, now: now, timeZone: timeZone, progress: { sink.yield($0) })
+                    profiles: profiles, now: now, timeZone: timeZone, dress: dress,
+                    progress: { sink.yield($0) })
                 sink.finish()
                 return record
             }

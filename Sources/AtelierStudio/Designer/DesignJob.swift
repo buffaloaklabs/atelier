@@ -68,6 +68,10 @@ public enum DesignJobEvent: Sendable, Equatable {
 /// One designer run (decision 373): a call per style through a `DesignCalling`, each result rescored, repaired when it
 /// fails a hard rule, and saved as a new layout of the room, with the run recorded in the house's `designer/`.
 public enum DesignJob {
+    /// What a valid or repaired result still gets before it is saved, moving nothing: real products for what it proposes
+    /// for the windows (decision 2137). This job reads neither.
+    public typealias Dress = @Sendable (_ layout: Layout, _ room: Room) async -> Layout
+
     /// Test hooks; the app passes none.
     struct Hooks: Sendable {
         /// Awaited by the single consumer before it would repair attempt `attempt`'s result.
@@ -92,17 +96,20 @@ public enum DesignJob {
         _ request: DesignRequest, room: PreparedRoom, store: ProjectStore, library: DesignRunLibrary,
         designer: any DesignCalling, playbook: Playbook?, profiles: [String: DesignProfile],
         now: @escaping @Sendable () -> Date = Date.init, timeZone: TimeZone = .current,
+        dress: Dress? = nil,
         progress: @escaping @Sendable (DesignJobEvent) -> Void
     ) async -> DesignRunRecord {
         await run(
             request, room: room, store: store, library: library, designer: designer, playbook: playbook,
-            profiles: profiles, now: now, timeZone: timeZone, hooks: Hooks(), progress: progress)
+            profiles: profiles, now: now, timeZone: timeZone, hooks: Hooks(), dress: dress,
+            progress: progress)
     }
 
     static func run(
         _ request: DesignRequest, room: PreparedRoom, store: ProjectStore, library: DesignRunLibrary,
         designer: any DesignCalling, playbook: Playbook?, profiles: [String: DesignProfile],
         now: @escaping @Sendable () -> Date, timeZone: TimeZone, hooks: Hooks,
+        dress: Dress? = nil,
         progress: @escaping @Sendable (DesignJobEvent) -> Void
     ) async -> DesignRunRecord {
         let startedAt = now()
@@ -122,7 +129,8 @@ public enum DesignJob {
         let consumer = Task.detached(priority: .userInitiated) {
             var saver = Saver(
                 record: record, request: request, room: room, store: store, library: library, profiles: profiles,
-                stopped: stopped, startedAt: startedAt, timeZone: timeZone, hooks: hooks, progress: progress)
+                stopped: stopped, startedAt: startedAt, timeZone: timeZone, hooks: hooks,
+                dress: dress, progress: progress)
             saver.write()
             for await message in messages {
                 await saver.handle(message)
@@ -219,6 +227,7 @@ public enum DesignJob {
         let startedAt: Date
         let timeZone: TimeZone
         let hooks: Hooks
+        let dress: Dress?
         let progress: @Sendable (DesignJobEvent) -> Void
         /// The names this run has saved, so two of its attempts never share one.
         var used: Set<String> = []
@@ -284,7 +293,8 @@ public enum DesignJob {
                 }
             }
             // Each as the active layout has it, its own `locked` included (decision 1325).
-            let kept = ClosetRegions.keeping(request.closetItems, in: layout, locked: false)
+            var kept = ClosetRegions.keeping(request.closetItems, in: layout, locked: false)
+            if let dress { kept = await dress(kept, room.room) }
             switch save(kept, profileID: profileID(index)) {
             case .success(let variant):
                 attempt.variant = variant
