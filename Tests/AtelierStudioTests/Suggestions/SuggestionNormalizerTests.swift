@@ -43,7 +43,7 @@ struct SuggestionNormalizerTests {
             into: [], seenAt: Self.seen)
         let size = try #require(products.first?.size)
         #expect(size.readFrom == .text)
-        #expect(size.isMatchable)
+        #expect(size.isMatchable(as: .sofa))
     }
 
     @Test func noSizeWhenNeitherReads() {
@@ -59,7 +59,20 @@ struct SuggestionNormalizerTests {
             seenAt: Self.seen)
         let size = try #require(products.first?.size)
         #expect(size.heldOut)
-        #expect(!size.isMatchable)
+        #expect(!size.isMatchable(as: .sofa))
+    }
+
+    /// A plant's height alone is a size (decision 2146); a sofa's is none.
+    @Test func aPlantKeepsItsHeightAlone() throws {
+        let tall = FeedDimensions(height: "60 in")
+        let plant = SuggestionNormalizer.size(
+            of: Self.record("P", category: "Plants", fields: tall), kind: .plant)
+        #expect(abs((plant?.height ?? 0) - 1.524) < 0.0005)
+        #expect(plant?.isMatchable(as: .plant) == true)
+        let written = SuggestionNormalizer.size(
+            of: Self.record("P", category: "Plants", fields: FeedDimensions(), description: "60\"H"), kind: .plant)
+        #expect(written?.readFrom == .text && written?.isMatchable(as: .plant) == true)
+        #expect(SuggestionNormalizer.size(of: Self.record("S", fields: tall), kind: .sofa) == nil)
     }
 
     @Test func twoSourcesShareAGTINAndMerge() throws {

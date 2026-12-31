@@ -44,14 +44,17 @@ public enum SuggestionText {
             parts.append("same maker as \(candidate.tasteMatches.joined(separator: ", "))")
         }
         guard parts.isEmpty else { return parts.joined(separator: " · ") }
-        return candidate.product.size?.isMatchable == true && !isNearest ? "Matches by size" : "Matches by kind"
+        return candidate.product.size?.isMatchable(as: candidate.product.kind) == true && !isNearest
+            ? "Matches by size" : "Matches by kind"
     }
 
     /// The size as the item would carry it, width × depth × height in feet and inches, "?" for an axis not known;
     /// "Size unknown" with none.
     public static func size(_ candidate: SuggestionCandidate) -> String {
         let size = candidate.orientedSize
-        guard size.width != nil || size.depth != nil else { return "Size unknown" }
+        guard size.width != nil || size.depth != nil else {
+            return size.height.map { "\(Length.feetAndInches($0)) tall" } ?? "Size unknown"
+        }
         return [size.width, size.depth, size.height].map { $0.map(Length.feetAndInches) ?? "?" }
             .joined(separator: " × ")
     }
@@ -60,7 +63,7 @@ public enum SuggestionText {
     /// none is; "Size unknown" without a size.
     public static func difference(_ candidate: SuggestionCandidate, item: ItemSize) -> String {
         let size = candidate.orientedSize
-        guard size.width != nil || size.depth != nil else { return "Size unknown" }
+        guard size.width != nil || size.depth != nil || size.height != nil else { return "Size unknown" }
         let axes: [(Double?, Double, String, String)] = [
             (size.width, item.width, "wider", "narrower"), (size.depth, item.depth, "deeper", "shallower"),
             (size.height, item.height, "taller", "lower"),

@@ -127,7 +127,9 @@ public struct SuggestionPageSizes: Sendable {
     /// A product sold in several sizes the index already knows keeps them too. A record that keeps several sizes gives
     /// the product one variant for each, which matching chooses among (decision 1143).
     public func applied(to product: SuggestionProduct) -> (product: SuggestionProduct, record: PageSizeRecord?) {
-        if product.size?.isMatchable == true || !product.sizeVariants.isEmpty { return (product, nil) }
+        if product.size?.isMatchable(as: product.kind) == true || !product.sizeVariants.isEmpty {
+            return (product, nil)
+        }
         guard let record = record(for: product), record.pageURL == product.pageURL else { return (product, nil) }
         var sized = product
         sized.size = SuggestionPageSizeReading.size(of: record, kind: product.kind)

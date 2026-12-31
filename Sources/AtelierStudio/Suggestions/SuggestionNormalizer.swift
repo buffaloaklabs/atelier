@@ -14,7 +14,8 @@ public enum SuggestionNormalizer {
     }
 
     /// The size a record gives: the fields when they give a width or depth, else the description's lettered phrases,
-    /// else, for a rug, a plan size in its name (decision 1140); nil when none does. Held out when some axis is far
+    /// else, for a rug, a plan size in its name (decision 1140), else, for a plant, its height alone (decision 2146);
+    /// nil when none does. Held out when some axis is far
     /// outside `kind`'s typical size.
     public static func size(of record: FeedRecord, kind: FurnitureKind?) -> ProductSize? {
         let fields = record.dimensionFields
@@ -31,6 +32,15 @@ public enum SuggestionNormalizer {
             }
         }
         if size == nil { size = nameSize(record.name, kind: kind) }
+        // A plant is chosen by its height, which many stores give alone (decision 2146); one whose kind a model has yet to
+        // read keeps it too.
+        if size == nil, kind == .plant || kind == nil {
+            if let height {
+                size = ProductSize(width: nil, depth: nil, height: height, readFrom: .fields)
+            } else if let height = ProductDimensions.described(record.description).height {
+                size = ProductSize(width: nil, depth: nil, height: height, readFrom: .text)
+            }
+        }
         if var found = size {
             found.heldOut = isHeldOut(found, kind: kind)
             size = found

@@ -160,7 +160,7 @@ public enum SuggestionMatcher {
             var swapped = false
             var choice: SuggestionSizeChoice?
             let options = product.sizeVariants
-            let sized = !options.isEmpty || product.size?.isMatchable == true
+            let sized = !options.isEmpty || product.size?.isMatchable(as: item.kind) == true
             if !options.isEmpty {
                 // A product sold in several sizes is matched by the one closest to the item (decision 1141).
                 guard let best = closestVariant(options, item: item) else {
@@ -304,7 +304,7 @@ public enum SuggestionMatcher {
 
     /// Whether `size` would be listed for `item` by size: matchable and within the tolerances (decision 982).
     public static func isWithinTolerance(_ size: ProductSize, item: PlacedItem) -> Bool {
-        size.isMatchable && sizeFit(size, item: item) != nil
+        size.isMatchable(as: item.kind) && sizeFit(size, item: item) != nil
     }
 
     /// Whether `size` is within tolerance of the item on every axis both know, and how close: the mean over those
