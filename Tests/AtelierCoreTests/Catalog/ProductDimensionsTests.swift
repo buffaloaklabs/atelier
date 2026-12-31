@@ -225,4 +225,23 @@ struct ProductDimensionsLineFormTests {
     func twoLengthsAreNoFraction(_ text: String, _ expected: [Double?]) {
         #expect(Self.inches(text) == expected, "\(text): \(Self.inches(text))")
     }
+
+    /// Lengths beside a pair, an abbreviation, a bulb's watts or a package's note keep their own (decision 2145).
+    @Test(
+        arguments: [
+            ("34/35.8\"H x 20\"W", [20, nil, nil]), ("42/60 1/2\"W x 30\"D", [nil, 30, nil]),
+            ("Set of 2 42/60\"W x 30\"D", [nil, 30, nil]), ("Seats 4 (42/60\"W x 36\"D)", [nil, 36, nil]),
+            ("W: 42/60\" x D: 30\"", [nil, 30, nil]), ("Approx.30\"W x 20\"D", [30, 20, nil]),
+            ("H.30\" x W.24\"", [24, nil, 30]), ("20\"W x.5\"H", [20, nil, 0.5]),
+            ("Dimensions (W x D x H) (packaged): 40 x 20 x 8 in", [nil, nil, nil]),
+            ("Dimensions (W x D x H) (in inches): 84 x 38 x 33", [84, 38, 33]),
+            ("Dimensions (in): 26H x 15D, 9W LED", [nil, 15, 26]),
+            ("Dimensions (in): 26H x 15D, 60W bulb", [nil, 15, 26]),
+            ("Max 60W bulb. Size (in): 20H x 12D", [nil, 12, 20]), ("30W, 20D, 15H (in), 60W max", [30, 20, 15]),
+            ("Size (in): 12 W x 12 D x 18 H, 6 ft cord", [12, 12, 18]),
+            ("84\"W x 38\"D, seat height (in): 18", [84, 38, nil]),
+        ] as [(String, [Double?])])
+    func whatStandsBesideALengthIsNotIt(_ text: String, _ expected: [Double?]) {
+        #expect(Self.inches(text) == expected, "\(text): \(Self.inches(text))")
+    }
 }
