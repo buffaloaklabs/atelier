@@ -5,7 +5,7 @@ import USDKit
 
 @testable import AtelierUSD
 
-/// Each window's covering drawn as thin panels in its color (decision 884).
+/// Each window's covering drawn in the shape of its type and its color (decisions 884 and 2129).
 @Suite(.usesUSD)
 final class USDExporterCoveringTests {
     private let directory: URL
@@ -71,7 +71,7 @@ final class USDExporterCoveringTests {
         // window-2: wall-3 runs along −z at x = 4.27, the room at −x; it spans z 2.08 to 3.08.
         let top = 2.13 + 0.1016
         expect(
-            bounds(geometry, "window_2"), x: (4.27 - 0.03)...(4.27 - 0.01), y: (top - 0.5 * (top - 0.76))...top,
+            bounds(geometry, "window_2"), x: (4.27 - 0.06)...(4.27 - 0.01), y: (top - 0.5 * (top - 0.76))...top,
             z: (2.08 - 0.0762)...(3.08 + 0.0762))
         let color: USDValue.Vec3f = try #require(
             geometry.stage.prim(at: USDLayer.Path("/Room/Looks/Covering/Surface"))
@@ -104,10 +104,14 @@ final class USDExporterCoveringTests {
         ]
         let (_, geometry) = try export(room, layout)
         let faces = geometry.meshFaces(under: USDLayer.Path("/Room/Coverings/window_1")).flatMap(\.faces)
-        #expect(faces.count == 12)
+        #expect(faces.count > 100, "the panels are not pleated")
         expect(bounds(geometry, "window_1"), x: 0.01...0.06, y: 0.01...(2.13 + 0.1016), z: 1.2...3.0)
         // The opening itself stays clear between the panels.
         #expect(faces.allSatisfy { face in face.points.allSatisfy { $0.z <= 1.5 + 1e-6 || $0.z >= 2.7 - 1e-6 } })
+        // The rod runs through both panels and past them, over the opening.
+        let rod = bounds(geometry, "window_1_rod")
+        #expect(rod.min.z < 1.2 && rod.max.z > 3.0)
+        #expect(rod.min.y > 2.13 && rod.max.y < 2.13 + 0.1016)
         // `none` draws nothing.
         #expect(!geometry.stage.prim(at: USDLayer.Path("/Room/Coverings/window_2")).isValid)
     }
@@ -136,10 +140,91 @@ final class USDExporterCoveringTests {
         #expect(!geometry.stage.prim(at: USDLayer.Path("/Room/Coverings/window_1_over")).isValid)
     }
 
-    @Test func theExportWithCoveringsPassesUSDChecker() throws {
+    @Test func aWoodBlindIsDownToTheSillWithSlatsOneSeesBetween() throws {
         var (room, layout) = try livingRect()
-        room.coverings = [OpeningCovering(openingID: "window-1", covering: Self.drapery)]
-        layout.proposedCoverings = [OpeningCovering(openingID: "window-2", covering: Self.roller)]
+        let blind = WindowCovering(type: .woodBlind, mount: .inside, source: .lab)
+        room.coverings = [OpeningCovering(openingID: "window-1", covering: blind)]
+        let (_, geometry) = try export(room, layout)
+        expect(bounds(geometry, "window_1"), x: -0.085...(-0.03), y: 0.76...2.12, z: 1.51...2.69)
+        // Seen straight on, clear of the cords, nothing covers part of the height between two slats.
+        let shape = try #require(CoveringGeometry.shape(for: room.coverings![0], in: room))
+        let spans = Self.heights(of: shape.body, atZ: 1.6)
+        let covered = spans.reduce(0) { $0 + $1.upperBound - $1.lowerBound }
+        #expect(spans.count > 20)
+        #expect(covered < 0.8 * (2.12 - 0.76))
+    }
+
+    /// The heights the faces of `mesh` cover where they cross `z`, joined where they touch.
+    private static func heights(of mesh: MeshData, atZ z: Double) -> [ClosedRange<Double>] {
+        var next = 0
+        var spans: [ClosedRange<Double>] = []
+        for count in mesh.faceVertexCounts {
+            let face = mesh.points[next..<(next + Int(count))]
+            next += Int(count)
+            guard face.contains(where: { $0.z < z }), face.contains(where: { $0.z > z }) else { continue }
+            let y = face.map(\.y)
+            spans.append(y.min()!...y.max()!)
+        }
+        return spans.sorted { $0.lowerBound < $1.lowerBound }.reduce(into: []) { joined, span in
+            if let last = joined.last, span.lowerBound <= last.upperBound + 1e-6 {
+                joined[joined.count - 1] = last.lowerBound...max(last.upperBound, span.upperBound)
+            } else {
+                joined.append(span)
+            }
+        }
+    }
+
+    @Test func aSheerBlindsClothIsSeeThroughAndItsVanesAreNot() throws {
+        var (room, layout) = try livingRect()
+        let sheer = WindowCovering(type: .sheerBlind, mount: .outside, source: .lab)
+        room.coverings = [OpeningCovering(openingID: "window-1", covering: sheer)]
+        let (_, geometry) = try export(room, layout)
+        func opacity(_ prim: String) throws -> Float {
+            let looks = geometry.stage.prim(at: USDLayer.Path("/Room/Coverings/\(prim)"))
+                .relationship(named: USDToken("material:binding")).targets
+            let look = try #require(looks.first)
+            return try #require(
+                geometry.stage.prim(at: USDLayer.Path("\(look)/Surface"))
+                    .attribute(named: USDToken("inputs:opacity")).value())
+        }
+        #expect(try opacity("window_1") < 0.5)
+        #expect(try opacity("window_1_solid") == 1)
+    }
+
+    /// Whatever the type and mount, and however small the window, a covering stays in its place on the wall, in front of
+    /// or behind the drapery's, with every normal of length 1.
+    @Test(arguments: CoveringType.allCases, [CoveringMount.inside, .outside])
+    func everyShapeStaysInItsPlace(type: CoveringType, mount: CoveringMount) throws {
+        var (room, _) = try livingRect()
+        for (width, height) in [(1.2, 1.37), (0.2, 0.15), (3.0, 1.6)] {
+            room.openings[1].offset = 0.1
+            room.openings[1].width = width
+            room.openings[1].height = height
+            let entry = OpeningCovering(
+                openingID: "window-1", covering: WindowCovering(type: type, mount: mount, source: .lab))
+            guard let shape = CoveringGeometry.shape(for: entry, in: room) else {
+                #expect(type == .none)
+                continue
+            }
+            let points = shape.body.points + shape.solids.points + shape.rod.points
+            #expect(!points.isEmpty)
+            #expect(points.allSatisfy { $0.y >= 0 && $0.y <= 2.44 + 1e-9 && $0.z >= -1e-9 })
+            // `window-1`'s wall is at x = 0 with the room at +x.
+            let isInside = mount == .inside && type != .drapery
+            let place =
+                isInside ? (-0.1)...(-0.03 + 1e-9) : (0.01 - 1e-9)...(CoveringGeometry.layeredDraperyOffset - 1e-9)
+            #expect(points.allSatisfy { place.contains($0.x) })
+            let normals = shape.body.normals + shape.solids.normals + shape.rod.normals
+            #expect(normals.count == points.count)
+            #expect(normals.allSatisfy { abs($0.dot($0) - 1) < 1e-6 })
+        }
+    }
+
+    @Test(arguments: CoveringType.allCases.filter { $0 != .none })
+    func theExportWithCoveringsPassesUSDChecker(type: CoveringType) throws {
+        var (room, layout) = try livingRect()
+        room.coverings = [OpeningCovering(openingID: "window-1", covering: WindowCovering(type: type, source: .lab))]
+        layout.proposedCoverings = [OpeningCovering(openingID: "window-2", covering: Self.roller, over: Self.drapery)]
         let (url, _) = try export(room, layout)
         let result = try ModelConverter.run(
             "usdchecker", ["--arkit", url.path], in: directory, names: [url], allowFailure: true)

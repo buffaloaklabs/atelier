@@ -17,6 +17,8 @@ enum Palette {
     static let floor = Color(red: 0.76, green: 0.71, blue: 0.64)
     static let wall = Color(red: 0.92, green: 0.91, blue: 0.88)
     static let ceiling = Color(red: 0.96, green: 0.96, blue: 0.95)
+    /// A drapery's rod: a dark bronze (decision 2129).
+    static let rod = Look(color: Color(red: 0.06, green: 0.05, blue: 0.045), roughness: 0.45)
     static let feature = Color(red: 0.60, green: 0.60, blue: 0.62)
 
     /// How rough a surface of `kind` is drawn: `SurfaceKind.roughness`, Core's table (decision 840).
@@ -38,6 +40,8 @@ enum Palette {
     struct Look: Equatable, Sendable {
         var color: Color
         var roughness: Double
+        /// Below 1 for a cloth one can see through (decision 2129).
+        var opacity = 1.0
 
         /// A finish's look: its color (or its kind's default) in linear sRGB, and its kind's roughness; `fallback`
         /// with roughness 1 when there is no finish.
@@ -52,12 +56,20 @@ enum Palette {
                 roughness: Palette.roughness(of: finish.kind))
         }
 
-        /// A covering's look: its color (or its type's default) in linear sRGB, and its type's roughness.
-        init(_ covering: WindowCovering) {
+        /// A covering's look: its color (or its type's default) in linear sRGB, its type's roughness, and how much of
+        /// what is behind it shows when it is sheer. `isSolid` leaves that out, for a sheer blind's vanes and rails.
+        init(_ covering: WindowCovering, isSolid: Bool = false) {
             let linear = covering.shownColor.linearSRGB
             self.init(
                 color: Color(red: linear.red, green: linear.green, blue: linear.blue),
                 roughness: Palette.roughness(of: covering.type))
+            guard !isSolid, covering.type != .woodBlind else { return }
+            // Made-up values, changeable. A sheer blind has two cloths, one behind the other.
+            if covering.type == .sheerBlind {
+                opacity = 0.35
+            } else if covering.opacity == .sheer {
+                opacity = 0.6
+            }
         }
 
         init(color: Color, roughness: Double) {
