@@ -34,7 +34,7 @@ import USDKit
 ///   with `includeCeiling`, at its own height.
 /// - `Coverings/<opening>`: each window's or glazed door's effective covering (`OpeningCovering.effective`) in the
 ///   shape of its type and its color (`CoveringGeometry`, decisions 884 and 2129), bound to `Covering`, `Covering_2`, …,
-///   one per look; a sheer blind's vanes and rails are `<opening>_solid` and a drapery's rod `<opening>_rod`.
+///   one per look; a sheer covering's solid parts are `<opening>_solid` and a drapery's rod `<opening>_rod`.
 /// - `Looks/<material>`: matte `UsdPreviewSurface` materials, neutral for the shell and one color per group of kinds
 ///   (`Palette`); and the images' materials, a stretched image's clamped, `Image`, `Image_2`, …, a tiled one's
 ///   repeated, `TiledImage`, `TiledImage_2`, …, the floor's first, then the walls', the rugs' and wall art's
@@ -172,9 +172,9 @@ public enum USDExporter {
             guard let over = entry.over, over.type == .drapery else { return nil }
             return coveringLooks.name(of: Palette.Look(over))
         }
-        // Then what is not in a covering's own look (decision 2129): a sheer blind's solid parts and a drapery's rod.
+        // Then what is not in a covering's own look (decision 2129): a sheer covering's solid parts and a drapery's rod.
         let solidMaterials = coverings.map { entry -> String? in
-            guard entry.covering.type == .sheerBlind else { return nil }
+            guard Palette.Look(entry.covering).opacity < 1 else { return nil }
             return coveringLooks.name(of: Palette.Look(entry.covering, isSolid: true))
         }
         let rodMaterial =
@@ -357,9 +357,11 @@ public enum USDExporter {
                 let over = CoveringGeometry.overShape(for: covering, in: room)
                 try add(shape?.body, 0, of: index, material: coveringMaterials[index], displayName: id)
                 try add(over?.body, 1, of: index, material: overMaterials[index], displayName: "\(id) (drapery over)")
-                try add(shape?.solids, 2, of: index, material: solidMaterials[index], displayName: "\(id) (vanes)")
-                // Only one of the two is ever a drapery's: nothing but a shade or blind has a layer over it.
-                let rod = over?.rod ?? shape?.rod
+                try add(
+                    shape?.solids, 2, of: index, material: solidMaterials[index], displayName: "\(id) (solid parts)")
+                // A drapery over a drapery hangs from a rod of its own.
+                var rod = shape?.rod ?? MeshData()
+                if let over { rod.append(over.rod) }
                 try add(rod, 3, of: index, material: rodMaterial, displayName: "\(id) (rod)")
             }
         }

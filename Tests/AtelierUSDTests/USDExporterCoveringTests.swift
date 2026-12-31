@@ -193,7 +193,7 @@ final class USDExporterCoveringTests {
 
     /// Whatever the type and mount, and however small the window, a covering stays in its place on the wall, in front of
     /// or behind the drapery's, with every normal of length 1.
-    @Test(arguments: CoveringType.allCases, [CoveringMount.inside, .outside])
+    @Test(arguments: CoveringType.allCases, CoveringMount.allCases)
     func everyShapeStaysInItsPlace(type: CoveringType, mount: CoveringMount) throws {
         var (room, _) = try livingRect()
         for (width, height) in [(1.2, 1.37), (0.2, 0.15), (3.0, 1.6)] {
@@ -217,6 +217,104 @@ final class USDExporterCoveringTests {
             let normals = shape.body.normals + shape.solids.normals + shape.rod.normals
             #expect(normals.count == points.count)
             #expect(normals.allSatisfy { abs($0.dot($0) - 1) < 1e-6 })
+            for part in [shape.body, shape.solids, shape.rod] { Self.expectFacesOutward(part) }
+        }
+    }
+
+    /// Every face winds the way its normals point, and the faces enclose a volume from outside.
+    private static func expectFacesOutward(_ mesh: MeshData) {
+        guard !mesh.isEmpty else { return }
+        var next = 0
+        var volume = 0.0
+        var isWound = true
+        for count in mesh.faceVertexCounts {
+            let corners = Array(next..<(next + Int(count)))
+            next += Int(count)
+            let first = mesh.points[corners[0]]
+            for (b, c) in zip(corners.dropFirst(), corners.dropFirst(2)) {
+                let area = (mesh.points[b] - first).cross(mesh.points[c] - first)
+                volume += first.dot(area) / 6
+                if corners.contains(where: { area.dot(mesh.normals[$0]) < -1e-12 }) { isWound = false }
+            }
+        }
+        #expect(isWound)
+        #expect(volume > 0)
+    }
+
+    /// On every wall of a room whose walls run four ways, at the wall's far end too, a covering faces the room.
+    @Test(arguments: CoveringType.allCases.filter { $0 != .none })
+    func everyShapeFollowsItsWall(type: CoveringType) throws {
+        var (room, _) = try livingRect()
+        let drapery = WindowCovering(type: .drapery, source: .lab)
+        for wall in room.walls {
+            room.openings[1].wallID = wall.id
+            room.openings[1].offset = wall.length - 1.2
+            room.openings[1].width = 1.2
+            let entry = OpeningCovering(
+                openingID: "window-1", covering: WindowCovering(type: type, mount: .outside, source: .lab),
+                over: drapery)
+            let shape = try #require(CoveringGeometry.shape(for: entry, in: room))
+            let over = try #require(CoveringGeometry.overShape(for: entry, in: room))
+            func away(_ points: [Vec3]) -> [Double] {
+                points.map { (Vec2(x: $0.x, z: $0.z) - wall.start).dot(wall.inwardNormal) }
+            }
+            func along(_ points: [Vec3]) -> [Double] {
+                points.map { (Vec2(x: $0.x, z: $0.z) - wall.start).dot(wall.segment.direction) }
+            }
+            let own = shape.body.points + shape.solids.points + shape.rod.points
+            let outer = over.body.points + over.rod.points
+            #expect(away(own).min()! >= 0.01 - 1e-9)
+            #expect(away(own).max()! < away(outer).min()!)
+            #expect(along(own + outer).max()! <= wall.length + 1e-9)
+            for part in [shape.body, shape.solids, shape.rod, over.body, over.rod] { Self.expectFacesOutward(part) }
+        }
+    }
+
+    @Test func aShadeHasItsOwnShape() throws {
+        var (room, _) = try livingRect()
+        func body(_ type: CoveringType) throws -> MeshData {
+            let covering = WindowCovering(type: type, mount: .inside, source: .lab)
+            room.coverings = [OpeningCovering(openingID: "window-1", covering: covering)]
+            return try #require(CoveringGeometry.shape(for: room.coverings![0], in: room)).body
+        }
+        // Cells: faces that slope up and down, and more than one a hand's width.
+        let honeycomb = try body(.honeycomb)
+        #expect(honeycomb.normals.contains { $0.y > 0.2 && $0.y < 0.98 })
+        #expect(honeycomb.faceVertexCounts.count > 100)
+        // A roller is three boxes: the cassette, the cloth and the hem bar.
+        #expect(try body(.roller).faceVertexCounts.count == 18)
+        // A Roman shade reaches further out where it gathers at the bottom than above.
+        let roman = try body(.roman).points
+        let middle = (roman.map(\.y).min()! + roman.map(\.y).max()!) / 2
+        let reach = { (points: [Vec3]) in points.map(\.x).max()! - points.map(\.x).min()! }
+        #expect(reach(roman.filter { $0.y < middle }) > 3 * reach(roman.filter { $0.y > middle }))
+    }
+
+    @Test func aSheerRollersCassetteIsSolid() throws {
+        var (room, layout) = try livingRect()
+        let sheer = WindowCovering(type: .roller, mount: .outside, opacity: .sheer, source: .lab)
+        room.coverings = [OpeningCovering(openingID: "window-1", covering: sheer)]
+        let (_, geometry) = try export(room, layout)
+        #expect(geometry.stage.prim(at: USDLayer.Path("/Room/Coverings/window_1_solid")).isValid)
+        let shape = try #require(CoveringGeometry.shape(for: room.coverings![0], in: room))
+        #expect(shape.body.faceVertexCounts.count == 6 && shape.solids.faceVertexCounts.count == 12)
+    }
+
+    @Test func aDraperyUnderADraperyHasItsRodToo() throws {
+        var (room, layout) = try livingRect()
+        room.coverings = [OpeningCovering(openingID: "window-1", covering: Self.drapery, over: Self.drapery)]
+        let (_, geometry) = try export(room, layout)
+        let rod = bounds(geometry, "window_1_rod")
+        #expect(rod.min.x < 0.05 && rod.max.x > 0.08)
+    }
+
+    @Test func aBlindOnAGlazedDoorStopsAboveTheFloor() throws {
+        var (room, _) = try livingRect()
+        room.openings[1].sillHeight = 0
+        for type in [CoveringType.woodBlind, .sheerBlind] {
+            let entry = OpeningCovering(openingID: "window-1", covering: WindowCovering(type: type, source: .lab))
+            let shape = try #require(CoveringGeometry.shape(for: entry, in: room))
+            #expect((shape.body.points + shape.solids.points).map(\.y).min()! >= CoveringGeometry.floorClearance - 1e-9)
         }
     }
 

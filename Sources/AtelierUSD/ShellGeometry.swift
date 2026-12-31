@@ -134,6 +134,17 @@ struct MeshData: Equatable, Sendable {
         }
     }
 
+    /// Adds another mesh's faces after this one's.
+    mutating func append(_ other: MeshData) {
+        let (firstPoint, firstFace) = (Int32(points.count), Int32(faceVertexCounts.count))
+        points += other.points
+        normals += other.normals
+        textureCoordinates += other.textureCoordinates
+        faceVertexCounts += other.faceVertexCounts
+        faceVertexIndices += other.faceVertexIndices.map { $0 + firstPoint }
+        imageFaces += other.imageFaces.map { $0 + firstFace }
+    }
+
     /// The smallest and largest coordinates of the points, USD's `extent`.
     var extent: (min: Vec3, max: Vec3) {
         var low = Vec3(x: .infinity, y: .infinity, z: .infinity)

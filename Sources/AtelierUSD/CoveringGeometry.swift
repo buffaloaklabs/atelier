@@ -5,7 +5,8 @@ import Foundation
 struct CoveringShape: Equatable, Sendable {
     /// The cloth, or a wood blind's slats and rails.
     var body = MeshData()
-    /// A sheer blind's vanes and rails, in the covering's color and solid.
+    /// What stays solid when the cloth is see-through, in the covering's color: a sheer blind's vanes and rails, and a
+    /// sheer shade's rails, cassette and hem bar. Empty when the cloth is solid too, and `body` has it all.
     var solids = MeshData()
     /// The rod a drapery hangs from.
     var rod = MeshData()
@@ -148,15 +149,19 @@ enum CoveringGeometry {
         guard
             let space = box(
                 from: left + side, to: right - side, near: front ? 0.01 : -0.03 - depth(of: covering.type),
-                bottom: isFullyDown ? sill : top - shadeLowered * (top - sill), top: top)
+                bottom: isFullyDown ? max(sill, floorClearance) : top - shadeLowered * (top - sill), top: top)
         else { return nil }
         switch covering.type {
-        case .honeycomb: space.addHoneycomb(to: &shape.body)
-        case .roller: space.addRoller(to: &shape.body)
+        case .honeycomb: space.addHoneycomb(to: &shape.body, rails: &shape.solids)
+        case .roller: space.addRoller(to: &shape.body, hardware: &shape.solids)
         case .roman: space.addRoman(to: &shape.body)
         case .woodBlind: space.addSlats(to: &shape.body)
         case .sheerBlind: space.addSheer(cloth: &shape.body, solids: &shape.solids)
         case .drapery, .none: break
+        }
+        if Palette.Look(covering).opacity == 1 {
+            shape.body.append(shape.solids)
+            shape.solids = MeshData()
         }
         return shape
     }
@@ -246,7 +251,11 @@ struct CoveringBox: Equatable, Sendable {
                     place(a.x, a.z, ends.0), place(b.x, b.z, ends.0), place(b.x, b.z, ends.1), place(a.x, a.z, ends.1),
                 ]
                 let flat = segments[index] * side
-                let (na, nb) = isCreased ? (flat, flat) : (normals[index] * side, normals[index + 1] * side)
+                // A sharp fold is a crease: a normal shared across it would point nearly along the cloth.
+                func shading(_ normal: Vec2) -> Vec2 {
+                    isCreased || normal.dot(segments[index]) < 0.5 ? flat : normal * side
+                }
+                let (na, nb) = (shading(normals[index]), shading(normals[index + 1]))
                 mesh.addFace(
                     ends, facing: direction(flat.x, flat.z),
                     normals: [
@@ -273,11 +282,11 @@ struct CoveringBox: Equatable, Sendable {
         }
     }
 
-    /// Cells one over another between two rails: two creased cloths that meet at each crease and part between them.
-    func addHoneycomb(to mesh: inout MeshData) {
+    /// Cells one over another between two rails: two creased cloths that come close at each crease and part between them.
+    func addHoneycomb(to mesh: inout MeshData, rails: inout MeshData) {
         let rail = min(0.025, height / 4)
-        addBox(&mesh, across: 0...width, out: 0...depth, y: (top - rail)...top)
-        addBox(&mesh, across: 0...width, out: 0...depth, y: bottom...(bottom + rail / 2))
+        addBox(&rails, across: 0...width, out: 0...depth, y: (top - rail)...top)
+        addBox(&rails, across: 0...width, out: 0...depth, y: bottom...(bottom + rail / 2))
         let (high, low) = (top - rail, bottom + rail / 2)
         let cells = max(1, Int(((high - low) / CoveringGeometry.cellHeight).rounded()))
         let step = (high - low) / Double(cells * 2)
@@ -292,17 +301,18 @@ struct CoveringBox: Equatable, Sendable {
     }
 
     /// A cassette, a flat cloth and a hem bar.
-    func addRoller(to mesh: inout MeshData) {
+    func addRoller(to mesh: inout MeshData, hardware: inout MeshData) {
         let cassette = min(0.07, height / 3)
         let hem = min(0.025, height / 6)
-        addBox(&mesh, across: 0...width, out: 0...depth, y: (top - cassette)...top)
+        addBox(&hardware, across: 0...width, out: 0...depth, y: (top - cassette)...top)
         let middle = depth / 2
         let inset = min(0.012, width / 10)
         addBox(
             &mesh, across: inset...(width - inset), out: (middle - 0.0015)...(middle + 0.0015),
             y: (bottom + hem)...(top - cassette))
         addBox(
-            &mesh, across: inset...(width - inset), out: (middle - 0.006)...(middle + 0.006), y: bottom...(bottom + hem)
+            &hardware, across: inset...(width - inset), out: (middle - 0.006)...(middle + 0.006),
+            y: bottom...(bottom + hem)
         )
     }
 
@@ -323,12 +333,14 @@ struct CoveringBox: Equatable, Sendable {
         }
         for index in 0..<shallow {
             let step = flat / Double(shallow)
-            fold(from: top - Double(index) * step, to: top - Double(index + 1) * step, reach: 0.007)
+            fold(from: top - Double(index) * step, to: top - Double(index + 1) * step, reach: min(0.007, step / 4))
         }
-        for index in 0..<4 {
-            let step = gathered / 4
+        // Four deep folds, fewer in a small window, and none deeper than it is high, or the cloth would cut itself.
+        let folds = max(1, min(4, Int(gathered / 0.045)))
+        for index in 0..<folds {
+            let step = gathered / Double(folds)
             let high = bottom + gathered - Double(index) * step
-            fold(from: high, to: high - step, reach: depth - 2 * back)
+            fold(from: high, to: high - step, reach: min(depth - 2 * back, step))
         }
         line.append((back, bottom))
         addCloth(&mesh, line: line, thickness: CoveringGeometry.clothThickness)
@@ -338,9 +350,8 @@ struct CoveringBox: Equatable, Sendable {
     func addSlats(to mesh: inout MeshData) {
         let valance = min(CoveringGeometry.valanceHeight, height / 4)
         let rail = min(0.018, height / 8)
-        // The slats stand behind the valance's board.
-        let board = 0.004
-        let middle = (depth - board) / 2
+        // The slats hang below the valance, a little nearer the wall than the middle.
+        let middle = depth / 2 - 0.002
         addBox(&mesh, across: 0...width, out: (depth - 0.012)...depth, y: (top - valance)...top)
         addBox(&mesh, across: 0...width, out: 0...(depth - 0.012), y: (top - valance * 0.7)...top)
         addBox(&mesh, across: 0...width, out: (middle - 0.0254)...(middle + 0.0254), y: bottom...(bottom + rail))
