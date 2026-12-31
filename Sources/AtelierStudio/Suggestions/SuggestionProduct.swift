@@ -313,11 +313,18 @@ public struct SuggestionJudgmentLine: Codable, Sendable, Equatable {
     public var profileVersions: [String: Int]
     /// The photo's SHA-256 when one was sent.
     public var photoSHA256: String?
+    /// The address that photo was read from, so that a later pass shares the judgment only while the product still
+    /// shows it (decision 2143); nil in a line written before it was kept. Optional, so it raises no version.
+    public var photoURL: String?
+    /// The product whose judgment this is, when the two show one photo and no call was made for this one (decision
+    /// 2143); nil when the judge was asked about this product. Optional, so it raises no version.
+    public var sharedFrom: String?
     public var date: Date
 
     public init(
         productID: String, judgment: StyleJudgment, model: String, promptVersion: Int, promptHash: String,
-        profileVersions: [String: Int], photoSHA256: String?, date: Date
+        profileVersions: [String: Int], photoSHA256: String?, photoURL: String? = nil, sharedFrom: String? = nil,
+        date: Date
     ) {
         self.schemaVersion = Self.currentSchemaVersion
         self.productID = productID
@@ -327,7 +334,18 @@ public struct SuggestionJudgmentLine: Codable, Sendable, Equatable {
         self.promptHash = promptHash
         self.profileVersions = profileVersions
         self.photoSHA256 = photoSHA256
+        self.photoURL = photoURL
+        self.sharedFrom = sharedFrom
         self.date = date
+    }
+
+    /// This judgment given to another product that shows the same photo (decision 2143).
+    func shared(with productID: String, at date: Date) -> SuggestionJudgmentLine {
+        var line = self
+        line.productID = productID
+        line.sharedFrom = sharedFrom ?? self.productID
+        line.date = date
+        return line
     }
 
     /// The profiles the judge was asked about and gave no verdict for, by ID: only ever the personal profile, whose
