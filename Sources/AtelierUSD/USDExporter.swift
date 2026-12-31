@@ -32,8 +32,9 @@ import USDKit
 ///   its outline that no wall of the room stands in front of, as high as its own ceiling
 ///   (`ClosetGeometry.wallPieces`), in the look of the room's walls as a whole and never with an image; `Ceiling`,
 ///   with `includeCeiling`, at its own height.
-/// - `Coverings/<opening>`: each window's or glazed door's effective covering (`OpeningCovering.effective`) as thin
-///   panels in its color (`CoveringGeometry`, decision 884), bound to `Covering`, `Covering_2`, …, one per look.
+/// - `Coverings/<opening>`: each window's or glazed door's effective covering (`OpeningCovering.effective`) in the
+///   shape of its type and its color (`CoveringGeometry`, decisions 884 and 2129), bound to `Covering`, `Covering_2`, …,
+///   one per look; a sheer covering's solid parts are `<opening>_solid` and a drapery's rod `<opening>_rod`.
 /// - `Looks/<material>`: matte `UsdPreviewSurface` materials, neutral for the shell and one color per group of kinds
 ///   (`Palette`); and the images' materials, a stretched image's clamped, `Image`, `Image_2`, …, a tiled one's
 ///   repeated, `TiledImage`, `TiledImage_2`, …, the floor's first, then the walls', the rugs' and wall art's
@@ -171,6 +172,14 @@ public enum USDExporter {
             guard let over = entry.over, over.type == .drapery else { return nil }
             return coveringLooks.name(of: Palette.Look(over))
         }
+        // Then what is not in a covering's own look (decision 2129): a sheer covering's solid parts and a drapery's rod.
+        let solidMaterials = coverings.map { entry -> String? in
+            guard Palette.Look(entry.covering).opacity < 1 else { return nil }
+            return coveringLooks.name(of: Palette.Look(entry.covering, isSolid: true))
+        }
+        let rodMaterial =
+            coverings.contains { $0.covering.type == .drapery || $0.over?.type == .drapery }
+            ? coveringLooks.name(of: Palette.rod) : nil
         writer.materials(coveringLooks)
 
         // Images last (decision 824): one material per distinct file, roughness, opacity and wrap, in the floor's,
@@ -332,25 +341,28 @@ public enum USDExporter {
 
         if !coverings.isEmpty {
             writer.define("/Room/Coverings", type: "Xform")
-            // Every layer's name is made in one call, so a drapery's `<opening>_over` never collides with an opening's.
-            let names = USDNames.primNames(for: coverings.map(\.openingID) + coverings.map { "\($0.openingID)_over" })
-            for (index, covering) in coverings.enumerated() {
-                let name = names[index]
-                var mesh = MeshData()
-                for panel in CoveringGeometry.panels(for: covering, in: room) { mesh.addPrism(panel) }
-                guard !mesh.points.isEmpty else { continue }
+            // Every part's name is made in one call, so a drapery's `<opening>_over` never collides with an opening's.
+            let ids = coverings.map(\.openingID)
+            let names = USDNames.primNames(
+                for: ids + ["_over", "_solid", "_rod"].flatMap { end in ids.map { $0 + end } })
+            func add(_ mesh: MeshData?, _ part: Int, of index: Int, material: String?, displayName: String) throws {
+                guard let mesh, !mesh.isEmpty, let material else { return }
                 try writer.mesh(
-                    "/Room/Coverings/\(name)", mesh, material: coveringMaterials[index], displayName: covering.openingID
-                )
+                    "/Room/Coverings/\(names[part * ids.count + index])", mesh, material: material,
+                    displayName: displayName)
             }
             for (index, covering) in coverings.enumerated() {
-                guard let material = overMaterials[index] else { continue }
-                var mesh = MeshData()
-                for panel in CoveringGeometry.overPanels(for: covering, in: room) { mesh.addPrism(panel) }
-                guard !mesh.points.isEmpty else { continue }
-                try writer.mesh(
-                    "/Room/Coverings/\(names[coverings.count + index])", mesh, material: material,
-                    displayName: "\(covering.openingID) (drapery over)")
+                let id = covering.openingID
+                let shape = CoveringGeometry.shape(for: covering, in: room)
+                let over = CoveringGeometry.overShape(for: covering, in: room)
+                try add(shape?.body, 0, of: index, material: coveringMaterials[index], displayName: id)
+                try add(over?.body, 1, of: index, material: overMaterials[index], displayName: "\(id) (drapery over)")
+                try add(
+                    shape?.solids, 2, of: index, material: solidMaterials[index], displayName: "\(id) (solid parts)")
+                // A drapery over a drapery hangs from a rod of its own.
+                var rod = shape?.rod ?? MeshData()
+                if let over { rod.append(over.rod) }
+                try add(rod, 3, of: index, material: rodMaterial, displayName: "\(id) (rod)")
             }
         }
 
@@ -669,7 +681,9 @@ private struct StageWriter {
     /// A matte material for each of `materials`' looks.
     func materials(_ materials: LookMaterials, opacity: Double = 1) {
         for (index, look) in materials.looks.enumerated() {
-            material(materials.name(at: index), color: look.color, roughness: look.roughness, opacity: opacity)
+            material(
+                materials.name(at: index), color: look.color, roughness: look.roughness, opacity: opacity * look.opacity
+            )
         }
     }
 

@@ -84,6 +84,18 @@ struct MeshData: Equatable, Sendable {
         faceVertexIndices += (0..<Int32(ordered.count)).map { first + $0 }
     }
 
+    /// Adds one face whose front is toward `facing`, shaded with a normal of its own at each corner, so that neighbors
+    /// that share them look like one curved surface.
+    mutating func addFace(_ corners: [Vec3], facing: Vec3, normals: [Vec3]) {
+        guard corners.count >= 3, normals.count == corners.count else { return }
+        let start = self.normals.count
+        let isReversed = (corners[1] - corners[0]).cross(corners[2] - corners[0]).dot(facing) < 0
+        addFace(corners, normal: facing)
+        let ordered = isReversed ? normals.reversed() : normals
+        self.normals.replaceSubrange(
+            start..., with: ordered.map { Vec3(x: $0.x + 0, y: $0.y + 0, z: $0.z + 0) })
+    }
+
     /// Adds the six (or more) faces of a prism with a convex base. `image` gives a face's texture coordinates, one per
     /// corner, from its corners and its normal, or `nil` for a face without the image.
     mutating func addPrism(_ prism: Prism, image: ((_ corners: [Vec3], _ normal: Vec3) -> [Vec2]?)? = nil) {
@@ -120,6 +132,17 @@ struct MeshData: Equatable, Sendable {
                 triangle.map { Vec3($0, y: y) }, normal: normal,
                 textureCoordinates: textureCoordinates.map { triangle.map($0) })
         }
+    }
+
+    /// Adds another mesh's faces after this one's.
+    mutating func append(_ other: MeshData) {
+        let (firstPoint, firstFace) = (Int32(points.count), Int32(faceVertexCounts.count))
+        points += other.points
+        normals += other.normals
+        textureCoordinates += other.textureCoordinates
+        faceVertexCounts += other.faceVertexCounts
+        faceVertexIndices += other.faceVertexIndices.map { $0 + firstPoint }
+        imageFaces += other.imageFaces.map { $0 + firstFace }
     }
 
     /// The smallest and largest coordinates of the points, USD's `extent`.
