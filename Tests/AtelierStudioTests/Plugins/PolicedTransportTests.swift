@@ -80,6 +80,37 @@ struct PolicedTransportTests {
         }
     }
 
+    @Test func aRedirectToPlainHttpOnTheSameHostIsAskedForOverHttps() async throws {
+        for target in ["http://feeds.example.com/", "http://FEEDS.example.com:80/"] {
+            let base = StandInTransport([
+                "https://feeds.example.com/robots.txt": Self.redirect(to: target),
+                "https://feeds.example.com/": .body(Data("<html>home</html>".utf8)),
+                "https://FEEDS.example.com/": .body(Data("<html>home</html>".utf8)),
+            ])
+            let response = try await Self.transport(base).data(
+                for: HTTPRequest(url: Self.url("https://feeds.example.com/robots.txt")))
+            #expect(response.status == 200 && base.requests.count == 2)
+            #expect(base.requests.allSatisfy { $0.url.scheme == "https" && $0.url.port == nil })
+            // A page with no rules in it is a file that bars nothing.
+            let rules = RobotsRules.reading(status: response.status, body: response.body)
+            #expect(rules?.allows("/chairs/1") == true)
+        }
+    }
+
+    @Test func aRedirectToAnotherPortToItselfOrWithCredentialsEnds() async throws {
+        for (target, requests) in [
+            ("http://feeds.example.com:8080/", 1), ("http://feeds.example.com/a", 1),
+            ("https://feeds.example.com/a", 1),
+            ("http://user:pw@feeds.example.com/", 1), ("http://feeds.example.com/#x", 1),
+        ] {
+            let base = StandInTransport(["https://feeds.example.com/a": Self.redirect(to: target)])
+            await #expect(throws: TransportError.self) {
+                try await Self.transport(base).data(for: HTTPRequest(url: Self.url("https://feeds.example.com/a")))
+            }
+            #expect(base.requests.count == requests, "\(target)")
+        }
+    }
+
     @Test func aFirstRequestToAnUndeclaredHostIsRefusedWithoutAnyRequest() async throws {
         let base = StandInTransport()
         await #expect(throws: TransportError.self) {
@@ -89,7 +120,10 @@ struct PolicedTransportTests {
     }
 
     @Test func redirectLoopsEndAtTheLimit() async throws {
-        let base = StandInTransport(["https://feeds.example.com/a": Self.redirect(to: "https://feeds.example.com/a")])
+        let base = StandInTransport([
+            "https://feeds.example.com/a": Self.redirect(to: "https://feeds.example.com/b"),
+            "https://feeds.example.com/b": Self.redirect(to: "https://feeds.example.com/a"),
+        ])
         await #expect(throws: TransportError.self) {
             try await Self.transport(base).data(for: HTTPRequest(url: Self.url("https://feeds.example.com/a")))
         }

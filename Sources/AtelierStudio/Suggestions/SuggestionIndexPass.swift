@@ -489,11 +489,23 @@ public struct SuggestionIndexPass: Sendable {
             try FileManager.default.createDirectory(at: store.photos, withIntermediateDirectories: true)
             try await transport.download(url, to: file, maximumBytes: Self.maximumPhotoBytes, progress: { _ in })
             let data = try Data(contentsOf: file)
+            // A store may answer a photo it no longer has with its home page (decision 2147).
+            guard !Self.isWebPage(data) else {
+                try? FileManager.default.removeItem(at: file)
+                return nil
+            }
             return (file, SHA256Digest.hex(of: data))
         } catch {
             try? FileManager.default.removeItem(at: file)
             return nil
         }
+    }
+
+    /// Whether `data` is a page of text rather than an image: its first character, a byte order mark and white space
+    /// aside, opens a tag. No format a photo is kept in starts so.
+    static func isWebPage(_ data: Data) -> Bool {
+        let start = data.prefix(512).drop { [0xEF, 0xBB, 0xBF, 0x09, 0x0A, 0x0D, 0x20].contains($0) }
+        return start.first == UInt8(ascii: "<")
     }
 
     /// The pass's counters and its backoff.
