@@ -50,7 +50,7 @@ Drawing Room writes these into each catalog file's header and enforces them. The
 | `timeoutSeconds` | At most 30. Default 30. Waiting for the pace's turn does not count. |
 | `maxDocumentBytes` | At most 67,108,864 (64 MiB), and never above `maxBytes`. The largest JSON or XML response parsed; default the ceiling. |
 
-No manifest can raise these ceilings. A fetch follows at most 5 redirects, each to a declared host over `https`.
+No manifest can raise these ceilings. A fetch follows at most 5 redirects, each to a declared host over `https`; one that names plain `http` on the host that sent it is asked for over `https`.
 
 ### `settings`
 

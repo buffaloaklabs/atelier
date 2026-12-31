@@ -94,9 +94,10 @@ public struct PolicedTransport: HTTPTransport {
             guard hop < PluginCeilings.maximumRedirects else {
                 throw .unreachable("the server redirected more than \(PluginCeilings.maximumRedirects) times")
             }
-            guard let target = URL(string: location, relativeTo: current.url)?.absoluteURL else {
+            guard let named = URL(string: location, relativeTo: current.url)?.absoluteURL else {
                 throw .unreachable("the server redirected to an address that does not read")
             }
+            let target = Self.secured(named, from: current.url)
             var headers = current.headers
             if HostNames.normalized(target.host ?? "") != HostNames.normalized(current.url.host ?? "") {
                 headers =
@@ -150,6 +151,20 @@ public struct PolicedTransport: HTTPTransport {
     private func redacted(_ error: TransportError) -> TransportError {
         if case .unreachable(let reason) = error { return .unreachable(redactor.redact(reason)) }
         return error
+    }
+
+    /// A redirect's target asked for over `https` when it names plain `http` on the host that sent it, as some servers
+    /// do for every address they lack (decision 2147). Any other target is as named, so the gate refuses plain `http`
+    /// anywhere else, and nothing is ever sent unencrypted.
+    private static func secured(_ target: URL, from current: URL) -> URL {
+        guard target.scheme?.lowercased() == "http", current.scheme?.lowercased() == "https",
+            HostNames.normalized(target.host ?? "") == HostNames.normalized(current.host ?? ""),
+            target.port == nil || target.port == 80,
+            var components = URLComponents(url: target, resolvingAgainstBaseURL: false)
+        else { return target }
+        components.scheme = "https"
+        components.port = nil
+        return components.url ?? target
     }
 
     private static func isRedirect(_ status: Int) -> Bool {
