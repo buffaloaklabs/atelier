@@ -6,6 +6,8 @@ public enum CoveringType: String, Codable, Sendable, CaseIterable {
     case roller
     case woodBlind
     case sheerBlind
+    /// A roller of two layers with solid and sheer bands, also sold as day and night or dual shades (decision 2135).
+    case zebra
     case roman
     case drapery
     case none
@@ -19,6 +21,7 @@ public enum CoveringType: String, Codable, Sendable, CaseIterable {
         case .roller: LabColor(l: 90, a: 0, b: 3)
         case .woodBlind: LabColor(l: 55, a: 10, b: 28)
         case .sheerBlind: LabColor(l: 88, a: 0, b: 2)
+        case .zebra: LabColor(l: 90, a: 0, b: 3)
         case .roman: LabColor(l: 88, a: 1, b: 8)
         case .drapery: LabColor(l: 90, a: 1, b: 7)
         case .none: LabColor(l: 90, a: 0, b: 0)

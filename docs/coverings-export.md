@@ -42,7 +42,7 @@ A layer:
 
 | Field | Meaning |
 |---|---|
-| `type` | `honeycomb`, `roller`, `woodBlind`, `sheerBlind`, `roman`, `drapery` or `none`. |
+| `type` | `honeycomb`, `roller`, `woodBlind`, `sheerBlind`, `zebra`, `roman`, `drapery` or `none`. |
 | `mount` | `inside`, `outside` or `onDoor`; absent when unsaid. |
 | `opacity` | `sheer`, `lightFiltering`, `roomDarkening` or `blackout`; absent when unsaid. |
 | `material`, `description` | Plain words. |

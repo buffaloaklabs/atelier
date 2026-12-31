@@ -71,6 +71,11 @@ public struct HouseBoard: Sendable, Equatable {
         public var fabric: String?
         public var color: String?
         public var mount: String?
+        /// The maker, which every choice names since the board holds several (decision 2136).
+        public var brand: String?
+        /// Its fabrics by their IDs in the maker's catalog, one for each layer and "" for one the board leaves out, for a
+        /// maker whose choices carry them.
+        public var fabrics: [String] = []
     }
 
     public var windows: [Window]
@@ -115,9 +120,23 @@ public struct HouseBoard: Sendable, Equatable {
         for (n, value) in choicesRoot["choices"] as? [String: Any] ?? [:] {
             guard let entry = value as? [String: Any], let type = text(entry["type"]) else { continue }
             choices[n] = Choice(
-                type: type, fabric: text(entry["fabric"]), color: text(entry["color"]), mount: text(entry["mount"]))
+                type: type, fabric: text(entry["fabric"]), color: text(entry["color"]), mount: text(entry["mount"]),
+                brand: text(entry["brand"]), fabrics: (entry["fabrics"] as? [Any] ?? []).map { text($0) ?? "" })
         }
         return HouseBoard(windows: windows, groups: groups, choices: choices)
+    }
+
+    /// The products a choice may name: the one its first fabric's ID names, else those in its cloth and color. A product
+    /// of another type than the choice is not its product, and a bare window has none (decision 2136).
+    private static func products(
+        for choice: Choice, type: CoveringType, in products: CoveringProductIndex
+    ) -> [CoveringCatalogProduct] {
+        guard type != .none else { return [] }
+        if let fabric = choice.fabrics.first, let brand = choice.brand {
+            let named = products.products(id: fabric, maker: brand).filter { $0.entry.type == type }
+            if !named.isEmpty { return named }
+        }
+        return products.products(type: type, family: choice.fabric, color: choice.color, maker: choice.brand)
     }
 
     private static func file(_ name: String, in folder: URL) throws(HouseBoardError) -> Data {
@@ -213,16 +232,18 @@ public struct HouseCoveringsProposal: Sendable, Equatable {
 }
 
 extension HouseBoard {
-    /// The board's type word as a covering type: honeycomb, wood (a wood blind), sheerblind, drapery, select and full
-    /// (roller shades), roman and none. `nil` for any other word.
+    /// The board's type word as a covering type: honeycomb, wood (a wood blind), sheerblind, drapery, zebra, roman
+    /// and woven (woven wood, drawn as a Roman shade), none, and select, full, roller, solar, outdoor and dual (roller
+    /// shades; decision 2136). `nil` for any other word.
     public static func coveringType(of word: String) -> CoveringType? {
         switch word.lowercased() {
         case "honeycomb": .honeycomb
         case "wood": .woodBlind
         case "sheerblind": .sheerBlind
         case "drapery": .drapery
-        case "select", "full": .roller
-        case "roman": .roman
+        case "select", "full", "roller", "solar", "outdoor", "dual": .roller
+        case "zebra": .zebra
+        case "roman", "woven": .roman
         case "none": CoveringType.none
         default: nil
         }
@@ -291,12 +312,16 @@ extension HouseBoard {
                             .prefix(WindowCovering.maximumDescriptionLength)),
                 source: .imported(from: .houseProject, value: found.choice.type))
             var notes = found.group.map { ["One choice across \($0.members.count) windows."] } ?? []
-            let named = products.products(type: type, family: found.choice.fabric, color: found.choice.color)
+            let named = Self.products(for: found.choice, type: type, in: products)
             let product = named.count == 1 ? named[0] : nil
             if named.count > 1 {
                 notes.append(
-                    "The catalog has \(named.count) products in this cloth and color; choose one in the covering's sheet."
+                    "The catalog has \(named.count) products for this choice; choose one in the covering's sheet."
                 )
+            }
+            if found.choice.fabrics.count > 1, type != .none {
+                let layers = "It has \(found.choice.fabrics.count) layers"
+                notes.append(product == nil ? "\(layers), drawn as one." : "\(layers); the first is drawn.")
             }
             if let product {
                 covering.product = product.product

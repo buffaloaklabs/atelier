@@ -54,20 +54,24 @@ public struct CoveringConstruction: Codable, Sendable, Equatable {
     public var topHeight: Double?
     /// The share of a screen cloth that is open, 0 to 1: 0.03 for a 3% screen.
     public var openness: Double?
+    /// A zebra shade's solid band, top to bottom, in meters (decision 2135).
+    public var bandHeight: Double?
 
     public static let cellHeights = 0.005...0.1
     public static let slatDepths = 0.01...0.15
     public static let topHeights = 0.01...0.4
+    public static let bandHeights = 0.02...0.3
 
     public init(
         cellHeight: Double? = nil, slatDepth: Double? = nil, top: CoveringTop? = nil, topHeight: Double? = nil,
-        openness: Double? = nil
+        openness: Double? = nil, bandHeight: Double? = nil
     ) {
         self.cellHeight = cellHeight
         self.slatDepth = slatDepth
         self.top = top
         self.topHeight = topHeight
         self.openness = openness
+        self.bandHeight = bandHeight
     }
 
     /// The first thing wrong with it, as its field's path and why, or `nil`: for a catalog, which is checked outside a
@@ -84,6 +88,7 @@ public struct CoveringConstruction: Codable, Sendable, Equatable {
         if let slatDepth { Self.check(slatDepth, in: Self.slatDepths, at: "\(path)/slatDepth", into: &issues) }
         if let topHeight { Self.check(topHeight, in: Self.topHeights, at: "\(path)/topHeight", into: &issues) }
         if let openness { Self.check(openness, in: 0...1, at: "\(path)/openness", into: &issues) }
+        if let bandHeight { Self.check(bandHeight, in: Self.bandHeights, at: "\(path)/bandHeight", into: &issues) }
     }
 
     static func check(_ value: Double, in range: ClosedRange<Double>, at path: String, into issues: inout IssueList) {

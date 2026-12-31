@@ -218,7 +218,8 @@ extension CoveringCatalogSource {
 
 /// Reads a single `<catalog-id>.json` covering catalog file (decision 886).
 public enum CoveringCatalogFile {
-    public static let currentSchemaVersion = 1
+    /// Version 2 may hold zebra shades, a type an older build does not know (decision 2135).
+    public static let currentSchemaVersion = 2
     public static let maximumFileBytes: Int64 = 4 * 1024 * 1024
 
     /// Reads and validates a covering catalog at `url`, deriving `id` from the filename stem.

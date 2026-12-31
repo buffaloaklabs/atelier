@@ -55,6 +55,25 @@ struct CoveringMakeTests {
         #expect(Layout.schemaVersion(forProposedSurfaces: nil, items: [], proposedCoverings: bare) == 5)
     }
 
+    /// A build older than zebra shades refuses what holds one (decision 2135).
+    @Test func aZebraShadeRaisesEachVersion() {
+        let zebra = WindowCovering(type: .zebra, source: .hex)
+        let banded = WindowCovering(
+            type: .roller, construction: CoveringConstruction(bandHeight: 0.095), source: .hex)
+        for covering in [zebra, banded] {
+            #expect(problems(covering).isEmpty)
+            let entries = [OpeningCovering(openingID: "window-1", covering: covering)]
+            #expect(
+                Room.schemaVersion(forPeak: nil, surfaces: nil, openings: [], coverings: entries)
+                    == Room.zebraSchemaVersion)
+            #expect(
+                Layout.schemaVersion(forProposedSurfaces: nil, items: [], proposedCoverings: entries)
+                    == Layout.zebraSchemaVersion)
+            #expect(HistoryEntry.schemaVersion(for: .coverings(entries)) == HistoryEntry.zebraSchemaVersion)
+            #expect(HistoryEntry.schemaVersion(for: .setCoverings(entries)) == HistoryEntry.zebraSchemaVersion)
+        }
+    }
+
     @Test func whatCannotBeDrawnIsRefused() {
         var covering = WindowCovering(type: .none, texture: Self.texture, construction: Self.construction, source: .lab)
         #expect(problems(covering) == ["/texture", "/construction"])
@@ -64,11 +83,12 @@ struct CoveringMakeTests {
         #expect(
             problems(covering) == ["/texture/image/quarterTurns", "/texture/width", "/texture/height", "/construction"])
         covering.texture = nil
-        covering.construction = CoveringConstruction(cellHeight: 1, slatDepth: 0, topHeight: -1, openness: 2)
+        covering.construction = CoveringConstruction(
+            cellHeight: 1, slatDepth: 0, topHeight: -1, openness: 2, bandHeight: 1)
         #expect(
             problems(covering) == [
                 "/construction/cellHeight", "/construction/slatDepth", "/construction/topHeight",
-                "/construction/openness",
+                "/construction/openness", "/construction/bandHeight",
             ])
         #expect(covering.construction?.problem?.hasPrefix("/cellHeight' is 1.0") == true)
         #expect(Self.construction.problem == nil)

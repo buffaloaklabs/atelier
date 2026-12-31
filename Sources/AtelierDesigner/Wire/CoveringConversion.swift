@@ -2,14 +2,15 @@ import AtelierCore
 import Foundation
 import FoundationModels
 
-/// One window covering proposed by a model for a window or glazed door (decision 892).
+/// One window covering proposed by a model for a window or glazed door (decision 892). A zebra shade is not offered, so
+/// what a model is asked stays as it was measured (decision 2135).
 @Generable(description: "A window covering proposed for one window or glazed door")
 public struct CoveringProposalWire: Sendable, Equatable {
     @Guide(description: "The ID of the window or glazed door, as listed in the room")
     public var openingID: String
     @Guide(
         description: "The covering type, or none to leave the opening bare",
-        .anyOf(CoveringType.allCases.map(\.rawValue)))
+        .anyOf(CoveringType.allCases.filter { $0 != .zebra }.map(\.rawValue)))
     public var type: String
     @Guide(
         description:

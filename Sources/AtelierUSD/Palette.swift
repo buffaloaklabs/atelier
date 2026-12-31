@@ -32,7 +32,7 @@ enum Palette {
         switch type {
         case .honeycomb, .roman, .drapery, .none: 1.0
         case .roller: 0.9
-        case .sheerBlind: 0.95
+        case .sheerBlind, .zebra: 0.95
         case .woodBlind: 0.6
         }
     }
@@ -66,8 +66,8 @@ enum Palette {
                 color: Color(red: linear.red, green: linear.green, blue: linear.blue),
                 roughness: Palette.roughness(of: covering.type))
             guard !isSolid, covering.type != .woodBlind else { return }
-            // Made-up values, changeable. A sheer blind has two cloths, one behind the other.
-            if covering.type == .sheerBlind {
+            // Made-up values, changeable. A sheer blind and a zebra shade have two cloths, one behind the other.
+            if covering.type == .sheerBlind || covering.type == .zebra {
                 opacity = 0.35
             } else if let openness = covering.construction?.openness, openness > 0 {
                 // One sees through a screen better than its open share suggests, since outside is brighter (decision

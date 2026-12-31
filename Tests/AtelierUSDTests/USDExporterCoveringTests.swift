@@ -182,9 +182,10 @@ final class USDExporterCoveringTests {
         }
     }
 
-    @Test func aSheerBlindsClothIsSeeThroughAndItsVanesAreNot() throws {
+    @Test(arguments: [CoveringType.sheerBlind, .zebra])
+    func aSheerBlindsClothIsSeeThroughAndItsVanesAreNot(type: CoveringType) throws {
         var (room, layout) = try livingRect()
-        let sheer = WindowCovering(type: .sheerBlind, mount: .outside, source: .lab)
+        let sheer = WindowCovering(type: type, mount: .outside, source: .lab)
         room.coverings = [OpeningCovering(openingID: "window-1", covering: sheer)]
         let (_, geometry) = try export(room, layout)
         func opacity(_ prim: String) throws -> Float {
@@ -459,6 +460,36 @@ final class USDExporterCoveringTests {
         // A screen that is a little open is seen through; a solid cloth is not.
         let screen = WindowCovering(type: .roller, construction: CoveringConstruction(openness: 0.05), source: .lab)
         #expect(Palette.Look(screen).opacity < 1 && Palette.Look(screen, isSolid: true).opacity == 1)
+    }
+
+    /// Its solid bands are as high as its construction says, with as much sheer cloth between them (decision 2135).
+    @Test func aZebraShadesBandsAreTheirHeight() throws {
+        let (room, _) = try livingRect()
+        func spans(_ height: Double?, in room: Room) throws -> [ClosedRange<Double>] {
+            let made = height.map { CoveringConstruction(bandHeight: $0) }
+            let zebra = WindowCovering(type: .zebra, mount: .outside, construction: made, source: .lab)
+            let solids = try #require(
+                CoveringGeometry.shape(for: OpeningCovering(openingID: "window-1", covering: zebra), in: room)
+            ).solids
+            return stride(from: 0, to: solids.points.count, by: 24).map { start in
+                let heights = solids.points[start..<(start + 24)].map(\.y)
+                return heights.min()!...heights.max()!
+            }
+        }
+        func bands(_ height: Double?) throws -> [Double] {
+            try spans(height, in: room).map { $0.upperBound - $0.lowerBound }
+        }
+        let tall = try spans(0.15, in: room).filter { abs($0.upperBound - $0.lowerBound - 0.15) < 1e-6 }
+            .sorted { $0.lowerBound < $1.lowerBound }
+        for (low, high) in zip(tall, tall.dropFirst()) { #expect(abs(high.lowerBound - low.upperBound - 0.15) < 1e-6) }
+        // Even a short window's shade has a band besides its cassette and hem bar.
+        var short = room
+        short.openings[1].height = 0.15
+        #expect(try spans(0.3, in: short).count == 3)
+        let wide = try bands(0.15)
+        #expect(wide.filter { abs($0 - 0.15) < 1e-6 }.count >= 3)
+        #expect(try bands(0.075).count > wide.count)
+        #expect(try bands(nil) == bands(CoveringGeometry.bandHeight))
     }
 
     /// The deepest slat there may be stays inside the wall's outer face.
