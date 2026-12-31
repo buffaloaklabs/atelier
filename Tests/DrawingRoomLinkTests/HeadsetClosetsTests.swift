@@ -108,6 +108,19 @@ struct HeadsetClosetsTests {
         #expect(!stripped.changed)
     }
 
+    /// An older headset does not know a zebra shade (decision 2135).
+    @Test func aZebraShadeIsSentAsARoller() throws {
+        var room = try linkFixtures.room("living-rect").validated()
+        room.coverings = [
+            OpeningCovering(openingID: "window-1", covering: WindowCovering(type: .zebra, source: .lab))
+        ]
+        room = try room.validated()
+        #expect(room.schemaVersion == Room.zebraSchemaVersion)
+        let layout = try linkFixtures.layout(room: "living-rect", variant: "good").validated(in: room)
+        let sent = try HeadsetSurfaces.stripped(room: room, layout: layout)
+        #expect(sent.room.coverings?.first?.covering.type == .roller && sent.room.schemaVersion == 6)
+    }
+
     /// The headset draws no coverings, and an older one refuses a room or layout that says what they are made of
     /// (decision 2130).
     @Test func whatACoveringIsMadeOfIsNotSent() throws {

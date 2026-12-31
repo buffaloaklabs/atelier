@@ -71,6 +71,10 @@ public struct HouseBoard: Sendable, Equatable {
         public var fabric: String?
         public var color: String?
         public var mount: String?
+        /// The maker, which every choice names since the board holds several (decision 2136).
+        public var brand: String?
+        /// Its fabrics by their IDs in the maker's catalog, one for each layer, for a maker whose choices carry them.
+        public var fabrics: [String] = []
     }
 
     public var windows: [Window]
@@ -115,7 +119,8 @@ public struct HouseBoard: Sendable, Equatable {
         for (n, value) in choicesRoot["choices"] as? [String: Any] ?? [:] {
             guard let entry = value as? [String: Any], let type = text(entry["type"]) else { continue }
             choices[n] = Choice(
-                type: type, fabric: text(entry["fabric"]), color: text(entry["color"]), mount: text(entry["mount"]))
+                type: type, fabric: text(entry["fabric"]), color: text(entry["color"]), mount: text(entry["mount"]),
+                brand: text(entry["brand"]), fabrics: (entry["fabrics"] as? [Any] ?? []).compactMap(text))
         }
         return HouseBoard(windows: windows, groups: groups, choices: choices)
     }
@@ -213,16 +218,18 @@ public struct HouseCoveringsProposal: Sendable, Equatable {
 }
 
 extension HouseBoard {
-    /// The board's type word as a covering type: honeycomb, wood (a wood blind), sheerblind, drapery, select and full
-    /// (roller shades), roman and none. `nil` for any other word.
+    /// The board's type word as a covering type: honeycomb, wood (a wood blind), sheerblind, drapery, zebra, roman
+    /// and woven (woven wood, drawn as a Roman shade), none, and select, full, roller, solar, outdoor and dual (roller
+    /// shades; decision 2136). `nil` for any other word.
     public static func coveringType(of word: String) -> CoveringType? {
         switch word.lowercased() {
         case "honeycomb": .honeycomb
         case "wood": .woodBlind
         case "sheerblind": .sheerBlind
         case "drapery": .drapery
-        case "select", "full": .roller
-        case "roman": .roman
+        case "select", "full", "roller", "solar", "outdoor", "dual": .roller
+        case "zebra": .zebra
+        case "roman", "woven": .roman
         case "none": CoveringType.none
         default: nil
         }
@@ -291,12 +298,21 @@ extension HouseBoard {
                             .prefix(WindowCovering.maximumDescriptionLength)),
                 source: .imported(from: .houseProject, value: found.choice.type))
             var notes = found.group.map { ["One choice across \($0.members.count) windows."] } ?? []
-            let named = products.products(type: type, family: found.choice.fabric, color: found.choice.color)
+            let named =
+                if let fabric = found.choice.fabrics.first, let brand = found.choice.brand {
+                    products.products(id: fabric, maker: brand)
+                } else {
+                    products.products(
+                        type: type, family: found.choice.fabric, color: found.choice.color, maker: found.choice.brand)
+                }
             let product = named.count == 1 ? named[0] : nil
             if named.count > 1 {
                 notes.append(
                     "The catalog has \(named.count) products in this cloth and color; choose one in the covering's sheet."
                 )
+            }
+            if found.choice.fabrics.count > 1 {
+                notes.append("It has \(found.choice.fabrics.count) layers; the first is drawn.")
             }
             if let product {
                 covering.product = product.product

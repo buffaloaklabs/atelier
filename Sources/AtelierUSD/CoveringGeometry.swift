@@ -69,6 +69,8 @@ enum CoveringGeometry {
     static let valanceHeight = 0.065
     /// A honeycomb's cell, 3/4″.
     static let cellHeight = 0.019
+    /// A zebra shade's solid band, 3″.
+    static let bandHeight = 0.0762
     static let clothThickness = 0.002
 
     /// How deep `covering` is: its type's depth, and more for a slat or vane its construction makes deeper.
@@ -84,7 +86,7 @@ enum CoveringGeometry {
     static func depth(of type: CoveringType) -> Double {
         switch type {
         case .honeycomb: 0.02
-        case .roller, .roman: 0.05
+        case .roller, .roman, .zebra: 0.05
         case .woodBlind, .sheerBlind: 0.055
         case .drapery: draperyDepth
         case .none: 0
@@ -163,7 +165,7 @@ enum CoveringGeometry {
 
         let isOutside = covering.mount == .outside
         let top = isOutside ? outsideTop : frameTop - insideInset
-        let isFullyDown = covering.type == .woodBlind || covering.type == .sheerBlind
+        let isFullyDown = [.woodBlind, .sheerBlind, .zebra].contains(covering.type)
         let side = isOutside ? -outsideSideAllowance : insideInset
         let front = covering.mount == .outside || covering.mount == .onDoor
         guard
@@ -181,6 +183,7 @@ enum CoveringGeometry {
         case .woodBlind: space.addSlats(to: &shape.body, made: made)
         case .sheerBlind:
             space.addSheer(cloth: &shape.body, solids: &shape.solids, fascia: &shape.fascia, made: made)
+        case .zebra: space.addZebra(cloth: &shape.body, solids: &shape.solids, fascia: &shape.fascia, made: made)
         case .drapery, .none: break
         }
         if Palette.Look(covering).opacity == 1 {
@@ -446,6 +449,32 @@ struct CoveringBox: Equatable, Sendable {
             addCloth(
                 &solids, line: [(0.003, y + 0.01), (depth - 0.003, y - 0.01)],
                 thickness: CoveringGeometry.clothThickness, isCreased: true)
+        }
+    }
+
+    /// A see-through cloth with solid bands across it, as a zebra shade looks when its two layers are lined up to let light
+    /// in, under a cassette and over a hem bar. The sheer bands are as high as the solid ones.
+    func addZebra(
+        cloth: inout MeshData, solids: inout MeshData, fascia: inout MeshData, made: CoveringConstruction
+    ) {
+        let cassette = min(made.top == .open ? 0.045 : made.topHeight ?? 0.08, height / 3)
+        let rail = min(0.025, height / 6)
+        if made.top == .metalFascia {
+            addBox(&fascia, across: 0...width, out: 0...depth, y: (top - cassette)...top)
+        } else {
+            addBox(&solids, across: 0...width, out: 0...depth, y: (top - cassette)...top)
+        }
+        let middle = depth / 2
+        let inset = min(0.012, width / 10)
+        let across = inset...(width - inset)
+        addBox(&solids, across: across, out: (middle - 0.006)...(middle + 0.006), y: bottom...(bottom + rail))
+        let (high, low) = (top - cassette, bottom + rail)
+        addBox(&cloth, across: across, out: (middle - 0.0005)...(middle + 0.0005), y: low...high)
+        let band = made.bandHeight ?? CoveringGeometry.bandHeight
+        var y = high - band
+        while y > low + 0.001 {
+            addBox(&solids, across: across, out: (middle - 0.0015)...(middle + 0.0015), y: max(low, y - band)...y)
+            y -= 2 * band
         }
     }
 

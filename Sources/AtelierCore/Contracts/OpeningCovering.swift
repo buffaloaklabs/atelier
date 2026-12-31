@@ -21,6 +21,13 @@ public struct OpeningCovering: Codable, Sendable, Equatable {
         coverings?.contains { $0.over != nil } == true
     }
 
+    /// Whether any of `coverings`, or a drapery over one, is a zebra shade or gives a band's height (decision 2135).
+    public static func anyZebra(_ coverings: [OpeningCovering]?) -> Bool {
+        coverings?.contains { entry in
+            [entry.covering, entry.over].contains { $0?.type == .zebra || $0?.construction?.bandHeight != nil }
+        } == true
+    }
+
     /// Whether any layer of `coverings` has a texture or a construction: what takes a room to version 13, a layout to
     /// version 11 and a history line to version 24 (decision 2130).
     static func anyMade(_ coverings: [OpeningCovering]?) -> Bool {

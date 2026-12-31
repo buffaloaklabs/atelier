@@ -100,6 +100,12 @@
       "additionalProperties" : false,
       "description" : "How a covering is made; a value left out is drawn at a common size.",
       "properties" : {
+        "bandHeight" : {
+          "description" : "A zebra shade's solid band, top to bottom, in meters.",
+          "maximum" : 0.3,
+          "minimum" : 0.02,
+          "type" : "number"
+        },
         "cellHeight" : {
           "description" : "A honeycomb's cell, top to bottom, in meters.",
           "maximum" : 0.1,
@@ -1116,6 +1122,7 @@
             "roller",
             "woodBlind",
             "sheerBlind",
+            "zebra",
             "roman",
             "drapery",
             "none"

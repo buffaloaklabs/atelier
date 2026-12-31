@@ -42,7 +42,8 @@ struct HouseBoardTests {
         let words: [(String, CoveringType?)] = [
             ("honeycomb", .honeycomb), ("wood", .woodBlind), ("sheerblind", .sheerBlind), ("drapery", .drapery),
             ("select", .roller), ("full", .roller), ("roman", .roman), ("none", CoveringType.none),
-            ("Wood", .woodBlind), ("shutters", nil), ("", nil),
+            ("Wood", .woodBlind), ("roller", .roller), ("solar", .roller), ("outdoor", .roller), ("dual", .roller),
+            ("woven", .roman), ("zebra", .zebra), ("shutters", nil), ("", nil),
         ]
         for (word, type) in words { #expect(HouseBoard.coveringType(of: word) == type, "\(word)") }
     }
@@ -101,6 +102,27 @@ struct HouseBoardTests {
         #expect(found.note == nil)
         #expect(proposal.entries[1].product == nil && proposal.entries[1].covering.product == nil)
         #expect(throws: Never.self) { try room.answering(.coverings(proposal.applied(to: room))) }
+    }
+
+    /// Two makers may share a cloth's name, and one maker's choices name its fabrics by ID (decision 2136).
+    @Test func aChoiceIsReadInItsMakersCatalog() throws {
+        let room = try room()
+        var other = CoveringBrowseTests.catalogs[0]
+        other.id = "other"
+        other.maker = "Example Other Blinds"
+        let products = CoveringProductIndex(CoveringBrowseTests.catalogs + [other])
+        func read(_ choice: String) throws -> HouseCoveringsProposal.Entry {
+            try #require(
+                try board(for: room, choices: [1: choice]).proposal(for: room, products: products).entries.first)
+        }
+        let cloth = #""type": "wood", "fabric": "Example Ash", "color": "Sand""#
+        #expect(try read("{\(cloth)}").product == nil)
+        #expect(try read(#"{\#(cloth), "brand": "example other blinds"}"#).product?.catalogID == "other")
+        #expect(try read(#"{\#(cloth), "brand": "Example Unknown"}"#).product == nil)
+        let layered = try read(#"{"type": "dual", "brand": "Example Other Blinds", "fabrics": ["a", "c"]}"#)
+        #expect(layered.product?.catalogID == "other" && layered.product?.entry.id == "a")
+        #expect(layered.covering.type == .roller && layered.note?.contains("2 layers") == true)
+        #expect(try read(#"{"type": "dual", "brand": "Example Other Blinds", "fabrics": ["gone"]}"#).product == nil)
     }
 
     @Test func anUnmappedTypeWordIsSkippedAndNamed() throws {

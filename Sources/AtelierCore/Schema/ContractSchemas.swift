@@ -1840,8 +1840,9 @@ extension CoveringConstruction: SchemaDescribed {
                 "top": .cases(of: CoveringTop.self),
                 "topHeight": meters(topHeights, "The height of the fascia or valance"),
                 "openness": .number(minimum: 0, maximum: 1, description: "The share of a screen that is open."),
+                "bandHeight": meters(bandHeights, "A zebra shade's solid band, top to bottom"),
             ],
-            optional: ["cellHeight", "slatDepth", "top", "topHeight", "openness"],
+            optional: ["cellHeight", "slatDepth", "top", "topHeight", "openness", "bandHeight"],
             description: "How a covering is made; a value left out is drawn at a common size.")
     }
 }

@@ -99,14 +99,14 @@ public struct VariantInfo: Codable, Sendable, Equatable {
 /// `removeFixedFeatures` answer version 20 (decision 1725) and an answer that builds something into a closet version 21
 /// (decision 1811), a `stand` line version 22 (decision 1830) and a `setSeatHeight` line, or a `place` of an item that
 /// has a seat height, version 23 (decision 1872) and a coverings line holding a texture or a
-/// construction version 24 (decision 2130), so an older build refuses any of them as written by a newer
+/// construction version 24 (decision 2130) and one holding a zebra shade version 25 (decision 2135), so an older build refuses any of them as written by a newer
 /// version rather than as malformed. A line that is two of these takes the higher version.
 ///
 /// `reversal` is the exception: it raises no version, so an older build, which does not know the field, shows an undo as
 /// the edits it made and not as a line it cannot read (decision 1773).
 public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The newest line this build reads.
-    public static let currentSchemaVersion = coveringMakeSchemaVersion
+    public static let currentSchemaVersion = zebraSchemaVersion
     /// The version a layout edit's line is written at, other than a `setPiece`'s or a `setSurfaces`'s.
     public static let editSchemaVersion = 1
     /// The version a `setPiece` line is written at.
@@ -157,6 +157,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     public static let seatHeightSchemaVersion = 23
     /// The version a coverings line holding a texture or a construction is written at (decision 2130).
     public static let coveringMakeSchemaVersion = 24
+    /// The version a coverings line holding a zebra shade is written at (decision 2135).
+    public static let zebraSchemaVersion = 25
 
     public enum Actor: String, Codable, Sendable, CaseIterable {
         case user
@@ -306,6 +308,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
             tiledSurfacesSchemaVersion
         case .surfaces(let surfaces):
             surfaces?.hasImage == true ? surfaceImageSchemaVersion : roomSurfacesSchemaVersion
+        case .coverings(let coverings) where OpeningCovering.anyZebra(coverings):
+            zebraSchemaVersion
         case .coverings(let coverings) where OpeningCovering.anyMade(coverings):
             coveringMakeSchemaVersion
         case .coverings(let coverings) where OpeningCovering.anyLayered(coverings):
@@ -343,6 +347,7 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         case .setSurfaces(let surfaces) where surfaces?.hasFloorImageOrTile == true: tiledSurfacesSchemaVersion
         case .setSurfaces(let surfaces) where surfaces?.hasImage == true: surfaceImageSchemaVersion
         case .setSurfaces: roomSurfacesSchemaVersion
+        case .setCoverings(let coverings) where OpeningCovering.anyZebra(coverings): zebraSchemaVersion
         case .setCoverings(let coverings) where OpeningCovering.anyMade(coverings): coveringMakeSchemaVersion
         case .setCoverings(let coverings) where OpeningCovering.anyLayered(coverings): layeredCoveringsSchemaVersion
         case .setCoverings: coveringsSchemaVersion

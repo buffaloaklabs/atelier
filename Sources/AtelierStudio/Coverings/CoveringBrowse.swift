@@ -98,24 +98,36 @@ public struct CoveringProductIndex: Sendable, Equatable {
     }
 
     private var products: [Key: [CoveringCatalogProduct]] = [:]
+    private var byID: [String: [CoveringCatalogProduct]] = [:]
 
     public init(_ catalogs: [CoveringCatalog] = []) {
         for catalog in catalogs {
             for entry in catalog.entries {
+                let product = CoveringCatalogProduct(catalogID: catalog.id, maker: catalog.maker, entry: entry)
+                byID[entry.id, default: []].append(product)
                 guard let family = entry.family, let color = entry.colorName else { continue }
                 let key = Key(
                     type: entry.type, family: CoveringBrowse.folded(family), color: CoveringBrowse.folded(color))
-                products[key, default: []].append(
-                    CoveringCatalogProduct(catalogID: catalog.id, maker: catalog.maker, entry: entry))
+                products[key, default: []].append(product)
             }
         }
     }
 
-    /// The products of `type` in this cloth and color; several when it comes in several weaves.
-    public func products(type: CoveringType, family: String?, color: String?) -> [CoveringCatalogProduct] {
+    /// The products of `type` in this cloth and color, `maker`'s when one is named; several when it comes in
+    /// several weaves.
+    public func products(type: CoveringType, family: String?, color: String?, maker: String? = nil)
+        -> [CoveringCatalogProduct]
+    {
         guard let family, let color else { return [] }
-        return products[
-            Key(type: type, family: CoveringBrowse.folded(family), color: CoveringBrowse.folded(color))] ?? []
+        let named =
+            products[Key(type: type, family: CoveringBrowse.folded(family), color: CoveringBrowse.folded(color))] ?? []
+        guard let maker = maker.map(CoveringBrowse.folded) else { return named }
+        return named.filter { CoveringBrowse.folded($0.maker) == maker }
+    }
+
+    /// `maker`'s products with this ID in its catalog: one, unless two catalogs of the maker hold it.
+    public func products(id: String, maker: String) -> [CoveringCatalogProduct] {
+        (byID[id] ?? []).filter { CoveringBrowse.folded($0.maker) == CoveringBrowse.folded(maker) }
     }
 }
 
