@@ -206,10 +206,17 @@ public enum SuggestionText {
         return "\(Length.feetAndInches(min(width, depth))) × \(Length.feetAndInches(max(width, depth)))"
     }
 
+    /// The measurements of a size that lacks a width or a depth: a picture's "2′ 0″ × 3′ 0″" (decision 2146).
+    private static func flatSize(_ size: ProductSize?) -> String? {
+        let known = [size?.width, size?.depth, size?.height].compactMap { $0 }
+        return known.isEmpty ? nil : known.map(Length.feetAndInches).joined(separator: " × ")
+    }
+
     /// Which size of a product sold in several was chosen, and how many it is sold in: "9′ 3″ × 13′ 0″ · 1 of 8
     /// sizes"; nil for a product of one size, or whose sizes all read the same.
     public static func sizeChoice(_ candidate: SuggestionCandidate) -> String? {
-        guard let choice = candidate.sizeChoice, choice.sizeCount > 1, let size = planSize(choice.variant.size)
+        guard let choice = candidate.sizeChoice, choice.sizeCount > 1,
+            let size = planSize(choice.variant.size) ?? flatSize(choice.variant.size)
         else { return nil }
         return "\(size) · 1 of \(choice.sizeCount) sizes"
     }

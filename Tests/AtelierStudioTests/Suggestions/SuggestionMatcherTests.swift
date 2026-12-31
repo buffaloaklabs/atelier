@@ -73,7 +73,7 @@ struct SuggestionMatcherTests {
             (.wallLamp, 0.2, nil, 0.3, true), (.mirror, 0.7, nil, 0.9, true), (.mirror, nil, 0.05, 0.9, false),
             (.wallArt, 0.7, nil, 0.9, true), (.wallArt, 0.7, nil, nil, false), (.plant, nil, nil, 1.5, true),
             (.plant, 0.5, nil, nil, false), (.sofa, 2.2, nil, 0.85, false), (.diningTable, 1.2, nil, 0.75, false),
-            (.diningTable, 1.2, 1.2, nil, true),
+            (.diningTable, 1.2, 1.2, nil, true), (.plant, 0.3, 0.3, nil, false), (.wallArt, 0.7, 0.05, nil, false),
         ] as [(FurnitureKind, Double?, Double?, Double?, Bool)])
     func theMeasurementsAKindIsChosenBy(
         kind: FurnitureKind, width: Double?, depth: Double?, height: Double?, isMatchable: Bool
@@ -84,7 +84,7 @@ struct SuggestionMatcherTests {
         #expect(!size.isMatchable(as: kind))
     }
 
-    @Test func aLampIsMatchedByItsWidthAndHeight() {
+    @Test func aLampIsMatchedByItsWidthAndHeight() throws {
         let lamp = PlacedItem(
             id: "table-lamp-1", kind: .tableLamp, name: "Lamp", size: ItemSize(width: 0.35, depth: 0.35, height: 0.6),
             position: Vec2(x: 1, z: 1), yawDegrees: 0, placedBy: .user)
@@ -98,7 +98,10 @@ struct SuggestionMatcherTests {
         #expect(ids(list) == ["near"])
         #expect(list.hidden.sizeMismatch == 1)
         #expect(list.sizeUnknown.map(\.product.id) == ["one"])
-        #expect(list.candidates.first.map { SuggestionText.size($0).contains("?") } == true)
+        let candidate = try #require(list.candidates.first)
+        #expect(SuggestionText.size(candidate).contains("?"))
+        // A round shade is as deep as it is wide, whatever the item's depth.
+        #expect(SuggestionMatcher.transientPiece(for: candidate, item: lamp).size.depth == 0.36)
     }
 
     @Test func aPlantIsMatchedByItsHeight() throws {

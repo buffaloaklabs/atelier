@@ -269,6 +269,8 @@ public enum SuggestionNormalizer {
     /// (decision 1140), so a product proposed a rug is sized by its name as a mapped one is.
     private static func sized(_ size: ProductSize?, name: String, kind: FurnitureKind?) -> ProductSize? {
         guard var size, size.readFrom != .name else { return nameSize(name, kind: kind) }
+        // A height alone was kept while the kind was unknown, and is a size for a plant only (decision 2146).
+        if size.width == nil, size.depth == nil, kind != .plant { return nameSize(name, kind: kind) }
         size.heldOut = isHeldOut(size, kind: kind)
         return size
     }

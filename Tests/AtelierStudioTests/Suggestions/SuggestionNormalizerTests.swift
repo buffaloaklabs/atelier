@@ -75,6 +75,32 @@ struct SuggestionNormalizerTests {
         #expect(SuggestionNormalizer.size(of: Self.record("S", fields: tall), kind: .sofa) == nil)
     }
 
+    /// A pile height kept while the kind was unknown does not hide the size in a rug's name (decision 2146).
+    @Test func aHeightAloneGivesWayToARugsName() throws {
+        var record = Self.record("R", category: "Made-Up Things", fields: FeedDimensions(height: "0.4 in"))
+        record.name = "Made-Up Rug 8' x 10'"
+        let product = try #require(
+            SuggestionNormalizer.normalize([record], source: "made-up", into: [], seenAt: Self.seen).first)
+        #expect(product.kind == nil && product.size?.width == nil && product.size?.height != nil)
+        let rug = SuggestionNormalizer.proposing(.kind(.rug), for: product)
+        #expect(rug.size?.readFrom == .name && rug.size?.isMatchable(as: .rug) == true)
+        #expect(SuggestionNormalizer.proposing(.kind(.plant), for: product).size?.width == nil)
+        #expect(SuggestionNormalizer.proposing(.kind(.sofa), for: product).size == nil)
+    }
+
+    /// A lamp sized by its width and height takes the fuller size its page gave (decision 2146).
+    @Test func aFullerPageSizeWinsOverAPartialOne() throws {
+        let lamp = SuggestionMatcherTests.product("lamp", kind: .tableLamp, width: 0.35, depth: nil, height: 0.6)
+        #expect(SuggestionPageSizes.none.applied(to: lamp).product.size?.width == 0.35)
+        let sizes = SuggestionPageSizes([
+            PageSizeRecord(
+                source: "made-up", itemID: "lamp", productID: "lamp", width: 0.36, depth: 0.3, height: 0.6,
+                pageURL: lamp.pageURL, readAt: Self.seen)
+        ])
+        let read = sizes.applied(to: lamp)
+        #expect(read.product.size?.depth == 0.3 && read.record != nil)
+    }
+
     @Test func twoSourcesShareAGTINAndMerge() throws {
         let gtin = try #require(ProductIdentifier.gtin("2000000000015"))
         let first = SuggestionNormalizer.normalize(

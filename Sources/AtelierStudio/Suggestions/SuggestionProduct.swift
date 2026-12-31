@@ -88,12 +88,11 @@ public struct ProductSize: Codable, Sendable, Equatable {
     /// Matching compares the measurements the size has and the list shows "?" for the rest.
     public func isMatchable(as kind: FurnitureKind?) -> Bool {
         guard !heldOut else { return false }
-        if width != nil && depth != nil { return true }
         switch kind {
         case .tableLamp, .floorLamp, .wallLamp, .ceilingLight: return (width != nil || depth != nil) && height != nil
         case .mirror, .wallArt: return width != nil && height != nil
         case .plant: return height != nil
-        default: return false
+        default: return width != nil && depth != nil
         }
     }
 }

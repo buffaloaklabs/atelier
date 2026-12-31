@@ -406,9 +406,13 @@ public enum SuggestionMatcher {
     }
 
     /// A transient piece built from a candidate's measured size, for `PieceFit`, never saved: the item's own size
-    /// on an axis the product does not give, and a rug matched across built with its axes swapped to the item's.
+    /// on an axis the product does not give, and a rug matched across built with its axes swapped to the item's. A
+    /// table or floor lamp sold by one of its width and depth is as deep as it is wide (decision 2146).
     public static func transientPiece(for candidate: SuggestionCandidate, item: PlacedItem) -> Piece {
-        let size = candidate.orientedSize
+        var size = candidate.orientedSize
+        if item.kind == .tableLamp || item.kind == .floorLamp {
+            (size.width, size.depth) = (size.width ?? size.depth, size.depth ?? size.width)
+        }
         return Piece(
             id: "suggestion-\(candidate.product.id)", name: candidate.product.name, maker: candidate.product.maker,
             productURL: candidate.product.pageURL, kind: item.kind,
