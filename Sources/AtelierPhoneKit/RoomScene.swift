@@ -17,6 +17,8 @@ public struct RoomScene: Sendable, Equatable {
 
     /// The scene's name for each wall, in the room's order.
     public var wallNames: [String] { USDExporter.wallNames(of: room) }
+    /// The scene's names for what covers each wall's windows, in the room's order: hidden with the wall (decision 2134).
+    public var coveringNames: [[String]]
 
     /// Writes `open` to a new file in `folder`, its models and images those that are on this device; `missing` holds
     /// the files that could not be fetched, whose surfaces and pieces are drawn plainly.
@@ -55,6 +57,7 @@ public struct RoomScene: Sendable, Equatable {
             file: file, notes: boxes + modelNotes + result.notes,
             awaitsModels: !boxes.isEmpty || !open.hasCatalog && open.layout.items.contains { $0.pieceID != nil },
             room: open.room,
-            key: open.sceneKey)
+            key: open.sceneKey,
+            coveringNames: USDExporter.coveringNames(of: open.room, layout: open.layout))
     }
 }

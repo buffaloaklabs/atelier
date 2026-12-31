@@ -487,4 +487,37 @@ final class USDExporterCoveringTests {
         let over = try #require(CoveringGeometry.overShape(for: entry, in: room))
         #expect((under.body.points + under.solids.points).map(\.x).max()! < over.body.points.map(\.x).min()!)
     }
+
+    /// A viewer that hides a wall hides what hangs on it by these names (decision 2134).
+    @Test func everyCoveringIsNamedOnItsWall() throws {
+        var (room, layout) = try livingRect()
+        room.coverings = room.openings.filter(\.canTakeCovering).map {
+            OpeningCovering(
+                openingID: $0.id, covering: WindowCovering(type: .sheerBlind, source: .lab),
+                over: WindowCovering(type: .drapery, source: .lab))
+        }
+        let bare = try #require(room.coverings?.last?.openingID)
+        layout.proposedCoverings = [
+            OpeningCovering(openingID: bare, covering: WindowCovering(type: .none, source: .lab))
+        ]
+        let names = USDExporter.coveringNames(of: room, layout: layout)
+        #expect(names.count == room.walls.count)
+        let (_, geometry) = try export(room, layout, options: USDExportOptions())
+        for (wall, names) in zip(room.walls, names) {
+            let drawn = room.openings.filter { opening in
+                opening.wallID == wall.id && opening.id != bare
+                    && room.coverings?.contains { $0.openingID == opening.id } == true
+            }
+            #expect(names.count == drawn.count * 5)
+            for opening in drawn {
+                for end in ["", "_over", "_solid", "_rod"] {
+                    let name = USDNames.identifier(opening.id + end)
+                    #expect(names.contains(name))
+                    #expect(geometry.stage.prim(at: USDLayer.Path("/Room/Coverings/\(name)")).isValid, "\(name)")
+                }
+            }
+        }
+        #expect(!names.joined().contains(USDNames.identifier(bare)))
+        #expect(names.joined().count == Set(names.joined()).count)
+    }
 }

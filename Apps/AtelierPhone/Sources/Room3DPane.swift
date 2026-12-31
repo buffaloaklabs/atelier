@@ -9,8 +9,8 @@ struct Room3DPane: View {
     @State private var camera = PerspectiveCamera()
     @State private var view = RoomCamera()
     @State private var shown: RoomScene?
-    /// The scene's walls, in the room's order.
-    @State private var walls: [Entity?] = []
+    /// Each of the scene's walls, in the room's order, with what covers its windows.
+    @State private var walls: [[Entity]] = []
     @State private var problem: String?
     @State private var showsNotes = false
 
@@ -29,7 +29,7 @@ struct Room3DPane: View {
                 camera.look(at: orbit.target, from: orbit.position, relativeTo: nil)
                 guard let shown else { return }
                 for (wall, isOutside) in zip(walls, orbit.isOutside(wallsOf: shown.room)) {
-                    wall?.isEnabled = !isOutside
+                    for part in wall { part.isEnabled = !isOutside }
                 }
             }
             .overlay {
@@ -96,7 +96,11 @@ struct Room3DPane: View {
             root.children.removeAll()
             root.addChild(room)
             let shell = room.findEntity(named: "Walls")
-            walls = scene.wallNames.map { shell?.findEntity(named: $0) }
+            let coverings = room.findEntity(named: "Coverings")
+            walls = zip(scene.wallNames, scene.coveringNames).map { name, covers in
+                [shell?.findEntity(named: name)].compactMap { $0 }
+                    + covers.compactMap { coverings?.findEntity(named: $0) }
+            }
             // An edit to the layout keeps the camera where the person put it.
             view.show(scene.room)
             shown = scene

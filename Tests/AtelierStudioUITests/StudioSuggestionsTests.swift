@@ -127,6 +127,8 @@
             #expect(state.candidates.allSatisfy { ($0.product.usdPrice?.amount ?? 0) <= 2000 })
             #expect(state.hidden.overBudget > 0)
             let key = model.suggestionItemKey(state.target)
+            // The list takes a budget as made before its write has ended (decision 1761).
+            await model.waitForChoices()
             #expect(try store.budget(for: key) == Money(amount: 2000, currency: "USD"))
             model.closeSuggestions()
             model.openSuggestions()

@@ -386,9 +386,9 @@
             // Fixed, since the sheet scrolls and proposes no height to be the most of (decision 1910).
             .frame(height: previewHeight)
             .task(id: Drawing(file: file, serial: serial)) {
-                let file = file
+                let (file, maximumPixels) = (file, Self.maximumPixels)
                 let decoded = await Task.detached(priority: .userInitiated) {
-                    StylePhotoImages.decode(file, maximumPixels: Self.maximumPixels)
+                    StylePhotoImages.decode(file, maximumPixels: maximumPixels)
                 }.value
                 guard !Task.isCancelled else { return }
                 image = decoded

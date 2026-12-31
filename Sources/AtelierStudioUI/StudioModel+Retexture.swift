@@ -231,8 +231,8 @@
             let finisher = listingServices?.finisher
             retextureTask = Task {
                 let phase = await Self.performRetexture(state, offer: offer, job: job, finisher: finisher) { progress in
-                    Task { @MainActor [weak self] in
-                        guard let self, self.retexture?.id == id, case .running = self.retexture?.phase else { return }
+                    Task { @MainActor in
+                        guard self.retexture?.id == id, case .running = self.retexture?.phase else { return }
                         self.retexture?.phase = .running(progress)
                     }
                 }
