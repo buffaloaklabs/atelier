@@ -46,6 +46,20 @@ struct SuggestionNormalizerTests {
         #expect(size.isMatchable(as: .sofa))
     }
 
+    @Test func anAccessorysNameWinsOverAKindProposedEarlier() throws {
+        var record = Self.record("A", category: "Decor > Accents")
+        var first = SuggestionNormalizer.normalize([record], source: "made-up", into: [], seenAt: Self.seen)
+        #expect(first[0].kindReading == .unmapped)
+        first[0] = SuggestionNormalizer.proposing(.kind(.plant), for: first[0])
+        #expect(
+            SuggestionNormalizer.normalize([record], source: "made-up", into: first, seenAt: Self.seen)[0].kind
+                == .plant)
+        record.name = "Made-Up Throw Pillow, Gray"
+        let again = try #require(
+            SuggestionNormalizer.normalize([record], source: "made-up", into: first, seenAt: Self.seen).first)
+        #expect(again.kindReading == .notFurniture && !again.kindProposed && again.kindProposedBy == nil)
+    }
+
     @Test func noSizeWhenNeitherReads() {
         let products = SuggestionNormalizer.normalize(
             [Self.record("A", fields: FeedDimensions(), description: "84 x 38 x 30 in")], source: "made-up",

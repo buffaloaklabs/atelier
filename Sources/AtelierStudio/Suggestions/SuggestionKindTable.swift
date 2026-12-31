@@ -58,6 +58,11 @@ public enum SuggestionKindTable {
         ]
         .map(key))
 
+    /// The reading of a product: not furniture when its name says so (`SuggestionAccessories`), else its category's.
+    public static func reading(name: String, category: String?) -> SuggestionKindReading {
+        SuggestionAccessories.isAccessory(name, category: category) ? .notFurniture : reading(category: category)
+    }
+
     /// The reading of a category path, by its last segment.
     public static func reading(category: String?) -> SuggestionKindReading {
         guard let category,

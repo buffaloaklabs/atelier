@@ -116,6 +116,7 @@ public enum ProductPlanText {
             case .overBudget: "it is over the budget for \(pin.itemID)"
             case .unpriced: "it has no price in US dollars, and \(pin.itemID) has a budget"
             case .sizeUnknown: "its size is not known yet"
+            case .otherKind: "it is no longer listed as this kind of piece"
             case .pinnedElsewhere: "it is pinned for another item"
             case .notChecked: "the layout could not be checked with it"
             case .itemLocked: "\(pin.itemID) is locked"

@@ -242,6 +242,7 @@ private struct GroupWork {
 
     /// Which of the matcher's filters keeps `product` out of the group's candidates: its count for that product alone.
     private func hiddenReason(_ product: SuggestionProduct, input: ProductPlanInput) -> InactivePin.Reason {
+        if product.kind != query.item.kind { return .otherKind }
         if query.dismissed.contains(product.id) { return .dismissed }
         let hidden = SuggestionMatcher.candidates(
             query, products: [product], judgments: input.judgments, pageSizes: input.pageSizes
