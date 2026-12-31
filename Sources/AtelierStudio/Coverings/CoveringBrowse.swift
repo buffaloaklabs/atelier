@@ -19,9 +19,11 @@ public struct CoveringCatalogProduct: Sendable, Equatable, Identifiable {
 
     public var id: String { "\(catalogID)/\(entry.id)" }
 
-    /// The reference a covering keeps.
+    /// The reference a covering keeps, its name cut to what a covering may hold.
     public var product: CoveringProduct {
-        CoveringProduct(catalogID: catalogID, entryID: entry.id, name: entry.name)
+        CoveringProduct(
+            catalogID: catalogID, entryID: entry.id,
+            name: String(entry.name.prefix(WindowCovering.maximumMaterialLength)))
     }
 
     /// The cloth's name: its family, else the product's own name.

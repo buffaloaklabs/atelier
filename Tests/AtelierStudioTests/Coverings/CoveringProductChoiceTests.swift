@@ -33,8 +33,9 @@ struct CoveringProductChoiceTests {
     private func chosen(
         _ covering: WindowCovering, _ entries: [CoveringCatalogEntry], widths: [Double] = [1.0]
     ) throws -> String? {
-        CoveringProductChoice.nearest(
-            to: covering, at: try Self.room(widths: widths).openings, in: [Match.catalog(entries)])?.entry.id
+        let room = try Self.room(widths: widths)
+        return CoveringProductChoice.nearest(
+            to: covering, at: room.openings, of: room, in: [Match.catalog(entries)])?.entry.id
     }
 
     @Test func theNearestColorWinsUnlessAnotherIsOfTheMaterial() throws {
@@ -45,6 +46,9 @@ struct CoveringProductChoiceTests {
         #expect(try chosen(Self.proposal(material: "washed linen"), [near, linen]) == "linen")
         let far = Match.entry("far", type: .roller, material: "linen", color: LabColor(l: 40, a: 0, b: 8))
         #expect(try chosen(Self.proposal(material: "linen"), [far]) == nil)
+        // A word said of many materials is not the material.
+        linen.family = "Example Polyester Blend"
+        #expect(try chosen(Self.proposal(material: "white linen blend"), [linen, near]) == "near")
     }
 
     @Test func whatIsNotLikeTheProposalIsNotTaken() throws {
@@ -115,6 +119,47 @@ struct CoveringProductChoiceTests {
         #expect(dressed[0].over?.texture == nil)
         #expect(dressed[1] == kept)
         #expect(asked == ["roller", "drapery"])
+        // A product used at two windows is stored once.
+        asked = []
+        _ = await CoveringProductChoice.dressed(
+            [proposed, OpeningCovering(openingID: "window-2", covering: proposed.covering)], in: room,
+            from: [Match.catalog([roller])]
+        ) { product in
+            asked.append(product.entry.id)
+            return nil
+        }
+        #expect(asked == ["roller"])
+    }
+
+    @Test func aDraperyIsSoldInTheSizeItHangs() throws {
+        let window = try #require(try Self.room(widths: [1]).openings.first)
+        var drapery = Self.proposal(.drapery)
+        drapery.mount = .outside
+        // Taller than the window, and short of the floor.
+        let short = Match.entry("short", type: .drapery, color: Self.cream, maxHeight: window.height + 0.2)
+        #expect(window.sillHeight > 0.2)
+        #expect(try chosen(drapery, [short]) == nil)
+        drapery.length = .sill
+        #expect(try chosen(drapery, [short]) == "short")
+        let narrow = Match.entry("narrow", type: .drapery, color: Self.cream, maxWidth: 1.1)
+        #expect(try chosen(drapery, [narrow]) == nil)
+    }
+
+    /// A designer's result is paid for: no catalog may keep it from being saved.
+    @Test func aDressedLayoutAlwaysValidates() async throws {
+        let room = try fixtureCatalog.room("living-rect")
+        var layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+        layout.proposedCoverings = [OpeningCovering(openingID: "window-1", covering: Self.proposal())]
+        var long = Match.entry(
+            "long", name: String(repeating: "Example ", count: 20), type: .roller, color: Self.cream)
+        func dress(_ entry: CoveringCatalogEntry) async throws -> WindowCovering? {
+            let made = await CoveringProductChoice.dressed(layout, in: room, from: [Match.catalog([entry])]) { _ in nil
+            }
+            return try made.validated(in: room).proposedCoverings?.first?.covering
+        }
+        #expect(try await dress(long)?.product?.name.count == 100)
+        long.construction = CoveringConstruction(openness: 2)
+        #expect(try await dress(long)?.product == nil)
     }
 
     @Test func aCatalogMayKeepAProductFromBeingSuggested() throws {

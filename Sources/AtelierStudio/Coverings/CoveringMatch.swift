@@ -34,7 +34,7 @@ public struct CoveringMatch: Sendable, Equatable {
 
     /// The catalog reference stored on `WindowCovering.product` when the owner takes this match.
     public var product: CoveringProduct {
-        CoveringProduct(catalogID: catalogID, entryID: entry.id, name: entry.name)
+        CoveringCatalogProduct(self).product
     }
 }
 

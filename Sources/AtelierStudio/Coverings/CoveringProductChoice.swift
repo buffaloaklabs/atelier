@@ -10,6 +10,13 @@ public enum CoveringProductChoice {
     /// How much nearer in color another product must be to be taken over one of the material proposed.
     public static let materialAdvantage = 5.0
 
+    /// Words said of many materials, which make no product the one proposed.
+    private static let wordsOfNoMaterial: Set<String> = [
+        "blend", "cloth", "fabric", "woven", "weave", "textured", "texture", "natural", "light", "dark", "soft", "warm",
+        "white", "cream", "ivory", "beige", "gray", "grey", "black", "brown", "shade", "shades", "blind", "blinds",
+        "drapery", "curtain", "filtering", "blackout", "sheer", "roller", "roman",
+    ]
+
     /// What makes two proposals the same covering, which then get the same product where one is sold in all their sizes.
     private struct Look: Hashable {
         var type: CoveringType
@@ -27,15 +34,16 @@ public enum CoveringProductChoice {
         }
     }
 
-    /// `layout` with its proposed coverings dressed, and nothing else changed.
+    /// `layout` with its proposed coverings dressed, and nothing else changed; `layout` itself should that not validate,
+    /// so that no catalog can cost a result.
     public static func dressed(
         _ layout: Layout, in room: Room, from catalogs: @autoclosure () -> [CoveringCatalog],
         store: (CoveringCatalogProduct) async -> CoveringTexture?
     ) async -> Layout {
         guard let proposed = layout.proposedCoverings, !proposed.isEmpty else { return layout }
-        var layout = layout
-        layout.proposedCoverings = await dressed(proposed, in: room, from: catalogs(), store: store)
-        return layout
+        var made = layout
+        made.proposedCoverings = await dressed(proposed, in: room, from: catalogs(), store: store)
+        return (try? made.validated(in: room)) == nil ? layout : made
     }
 
     /// `coverings` with each layer that has a product near it made that product, its swatch's texture asked of `store`
@@ -56,14 +64,14 @@ public enum CoveringProductChoice {
         func dress(_ covering: WindowCovering, at opening: Opening) async -> WindowCovering {
             let alike = sizes[Look(covering)] ?? [opening]
             guard covering.product == nil,
-                let product = nearest(to: covering, at: alike, in: catalogs)
-                    ?? nearest(to: covering, at: [opening], in: catalogs)
+                let product = nearest(to: covering, at: alike, of: room, in: catalogs)
+                    ?? nearest(to: covering, at: [opening], of: room, in: catalogs)
             else { return covering }
             if textures[product.id] == nil { textures[product.id] = .some(await store(product)) }
             var made = covering
             made.product = product.product
             made.color = product.entry.color ?? covering.color
-            made.opacity = product.entry.opacity ?? covering.opacity
+            made.opacity = product.entry.opacity
             made.construction = product.entry.construction
             made.texture = textures[product.id] ?? nil
             if made.material == nil {
@@ -84,7 +92,7 @@ public enum CoveringProductChoice {
     /// The product nearest to `covering` that is sold in the size of every one of `openings`, or `nil` when none is near.
     /// A covering with no color has nothing to be near, so it gets none.
     static func nearest(
-        to covering: WindowCovering, at openings: [Opening], in catalogs: [CoveringCatalog]
+        to covering: WindowCovering, at openings: [Opening], of room: Room, in catalogs: [CoveringCatalog]
     ) -> CoveringCatalogProduct? {
         guard covering.type != .none, let color = covering.color else { return nil }
         var best: (score: Double, product: CoveringCatalogProduct)?
@@ -97,13 +105,15 @@ public enum CoveringProductChoice {
                 let difference = color.deltaE2000(own)
                 guard difference < farthestColor,
                     openings.allSatisfy({ opening in
-                        let size = CoveringMatcher.effectiveSize(
-                            for: covering, openingWidth: opening.width, openingHeight: opening.height)
-                        return CoveringMatcher.fits(entry: entry, width: size.width, height: size.height)
+                        // The size it is drawn at: a drapery's panels reach past the window, and to the floor.
+                        guard let extent = CoveringExtent.of(covering, on: opening, in: room) else { return false }
+                        return CoveringMatcher.fits(
+                            entry: entry, width: extent.to - extent.from, height: extent.top - extent.bottom)
                     })
                 else { continue }
-                let words = [entry.material, entry.family, entry.name].compactMap { $0 }.joined(separator: " ")
-                let isMaterial = !CoveringMatcher.sharedMaterialWords(between: covering.material, and: words).isEmpty
+                let words = [entry.material, entry.family].compactMap { $0 }.joined(separator: " ")
+                let isMaterial = CoveringMatcher.sharedMaterialWords(between: covering.material, and: words)
+                    .contains { !wordsOfNoMaterial.contains($0) }
                 let score = difference - (isMaterial ? materialAdvantage : 0)
                 if let best, (best.score, best.product.id) <= (score, "\(catalog.id)/\(entry.id)") { continue }
                 best = (score, CoveringCatalogProduct(catalogID: catalog.id, maker: catalog.maker, entry: entry))
