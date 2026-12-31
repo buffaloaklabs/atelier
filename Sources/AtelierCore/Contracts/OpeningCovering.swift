@@ -21,10 +21,13 @@ public struct OpeningCovering: Codable, Sendable, Equatable {
         coverings?.contains { $0.over != nil } == true
     }
 
-    /// Whether any of `coverings`, or a drapery over one, is a zebra shade or gives a band's height (decision 2135).
-    public static func anyZebra(_ coverings: [OpeningCovering]?) -> Bool {
+    /// Whether any of `coverings`, or a drapery over one, is of a later type or says how
+    /// one is made: a zebra shade, a vertical blind or sliding panels (decisions 2135 and 2138).
+    public static func anyLaterType(_ coverings: [OpeningCovering]?) -> Bool {
         coverings?.contains { entry in
-            [entry.covering, entry.over].contains { $0?.type == .zebra || $0?.construction?.bandHeight != nil }
+            [entry.covering, entry.over].contains {
+                $0?.type.isLater == true || $0?.construction?.bandHeight != nil || $0?.construction?.panelWidth != nil
+            }
         } == true
     }
 

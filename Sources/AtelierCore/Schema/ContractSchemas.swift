@@ -1836,13 +1836,14 @@ extension CoveringConstruction: SchemaDescribed {
         return .record(
             [
                 "cellHeight": meters(cellHeights, "A honeycomb's cell, top to bottom"),
-                "slatDepth": meters(slatDepths, "A slat or vane, front to back"),
+                "slatDepth": meters(slatDepths, "A slat or vane, from edge to edge"),
                 "top": .cases(of: CoveringTop.self),
                 "topHeight": meters(topHeights, "The height of the fascia or valance"),
                 "openness": .number(minimum: 0, maximum: 1, description: "The share of a screen that is open."),
                 "bandHeight": meters(bandHeights, "A zebra shade's solid band, top to bottom"),
+                "panelWidth": meters(panelWidths, "One sliding panel, side to side"),
             ],
-            optional: ["cellHeight", "slatDepth", "top", "topHeight", "openness", "bandHeight"],
+            optional: ["cellHeight", "slatDepth", "top", "topHeight", "openness", "bandHeight", "panelWidth"],
             description: "How a covering is made; a value left out is drawn at a common size.")
     }
 }

@@ -236,6 +236,7 @@ struct CoveringsPromptAndConversionTests {
               {"openingID": "window-1", "type": "honeycomb", "mount": "onDoor"},
               {"openingID": "window-1", "type": "honeycomb", "colorHex": "not-hex"},
               {"openingID": "window-1", "type": "shutter"},
+              {"openingID": "window-1", "type": "vertical"},
               {"openingID": "window-1", "type": "honeycomb", "mount": "inside", "opacity": "lightFiltering",
                "material": "linen", "colorHex": "#F2EDE4"},
               {"openingID": "window-1", "type": "roller"}
@@ -259,7 +260,8 @@ struct CoveringsPromptAndConversionTests {
         #expect(paths.contains("/coverings/3/mount"))
         #expect(paths.contains("/coverings/4/colorHex"))
         #expect(paths.contains("/coverings/5/type"))
-        #expect(paths.contains("/coverings/7/openingID"))
+        #expect(paths.contains("/coverings/6/type"))
+        #expect(paths.contains("/coverings/8/openingID"))
         let issues = generated.record.issues
         #expect(issues[1].problem.contains("glass"))
         #expect(issues[2].problem.contains("drapery"))

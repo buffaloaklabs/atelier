@@ -30,6 +30,8 @@ public enum CoveringText {
         case .woodBlind: "Wood blind"
         case .sheerBlind: "Sheer blind"
         case .zebra: "Zebra"
+        case .vertical: "Vertical blind"
+        case .panel: "Sliding panels"
         case .roman: "Roman"
         case .drapery: "Drapery"
         case .none: "None"
