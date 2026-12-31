@@ -116,6 +116,11 @@ public struct SuggestionStore: Sendable {
         try JSONLines.append(line, to: judgmentsFile)
     }
 
+    /// Appends several judgments in one write.
+    func appendJudgments(_ lines: [SuggestionJudgmentLine]) throws(SuggestionStoreError) {
+        try JSONLines.append(contentsOf: lines, to: judgmentsFile)
+    }
+
     /// The latest judgment of each product, by product ID. A line that cannot be read is skipped;
     /// `readJudgments()` names them.
     public func judgments() throws(SuggestionStoreError) -> [String: SuggestionJudgmentLine] {
@@ -190,15 +195,23 @@ enum JSONLines {
     /// be one a crash cut short, is dropped before the write. The lock is the file's own, not `suggestions/.lock`, so
     /// a caller may hold that one.
     static func append<Line: Encodable>(_ line: Line, to url: URL) throws(SuggestionStoreError) {
-        var data: Data
+        try append(contentsOf: [line], to: url)
+    }
+
+    /// Appends `lines` in one write, as `append(_:to:)` does one; nothing is written, or made, for none.
+    static func append<Line: Encodable>(contentsOf lines: [Line], to url: URL) throws(SuggestionStoreError) {
+        guard !lines.isEmpty else { return }
+        var data = Data()
         do {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            data = try compactEncoder.encode(line)
+            for line in lines {
+                data.append(try compactEncoder.encode(line))
+                data.append(0x0A)
+            }
         } catch {
             throw .unwritable(path: url.path, reason: error.localizedDescription)
         }
-        data.append(0x0A)
         try withFileLock(url, create: true) { descriptor throws(SuggestionStoreError) in
             try appendLocked(data, descriptor: descriptor, url: url)
         }

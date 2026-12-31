@@ -294,6 +294,7 @@ extension SuggestionsCommand {
             console.output(
                 "\(log.folder.lastPathComponent): \(summary.products) products, \(summary.calls) calls, "
                     + "\(summary.judged) judged\(Self.judgedWords(summary, judge: judge.modelName)), "
+                    + (summary.shared > 0 ? "\(summary.shared) sharing a photo's judgment, " : "")
                     + "\(summary.proposed) kinds proposed\(Self.proposedWords(summary)), "
                     + "\(failures.isEmpty ? "no failures" : failures); \(summary.remaining) left to judge. "
                     + "Status: \(summary.status.rawValue).")
