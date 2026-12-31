@@ -17,7 +17,7 @@
         var isEnabled = true
         /// Whether Turn is offered: not for a tiled image, which a floor's direction turns (decision 1190).
         var canTurn = true
-        let onSource: (SurfaceImageSource) -> Void
+        let onSource: @MainActor (SurfaceImageSource) -> Void
         let onTurn: () -> Void
         let onRemove: () -> Void
         @State private var isTargeted = false

@@ -88,7 +88,7 @@
                 if let closet = room.closet(id) {
                     ClosetEditor(
                         closet: closet, held: closetItems[id],
-                        change: changeCloset.map { change in { change(id) } }
+                        change: changeCloset.map { change in { @MainActor @Sendable in change(id) } }
                     ) {
                         await save(.removeCloset(closetID: id))
                     }
