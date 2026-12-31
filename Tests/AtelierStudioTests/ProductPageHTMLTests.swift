@@ -109,6 +109,52 @@ struct ProductPageHTMLTests {
         #expect(Self.size(record + "<p>Twin: 40\"W x 80\"D</p><p>Queen: 62\"W x 85\"D</p>") == [50, 20, nil])
     }
 
+    /// The variant the address names keeps its size, whether its record or its line gives it (decision 2140).
+    @Test func theVariantTheAddressNamesKeepsItsSize() {
+        func read(_ variants: String, _ text: String) -> [Double?] {
+            let group =
+                #"{"@type":"ProductGroup","name":"Made-Up Bed","url":"https://shop.example.com/p/1","hasVariant":[\#(variants)]}"#
+            let html = #"<script type="application/ld+json">\#(group)</script><h1>Made-Up Bed</h1>\#(text)"#
+            let page = ProductPageHTML.page(Data(html.utf8), address: "https://shop.example.com/p/1?variant=2")
+            let found = ProductPageHTML.listing(of: page).dimensions
+            return [found.width, found.depth].map { $0.map { ($0.value / 0.0254).rounded() } }
+        }
+        func variant(_ id: Int, _ name: String, _ size: String = "") -> String {
+            #"{"@type":"Product","name":"Made-Up Bed - \#(name)","url":"https://shop.example.com/p/1?variant=\#(id)"\#(size)}"#
+        }
+        let text = "<p>Full: 72\"W x 80\"D</p><p>Queen: 84\"W x 85\"D</p>"
+        let sized = [
+            variant(1, "Full", #","width":"72 in","depth":"80 in""#),
+            variant(2, "Queen", #","width":"84 in","depth":"85 in""#),
+        ]
+        #expect(read(sized.joined(separator: ","), text) == [84, 85])
+        #expect(read([variant(1, "Full"), variant(2, "Queen")].joined(separator: ","), text) == [84, 85])
+    }
+
+    @Test func oneSizeInTwoUnitsIsOneSizeAndABoxEndsAtTheProductsOwn() {
+        #expect(
+            Self.size("<p>84\"W x 36\"D x 30\"H</p><p>213 cm W x 91 cm D x 76 cm H</p>") == [84, 36, 30])
+        #expect(
+            Self.size("<p>Box 1</p><p>40\"W x 20\"D x 8\"H</p><p>Overall: 84\"W x 36\"D x 30\"H</p>")
+                == [84, 36, 30])
+        #expect(Self.size("<p>Box 1</p><p>Headboard</p><p>40\"W x 20\"D x 8\"H</p>") == [nil, nil, nil])
+        #expect(Self.size("<p>Shipping carton dimensions</p><p>40\"W x 20\"D x 8\"H</p>") == [nil, nil, nil])
+        #expect(
+            Self.size("<h2>Dimensions</h2><div>You'll also love</div><div>Other 72\"W x 30\"D x 33\"H</div>")
+                == [nil, nil, nil])
+    }
+
+    @Test(
+        arguments: [
+            ("?ref=feed&utm_source=a", "/p/1", PageMove.same), ("?variant=2", "/p/1", .lostQuery),
+            ("?variant=2", "/p/1/?variant=2&x=1", .same), ("?variant=2", "/sofas/1", .elsewhere(losesQuery: true)),
+            ("?ref=feed", "/sofas/1", .elsewhere(losesQuery: false)),
+        ])
+    func aMoveIsToldFromWhatTheAddressLost(query: String, target: String, move: PageMove) throws {
+        let from = try #require(URL(string: "https://shop.example.com/p/1" + query))
+        #expect(PageMove(from: from, to: URL(string: "https://www.example.com" + target)) == move)
+    }
+
     @Test func aButtonsBlocksAreOneLineAndNameTheSection() {
         let lines = Self.page(
             "<button><div>Dimensions</div><div>+</div></button><p>30\"W x 20\"D</p>"

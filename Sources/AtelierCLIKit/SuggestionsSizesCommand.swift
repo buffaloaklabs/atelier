@@ -16,8 +16,9 @@ extension SuggestionsCommand {
                 robots.txt. Only the page's HTML is fetched; no script runs and no model is called. Sizes go to \
                 suggestions/page-sizes.json, where the app keeps those it reads, and a page with no size is not \
                 asked for again within the source's refresh days; nor is a size kept when the page gives several and \
-                does not say which is the product's. The plugin cannot be run, updated or removed meanwhile. Each \
-                page is kept as it is read, so run it again to go on. Exit 0 when it ends, finished or at --limit; 3 \
+                does not say which is the product's. The plugin cannot be run, updated, \
+                tightened or removed meanwhile: interrupt the reading first. Each page is kept as it is read, so run \
+                it again to go on. Exit 0 when it ends, finished or at --limit; 3 \
                 when the store refuses a page, asks twice for fewer requests, has a robots.txt that cannot be read \
                 or stops answering; 130 when interrupted, by you or because the source was removed or its terms \
                 became stricter meanwhile; 1 when the index cannot be read or written or the plugin is busy; 2 on a \

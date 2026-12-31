@@ -153,17 +153,20 @@ public struct SuggestionPageSizePass: Sendable {
         var throttles = 0
         var failures = 0
         var detour: (address: String, count: Int) = ("", 0)
+        var leftOut = 0
         for page in plan.pages {
             if Task.isCancelled { return summary.ending(.interrupted) }
             if let limit, summary.asked >= limit { return summary.ending(.stoppedAtLimit) }
             if let why = withdrawal() { return summary.ending(.withdrawn(why)) }
             let isAllowed = await access.robots.allows(page.url)
             if Task.isCancelled { return summary.ending(.interrupted) }
-            let troubles = await access.robots.takeTroubles()
-            // A `robots.txt` that could not be read keeps its whole host out, so nothing is finished.
-            if !isAllowed, let trouble = troubles.first { return summary.ending(.stopped(trouble)) }
-            summary.troubles += troubles
+            summary.troubles += await access.robots.takeTroubles()
             guard isAllowed else {
+                // A `robots.txt` that could not be read keeps its whole host out this time; other hosts go on.
+                if await access.robots.isUnreadable(page.url) {
+                    leftOut += 1
+                    continue
+                }
                 summary.disallowed += 1
                 progress(summary)
                 continue
@@ -214,8 +217,14 @@ public struct SuggestionPageSizePass: Sendable {
                     }, .noSize)
                 summary.productsSized += try store.recordPage(sizes: sizes, attempts: rest, listed: &listed)
                 if sizes.isEmpty { summary.withoutSize += 1 } else { summary.sized += 1 }
-                let elsewhere = sizes.isEmpty && move != .same ? target : nil
+                // A variant's address that leads to its product's is no detour.
+                let elsewhere = sizes.isEmpty && move.isElsewhere ? target : nil
                 stop = Self.detouring(to: elsewhere, &detour)
+            case .unreadableRobots:
+                // Nothing is known of the page, so it is asked for again, after the others.
+                summary.failed += 1
+                try store.recordPage(sizes: [], attempts: attempts(page.products, .failed), listed: &listed)
+                stop = .stopped("A page leads to a host whose robots.txt could not be read.")
             case .disallowed(let target):
                 summary.disallowed += 1
                 try store.recordPage(sizes: [], attempts: attempts(page.products, .disallowed), listed: &listed)
@@ -239,6 +248,9 @@ public struct SuggestionPageSizePass: Sendable {
             progress(summary)
             if let stop { return summary.ending(stop) }
         }
+        if leftOut > 0 {
+            return summary.ending(.stopped("\(leftOut) pages were left, as their host's robots.txt could not be read."))
+        }
         return summary.ending(.finished)
     }
 
@@ -249,6 +261,8 @@ public struct SuggestionPageSizePass: Sendable {
         case page(ProductPage, URL?)
         /// `robots.txt` does not allow the address it redirects to.
         case disallowed(URL?)
+        /// It redirects to a host whose `robots.txt` could not be read.
+        case unreadableRobots
         case gone, canceled
         case refused(String)
         case failed(String)
@@ -261,7 +275,10 @@ public struct SuggestionPageSizePass: Sendable {
             response = try await access.pages.data(for: HTTPRequest(url: url, headers: ["Accept": "text/html"]))
         } catch {
             let target = await access.hops.takeLast()
-            if await access.robots.takeRefusedRedirect() { return .disallowed(target) }
+            if await access.robots.takeRefusedRedirect() {
+                if let target, await access.robots.isUnreadable(target) { return .unreadableRobots }
+                return .disallowed(target)
+            }
             if error == .canceled || Task.isCancelled { return .canceled }
             return .failed(error.description)
         }
@@ -346,7 +363,18 @@ enum PageMove: Equatable {
     case same
     /// The same page with part of its query lost, such as the variant: the size shown may be another variant's.
     case lostQuery
-    case elsewhere
+    case elsewhere(losesQuery: Bool)
+
+    /// Query keys that say where a visit came from, never what it shows.
+    private static let trackingKeys: Set<String> = [
+        "ref", "referrer", "source", "src", "campaign", "medium", "gclid", "fbclid", "msclkid", "srsltid", "cid",
+        "cjevent", "cjdata", "affid", "aff", "affiliate",
+    ]
+
+    var isElsewhere: Bool {
+        if case .elsewhere = self { return true }
+        return false
+    }
 
     init(from url: URL, to target: URL?) {
         guard let target else {
@@ -357,24 +385,31 @@ enum PageMove: Equatable {
             let path = url.path()[...]
             return path.hasSuffix("/") ? path.dropLast() : path
         }
-        guard path(url) == path(target) else {
-            self = .elsewhere
-            return
-        }
         func query(_ url: URL) -> Set<URLQueryItem> {
             let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-            return Set(items.filter { !$0.name.lowercased().hasPrefix("utm_") })
+            return Set(
+                items.filter { item in
+                    let key = item.name.lowercased()
+                    return !key.hasPrefix("utm_") && !Self.trackingKeys.contains(key)
+                })
         }
-        self = query(url).isSubset(of: query(target)) ? .same : .lostQuery
+        let losesQuery = !query(url).isSubset(of: query(target))
+        if path(url) == path(target) {
+            self = losesQuery ? .lostQuery : .same
+        } else {
+            self = .elsewhere(losesQuery: losesQuery)
+        }
     }
 
     /// Whether the page read still shows `product`: after a move to another address, only when the page's own product
-    /// record has its name or its item ID.
+    /// record has its name or its item ID, and the item ID alone when part of the query was lost, since every variant
+    /// has the product's name.
     func isStillAbout(_ product: SuggestionProduct, page: ProductPage, listing: ProductListing) -> Bool {
+        let losesQuery: Bool
         switch self {
         case .same: return true
-        case .lostQuery: return false
-        case .elsewhere: break
+        case .lostQuery: losesQuery = true
+        case .elsewhere(let loses): losesQuery = loses
         }
         func words(_ name: String) -> [Substring] {
             name.lowercased().split { !$0.isLetter && !$0.isNumber }
@@ -385,7 +420,9 @@ enum PageMove: Equatable {
         guard
             let node = ListingParser.chooseProductNode(nodes: nodes, canonical: canonical, address: page.finalURL)
         else { return false }
-        if let name = ListingParser.text(node["name"]), !words(name).isEmpty, words(name) == words(product.name) {
+        if !losesQuery, let name = ListingParser.text(node["name"]), !words(name).isEmpty,
+            words(name) == words(product.name)
+        {
             return true
         }
         let itemID = product.sources.first?.itemID

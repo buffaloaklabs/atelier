@@ -23,40 +23,43 @@ enum ProductPageHTML {
     }
 
     /// The page as `ListingParser` reads it, without the size read from its text when the text gives several and nothing
-    /// says which is the product's: HTML alone does not show which option is chosen. The sizes its variants give stay.
+    /// says which is the product's: HTML alone does not show which option is chosen. The sizes its variants give stay, as
+    /// does the size of the variant the address names.
     static func listing(of page: ProductPage) -> ProductListing {
-        var listing = ListingParser.parse(page)
-        let nodes = page.jsonLD.compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
-            .flatMap(ListingParser.flatten)
-        let node = ListingParser.chooseProductNode(
-            nodes: nodes, canonical: page.canonicalURL.flatMap(ProductIdentifier.canonicalURL),
-            address: page.finalURL)
-        let isRecorded = ["width", "depth"].allSatisfy { ListingParser.length(node?[$0]) != nil }
-        if !isRecorded, givesSeveralSizes(page) { listing.dimensions = StructuredDimensions() }
+        var (listing, isSizeSettled) = ListingParser.read(page)
+        if !isSizeSettled, givesSeveralSizes(page) { listing.dimensions = StructuredDimensions() }
         return listing
     }
 
     /// Whether the text gives two different widths and depths, those labeled as the product's own alone counting when
-    /// there are any.
+    /// there are any. One size in inches and again in rounded centimeters is one size: lengths within 1.5 cm or 1% are.
     static func givesSeveralSizes(_ page: ProductPage) -> Bool {
         let runs = [page.detailsText ?? "", ListingParser.ownText(page.visibleText)].flatMap(ListingParser.sizeRuns)
             .filter { $0.axes[0] != nil && $0.axes[1] != nil }
         let own = runs.filter(\.isOwn)
         let sizes = own.isEmpty ? runs : own
-        return sizes.contains { !$0.agrees(with: sizes[0]) }
+        return sizes.contains { size in
+            zip(size.axes, sizes[0].axes).contains { a, b in
+                guard let a, let b else { return false }
+                return abs(a - b) > max(0.015, 0.01 * max(a, b))
+            }
+        }
     }
 
     /// `lines` without what the product is packed or shipped in: under a heading that opens with such a word, all up to
-    /// the next heading; under a short line that says only that ("Box 1"), the lines with a number that follow.
+    /// the next heading; under a short line that says only that ("Box 1"), what follows up to a size marked as the
+    /// product's own, a line that opens a section of the product's, or a line of words after a size.
     static func withoutPackaging(_ lines: [Line]) -> [Line] {
         let heading = #/(shipping|delivery|packag(e|es|ing)|packed|cartons?|box(es)?( [0-9]+| dimensions| size|$))\b.*/#
             .ignoresCase()
         let label =
-            #/(shipping|package|packaging|packed|cartons?|box(es)?)( (dimensions|size|weight|details|information|of|[0-9]+))*/#
+            #/(shipping|package|packaging|packed|cartons?|box(es)?)( (cartons?|box(es)?|package|dimensions|size|weight|details|information|of|[0-9]+))*/#
             .ignoresCase()
+        let ownSection = ListingParser.ownSectionHeading
         var kept: [Line] = []
         var isInSection = false
         var isUnderLabel = false
+        var hasPackedSize = false
         for line in lines {
             let name = line.text.trimmingCharacters(in: .alphanumerics.inverted)
             if line.isToggle {
@@ -64,8 +67,14 @@ enum ProductPageHTML {
                 isUnderLabel = false
             } else if line.text.count <= 40, name.wholeMatch(of: label) != nil {
                 isUnderLabel = true
-            } else if isUnderLabel, !line.text.contains(where: \.isNumber) {
-                isUnderLabel = false
+                hasPackedSize = false
+            } else if isUnderLabel {
+                if line.text.contains(where: \.isNumber) {
+                    hasPackedSize = true
+                    if ProductDimensions.owner(of: line.text) == .product { isUnderLabel = false }
+                } else if hasPackedSize || line.text.count > 40 || line.text.firstMatch(of: ownSection) != nil {
+                    isUnderLabel = false
+                }
             }
             if !isInSection, !isUnderLabel { kept.append(line) }
         }

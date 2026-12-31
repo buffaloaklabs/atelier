@@ -257,6 +257,53 @@
             #expect(run.console.outputText.contains("robots.txt answered with status 500"), "\(run.console.outputText)")
         }
 
+        /// A redirect to a host whose `robots.txt` cannot be read says nothing of the page: the reading stops there, and
+        /// the page is asked for again rather than left for the refresh days.
+        @Test func anUnreadableRobotsBehindARedirectStopsAndIsAskedAgain() async throws {
+            let data = try await Self.dataDirectory(["a", "b"].map { Self.product($0) })
+            defer { Self.clean(data) }
+            let other = "https://img.example.com"
+            let transport = StandInTransport([
+                Self.robots: Self.allowsAll, other + "/robots.txt": .body(Data(), status: 500),
+                Self.address("a"): .body(Data(), status: 302, headers: ["Location": other + "/p/a"]),
+                Self.address("b"): Self.sized,
+            ])
+            let run = try await Self.run(data: data, transport: transport)
+            #expect(run.code == 3, "\(run.console.outputText)")
+            let store = SuggestionStore(dataDirectory: data)
+            #expect(try store.pageAttempts().map(\.outcome) == [.failed])
+            #expect(!Self.pages(transport).contains(other + "/p/a"))
+        }
+
+        /// One host's unreadable `robots.txt` leaves its pages, and the other host's are read.
+        @Test func anUnreadableRobotsLeavesOnlyItsHost() async throws {
+            let data = try await Self.dataDirectory([
+                Self.product("a"), Self.product("b", page: "https://img.example.com/p/b"),
+            ])
+            defer { Self.clean(data) }
+            let transport = StandInTransport([
+                Self.robots: .body(Data(), status: 500), "https://img.example.com/robots.txt": Self.allowsAll,
+                "https://img.example.com/p/b": Self.sized,
+            ])
+            let run = try await Self.run(data: data, transport: transport)
+            #expect(run.code == 3 && run.console.outputText.contains("1 pages were left"), "\(run.console.outputText)")
+            #expect(try SuggestionStore(dataDirectory: data).pageSizes().map(\.itemID) == ["b"])
+        }
+
+        /// Variants whose addresses all lead to their product's are no wall.
+        @Test func variantsThatLeadToTheirProductDoNotStopTheReading() async throws {
+            let products = (1...6).map { Self.product("v\($0)", page: Self.address("v") + "?variant=\($0)") }
+            let data = try await Self.dataDirectory(products)
+            defer { Self.clean(data) }
+            var stubs = [Self.robots: Self.allowsAll, Self.address("v"): Self.sized]
+            for product in products {
+                stubs[product.pageURL] = .body(Data(), status: 302, headers: ["Location": "/p/v"])
+            }
+            let run = try await Self.run(data: data, transport: StandInTransport(stubs))
+            #expect(run.code == 0, "\(run.console.outputText)")
+            #expect(try SuggestionStore(dataDirectory: data).pageSizes().isEmpty)
+        }
+
         /// The plugin allows one a second: four requests take three waits, in all about three seconds.
         @Test func requestsAreASecondApart() async throws {
             let data = try await Self.dataDirectory(["a", "b", "c"].map { Self.product($0) })
