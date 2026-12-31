@@ -24,6 +24,8 @@ struct CoveringShape: Equatable, Sendable {
 ///   another, a flat cloth from a cassette to a hem bar, or a cloth whose folds gather at the bottom.
 /// - A wood blind is all the way down with its slats tilted open, between a valance and a bottom rail. A sheer blind is
 ///   all the way down too: two see-through cloths with solid vanes between them.
+/// - A vertical blind is closed across the opening with its vanes turned partly open. Sliding panels are all the way down
+///   and slid half open, each on a track of its own (decision 2138).
 /// - A drapery is two pleated panels on the wall beside the opening, each `draperyStackRatio` of the opening's width (at
 ///   least `draperyMinimumStack`), from the outside mount's top down to its length: the floor (also when unsaid), the
 ///   sill, or `apronDrop` below the sill. A rod runs through both.
@@ -71,11 +73,22 @@ enum CoveringGeometry {
     static let cellHeight = 0.019
     /// A zebra shade's solid band, 3″.
     static let bandHeight = 0.0762
+    /// A vertical blind's vane, 3½″, how far apart and how far turned from the wall it is drawn.
+    static let vaneDepth = 0.0889
+    static let vaneSpacing = 0.08
+    static let vaneTurn = 35.0
+    /// A sliding panel, 2 ft wide, the least it laps over the next, and the most tracks drawn.
+    static let panelWidth = 0.6
+    static let panelLap = 0.05
+    static let maximumPanels = 6
     static let clothThickness = 0.002
 
     /// How deep `covering` is: its type's depth, and more for a slat or vane its construction makes deeper.
     static func depth(of covering: WindowCovering) -> Double {
         let usual = depth(of: covering.type)
+        if covering.type == .vertical, let vane = covering.construction?.slatDepth {
+            return max(usual, vane * sin(vaneTurn * .pi / 180) + 0.005)
+        }
         guard covering.type == .woodBlind || covering.type == .sheerBlind,
             let slat = covering.construction?.slatDepth
         else { return usual }
@@ -87,7 +100,7 @@ enum CoveringGeometry {
         switch type {
         case .honeycomb: 0.02
         case .roller, .roman, .zebra: 0.05
-        case .woodBlind, .sheerBlind: 0.055
+        case .woodBlind, .sheerBlind, .vertical, .panel: 0.055
         case .drapery: draperyDepth
         case .none: 0
         }
@@ -130,8 +143,9 @@ enum CoveringGeometry {
 
         func texture(_ shape: inout CoveringShape, in space: CoveringBox) {
             guard let texture = covering.texture else { return }
-            space.addTexture(texture, to: &shape.body)
-            space.addTexture(texture, to: &shape.solids)
+            let isTurned = covering.type == .vertical
+            space.addTexture(texture, to: &shape.body, isTurned: isTurned)
+            space.addTexture(texture, to: &shape.solids, isTurned: isTurned)
         }
         var shape = CoveringShape()
         if covering.type == .drapery {
@@ -165,7 +179,7 @@ enum CoveringGeometry {
 
         let isOutside = covering.mount == .outside
         let top = isOutside ? outsideTop : frameTop - insideInset
-        let isFullyDown = [.woodBlind, .sheerBlind, .zebra].contains(covering.type)
+        let isFullyDown = [.woodBlind, .sheerBlind, .zebra, .vertical, .panel].contains(covering.type)
         let side = isOutside ? -outsideSideAllowance : insideInset
         let front = covering.mount == .outside || covering.mount == .onDoor
         guard
@@ -184,6 +198,8 @@ enum CoveringGeometry {
         case .sheerBlind:
             space.addSheer(cloth: &shape.body, solids: &shape.solids, fascia: &shape.fascia, made: made)
         case .zebra: space.addZebra(cloth: &shape.body, solids: &shape.solids, fascia: &shape.fascia, made: made)
+        case .vertical: space.addVanes(to: &shape.body, rails: &shape.solids, made: made)
+        case .panel: space.addPanels(to: &shape.body, rails: &shape.solids, made: made)
         case .drapery, .none: break
         }
         if Palette.Look(covering).opacity == 1 {
@@ -479,11 +495,65 @@ struct CoveringBox: Equatable, Sendable {
         }
     }
 
+    /// Vanes that hang from a rail, each turned the same way about its middle.
+    func addVanes(to mesh: inout MeshData, rails: inout MeshData, made: CoveringConstruction) {
+        let rail = min(made.topHeight ?? 0.045, height / 4)
+        addBox(&rails, across: 0...width, out: 0...depth, y: (top - rail)...top)
+        let vane = min(made.slatDepth ?? CoveringGeometry.vaneDepth, width)
+        let turn = CoveringGeometry.vaneTurn * .pi / 180
+        let (reach, out) = (vane / 2 * cos(turn), vane / 2 * sin(turn))
+        // The first and the last vane end at the blind's sides.
+        let run = max(0, width - 2 * reach)
+        let spacing = vane * CoveringGeometry.vaneSpacing / CoveringGeometry.vaneDepth
+        let gaps = max(1, Int((run / spacing).rounded(.up)))
+        for index in 0...gaps {
+            let middle = reach + run * Double(index) / Double(gaps)
+            addSheet(
+                &mesh,
+                line: [
+                    Vec2(x: middle - reach, z: depth / 2 - out), Vec2(x: middle + reach, z: depth / 2 + out),
+                ], thickness: CoveringGeometry.clothThickness, isCreased: true, ends: (bottom, top - rail)
+            ) {
+                point($0, $1, $2)
+            } direction: {
+                direction($0, $1, 0)
+            } endDirection: {
+                Vec3(x: 0, y: $0, z: 0)
+            }
+        }
+    }
+
+    /// Flat panels, each on its own track under one rail and with a bar in its hem, slid to cover half the width.
+    /// Where the most tracks drawn are too few for the panels' own width, they are drawn wider, so no gap shows.
+    func addPanels(to mesh: inout MeshData, rails: inout MeshData, made: CoveringConstruction) {
+        let rail = min(made.topHeight ?? 0.04, height / 4)
+        let hem = min(0.02, height / 6)
+        addBox(&rails, across: 0...width, out: 0...depth, y: (top - rail)...top)
+        let covered = width / 2
+        let wanted = made.panelWidth ?? CoveringGeometry.panelWidth
+        let lapped = max(0, width - CoveringGeometry.panelLap) / (wanted - CoveringGeometry.panelLap)
+        let count = min(CoveringGeometry.maximumPanels, max(2, Int(lapped.rounded(.up))))
+        let lapping = (covered + CoveringGeometry.panelLap * Double(count - 1)) / Double(count)
+        let panel = min(max(wanted, lapping), covered)
+        let track = depth / Double(count)
+        for index in 0..<count {
+            let start = (covered - panel) * Double(index) / Double(count - 1)
+            let middle = track * (Double(index) + 0.5)
+            addBox(
+                &mesh, across: start...(start + panel), out: (middle - 0.001)...(middle + 0.001),
+                y: (bottom + hem)...(top - rail))
+            addBox(
+                &rails, across: start...(start + panel), out: (middle - 0.003)...(middle + 0.003),
+                y: bottom...(bottom + hem))
+        }
+    }
+
     /// Puts `texture` on every face of `mesh`, repeated at its real size: its width along the wall and its height up the
     /// wall, or front to back on a face that lies nearly flat, such as a slat. A slat takes a different part of the image
     /// from its neighbors, so no two show the same grain. Seen from the room the wall's start is on the right, so the image
-    /// runs from the wall's end to its start, as an image on the wall does, and reads the right way round.
-    func addTexture(_ texture: CoveringTexture, to mesh: inout MeshData) {
+    /// runs from the wall's end to its start, as an image on the wall does, and reads the right way round. With `isTurned`,
+    /// a face turned from the wall, such as a vertical blind's vane, is measured along itself.
+    func addTexture(_ texture: CoveringTexture, to mesh: inout MeshData, isTurned: Bool = false) {
         var next = 0
         for (face, count) in mesh.faceVertexCounts.enumerated() {
             let corners = next..<(next + Int(count))
@@ -493,6 +563,7 @@ struct CoveringBox: Equatable, Sendable {
             let isEnd = abs(normal.x * along.x + normal.z * along.z) > 0.7
             let isFlat = abs(normal.y) > 0.7
             let slope = isFlat ? abs(normal.y) : 1
+            let turn = isTurned && !isEnd && !isFlat ? abs(normal.x * inward.x + normal.z * inward.z) : 1
             let middle = corners.reduce(0) { $0 + mesh.points[$1].y } / Double(count)
             for index in corners {
                 let point = mesh.points[index]
@@ -501,7 +572,7 @@ struct CoveringBox: Equatable, Sendable {
                 // The top of a slat has the image's top at the back, its underside at the front.
                 let out = plan.dot(inward) * (isFlat && normal.y > 0 ? -1 : 1)
                 mesh.textureCoordinates[index] = Vec2(
-                    x: (isEnd ? out : across) / texture.width,
+                    x: (isEnd ? out : across / turn) / texture.width,
                     z: (isFlat ? out / slope + middle : point.y) / texture.height)
             }
             mesh.imageFaces.append(Int32(face))

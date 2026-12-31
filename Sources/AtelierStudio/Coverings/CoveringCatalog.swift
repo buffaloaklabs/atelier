@@ -226,7 +226,7 @@ extension CoveringCatalogSource {
 
 /// Reads a single `<catalog-id>.json` covering catalog file (decision 886).
 public enum CoveringCatalogFile {
-    /// Version 2 may hold zebra shades, a type an older build does not know (decision 2135).
+    /// Version 2 may hold the later types, which an older build does not know (decisions 2135 and 2138).
     public static let currentSchemaVersion = 2
     public static let maximumFileBytes: Int64 = 4 * 1024 * 1024
 

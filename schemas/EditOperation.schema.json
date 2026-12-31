@@ -72,8 +72,14 @@
           "minimum" : 0,
           "type" : "number"
         },
+        "panelWidth" : {
+          "description" : "One sliding panel, side to side, in meters.",
+          "maximum" : 1.2,
+          "minimum" : 0.2,
+          "type" : "number"
+        },
         "slatDepth" : {
-          "description" : "A slat or vane, front to back, in meters.",
+          "description" : "A slat or vane, from edge to edge, in meters.",
           "maximum" : 0.15,
           "minimum" : 0.01,
           "type" : "number"
@@ -1169,6 +1175,8 @@
             "woodBlind",
             "sheerBlind",
             "zebra",
+            "vertical",
+            "panel",
             "roman",
             "drapery",
             "none"
