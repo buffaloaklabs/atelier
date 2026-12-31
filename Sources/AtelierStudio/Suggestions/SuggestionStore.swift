@@ -107,6 +107,7 @@ public struct SuggestionStore: Sendable {
             try write(products: next)
             let listed = Set(next.flatMap { $0.sources.map(PageSizeKey.init) })
             _ = try? removePageSizesLocked { !listed.contains($0.key) }
+            _ = try? removePageAttemptsLocked { !listed.contains($0) }
             return next
         }
     }

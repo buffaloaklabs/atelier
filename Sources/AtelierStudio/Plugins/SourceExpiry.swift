@@ -236,6 +236,15 @@ extension SuggestionStore {
                 droppedKeys.contains(record.key)
                     || drop(ProductSourceRef(source: record.source, itemID: record.itemID))
             }
+            // The pages read without a size go with them; a file that cannot be read is deleted whole, since it only
+            // saves asking again (decision 2141).
+            do {
+                _ = try removePageAttemptsLocked {
+                    droppedKeys.contains($0) || drop(ProductSourceRef(source: $0.source, itemID: $0.itemID))
+                }
+            } catch {
+                try? FileManager.default.removeItem(at: pageAttemptsFile)
+            }
             return summary
         }
     }

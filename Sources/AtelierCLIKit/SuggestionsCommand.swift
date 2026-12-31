@@ -17,13 +17,14 @@ public struct SuggestionsCommand: AsyncParsableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "suggestions",
         abstract: "Suggest real products for a room's items, from an index built offline.",
-        subcommands: [Index.self, Status.self, For.self, Plan.self, Bakeoff.self]
+        subcommands: [Index.self, Sizes.self, Status.self, For.self, Plan.self, Bakeoff.self]
     )
 
     public init() {}
 
-    /// What downloads products' photos while indexing: unbound by default, `URLSessionTransport` on macOS through
-    /// `AtelierCommand.withLiveParts`. Tests bind a `StandInTransport` (`everySuggestionsIndexTestBindsTheTransport`).
+    /// What downloads products' photos while indexing, and product pages for `sizes`: unbound by default,
+    /// `URLSessionTransport` on macOS through `AtelierCommand.withLiveParts`. Tests bind a `StandInTransport`
+    /// (`everySuggestionsIndexTestBindsTheTransport`).
     @TaskLocal public static var transport: (any HTTPTransport)? = nil
 
     /// The pause between two photo downloads while indexing; tests bind zero.
@@ -32,6 +33,11 @@ public struct SuggestionsCommand: AsyncParsableCommand {
     /// How the index pass waits after a throttle; tests bind one that returns at once, so a spent chain ends the pass
     /// throttled without the waits (decision 1180).
     @TaskLocal public static var throttleSleep: @Sendable (Duration) async throws -> Void = {
+        try await Task.sleep(for: $0)
+    }
+
+    /// How `suggestions sizes` waits for its turn and after a 429; tests bind one that returns at once.
+    @TaskLocal public static var pageSleep: @Sendable (Duration) async throws -> Void = {
         try await Task.sleep(for: $0)
     }
 
@@ -75,6 +81,7 @@ public struct SuggestionsCommand: AsyncParsableCommand {
         let command = try parseAsRoot(arguments)
         switch command {
         case let index as Index: try await index.execute(console: console)
+        case let sizes as Sizes: try await sizes.execute(console: console)
         case let status as Status: try status.execute(console: console)
         case let suggest as For: try suggest.execute(console: console)
         case let plan as Plan: try plan.execute(console: console)
