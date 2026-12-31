@@ -164,7 +164,7 @@ public enum USDExporter {
 
         // Coverings next (decision 884): one material per distinct look, `Covering`, `Covering_2`, …, in opening order.
         // A room without coverings writes none, so its file is the same as before.
-        let coverings = OpeningCovering.effective(room: room, layout: layout).filter { $0.covering.type != .none }
+        let coverings = drawnCoverings(room: room, layout: layout)
         var coveringLooks = LookMaterials(base: "Covering")
         let coveringMaterials = coverings.map { coveringLooks.name(of: Palette.Look($0.covering)) }
         // A drapery over a covering (decision 902) is its own mesh, in its own look.
@@ -365,17 +365,14 @@ public enum USDExporter {
 
         if !coverings.isEmpty {
             writer.define("/Room/Coverings", type: "Xform")
-            // Every part's name is made in one call, so a drapery's `<opening>_over` never collides with an opening's.
-            let ids = coverings.map(\.openingID)
-            let names = USDNames.primNames(
-                for: ids + ["_over", "_solid", "_rod", "_fascia"].flatMap { end in ids.map { $0 + end } })
+            let names = coveringPartNames(for: coverings.map(\.openingID))
             func add(
                 _ mesh: MeshData?, _ part: Int, of index: Int, material: String?, displayName: String,
                 image: String? = nil
             ) throws {
                 guard let mesh, !mesh.isEmpty, let material else { return }
                 try writer.mesh(
-                    "/Room/Coverings/\(names[part * ids.count + index])", mesh, material: material,
+                    "/Room/Coverings/\(names[index][part])", mesh, material: material,
                     displayName: displayName, imageMaterial: image)
             }
             for (index, covering) in coverings.enumerated() {
