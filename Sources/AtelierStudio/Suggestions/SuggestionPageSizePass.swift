@@ -217,14 +217,19 @@ public struct SuggestionPageSizePass: Sendable {
                     }, .noSize)
                 summary.productsSized += try store.recordPage(sizes: sizes, attempts: rest, listed: &listed)
                 if sizes.isEmpty { summary.withoutSize += 1 } else { summary.sized += 1 }
-                // A variant's address that leads to its product's is no detour.
-                let elsewhere = sizes.isEmpty && move.isElsewhere ? target : nil
+                // One that leads to a product, as several variants lead to theirs, is no detour: a wall shows none.
+                let isDetour = sizes.isEmpty && move.isElsewhere && PageMove.product(on: read) == nil
+                let elsewhere = isDetour ? target : nil
                 stop = Self.detouring(to: elsewhere, &detour)
             case .unreadableRobots:
                 // Nothing is known of the page, so it is asked for again, after the others.
+                failures += 1
+                leftOut += 1
                 summary.failed += 1
                 try store.recordPage(sizes: [], attempts: attempts(page.products, .failed), listed: &listed)
-                stop = .stopped("A page leads to a host whose robots.txt could not be read.")
+                if failures >= Self.maximumFailuresInARow {
+                    stop = .stopped("\(failures) pages in a row led to a host whose robots.txt could not be read.")
+                }
             case .disallowed(let target):
                 summary.disallowed += 1
                 try store.recordPage(sizes: [], attempts: attempts(page.products, .disallowed), listed: &listed)
@@ -401,6 +406,14 @@ enum PageMove: Equatable {
         }
     }
 
+    /// The page's own product record; `nil` for a list of products, a home page or a wall.
+    static func product(on page: ProductPage) -> [String: Any]? {
+        let nodes = page.jsonLD.compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
+            .flatMap(ListingParser.flatten)
+        return ListingParser.chooseProductNode(
+            nodes: nodes, canonical: page.canonicalURL.flatMap(ProductIdentifier.canonicalURL), address: page.finalURL)
+    }
+
     /// Whether the page read still shows `product`: after a move to another address, only when the page's own product
     /// record has its name or its item ID, and the item ID alone when part of the query was lost, since every variant
     /// has the product's name.
@@ -414,12 +427,7 @@ enum PageMove: Equatable {
         func words(_ name: String) -> [Substring] {
             name.lowercased().split { !$0.isLetter && !$0.isNumber }
         }
-        let nodes = page.jsonLD.compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
-            .flatMap(ListingParser.flatten)
-        let canonical = page.canonicalURL.flatMap(ProductIdentifier.canonicalURL)
-        guard
-            let node = ListingParser.chooseProductNode(nodes: nodes, canonical: canonical, address: page.finalURL)
-        else { return false }
+        guard let node = Self.product(on: page) else { return false }
         if !losesQuery, let name = ListingParser.text(node["name"]), !words(name).isEmpty,
             words(name) == words(product.name)
         {

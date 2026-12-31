@@ -55,10 +55,14 @@ enum ProductPageHTML {
         let label =
             #/(shipping|package|packaging|packed|cartons?|box(es)?)( (cartons?|box(es)?|package|dimensions|size|weight|details|information|of|[0-9]+))*/#
             .ignoresCase()
+        // Delivery alone, which a page's list of links or a price may follow, not a box's size.
+        let delivery = #/shipping( (details|information))?/#.ignoresCase()
+        let sizeName = #/(dimensions?|measurements|size|details|specifications)/#.ignoresCase()
         let ownSection = ListingParser.ownSectionHeading
         var kept: [Line] = []
         var isInSection = false
         var isUnderLabel = false
+        var isDelivery = false
         var hasPackedSize = false
         for line in lines {
             let name = line.text.trimmingCharacters(in: .alphanumerics.inverted)
@@ -67,12 +71,19 @@ enum ProductPageHTML {
                 isUnderLabel = false
             } else if line.text.count <= 40, name.wholeMatch(of: label) != nil {
                 isUnderLabel = true
+                isDelivery = name.wholeMatch(of: delivery) != nil
                 hasPackedSize = false
+            } else if isUnderLabel, isDelivery {
+                isUnderLabel =
+                    !ListingParser.sizeRuns(line.text).isEmpty
+                    && ProductDimensions.owner(of: line.text) != .product
             } else if isUnderLabel {
                 if line.text.contains(where: \.isNumber) {
                     hasPackedSize = true
                     if ProductDimensions.owner(of: line.text) == .product { isUnderLabel = false }
-                } else if hasPackedSize || line.text.count > 40 || line.text.firstMatch(of: ownSection) != nil {
+                } else if hasPackedSize || line.text.count > 40
+                    || (line.text.firstMatch(of: ownSection) != nil && name.wholeMatch(of: sizeName) == nil)
+                {
                     isUnderLabel = false
                 }
             }

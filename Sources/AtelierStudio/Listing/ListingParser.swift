@@ -578,7 +578,7 @@ public enum ListingParser {
 
     /// Headings of sections that show other products: a collection's other pieces, recommendations, recently viewed.
     static var otherProductsHeading: some RegexComponent {
-        #/^(shop the (collection|look|room)|complete (your|the) (space|look|room|set)|you(['’]ll| will| may| might) also (like|love)|recommended (for you|products|items)|customers (also|who) (viewed|bought)|more (styles|from|like this|to consider)|similar (items|products|styles)|view similar|related (items|products)|frequently bought together|recently viewed|pairs (well )?with|goes well with|style it with|bought together)\b/#
+        #/^(shop the (collection|look|room)|complete (your|the) (space|look|room|set)|you (may|might) also (like|love)|(you(['’]ll| will) also (like|love)|recommended (for you|products|items))(?=\W*$|\s+these\b)|customers (also|who) (viewed|bought)|more (styles|from|like this|to consider)|similar (items|products|styles)|view similar|related (items|products)|frequently bought together|recently viewed|pairs (well )?with|goes well with|style it with|bought together)\b/#
             .ignoresCase()
     }
     /// Headings of the product's own sections, which end a section of other products.

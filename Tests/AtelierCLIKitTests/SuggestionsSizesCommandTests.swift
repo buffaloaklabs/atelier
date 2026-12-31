@@ -257,9 +257,9 @@
             #expect(run.console.outputText.contains("robots.txt answered with status 500"), "\(run.console.outputText)")
         }
 
-        /// A redirect to a host whose `robots.txt` cannot be read says nothing of the page: the reading stops there, and
+        /// A redirect to a host whose `robots.txt` cannot be read says nothing of the page: the others are read, and
         /// the page is asked for again rather than left for the refresh days.
-        @Test func anUnreadableRobotsBehindARedirectStopsAndIsAskedAgain() async throws {
+        @Test func aPageBehindAnUnreadableRobotsIsAskedForAgain() async throws {
             let data = try await Self.dataDirectory(["a", "b"].map { Self.product($0) })
             defer { Self.clean(data) }
             let other = "https://img.example.com"
@@ -272,6 +272,7 @@
             #expect(run.code == 3, "\(run.console.outputText)")
             let store = SuggestionStore(dataDirectory: data)
             #expect(try store.pageAttempts().map(\.outcome) == [.failed])
+            #expect(try store.pageSizes().map(\.itemID) == ["b"])
             #expect(!Self.pages(transport).contains(other + "/p/a"))
         }
 
@@ -290,14 +291,19 @@
             #expect(try SuggestionStore(dataDirectory: data).pageSizes().map(\.itemID) == ["b"])
         }
 
-        /// Variants whose addresses all lead to their product's are no wall.
-        @Test func variantsThatLeadToTheirProductDoNotStopTheReading() async throws {
+        /// Variants whose addresses all lead to their product's, at its old path or a new one, are no wall.
+        @Test(arguments: ["/p/v", "/products/v"])
+        func variantsThatLeadToTheirProductDoNotStopTheReading(path: String) async throws {
             let products = (1...6).map { Self.product("v\($0)", page: Self.address("v") + "?variant=\($0)") }
             let data = try await Self.dataDirectory(products)
             defer { Self.clean(data) }
-            var stubs = [Self.robots: Self.allowsAll, Self.address("v"): Self.sized]
+            let record = #"<script type="application/ld+json">{"@type":"Product","name":"Made-Up v"}</script>"#
+            var stubs = [
+                Self.robots: Self.allowsAll,
+                "https://shop.example.com" + path: .body(Data("<title>Made-Up v</title>\(record)".utf8)),
+            ]
             for product in products {
-                stubs[product.pageURL] = .body(Data(), status: 302, headers: ["Location": "/p/v"])
+                stubs[product.pageURL] = .body(Data(), status: 302, headers: ["Location": path])
             }
             let run = try await Self.run(data: data, transport: StandInTransport(stubs))
             #expect(run.code == 0, "\(run.console.outputText)")
