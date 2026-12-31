@@ -111,7 +111,7 @@ public enum SuggestionNormalizer {
                 product.identifiers.append(identifier)
             }
             if product.sources.first == ref {
-                let reading = SuggestionKindTable.reading(category: record.category)
+                let reading = SuggestionKindTable.reading(name: record.name, category: record.category)
                 if reading != .unmapped || !product.kindProposed {
                     product.kindReading = reading
                     product.kindProposed = false
@@ -213,7 +213,7 @@ public enum SuggestionNormalizer {
     }
 
     private static func newProduct(_ record: FeedRecord, id: String, seenAt: Date) -> SuggestionProduct {
-        let reading = SuggestionKindTable.reading(category: record.category)
+        let reading = SuggestionKindTable.reading(name: record.name, category: record.category)
         var product = SuggestionProduct(
             id: id, sources: [ProductSourceRef(source: record.source, itemID: record.itemID)],
             identifiers: record.identifiers, name: record.name, maker: record.maker, category: record.category,

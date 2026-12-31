@@ -202,6 +202,8 @@ public struct InactivePin: Sendable, Equatable {
         /// The item has a budget, and the product no US dollar price to hold against it.
         case unpriced
         case sizeUnknown
+        /// It is filed as another kind of product now, or as no furniture (decision 2148).
+        case otherKind
         /// Another row's pin claimed it.
         case pinnedElsewhere
         /// The layout could not be checked with it, as one that fails a hard rule already.

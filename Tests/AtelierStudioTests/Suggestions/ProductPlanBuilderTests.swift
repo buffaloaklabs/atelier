@@ -307,6 +307,13 @@ struct ProductPlanBuilderTests {
         Self.expectDormant(setting.input(products, pins: ["sofa-1": "P"]), setting, because: .sizeUnknown)
     }
 
+    @Test func aPinOnAProductNoLongerFurnitureIsKept() throws {
+        let setting = try Self.setting()
+        var products = Self.sofas(["P", "s1"], in: setting.layout)
+        products[0].kindReading = .notFurniture
+        Self.expectDormant(setting.input(products, pins: ["sofa-1": "P"]), setting, because: .otherKind)
+    }
+
     /// The caller leaves a hidden source's products out; the index still holds them.
     @Test func aPinWhoseSourceIsHiddenIsKept() throws {
         let setting = try Self.setting()
