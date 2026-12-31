@@ -8,7 +8,11 @@ public enum ListingParser {
     /// The smallest short side, in pixels, of a page image kept as a photo: 600.
     public static let minimumPhotoSide = 600
 
-    public static func parse(_ page: ProductPage) -> ProductListing {
+    public static func parse(_ page: ProductPage) -> ProductListing { read(page).listing }
+
+    /// The listing, and whether its size is plainly the product's: written in the page's own record, or for the variant
+    /// the address names (decision 2140).
+    static func read(_ page: ProductPage) -> (listing: ProductListing, isSizeSettled: Bool) {
         var notes: [String] = []
         var nodes: [[String: Any]] = []
         for text in page.jsonLD {
@@ -153,6 +157,7 @@ public enum ListingParser {
             notes.append("The page names no brand; the maker proposed is its seller, \(maker).")
         }
 
+        var isSizeSettled = dimensions.width != nil && dimensions.depth != nil
         // The dimensions sections first, read even while collapsed, then the visible text without the sections that
         // show other products (decision 450).
         var sources = [page.detailsText ?? "", ListingParser.ownText(page.visibleText)]
@@ -169,6 +174,8 @@ public enum ListingParser {
             dimensions.width = length(variant?["width"]) ?? found.width ?? shared.width
             dimensions.depth = length(variant?["depth"]) ?? found.depth ?? shared.depth
             dimensions.height = length(variant?["height"]) ?? found.height ?? shared.height
+            // Without a variant the choice is only the page's own words, which may show another product's option.
+            if variant != nil, dimensions.width != nil, dimensions.depth != nil { isSizeSettled = true }
             sources = []
         case .notListed(let name):
             notes.append(
@@ -236,7 +243,7 @@ public enum ListingParser {
         if collected.photos.isEmpty, let variant { collected = photos(of: imageURLs(variant["image"])) }
 
         let detailLines = detailLines(details: page.detailsText, product: product)
-        return ProductListing(
+        let listing = ProductListing(
             name: name, maker: maker, identifiers: identifiers.sorted(), dimensions: dimensions, price: price,
             pageModels: models, photos: collected.photos, productURL: productURL, visibleText: page.visibleText,
             notes: notes, selection: selection, photoTexts: collected.photos.isEmpty ? nil : collected.texts,
@@ -245,6 +252,7 @@ public enum ListingParser {
             footprints: footprints.isEmpty ? nil : footprints, footprint: footprint,
             variantSizes: variantSizes.isEmpty ? nil : variantSizes,
             detailLines: detailLines.isEmpty ? nil : detailLines)
+        return (listing, isSizeSettled)
     }
 
     /// The details text's lines, then one `name: value` line for each `additionalProperty` of the product record, its
@@ -570,7 +578,7 @@ public enum ListingParser {
 
     /// Headings of sections that show other products: a collection's other pieces, recommendations, recently viewed.
     static var otherProductsHeading: some RegexComponent {
-        #/^(shop the (collection|look|room)|complete (your|the) (space|look|room|set)|you (may|might) also (like|love)|customers (also|who) (viewed|bought)|more (styles|from|like this|to consider)|similar (items|products|styles)|view similar|related (items|products)|frequently bought together|recently viewed|pairs (well )?with|goes well with|style it with|bought together)\b/#
+        #/^(shop the (collection|look|room)|complete (your|the) (space|look|room|set)|you (may|might) also (like|love)|(you(['’]ll| will) also (like|love)|recommended (for you|products|items))(?=\W*$|\s+these\b)|customers (also|who) (viewed|bought)|more (styles|from|like this|to consider)|similar (items|products|styles)|view similar|related (items|products)|frequently bought together|recently viewed|pairs (well )?with|goes well with|style it with|bought together)\b/#
             .ignoresCase()
     }
     /// Headings of the product's own sections, which end a section of other products.

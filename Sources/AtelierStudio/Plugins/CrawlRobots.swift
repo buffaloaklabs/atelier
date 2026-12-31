@@ -10,6 +10,8 @@ actor CrawlRobots: FetchHopChecking {
     private let limits: (requestsPerSecond: Double, maxBytes: Int64, maxRecords: Int, timeoutSeconds: Double)
     private var rules: [String: RobotsRules] = [:]
     private var troubles: [String] = []
+    /// The hosts whose `robots.txt` could not be read, so nothing of them is.
+    private var unreadable: Set<String> = []
     private var refusedARedirect = false
     /// The `robots.txt` requests made, which count toward the crawl's pages.
     private(set) var requests = 0
@@ -42,6 +44,9 @@ actor CrawlRobots: FetchHopChecking {
         return troubles
     }
 
+    /// Whether `url`'s host is kept out only because its `robots.txt` could not be read.
+    func isUnreadable(_ url: URL) -> Bool { unreadable.contains(HostNames.normalized(url.host ?? "")) }
+
     /// Whether a redirect was refused since the last call.
     func takeRefusedRedirect() -> Bool {
         defer { refusedARedirect = false }
@@ -59,6 +64,7 @@ actor CrawlRobots: FetchHopChecking {
         } catch {
             troubles.append("robots.txt could not be fetched, so no page of its host is read: \(error.description)")
         }
+        unreadable.insert(HostNames.normalized(page.host ?? ""))
         return .refuseAll
     }
 }

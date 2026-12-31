@@ -340,7 +340,7 @@ extension SuggestionStore {
         return sizes.count - kept.count
     }
 
-    private func writePageSizes(_ sizes: [PageSizeRecord]) throws(SuggestionStoreError) {
+    func writePageSizes(_ sizes: [PageSizeRecord]) throws(SuggestionStoreError) {
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             let ordered = sizes.sorted { ($0.source, $0.itemID) < ($1.source, $1.itemID) }
