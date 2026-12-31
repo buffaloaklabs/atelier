@@ -3,6 +3,25 @@ import Foundation
 
 /// The words the inspector and the covering sheet show for window coverings (decision 888).
 public enum CoveringText {
+    /// How many of a catalog's products are listed: "1 product".
+    public static func productCount(_ count: Int) -> String {
+        count == 0 ? "No products match." : "\(count.formatted()) \(count == 1 ? "product" : "products")"
+    }
+
+    /// What tells products of one color apart: its opacity and how open its weave is, "Sheer, 3% open"; `nil` for neither.
+    public static func light(_ entry: CoveringCatalogEntry) -> String? {
+        let open = entry.construction?.openness.map {
+            "\($0.formatted(.percent.precision(.fractionLength(0...1)))) open"
+        }
+        let parts = [entry.opacity.map(opacity), open].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+
+    /// Why a product taken from a catalog shows its color and not its swatch.
+    public static func noSwatch(_ reason: String) -> String {
+        "The product's swatch could not be used, so its color is shown. \(reason)"
+    }
+
     /// A covering type in words: "Honeycomb", "Wood blind".
     public static func type(_ type: CoveringType) -> String {
         switch type {

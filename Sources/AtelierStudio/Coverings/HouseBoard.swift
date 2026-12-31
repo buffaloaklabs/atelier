@@ -172,6 +172,8 @@ public struct HouseCoveringsProposal: Sendable, Equatable {
         public var windowName: String?
         /// "One shade across 3 windows" when the choice belongs to a group.
         public var note: String?
+        /// The catalog's product the choice names, when there is exactly one (decision 2133).
+        public var product: CoveringCatalogProduct?
     }
 
     public struct Skipped: Sendable, Equatable {
@@ -247,7 +249,11 @@ extension HouseBoard {
     }
 
     /// What `room`'s openings would take from this board, joined by `Opening.sourceUID` and the window's uid.
-    public func proposal(for room: Room) -> HouseCoveringsProposal {
+    /// A choice that names one of `products`, by its cloth and color, is that product in all but its swatch,
+    /// which is stored when the proposal is applied (decision 2133).
+    public func proposal(
+        for room: Room, products: CoveringProductIndex = CoveringProductIndex()
+    ) -> HouseCoveringsProposal {
         var entries: [HouseCoveringsProposal.Entry] = []
         var skipped: [HouseCoveringsProposal.Skipped] = []
         let byUID = Dictionary(
@@ -275,7 +281,7 @@ extension HouseBoard {
             var mount = Self.mount(of: found.choice.mount) ?? Self.mount(of: window.mount)
             if let chosen = mount, !CoveringText.allowedMounts(for: opening).contains(chosen) { mount = nil }
             let words = [found.choice.color, found.choice.fabric].compactMap { $0 }
-            let covering = WindowCovering(
+            var covering = WindowCovering(
                 type: type, mount: type == .none ? nil : mount,
                 material: found.choice.fabric.map { String($0.prefix(WindowCovering.maximumMaterialLength)) },
                 description: type == .none
@@ -284,8 +290,24 @@ extension HouseBoard {
                         ([CoveringText.type(type)] + words).joined(separator: ", ")
                             .prefix(WindowCovering.maximumDescriptionLength)),
                 source: .imported(from: .houseProject, value: found.choice.type))
-            let note = found.group.map { "One choice across \($0.members.count) windows." }
-            entries.append(.init(openingID: opening.id, covering: covering, windowName: window.name, note: note))
+            var notes = found.group.map { ["One choice across \($0.members.count) windows."] } ?? []
+            let named = products.products(type: type, family: found.choice.fabric, color: found.choice.color)
+            let product = named.count == 1 ? named[0] : nil
+            if named.count > 1 {
+                notes.append(
+                    "The catalog has \(named.count) products in this cloth and color; choose one in the covering's sheet."
+                )
+            }
+            if let product {
+                covering.product = product.product
+                covering.opacity = product.entry.opacity
+                covering.color = product.entry.color
+                covering.construction = product.entry.construction
+            }
+            entries.append(
+                .init(
+                    openingID: opening.id, covering: covering, windowName: window.name,
+                    note: notes.isEmpty ? nil : notes.joined(separator: " "), product: product))
         }
         return HouseCoveringsProposal(
             entries: entries, skipped: skipped,

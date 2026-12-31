@@ -72,5 +72,33 @@
             #expect(model.houseBoardRead?.problem != nil)
             #expect(model.houseBoardRead?.board == nil)
         }
+
+        /// Two windows in one cloth share one stored swatch (decision 2133).
+        @Test func aChoiceInTheCatalogIsAppliedWithItsSwatch() async throws {
+            let model = try await added()
+            let stored = try house.store(forRoom: "made-up-living").room()
+            let folder = try board(for: stored)
+            let choices = folder.appending(path: "choices.json")
+            let text = try String(contentsOf: choices, encoding: .utf8).replacingOccurrences(
+                of: "\"Example Basswood\"", with: "\"Example Basswood\", \"color\": \"Natural Oak\"")
+            try Data(text.utf8).write(to: choices)
+            model.houseBoardFolderOverride = folder
+            model.coveringCatalogSource = CoveringCatalogFolder(url: repoRoot.appending(path: "Fixtures/coverings"))
+            await model.loadHouseBoard()
+            let state = try #require(model.annotation)
+            let proposal = try #require(model.houseCoveringsProposal(for: state))
+            #expect(!proposal.isEmpty && proposal.entries.allSatisfy { $0.product?.entry.id == "wb-oak-rd" })
+            // Pressed twice, it is one answer.
+            let count = try house.store(forRoom: "made-up-living").history().count
+            async let first: Void = model.applyHouseCoverings(proposal)
+            async let second: Void = model.applyHouseCoverings(proposal)
+            _ = await (first, second)
+            #expect(try house.store(forRoom: "made-up-living").history().count == count + 1)
+            #expect(!model.isAnswering)
+            let coverings = try #require(try house.store(forRoom: "made-up-living").room().coverings)
+            #expect(coverings.count == proposal.entries.count)
+            #expect(coverings.allSatisfy { $0.covering.texture != nil && $0.covering.product?.entryID == "wb-oak-rd" })
+            #expect(Set(coverings.compactMap { $0.covering.texture?.image.digest }).count == 1)
+        }
     }
 #endif

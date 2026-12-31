@@ -191,4 +191,21 @@ struct CoveringCatalogTests {
             #expect(throws: CoveringCatalogError.self, "\(bad)") { try read(bad) }
         }
     }
+
+    @Test func aSwatchIsReadOnlyFromARealFileInTheFolder() throws {
+        let folder = CoveringCatalogFolder(url: Self.fixtureFolder)
+        let catalog = try CoveringCatalogFile.read(at: Self.fixtureFile)
+        let paths = catalog.entries.compactMap(\.image)
+        #expect(!paths.isEmpty)
+        for path in paths { #expect(folder.imageURL(for: path) != nil, "\(path)") }
+        for path in ["", "made-up", "made-up/none.png", "../coverings/made-up.json", "/etc/hosts"] {
+            #expect(folder.imageURL(for: path) == nil, "\(path)")
+        }
+        let base = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: base) }
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            at: base.appending(path: "linked"), withDestinationURL: Self.fixtureFolder.appending(path: "made-up"))
+        #expect(CoveringCatalogFolder(url: base).imageURL(for: "linked/wb-oak-rd.png") == nil)
+    }
 }

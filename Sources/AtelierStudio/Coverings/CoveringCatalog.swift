@@ -200,9 +200,13 @@ public protocol CoveringCatalogSource: Sendable {
     func catalogs() throws -> [CoveringCatalog]
     /// Returns the catalogs that read cleanly alongside any per-file problems.
     func scan() -> CoveringCatalogScan
+    /// The file of an entry's swatch, or `nil` when the source holds no such regular file.
+    func imageURL(for path: String) -> URL?
 }
 
 extension CoveringCatalogSource {
+    public func imageURL(for path: String) -> URL? { nil }
+
     public func scan() -> CoveringCatalogScan {
         do {
             return CoveringCatalogScan(catalogs: try catalogs(), problems: [])
@@ -529,6 +533,19 @@ public struct CoveringCatalogFolder: CoveringCatalogSource {
             }
         }
         return CoveringCatalogScan(catalogs: catalogs, problems: problems)
+    }
+
+    /// Only a regular file reached through real folders inside this one, never through a link.
+    public func imageURL(for path: String) -> URL? {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        guard !parts.isEmpty, parts.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") }) else { return nil }
+        var file = url
+        for (index, part) in parts.enumerated() {
+            guard FileKind.of(file) == .directory else { return nil }
+            file = file.appending(path: String(part))
+            if index == parts.count - 1 { return FileKind.of(file) == .regular ? file : nil }
+        }
+        return nil
     }
 
     private func catalogFiles() throws(CoveringCatalogError) -> [URL] {

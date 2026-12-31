@@ -63,7 +63,7 @@
         }
 
         private var canSave: Bool {
-            if case .success = result { return true }
+            if case .success = result { return !current.isTaking }
             return false
         }
 
@@ -75,33 +75,59 @@
                         .font(.caption)
                         .foregroundStyle(colors.secondaryText)
                 }
-                // A profile's note, the matches and a drapery make the fields taller than a window: they scroll, as the
-                // finish sheet's do, so Save and Cancel stay on screen (decision 1556).
-                ScrollView(.vertical) {
-                    editor.disabled(state.isSaving).frame(width: 384, alignment: .topLeading)
-                        .padding(.vertical, 2)
-                        .padding(.leading, 2)
-                        .padding(.trailing, 14)
+                if let browsing = current.browsing {
+                    browser(browsing)
+                } else {
+                    // A profile's note, the matches and a drapery make the fields taller than a window: they scroll, as the
+                    // finish sheet's do, so Save and Cancel stay on screen (decision 1556).
+                    ScrollView(.vertical) {
+                        editor.disabled(state.isSaving || current.isTaking).frame(width: 384, alignment: .topLeading)
+                            .padding(.vertical, 2)
+                            .padding(.leading, 2)
+                            .padding(.trailing, 14)
+                    }
+                    .frame(maxHeight: FinishSheet.maximumEditorHeight)
+                    Text(FinishText.approximate)
+                        .font(.caption)
+                        .foregroundStyle(colors.secondaryText)
+                    if case .failure(let error) = result {
+                        Text(error.description)
+                            .font(.callout)
+                            .foregroundStyle(colors.hard)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    KeptSheetButtons(
+                        isSaving: state.isSaving, refusal: state.refusal, canSave: canSave,
+                        cancel: { model.dismissCoveringSheet() }, save: { model.saveOpenCoveringSheet() })
                 }
-                .frame(maxHeight: FinishSheet.maximumEditorHeight)
-                Text(FinishText.approximate)
-                    .font(.caption)
-                    .foregroundStyle(colors.secondaryText)
-                if case .failure(let error) = result {
-                    Text(error.description)
-                        .font(.callout)
-                        .foregroundStyle(colors.hard)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                KeptSheetButtons(
-                    isSaving: state.isSaving, refusal: state.refusal, canSave: canSave,
-                    cancel: { model.dismissCoveringSheet() }, save: { model.saveOpenCoveringSheet() })
             }
             .padding(20)
-            .frame(width: 440, alignment: .topLeading)
+            .frame(width: current.browsing == nil ? 440 : 640, alignment: .topLeading)
             // In a short window the fields give up height, never the buttons (decision 2085).
             .frame(maxHeight: sheetRoom)
             .interactiveDismissDisabled(state.isSaving)
+        }
+
+        private func browser(_ browsing: CoveringBrowsing) -> some View {
+            let layer = browsing.isDrapery ? form?.over : form?.base
+            return VStack(alignment: .leading, spacing: 12) {
+                CoveringBrowserView(
+                    model: model,
+                    browsing: Binding(
+                        get: { current.browsing ?? browsing },
+                        set: { if current.browsing != nil { model.coveringSheet?.browsing = $0 } }),
+                    selected: layer?.product, isTaking: current.isTaking,
+                    choose: { model.takeCovering($0, isDrapery: browsing.isDrapery) }
+                )
+                .frame(height: 440)
+                HStack {
+                    if current.isTaking { ProgressView().controlSize(.small) }
+                    Spacer()
+                    Button("Back") { model.coveringSheet?.browsing = nil }
+                        .keyboardShortcut(.cancelAction)
+                        .disabled(current.isTaking)
+                }
+            }
         }
 
         @ViewBuilder private var editor: some View {
@@ -111,7 +137,7 @@
                     set: { updated in
                         var next = updated
                         if next.type != currentForm.base.type {
-                            next.product = nil
+                            next.clearProduct()
                         }
                         form?.base = next
                     })
@@ -122,7 +148,7 @@
                     fields(form: binding, isOver: false)
                     if currentForm.base.type != .none, let covering = try? currentForm.base.covering().get() {
                         styleNoteSection(for: covering)
-                        catalogMatchesSection(for: covering, form: binding)
+                        catalogMatchesSection(for: covering, form: binding, isOver: false)
                     }
                     if currentForm.canLayer {
                         Toggle(
@@ -131,7 +157,7 @@
                         if currentForm.over != nil {
                             fields(form: overBinding, isOver: true)
                             if let drapery = try? currentForm.over?.covering().get() {
-                                catalogMatchesSection(for: drapery, form: overBinding)
+                                catalogMatchesSection(for: drapery, form: overBinding, isOver: true)
                             }
                         }
                     } else {
@@ -203,7 +229,7 @@
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                                 Spacer(minLength: 4)
-                                Button("Clear") { form.wrappedValue.product = nil }
+                                Button("Clear") { form.wrappedValue.clearProduct() }
                                     .controlSize(.small)
                             }
                         }
@@ -321,7 +347,9 @@
         }
 
         @ViewBuilder
-        private func catalogMatchesSection(for covering: WindowCovering, form: Binding<CoveringForm>) -> some View {
+        private func catalogMatchesSection(
+            for covering: WindowCovering, form: Binding<CoveringForm>, isOver: Bool
+        ) -> some View {
             let scan = model.coveringCatalogScan
             let matches = CoveringMatcher.matches(for: covering, opening: opening, in: scan.catalogs)
             if !matches.isEmpty || !scan.problems.isEmpty || model.coveringCatalogSource != nil {
@@ -339,19 +367,31 @@
                             .foregroundStyle(colors.secondaryText)
                     } else {
                         ForEach(Array(matches.enumerated()), id: \.offset) { index, match in
-                            matchRow(match, isClosest: index == 0, form: form)
+                            matchRow(match, isClosest: index == 0, form: form, isOver: isOver)
                         }
+                    }
+                    if offersCatalog(isOver: isOver) {
+                        Button("Browse Catalog…") { model.browseCoverings(isDrapery: isOver) }
+                            .controlSize(.small)
                     }
                 }
             }
         }
 
+        /// Whether the catalogs hold something for this layer: a drapery takes only a drapery.
+        private func offersCatalog(isOver: Bool) -> Bool {
+            let types = CoveringBrowse.types(in: model.coveringCatalogScan.catalogs)
+            return isOver ? types.contains(.drapery) : !types.isEmpty
+        }
+
         private func matchRow(
-            _ match: CoveringMatch, isClosest: Bool, form: Binding<CoveringForm>
+            _ match: CoveringMatch, isClosest: Bool, form: Binding<CoveringForm>, isOver: Bool
         ) -> some View {
-            let isSelected = form.wrappedValue.product == match.product
+            let isSelected = form.wrappedValue.holds(CoveringCatalogProduct(match))
             return HStack(alignment: .center, spacing: 8) {
-                FinishChip(color: match.entry.color, size: 16)
+                CoveringSwatchView(model: model, product: CoveringCatalogProduct(match))
+                    .frame(width: 24, height: 18)
+                    .clipShape(RoundedRectangle(cornerRadius: 3))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(CoveringMatchText.line(for: match, isClosest: isClosest))
                         .font(.callout)
@@ -370,7 +410,7 @@
                         .accessibilityLabel("Selected")
                 }
                 Button("Use this") {
-                    form.wrappedValue.product = match.product
+                    model.takeCovering(CoveringCatalogProduct(match), isDrapery: isOver, keepingFields: true)
                 }
                 .controlSize(.small)
                 .disabled(isSelected)

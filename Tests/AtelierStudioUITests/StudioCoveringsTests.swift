@@ -332,5 +332,90 @@
             guard let layer else { return false }
             return layer.contents != nil || (layer.sublayers ?? []).contains(where: hasDrawnLayer)
         }
+
+        /// The made-up catalog's product `id`.
+        private func product(_ id: String, in model: StudioModel) throws -> CoveringCatalogProduct {
+            let catalog = try #require(model.coveringCatalogScan.catalogs.first)
+            let entry = try #require(catalog.entries.first { $0.id == id })
+            return CoveringCatalogProduct(catalogID: catalog.id, maker: catalog.maker, entry: entry)
+        }
+
+        /// The sheet up over `window-1`, with the made-up catalog read.
+        private func openSheetWithCatalog() async throws -> StudioModel {
+            let model = try await openGood()
+            await model.setRoomCoverings(roomCoverings, replacing: model.roomCoverings)
+            model.coveringCatalogSource = CoveringCatalogFolder(url: repoRoot.appending(path: "Fixtures/coverings"))
+            model.openCoveringSheet(.room, openingID: "window-1")
+            await model.waitForCoveringCatalogs()
+            return model
+        }
+
+        @Test func aProductChosenInTheCatalogIsSavedWithItsSwatch() async throws {
+            let model = try await openSheetWithCatalog()
+            model.browseCoverings(isDrapery: false, search: "oak")
+            #expect(model.coveringSheet?.browsing?.browse == CoveringBrowse(type: .honeycomb, search: "oak"))
+            let oak = try product("wb-oak-rd", in: model)
+            let taking = try #require(model.takeCovering(oak, isDrapery: false))
+            // Nothing is saved, and no second product taken, while the swatch is stored.
+            #expect(model.saveOpenCoveringSheet() == nil && model.takeCovering(oak, isDrapery: false) == nil)
+            await taking.value
+            #expect(model.coveringSheet?.browsing == nil && model.coveringSheet?.isTaking == false)
+            #expect(model.coveringSheet?.refusal == nil)
+            await model.saveOpenCoveringSheet()?.value
+            #expect(model.coveringSheet == nil)
+
+            let saved = try #require(try house.store(forRoom: "living-rect").room().coverings?.first?.covering)
+            #expect(saved.type == .woodBlind && saved.mount == .inside && saved.product == oak.product)
+            #expect(saved.construction == oak.entry.construction)
+            let texture = try #require(saved.texture)
+            #expect(texture.width == oak.entry.imageWidth && texture.height == oak.entry.imageHeight)
+            #expect(throws: Never.self) { try model.surfaceImageLibrary.fileURL(for: texture.image).get() }
+        }
+
+        @Test func aSheetClosedOrOpenedAgainTakesNothing() async throws {
+            let model = try await openSheetWithCatalog()
+            let oak = try product("wb-oak-rd", in: model)
+            let taking = try #require(model.takeCovering(oak, isDrapery: false))
+            model.closeCoveringSheet()
+            model.openCoveringSheet(.room, openingID: "window-1")
+            await taking.value
+            #expect(model.coveringSheet?.form?.base.product == nil && model.coveringSheet?.isTaking == false)
+        }
+
+        @Test func aDraperyOverTheCoveringIsTakenAlone() async throws {
+            let model = try await openSheetWithCatalog()
+            model.coveringSheet?.form?.hasOver = true
+            let base = model.coveringSheet?.form?.base
+            let linen = try product("dr-linen-lf", in: model)
+            model.browseCoverings(isDrapery: true)
+            #expect(model.coveringSheet?.browsing?.browse.type == .drapery)
+            await model.takeCovering(linen, isDrapery: true)?.value
+            #expect(model.coveringSheet?.form?.base == base)
+            #expect(model.coveringSheet?.form?.over?.product == linen.product)
+        }
+
+        @Test func aSwatchThatIsGoneLeavesTheProductInItsColor() async throws {
+            let model = try await openSheetWithCatalog()
+            var oak = try product("wb-oak-rd", in: model)
+            oak.entry.image = "made-up/gone.png"
+            await model.takeCovering(oak, isDrapery: false)?.value
+            let sheet = try #require(model.coveringSheet)
+            #expect(sheet.refusal?.contains("gone.png") == true)
+            #expect(sheet.form?.base.product == oak.product && sheet.form?.base.texture == nil)
+        }
+
+        @Test func theCatalogLaysOutAndDecodesItsSwatches() async throws {
+            let model = try await openSheetWithCatalog()
+            let oak = try product("wb-oak-rd", in: model)
+            #expect(model.coveringSwatches.image(for: oak, in: model.coveringCatalogSource) == nil)
+            await model.coveringSwatches.waitForDecodes()
+            #expect(model.coveringSwatches.image(for: oak, in: model.coveringCatalogSource) != nil)
+            model.browseCoverings(isDrapery: false)
+            let state = try #require(model.coveringSheet)
+            let room = try #require(model.session?.room.room)
+            let opening = try #require(room.opening("window-1"))
+            let view = NSHostingView(rootView: CoveringSheet(model: model, state: state, room: room, opening: opening))
+            #expect(view.fittingSize.width == 640 && view.fittingSize.height < 700)
+        }
     }
 #endif

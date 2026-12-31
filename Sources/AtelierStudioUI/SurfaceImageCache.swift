@@ -117,7 +117,7 @@
         }
 
         /// The image at `url`, its long side at most `maximumPixelSize`.
-        nonisolated static func decode(_ url: URL) -> CGImage? {
+        nonisolated static func decode(_ url: URL, maximumPixelSize: Int = maximumPixelSize) -> CGImage? {
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
             let options: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,

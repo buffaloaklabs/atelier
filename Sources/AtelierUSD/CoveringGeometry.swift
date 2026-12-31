@@ -168,7 +168,8 @@ enum CoveringGeometry {
         let front = covering.mount == .outside || covering.mount == .onDoor
         guard
             let space = box(
-                from: left + side, to: right - side, near: front ? 0.01 : -0.03 - depth(of: covering),
+                from: left + side, to: right - side,
+                near: front ? 0.01 : max(-0.03 - depth(of: covering), 0.005 - USDExporter.wallThickness),
                 bottom: isFullyDown ? max(sill, floorClearance) : top - shadeLowered * (top - sill), top: top)
         else { return nil }
         let made = covering.construction ?? CoveringConstruction()
@@ -450,7 +451,8 @@ struct CoveringBox: Equatable, Sendable {
 
     /// Puts `texture` on every face of `mesh`, repeated at its real size: its width along the wall and its height up the
     /// wall, or front to back on a face that lies nearly flat, such as a slat. A slat takes a different part of the image
-    /// from its neighbors, so no two show the same grain.
+    /// from its neighbors, so no two show the same grain. Seen from the room the wall's start is on the right, so the image
+    /// runs from the wall's end to its start, as an image on the wall does, and reads the right way round.
     func addTexture(_ texture: CoveringTexture, to mesh: inout MeshData) {
         var next = 0
         for (face, count) in mesh.faceVertexCounts.enumerated() {
@@ -465,8 +467,9 @@ struct CoveringBox: Equatable, Sendable {
             for index in corners {
                 let point = mesh.points[index]
                 let plan = Vec2(x: point.x, z: point.z) - origin
-                let across = plan.dot(along)
-                let out = plan.dot(inward)
+                let across = -plan.dot(along)
+                // The top of a slat has the image's top at the back, its underside at the front.
+                let out = plan.dot(inward) * (isFlat && normal.y > 0 ? -1 : 1)
                 mesh.textureCoordinates[index] = Vec2(
                     x: (isEnd ? out : across) / texture.width,
                     z: (isFlat ? out / slope + middle : point.y) / texture.height)

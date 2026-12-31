@@ -251,7 +251,9 @@
         /// The covering sheet's Save, of what its fields make. Nothing while they hold a mistake or a save runs.
         @discardableResult
         func saveOpenCoveringSheet() -> Task<Void, Never>? {
-            guard let state = coveringSheet, !state.isSaving, let room = session?.room.room else { return nil }
+            guard let state = coveringSheet, !state.isSaving, !state.isTaking, let room = session?.room.room else {
+                return nil
+            }
             var covering: WindowCovering?
             var over: WindowCovering?
             if let form = state.form {
