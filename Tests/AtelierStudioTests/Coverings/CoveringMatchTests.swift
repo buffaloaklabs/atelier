@@ -53,6 +53,14 @@ struct CoveringMatchTests {
         #expect(CoveringMatcher.matches(for: noneCovering, in: [catalog]).isEmpty)
     }
 
+    @Test func aProductOnlyAPersonPicksIsNoMatch() {
+        var hidden = Self.entry("hidden", color: LabColor(l: 90, a: 0, b: 4))
+        hidden.suggested = false
+        let catalog = Self.catalog([hidden, Self.entry("shown", color: LabColor(l: 80, a: 0, b: 4))])
+        let covering = WindowCovering(type: .honeycomb, color: LabColor(l: 90, a: 0, b: 4), source: .lab)
+        #expect(CoveringMatcher.matches(for: covering, in: [catalog]).map(\.entry.id) == ["shown"])
+    }
+
     @Test func honorsSizeLimitsAndOutsideMountAllowances() {
         let catalog = Self.catalog([
             Self.entry("narrow-max", type: .roller, minWidth: 0.50, maxWidth: 1.00, maxHeight: 1.50),

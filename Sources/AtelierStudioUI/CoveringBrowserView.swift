@@ -19,6 +19,7 @@
         var body: some View {
             let catalogs = model.coveringCatalogScan.catalogs
             let families = browsing.browse.families(in: catalogs)
+            let makers = makers(in: catalogs)
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     if !browsing.isDrapery {
@@ -36,7 +37,14 @@
                         }
                     }
                     .fixedSize()
-                    TextField("Search", text: $browsing.browse.search, prompt: Text("Search by name or color"))
+                    if makers.count > 1 {
+                        Picker("Maker", selection: $browsing.browse.maker) {
+                            Text("Any maker").tag(String?.none)
+                            ForEach(makers, id: \.self) { maker in Text(maker).tag(Optional(maker)) }
+                        }
+                        .frame(maxWidth: 160)
+                    }
+                    TextField("Search", text: $browsing.browse.search, prompt: Text("Name or color"))
                         .textFieldStyle(.roundedBorder)
                 }
                 .labelsHidden()
@@ -59,6 +67,13 @@
         private func types(in catalogs: [CoveringCatalog]) -> [CoveringType] {
             let held = CoveringBrowse.types(in: catalogs)
             return held.contains(browsing.browse.type) ? held : [browsing.browse.type] + held
+        }
+
+        /// The makers of the kind shown, with the one chosen when it makes none.
+        private func makers(in catalogs: [CoveringCatalog]) -> [String] {
+            let held = CoveringBrowse.makers(of: browsing.browse.type, in: catalogs)
+            guard let chosen = browsing.browse.maker, !held.contains(chosen) else { return held }
+            return [chosen] + held
         }
 
         private func section(_ family: CoveringBrowse.Family) -> some View {

@@ -37,26 +37,33 @@ public struct CoveringBrowse: Sendable, Equatable {
         public var maker: String
         public var products: [CoveringCatalogProduct]
 
+        /// Whether a product of it may be suggested; the others are listed after it.
+        var isSuggested: Bool { products.contains { $0.entry.suggested != false } }
+
         public var id: String { "\(maker)/\(name)" }
     }
 
     public var type: CoveringType
     public var opacity: CoveringOpacity?
+    /// The one maker shown, `nil` for all (decision 2144).
+    public var maker: String?
     /// Every word must be in the product's name, family, color, material or maker, in any order.
     public var search: String
 
-    public init(type: CoveringType, opacity: CoveringOpacity? = nil, search: String = "") {
+    public init(type: CoveringType, opacity: CoveringOpacity? = nil, maker: String? = nil, search: String = "") {
         self.type = type
         self.opacity = opacity
+        self.maker = maker
         self.search = search
     }
 
-    /// The families with a product left, in the catalogs' order.
+    /// The families with a product left, in the catalogs' order, those with none that may be suggested last
+    /// (decision 2144).
     public func families(in catalogs: [CoveringCatalog]) -> [Family] {
         let words = Self.folded(search).split(whereSeparator: \.isWhitespace)
         var families: [Family] = []
         var places: [String: Int] = [:]
-        for catalog in catalogs {
+        for catalog in catalogs where maker == nil || catalog.maker == maker {
             for entry in catalog.entries where entry.type == type {
                 if let opacity, entry.opacity != opacity { continue }
                 let product = CoveringCatalogProduct(catalogID: catalog.id, maker: catalog.maker, entry: entry)
@@ -75,7 +82,13 @@ public struct CoveringBrowse: Sendable, Equatable {
                 }
             }
         }
-        return families
+        return families.filter(\.isSuggested) + families.filter { !$0.isSuggested }
+    }
+
+    /// The makers with a covering of `type`, by name.
+    public static func makers(of type: CoveringType, in catalogs: [CoveringCatalog]) -> [String] {
+        Set(catalogs.filter { $0.entries.contains { $0.type == type } }.map(\.maker))
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     /// The kinds of covering the catalogs hold, in `CoveringType`'s order.
