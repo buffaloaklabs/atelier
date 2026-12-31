@@ -9,6 +9,8 @@ public struct SuggestionPassSummary: Sendable, Equatable {
     public var judged: Int
     /// Of `judged`, those each judge made, by model name (decision 1180).
     public var judgedBy: [String: Int] = [:]
+    /// Products given the judgment of another that shows the same photo, with no call; not in `judged` (decision 2143).
+    public var shared: Int = 0
     /// The models that reached their usage limit and were passed over for the next in their chain, in the order they
     /// reached it (decision 1180).
     public var limitReached: [String] = []
@@ -59,6 +61,9 @@ public struct SuggestionPassSummary: Sendable, Equatable {
 /// judge refuses is asked of the next judge, that product alone, and the products after it go back to the first judge
 /// not passed over. The product's photo is downloaded once and kept until the product leaves the queue, so a
 /// fallback sees the photo the first judge saw.
+///
+/// A catalog lists each size of a rug, a bed or a print as a product of its own, all with one photo. Such a product
+/// takes the judgment already made of another with that photo, and no model is asked (`SharedJudgments`, decision 2143).
 public struct SuggestionIndexPass: Sendable {
     /// The first wait after a throttle, doubled up to `longestWait`.
     public static let firstWait: Duration = .seconds(60)
@@ -308,6 +313,31 @@ public struct SuggestionIndexPass: Sendable {
             heldPhoto = nil
             photoProduct = nil
         }
+        // One judgment serves every product waiting that shows its photo (decision 2143): those judged by an earlier
+        // pass first, then each as it is made, a product whose own call failed or whose turn has not come included.
+        var waiting = SharedJudgments(waiting: queue, of: products)
+        func shares(of line: SuggestionJudgmentLine, for product: SuggestionProduct) -> [SuggestionJudgmentLine] {
+            waiting.take(line, of: product).map { products[$0].id }.filter { $0 != product.id }
+                .map { line.shared(with: $0, at: now()) }
+        }
+        func settle(_ lines: [SuggestionJudgmentLine]) {
+            guard !lines.isEmpty else { return }
+            let settled = Set(lines.map(\.productID))
+            queue.removeAll { settled.contains(products[$0].id) }
+            for id in settled {
+                info.failures[id] = nil
+                judgeStage[id] = nil
+            }
+            state.shared += settled.count
+        }
+        if sourceStands(), !Task.isCancelled {
+            var lines: [SuggestionJudgmentLine] = []
+            for product in products where isJudged(product) && product.sources.first?.source == source.id {
+                if let line = judged[product.id] { lines += shares(of: line, for: product) }
+            }
+            try store.appendJudgments(lines)
+            settle(lines)
+        }
         var downloaded = 0
         while let index = queue.first, status == .finished {
             guard sourceStands() else { break }
@@ -363,11 +393,13 @@ public struct SuggestionIndexPass: Sendable {
             if let judgment = outcome.judgment {
                 // A judgment of a product whose source went during the call is not kept.
                 guard sourceStands() else { break }
-                try store.appendJudgment(
-                    SuggestionJudgmentLine(
-                        productID: product.id, judgment: judgment, model: asked.modelName,
-                        promptVersion: asked.promptVersion, promptHash: asked.promptHash,
-                        profileVersions: asked.profileVersions, photoSHA256: photo?.sha256, date: now()))
+                let line = SuggestionJudgmentLine(
+                    productID: product.id, judgment: judgment, model: asked.modelName,
+                    promptVersion: asked.promptVersion, promptHash: asked.promptHash,
+                    profileVersions: asked.profileVersions, photoSHA256: photo?.sha256,
+                    photoURL: photo == nil ? nil : product.photoURL, date: now())
+                let others = shares(of: line, for: product)
+                try store.appendJudgments([line] + others)
                 state.judged += 1
                 state.judgedBy[asked.modelName, default: 0] += 1
                 state.resetWait()
@@ -375,6 +407,7 @@ public struct SuggestionIndexPass: Sendable {
                 judgeStage[product.id] = nil
                 releasePhoto()
                 queue.removeFirst()
+                settle(others)
                 continue
             }
             let kind = outcome.errorKind ?? .other
@@ -415,6 +448,7 @@ public struct SuggestionIndexPass: Sendable {
         info.products = products.count
         info.judged = state.judged
         info.judgedBy = state.judgedBy.isEmpty ? nil : state.judgedBy
+        info.shared = state.shared > 0 ? state.shared : nil
         info.limitReached = state.limitReached.isEmpty ? nil : state.limitReached
         info.proposed = state.proposed
         info.proposedByFallback = state.proposedByFallback.isEmpty ? nil : state.proposedByFallback
@@ -423,7 +457,7 @@ public struct SuggestionIndexPass: Sendable {
         try log.write(info)
         return SuggestionPassSummary(
             status: status, calls: state.calls, judged: state.judged, judgedBy: state.judgedBy,
-            limitReached: state.limitReached, proposed: state.proposed,
+            shared: state.shared, limitReached: state.limitReached, proposed: state.proposed,
             proposedByFallback: state.proposedByFallback, proposedByKeywords: state.proposedByKeywords,
             failed: state.failed, photosFailed: state.photosFailed, remaining: remaining, products: products.count,
             failureMessages: state.messages, withdrawn: withdrawn)
@@ -467,6 +501,7 @@ public struct SuggestionIndexPass: Sendable {
         var calls = 0
         var judged = 0
         var judgedBy: [String: Int] = [:]
+        var shared = 0
         var limitReached: [String] = []
         var proposed = 0
         var proposedByFallback: [String: Int] = [:]
