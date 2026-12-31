@@ -2,8 +2,8 @@ import AtelierCore
 import Foundation
 import FoundationModels
 
-/// A zebra shade is not offered, so what a model is asked stays as it was measured (decision 2135).
-/// One window covering proposed by a model for a window or glazed door (decision 892).
+/// One window covering proposed by a model for a window or glazed door (decision 892). A zebra shade is not offered, so
+/// what a model is asked stays as it was measured (decision 2135).
 @Generable(description: "A window covering proposed for one window or glazed door")
 public struct CoveringProposalWire: Sendable, Equatable {
     @Guide(description: "The ID of the window or glazed door, as listed in the room")

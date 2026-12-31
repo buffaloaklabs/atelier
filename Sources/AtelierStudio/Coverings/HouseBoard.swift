@@ -73,7 +73,8 @@ public struct HouseBoard: Sendable, Equatable {
         public var mount: String?
         /// The maker, which every choice names since the board holds several (decision 2136).
         public var brand: String?
-        /// Its fabrics by their IDs in the maker's catalog, one for each layer, for a maker whose choices carry them.
+        /// Its fabrics by their IDs in the maker's catalog, one for each layer and "" for one the board leaves out, for a
+        /// maker whose choices carry them.
         public var fabrics: [String] = []
     }
 
@@ -120,9 +121,22 @@ public struct HouseBoard: Sendable, Equatable {
             guard let entry = value as? [String: Any], let type = text(entry["type"]) else { continue }
             choices[n] = Choice(
                 type: type, fabric: text(entry["fabric"]), color: text(entry["color"]), mount: text(entry["mount"]),
-                brand: text(entry["brand"]), fabrics: (entry["fabrics"] as? [Any] ?? []).compactMap(text))
+                brand: text(entry["brand"]), fabrics: (entry["fabrics"] as? [Any] ?? []).map { text($0) ?? "" })
         }
         return HouseBoard(windows: windows, groups: groups, choices: choices)
+    }
+
+    /// The products a choice may name: the one its first fabric's ID names, else those in its cloth and color. A product
+    /// of another type than the choice is not its product, and a bare window has none (decision 2136).
+    private static func products(
+        for choice: Choice, type: CoveringType, in products: CoveringProductIndex
+    ) -> [CoveringCatalogProduct] {
+        guard type != .none else { return [] }
+        if let fabric = choice.fabrics.first, let brand = choice.brand {
+            let named = products.products(id: fabric, maker: brand).filter { $0.entry.type == type }
+            if !named.isEmpty { return named }
+        }
+        return products.products(type: type, family: choice.fabric, color: choice.color, maker: choice.brand)
     }
 
     private static func file(_ name: String, in folder: URL) throws(HouseBoardError) -> Data {
@@ -298,21 +312,16 @@ extension HouseBoard {
                             .prefix(WindowCovering.maximumDescriptionLength)),
                 source: .imported(from: .houseProject, value: found.choice.type))
             var notes = found.group.map { ["One choice across \($0.members.count) windows."] } ?? []
-            let named =
-                if let fabric = found.choice.fabrics.first, let brand = found.choice.brand {
-                    products.products(id: fabric, maker: brand)
-                } else {
-                    products.products(
-                        type: type, family: found.choice.fabric, color: found.choice.color, maker: found.choice.brand)
-                }
+            let named = Self.products(for: found.choice, type: type, in: products)
             let product = named.count == 1 ? named[0] : nil
             if named.count > 1 {
                 notes.append(
-                    "The catalog has \(named.count) products in this cloth and color; choose one in the covering's sheet."
+                    "The catalog has \(named.count) products for this choice; choose one in the covering's sheet."
                 )
             }
-            if found.choice.fabrics.count > 1 {
-                notes.append("It has \(found.choice.fabrics.count) layers; the first is drawn.")
+            if found.choice.fabrics.count > 1, type != .none {
+                let layers = "It has \(found.choice.fabrics.count) layers"
+                notes.append(product == nil ? "\(layers), drawn as one." : "\(layers); the first is drawn.")
             }
             if let product {
                 covering.product = product.product

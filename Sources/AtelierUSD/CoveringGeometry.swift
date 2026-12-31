@@ -470,7 +470,8 @@ struct CoveringBox: Equatable, Sendable {
         addBox(&solids, across: across, out: (middle - 0.006)...(middle + 0.006), y: bottom...(bottom + rail))
         let (high, low) = (top - cassette, bottom + rail)
         addBox(&cloth, across: across, out: (middle - 0.0005)...(middle + 0.0005), y: low...high)
-        let band = made.bandHeight ?? CoveringGeometry.bandHeight
+        // At most a third of the cloth, so a short shade still shows a band between two sheer ones.
+        let band = min(made.bandHeight ?? CoveringGeometry.bandHeight, (high - low) / 3)
         var y = high - band
         while y > low + 0.001 {
             addBox(&solids, across: across, out: (middle - 0.0015)...(middle + 0.0015), y: max(low, y - band)...y)

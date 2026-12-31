@@ -123,6 +123,16 @@ struct HouseBoardTests {
         #expect(layered.product?.catalogID == "other" && layered.product?.entry.id == "a")
         #expect(layered.covering.type == .roller && layered.note?.contains("2 layers") == true)
         #expect(try read(#"{"type": "dual", "brand": "Example Other Blinds", "fabrics": ["gone"]}"#).product == nil)
+        // An ID the catalog lacks leaves the cloth and color to find the product, and a blank first layer is no other's.
+        let brand = #""brand": "Example Other Blinds""#
+        #expect(try read("{\(cloth), \(brand), \"fabrics\": [\"gone\"]}").product?.entry.id == "d")
+        let blank = try read(#"{"type": "dual", \#(brand), "fabrics": [null, "a"]}"#)
+        #expect(blank.product == nil && blank.note?.contains("2 layers, drawn as one") == true)
+        // A bare window has no product, and neither has a choice of another type than the fabric's.
+        for type in ["none", "zebra"] {
+            let found = try read("{\"type\": \"\(type)\", \(brand), \"fabrics\": [\"a\"]}")
+            #expect(found.product == nil && found.covering.product == nil && found.covering.color == nil)
+        }
     }
 
     @Test func anUnmappedTypeWordIsSkippedAndNamed() throws {
