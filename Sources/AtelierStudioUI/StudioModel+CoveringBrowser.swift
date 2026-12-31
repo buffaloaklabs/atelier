@@ -58,17 +58,39 @@
             let library = surfaceImageLibrary
             let preparer = surfaceImagePreparer
             return await Task.detached(priority: .userInitiated) {
-                () -> Result<CoveringTexture?, SurfaceImageError> in
-                do throws(SurfaceImageError) {
-                    guard let url = source.imageURL(for: path) else {
-                        throw .unreadable(name: path, reason: "it is not in the catalog's folder")
-                    }
-                    let image = try library.store(try await preparer.prepare(.file(url)))
-                    return .success(product.entry.texture(storedAs: image))
-                } catch {
-                    return .failure(error)
-                }
+                await Self.storeSwatch(of: product, at: path, from: source, in: library, preparer: preparer)
             }.value
+        }
+
+        nonisolated private static func storeSwatch(
+            of product: CoveringCatalogProduct, at path: String, from source: any CoveringCatalogSource,
+            in library: SurfaceImageLibrary, preparer: any SurfaceImagePreparing
+        ) async -> Result<CoveringTexture?, SurfaceImageError> {
+            do throws(SurfaceImageError) {
+                guard let url = source.imageURL(for: path) else {
+                    throw .unreadable(name: path, reason: "it is not in the catalog's folder")
+                }
+                let image = try library.store(try await preparer.prepare(.file(url)))
+                return .success(product.entry.texture(storedAs: image))
+            } catch {
+                return .failure(error)
+            }
+        }
+
+        /// What gives a designer's proposed coverings their real products (decision 2137), or `nil` with no catalog. Its
+        /// swatches go into the house the run started in. One that cannot be stored leaves the product in its color.
+        func coveringDresser() -> DesignJob.Dress? {
+            guard let source = coveringCatalogSource else { return nil }
+            let library = surfaceImageLibrary
+            let preparer = surfaceImagePreparer
+            return { layout, room in
+                await CoveringProductChoice.dressed(layout, in: room, from: source.scan().catalogs) { product in
+                    guard let path = product.entry.image else { return nil }
+                    let stored = await Self.storeSwatch(
+                        of: product, at: path, from: source, in: library, preparer: preparer)
+                    return try? stored.get()
+                }
+            }
         }
     }
 #endif
