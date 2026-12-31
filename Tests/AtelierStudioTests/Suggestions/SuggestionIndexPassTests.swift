@@ -226,6 +226,14 @@ struct SuggestionIndexPassTests {
         #expect(store.hasIndex)
     }
 
+    @Test func aHomePageInAPhotosPlaceIsNoPhoto() {
+        #expect(SuggestionIndexPass.isWebPage(Data("<!doctype html><html></html>".utf8)))
+        #expect(SuggestionIndexPass.isWebPage(Data("\u{FEFF}\r\n <html>".utf8)))
+        #expect(!SuggestionIndexPass.isWebPage(Data([0xFF, 0xD8, 0xFF, 0xE0])))
+        #expect(!SuggestionIndexPass.isWebPage(Data([0x89, 0x50, 0x4E, 0x47])))
+        #expect(!SuggestionIndexPass.isWebPage(Data()))
+    }
+
     @Test func photoIsDownloadedThroughTheTransportAndDeletedUnlessKept() async throws {
         for keep in [false, true] {
             let store = SuggestionStore(dataDirectory: try temporaryDirectory())

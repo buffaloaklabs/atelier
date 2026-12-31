@@ -97,10 +97,11 @@ struct PolicedTransportTests {
         }
     }
 
-    @Test func aRedirectToAnotherPortOrBackToItselfOverPlainHttpEnds() async throws {
+    @Test func aRedirectToAnotherPortToItselfOrWithCredentialsEnds() async throws {
         for (target, requests) in [
-            ("http://feeds.example.com:8080/", 1),
-            ("http://feeds.example.com/a", PluginCeilings.maximumRedirects + 1),
+            ("http://feeds.example.com:8080/", 1), ("http://feeds.example.com/a", 1),
+            ("https://feeds.example.com/a", 1),
+            ("http://user:pw@feeds.example.com/", 1), ("http://feeds.example.com/#x", 1),
         ] {
             let base = StandInTransport(["https://feeds.example.com/a": Self.redirect(to: target)])
             await #expect(throws: TransportError.self) {
@@ -119,7 +120,10 @@ struct PolicedTransportTests {
     }
 
     @Test func redirectLoopsEndAtTheLimit() async throws {
-        let base = StandInTransport(["https://feeds.example.com/a": Self.redirect(to: "https://feeds.example.com/a")])
+        let base = StandInTransport([
+            "https://feeds.example.com/a": Self.redirect(to: "https://feeds.example.com/b"),
+            "https://feeds.example.com/b": Self.redirect(to: "https://feeds.example.com/a"),
+        ])
         await #expect(throws: TransportError.self) {
             try await Self.transport(base).data(for: HTTPRequest(url: Self.url("https://feeds.example.com/a")))
         }

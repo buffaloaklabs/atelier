@@ -98,6 +98,9 @@ public struct PolicedTransport: HTTPTransport {
                 throw .unreachable("the server redirected to an address that does not read")
             }
             let target = Self.secured(named, from: current.url)
+            guard target != current.url else {
+                throw .unreachable("the server redirected an address to itself")
+            }
             var headers = current.headers
             if HostNames.normalized(target.host ?? "") != HostNames.normalized(current.url.host ?? "") {
                 headers =
