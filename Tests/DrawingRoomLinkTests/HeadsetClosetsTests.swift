@@ -108,17 +108,29 @@ struct HeadsetClosetsTests {
         #expect(!stripped.changed)
     }
 
-    /// An older headset does not know a zebra shade (decision 2135).
-    @Test func aZebraShadeIsSentAsARoller() throws {
+    /// An older headset does not know the later types (decisions 2135 and 2138).
+    @Test(arguments: CoveringType.allCases.filter(\.isLater))
+    func aLaterTypeIsSentAsARoller(type: CoveringType) throws {
         var room = try linkFixtures.room("living-rect").validated()
         room.coverings = [
-            OpeningCovering(openingID: "window-1", covering: WindowCovering(type: .zebra, source: .lab))
+            OpeningCovering(openingID: "window-1", covering: WindowCovering(type: type, source: .lab))
         ]
         room = try room.validated()
         #expect(room.schemaVersion == Room.zebraSchemaVersion)
-        let layout = try linkFixtures.layout(room: "living-rect", variant: "good").validated(in: room)
+        var layout = try linkFixtures.layout(room: "living-rect", variant: "good")
+        let made = CoveringConstruction(panelWidth: 0.5)
+        layout.proposedCoverings = [
+            OpeningCovering(
+                openingID: "window-1", covering: WindowCovering(type: type, construction: made, source: .lab),
+                over: WindowCovering(type: .drapery, construction: made, source: .lab))
+        ]
+        layout = try layout.validated(in: room)
+        #expect(layout.schemaVersion == Layout.zebraSchemaVersion)
         let sent = try HeadsetSurfaces.stripped(room: room, layout: layout)
         #expect(sent.room.coverings?.first?.covering.type == .roller && sent.room.schemaVersion == 6)
+        let proposed = try #require(sent.layout.proposedCoverings?.first)
+        #expect(proposed.covering.type == .roller && proposed.covering.construction == nil)
+        #expect(proposed.over?.construction == nil && sent.layout.schemaVersion < Layout.coveringMakeSchemaVersion)
     }
 
     /// The headset draws no coverings, and an older one refuses a room or layout that says what they are made of

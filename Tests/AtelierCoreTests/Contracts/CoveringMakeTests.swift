@@ -55,12 +55,17 @@ struct CoveringMakeTests {
         #expect(Layout.schemaVersion(forProposedSurfaces: nil, items: [], proposedCoverings: bare) == 5)
     }
 
-    /// A build older than zebra shades refuses what holds one (decision 2135).
-    @Test func aZebraShadeRaisesEachVersion() {
+    /// A build older than zebra shades refuses what holds one, and one older than vertical blinds and
+    /// sliding panels those (decisions 2135 and 2138).
+    @Test func aLaterTypeRaisesEachVersion() {
         let zebra = WindowCovering(type: .zebra, source: .hex)
         let banded = WindowCovering(
             type: .roller, construction: CoveringConstruction(bandHeight: 0.095), source: .hex)
-        for covering in [zebra, banded] {
+        let vertical = WindowCovering(type: .vertical, source: .hex)
+        let panel = WindowCovering(type: .panel, source: .hex)
+        let wide = WindowCovering(
+            type: .roller, construction: CoveringConstruction(panelWidth: 0.6), source: .hex)
+        for covering in [zebra, banded, vertical, panel, wide] {
             #expect(problems(covering).isEmpty)
             let entries = [OpeningCovering(openingID: "window-1", covering: covering)]
             #expect(
@@ -84,11 +89,11 @@ struct CoveringMakeTests {
             problems(covering) == ["/texture/image/quarterTurns", "/texture/width", "/texture/height", "/construction"])
         covering.texture = nil
         covering.construction = CoveringConstruction(
-            cellHeight: 1, slatDepth: 0, topHeight: -1, openness: 2, bandHeight: 1)
+            cellHeight: 1, slatDepth: 0, topHeight: -1, openness: 2, bandHeight: 1, panelWidth: 2)
         #expect(
             problems(covering) == [
                 "/construction/cellHeight", "/construction/slatDepth", "/construction/topHeight",
-                "/construction/openness", "/construction/bandHeight",
+                "/construction/openness", "/construction/bandHeight", "/construction/panelWidth",
             ])
         #expect(covering.construction?.problem?.hasPrefix("/cellHeight' is 1.0") == true)
         #expect(Self.construction.problem == nil)
