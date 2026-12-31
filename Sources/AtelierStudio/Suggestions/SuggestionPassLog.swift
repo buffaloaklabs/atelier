@@ -93,6 +93,9 @@ public struct SuggestionPassInfo: Codable, Sendable, Equatable {
     /// Of `judged`, those each judge made, by model name; nil when none was judged, and in a pass written before it was
     /// counted (decision 1180).
     public var judgedBy: [String: Int]?
+    /// Products given the judgment of another that shows the same photo, with no call; nil when none was, and in a pass
+    /// written before they were counted (decision 2143).
+    public var shared: Int?
     /// The models that reached their usage limit and were passed over for the next in their chain, in order; nil when
     /// none did (decision 1180).
     public var limitReached: [String]?
@@ -127,7 +130,7 @@ public struct SuggestionPassInfo: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, source, judgeModel, kindModel, kindFallbackModels, judgeFallbackModels, promptHash
-        case startedAt, endedAt, status, products, judged, judgedBy, limitReached, proposed, proposedByFallback,
+        case startedAt, endedAt, status, products, judged, judgedBy, shared, limitReached, proposed, proposedByFallback,
             proposedByKeywords, photosFailed, failures, problems
         case summarized
         /// The one fallback model a pass wrote before the chain (decision 1120); read, never written.
@@ -151,6 +154,7 @@ public struct SuggestionPassInfo: Codable, Sendable, Equatable {
         products = try container.decode(Int.self, forKey: .products)
         judged = try container.decode(Int.self, forKey: .judged)
         judgedBy = try container.decodeIfPresent([String: Int].self, forKey: .judgedBy)
+        shared = try container.decodeIfPresent(Int.self, forKey: .shared)
         limitReached = try container.decodeIfPresent([String].self, forKey: .limitReached)
         proposed = try container.decode(Int.self, forKey: .proposed)
         proposedByFallback = try container.decodeIfPresent([String: Int].self, forKey: .proposedByFallback)
@@ -176,6 +180,7 @@ public struct SuggestionPassInfo: Codable, Sendable, Equatable {
         try container.encode(products, forKey: .products)
         try container.encode(judged, forKey: .judged)
         try container.encodeIfPresent(judgedBy, forKey: .judgedBy)
+        try container.encodeIfPresent(shared, forKey: .shared)
         try container.encodeIfPresent(limitReached, forKey: .limitReached)
         try container.encode(proposed, forKey: .proposed)
         try container.encodeIfPresent(proposedByFallback, forKey: .proposedByFallback)
