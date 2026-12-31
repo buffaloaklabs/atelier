@@ -44,7 +44,7 @@
                         }
                         .frame(maxWidth: 160)
                     }
-                    TextField("Search", text: $browsing.browse.search, prompt: Text("Search by name or color"))
+                    TextField("Search", text: $browsing.browse.search, prompt: Text("Name or color"))
                         .textFieldStyle(.roundedBorder)
                 }
                 .labelsHidden()
