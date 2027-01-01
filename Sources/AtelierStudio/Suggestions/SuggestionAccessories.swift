@@ -57,6 +57,7 @@ public enum SuggestionAccessories {
     }
 
     private static func endsInAccessory(_ name: String) -> Bool {
+        guard !namesFurnitureAfterADash(name) else { return false }
         let parts = Self.parts(of: head(of: name))
         guard let first = parts.first, let last = parts.last else { return false }
         return isOne(first) && isOne(last)
@@ -74,6 +75,14 @@ public enum SuggestionAccessories {
     private static func namesASeat(_ name: String) -> Bool {
         guard let part = parts(of: head(of: name)).last, let last = part.last else { return false }
         return ["pouf", "poufs"].contains(last) || part.contains("slipcovered") || isSeatCushion(part)
+    }
+
+    /// Whether a dash is followed by the piece itself: "Example's Throw - Mist Rug" is a rug of a line with that name.
+    private static func namesFurnitureAfterADash(_ name: String) -> Bool {
+        let pieces = name.split(separator: /\s[-–—]\s/)
+        guard pieces.count > 1, let tail = pieces.last else { return false }
+        let words = DatasetText.words(String(tail))
+        return (1...3).contains { SuggestionKindKeywords.table[Array(words.suffix($0))] != nil }
     }
 
     /// The name up to a comma, a dash or the like.
