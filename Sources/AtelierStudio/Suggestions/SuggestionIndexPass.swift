@@ -339,6 +339,7 @@ public struct SuggestionIndexPass: Sendable {
             settle(lines)
         }
         var downloaded = 0
+        var photoHosts = PhotoHosts()
         while let index = queue.first, status == .finished {
             guard sourceStands() else { break }
             if let stop = state.stopBeforeCall(limit: limit) {
@@ -349,15 +350,24 @@ public struct SuggestionIndexPass: Sendable {
             if photoProduct != product.id {
                 releasePhoto()
                 if let transport, let address = product.photoURL, let url = URL(string: address) {
-                    if downloaded > 0 {
-                        do { try await sleep(photoPause) } catch {
-                            status = .interrupted
-                            break
+                    if photoHosts.hasRefused(url) {
+                        state.photosFailed += 1
+                    } else {
+                        if downloaded > 0 {
+                            do { try await sleep(photoPause) } catch {
+                                status = .interrupted
+                                break
+                            }
                         }
+                        downloaded += 1
+                        do throws(TransportError) {
+                            heldPhoto = try await download(url, for: product.id, transport: transport)
+                            photoHosts.answered(url, status: nil)
+                        } catch {
+                            if case .status(let code) = error { photoHosts.answered(url, status: code) }
+                        }
+                        if heldPhoto == nil { state.photosFailed += 1 }
                     }
-                    downloaded += 1
-                    heldPhoto = await download(url, for: product.id, transport: transport)
-                    if heldPhoto == nil { state.photosFailed += 1 }
                 }
                 photoProduct = product.id
                 // The pause and the download take time, in which the source may have gone.
@@ -478,16 +488,26 @@ public struct SuggestionIndexPass: Sendable {
         return lost ? "The terms of \(source.id) became stricter during the pass, so the pass stopped." : nil
     }
 
-    /// Downloads a product's photo into `photos/<id>.<ext>` and hashes it; nil when it does not download.
-    private func download(_ url: URL, for productID: String, transport: any HTTPTransport) async -> (
-        file: URL, sha256: String
-    )? {
+    /// Downloads a product's photo into `photos/<id>.<ext>` and hashes it; nil when what came is no photo or cannot be
+    /// kept.
+    private func download(
+        _ url: URL, for productID: String, transport: any HTTPTransport
+    ) async throws(TransportError) -> (file: URL, sha256: String)? {
         let known = ["jpg", "jpeg", "png", "webp", "heic"]
         let ext = known.contains(url.pathExtension.lowercased()) ? url.pathExtension.lowercased() : "jpg"
         let file = store.photos.appending(path: "\(productID).\(ext)")
         do {
             try FileManager.default.createDirectory(at: store.photos, withIntermediateDirectories: true)
+        } catch {
+            return nil
+        }
+        do throws(TransportError) {
             try await transport.download(url, to: file, maximumBytes: Self.maximumPhotoBytes, progress: { _ in })
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            throw error
+        }
+        do {
             let data = try Data(contentsOf: file)
             // A store may answer a photo it no longer has with its home page (decision 2147).
             guard !Self.isWebPage(data) else {
