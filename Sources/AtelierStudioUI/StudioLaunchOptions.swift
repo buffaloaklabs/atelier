@@ -111,6 +111,9 @@
         var renameHouse = false
         /// `--new-layout`: open the New Layout sheet over `--layout` (decision 1863).
         var newLayout = false
+        /// `--about-room <text>`: with `--fixture-house` and `--layout`, open About This Room with `text` in its editor
+        /// (decision 2152).
+        var aboutRoom: String?
         /// `--rename-layout`: open the Rename Layout sheet over `--layout` (decision 1865).
         var renameLayout = false
         /// `--delete-layout <name>@<ask|deleted|put-back|restore>`: with `--fixture-house` and `--layout` another layout,
@@ -1044,6 +1047,7 @@
                 case "--show-3d": options.showsRoom3D = true
                 case "--rename-house": options.renameHouse = true
                 case "--new-layout": options.newLayout = true
+                case "--about-room": options.aboutRoom = try value(for: argument)
                 case "--rename-layout": options.renameLayout = true
                 case "--delete-layout":
                     let text = try value(for: argument)
@@ -1372,6 +1376,14 @@
             }
             if options.showSelected && options.selectItem == nil {
                 throw .conflicting("--show-selected", "without --select-item")
+            }
+            if options.aboutRoom != nil {
+                if options.fixtureHouse == nil { throw .conflicting("--about-room", "without --fixture-house") }
+                if options.layout == nil { throw .conflicting("--about-room", "without --layout") }
+                if options.newLayout { throw .conflicting("--about-room", "--new-layout") }
+                if options.renameLayout { throw .conflicting("--about-room", "--rename-layout") }
+                if options.renameHouse { throw .conflicting("--about-room", "--rename-house") }
+                if options.compareAll { throw .conflicting("--about-room", "--compare-all") }
             }
             if options.renameLayout {
                 if options.layout == nil { throw .conflicting("--rename-layout", "without --layout") }

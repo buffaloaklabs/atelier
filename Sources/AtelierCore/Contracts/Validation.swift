@@ -112,6 +112,13 @@ extension Room {
         if let sourceUID, sourceUID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             issues.add("/sourceUID", "is empty; leave it out instead")
         }
+        if let about {
+            if RoomAbout.tidied(about) == nil {
+                issues.add("/about", "is empty; leave it out instead")
+            } else if about.count > RoomAbout.maximumLength {
+                issues.add("/about", "has \(about.count) characters, more than \(RoomAbout.maximumLength)")
+            }
+        }
 
         guard let polygon else { return (self, issues.items) }
         var room = self

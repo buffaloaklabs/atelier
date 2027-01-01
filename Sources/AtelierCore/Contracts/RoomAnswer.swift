@@ -75,6 +75,9 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
     /// `sourceUIDs` holds the source's own ID of each that has one, by the feature's ID, so an update from a newer plan
     /// knows what the person took out. Nothing in the room reads it. Not a gap.
     case removeFixedFeatures(featureIDs: [String], sourceUIDs: [String: String])
+    /// Sets what is written about the room (decision 2152), stored as `RoomAbout.tidied(_:)` gives it, or clears it with
+    /// `nil` or a blank text. Not a gap. No ⌘Z: it is undone by answering again.
+    case about(String?)
 
     /// The door height `addWayIn` offers: 6′ 8″, a standard door, not a rule threshold (decision 351).
     public static let standardDoorHeight = 2.032
@@ -84,13 +87,13 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case type, openingID, kind, swing, wallID, offset, width, height, featureID, sillHeight, surfaces, coverings
         case glazed, sourceUIDs, closet, door, closetID, featureIDs, body, counter
-        case features
+        case features, about
     }
 
     enum Tag: String, Codable, CaseIterable {
         case mainEntry, door, addWayIn, confirmWall, confirmOpening, confirmFixedFeature, measurement, ceilingHeight
         case ceilingPeak, surfaces, coverings, glazed, sourceUIDs, addCloset, setCloset, removeCloset
-        case featureFinishes, setFixedFeatures, removeFixedFeatures
+        case featureFinishes, setFixedFeatures, removeFixedFeatures, about
     }
 
     public init(from decoder: any Decoder) throws {
@@ -122,6 +125,7 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
                 height: try optionalNumber(.height))
         case .ceilingHeight: self = .ceilingHeight(try number(.height))
         case .ceilingPeak: self = .ceilingPeak(try optionalNumber(.height))
+        case .about: self = .about(try container.decodeIfPresent(String.self, forKey: .about))
         case .surfaces: self = .surfaces(try container.decodeIfPresent(RoomSurfaces.self, forKey: .surfaces))
         case .coverings:
             self = .coverings(try container.decodeIfPresent([OpeningCovering].self, forKey: .coverings))
@@ -192,6 +196,9 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
         case .ceilingPeak(let height):
             try container.encode(Tag.ceilingPeak, forKey: .type)
             try container.encodeIfPresent(height, forKey: .height)
+        case .about(let about):
+            try container.encode(Tag.about, forKey: .type)
+            try container.encodeIfPresent(about, forKey: .about)
         case .surfaces(let surfaces):
             try container.encode(Tag.surfaces, forKey: .type)
             try container.encodeIfPresent(surfaces, forKey: .surfaces)
@@ -457,6 +464,9 @@ extension Room {
                 }
             }
             room.ceilingPeakHeight = peak
+            room.schemaVersion = room.lowestSchemaVersion
+        case .about(let about):
+            room.about = RoomAbout.tidied(about)
             room.schemaVersion = room.lowestSchemaVersion
         case .surfaces(let surfaces):
             room.surfaces = surfaces?.nonEmpty

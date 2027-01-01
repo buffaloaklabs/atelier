@@ -224,6 +224,9 @@
         var layoutRestore: LayoutRestoreState?
         /// Whether a notice's Undo of a deletion is under way.
         var isUndoingLayoutDeletion = false
+        /// The About This Room sheet; `nil` while it is down (decision 2152).
+        var roomAbout: RoomAboutState?
+        var isWritingRoomAbout = false
         /// The Rename Layout sheet; `nil` while it is down (decision 1865).
         var layoutRename: LayoutRenameState?
         /// The names given to the open room's renamed layouts, by the name each is kept under (decision 1865).

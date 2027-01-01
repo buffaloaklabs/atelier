@@ -229,6 +229,8 @@ public enum HistoryText {
         case .ceilingHeight(let height): .alone("Set the ceiling to \(Length.feetAndInches(height))")
         case .ceilingPeak(let height?): .alone("Set the ceiling's peak to \(Length.feetAndInches(height))")
         case .ceilingPeak(nil): .alone("Cleared the ceiling's peak")
+        case .about(let about):
+            .alone(about == nil ? "Cleared what was written about the room" : "Changed what is written about the room")
         case .surfaces(let surfaces):
             .alone(surfaces == nil ? "Cleared the room's finishes" : "Changed the room's finishes")
         case .coverings(let coverings):

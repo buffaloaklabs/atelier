@@ -393,7 +393,8 @@ public struct PieceChanger: Sendable {
             !wanted.constraint.sizeWords.isEmpty || wanted.size != nil || wanted.constraint.priceCeiling != nil
         if !asksLook, asksSize { return candidates.map { LookMatch(productID: $0.product.id, quality: .good) } }
         let request = LookMatchRequest(
-            words: input.words, current: ChangeText.current(input.currentName, item: item), candidates: candidates,
+            words: input.words, current: ChangeText.current(input.currentName, item: item),
+            about: RoomAbout.quoted(input.context.room.room), candidates: candidates,
             photos: input.photos, chosenModel: input.chosenModel)
         guard let matcher, let answer = await matcher.match(request) else { return TextLookMatch.match(request) }
         // The answer names only what it was shown, each once.

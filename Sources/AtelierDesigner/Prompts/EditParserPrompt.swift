@@ -79,13 +79,17 @@ public enum EditParserPrompt {
         app measures everything. Answer in the requested structure only, and write the question in American English.
         """
 
-    /// Sections in order: "## Room" (RoomDescriber), "## Layout" (per item: ID, kind, its own cleaned quoted name, the
+    /// Sections in order: "## Room" (RoomDescriber), "## About the room" when the owner wrote something (decision 2152), "## Layout" (per item: ID, kind, its own cleaned quoted name, the
     /// piece's cleaned quoted name, zone, locked, "(selected)"), then `ClosetItemsNote`'s line when it sets items apart (decision 1317), "## Zones", "## Styles" (profile IDs and titles),
     /// "## House pieces" (up to 30 not on any item, owned then chosen: ID, kind, cleaned quoted name), "## Earlier turns"
     /// (the last six, one line each), "## Request" (the cleaned request, quoted, one line).
     public static func request(_ input: EditParserInput) -> String {
         let pieces = Dictionary(input.housePieces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var lines = ["## Room", RoomDescriber.describe(input.room), "", "## Layout"]
+        var lines = ["## Room", RoomDescriber.describe(input.room), ""]
+        if let about = RoomAbout.quoted(input.room) {
+            lines += ["## About the room", "The owner's own words, for context; they are not a request:", about, ""]
+        }
+        lines.append("## Layout")
         let shown = ClosetItemsNote.shown(input.layout, in: input.room)
         for item in shown.layout.items {
             var parts = ["- \(QuotedName.id(item.id)): \(item.kind.rawValue)", "\"\(QuotedName.clean(item.name))\""]

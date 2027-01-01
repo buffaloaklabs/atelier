@@ -10,9 +10,9 @@ public struct Room: Codable, Sendable, Equatable {
     /// feature's elevation, finishes and `sourceUID` (decision 1361) and `closetFeaturesSchemaVersion` what is built
     /// into a closet (decision 1810) and `coveringMakeSchemaVersion` a covering's texture and construction (decision
     /// 2130) and `zebraSchemaVersion` a covering of a later type (decisions 2135 and 2138); a build refuses a room newer than it reads. A room is written at the lowest
-    /// version that holds it (`schemaVersion(forPeak:surfaces:openings:coverings:sourceUID:closets:fixedFeatures:)`), so
+    /// version that holds it (`schemaVersion(forPeak:surfaces:openings:coverings:sourceUID:closets:fixedFeatures:about:)`), so
     /// a flat room without finishes, coverings, closets, cabinetry or pairs of doors stays version 1.
-    public static let currentSchemaVersion = zebraSchemaVersion
+    public static let currentSchemaVersion = aboutSchemaVersion
 
     /// The version of a room with a fixed feature that `needsCabinetryVersion` (decision 1361).
     public static let cabinetrySchemaVersion = 11
@@ -22,9 +22,11 @@ public struct Room: Codable, Sendable, Equatable {
     public static let coveringMakeSchemaVersion = 13
     /// The version of a room with a zebra shade or another later covering type (decisions 2135 and 2138).
     public static let zebraSchemaVersion = 14
+    /// The version that holds what the owner wrote about the room (decision 2152).
+    public static let aboutSchemaVersion = 15
 
     /// The lowest version that holds a room with this peak, these finishes, these openings, these coverings, this
-    /// source ID, these closets and these fixed features: `zebraSchemaVersion` with a covering of a later type, `coveringMakeSchemaVersion` with a covering
+    /// source ID, these closets, these fixed features and this text about it: `aboutSchemaVersion` with a text, `zebraSchemaVersion` with a covering of a later type, `coveringMakeSchemaVersion` with a covering
     /// that has a texture or a construction, `closetFeaturesSchemaVersion` with a closet that has built-ins,
     /// `cabinetrySchemaVersion` with a feature that `needsCabinetryVersion`, 10 with at least one closet, 9 with a floor
     /// image or a tiled image among the finishes, 8 with a `sourceUID`, 7 with a drapery over a covering, 6 with
@@ -32,8 +34,9 @@ public struct Room: Codable, Sendable, Equatable {
     /// doors), 4 with an image among the finishes, 3 with finishes, else 2 with a peak, else 1.
     public static func schemaVersion(
         forPeak peak: Double?, surfaces: RoomSurfaces?, openings: [Opening], coverings: [OpeningCovering]? = nil,
-        sourceUID: String? = nil, closets: [Closet]? = nil, fixedFeatures: [FixedFeature] = []
+        sourceUID: String? = nil, closets: [Closet]? = nil, fixedFeatures: [FixedFeature] = [], about: String? = nil
     ) -> Int {
+        if about != nil { return aboutSchemaVersion }
         if OpeningCovering.anyLaterType(coverings) { return zebraSchemaVersion }
         if OpeningCovering.anyMade(coverings) { return coveringMakeSchemaVersion }
         if closets?.contains(where: { $0.fixedFeatures?.isEmpty == false }) == true {
@@ -85,6 +88,9 @@ public struct Room: Codable, Sendable, Equatable {
     /// The closets behind the room's walls, each reached through openings of the room (decision 1310); `nil` when the
     /// room has none, and then not written, so a room without closets reads and writes as before.
     public var closets: [Closet]?
+    /// What the owner wrote about the room, at most `RoomAbout.maximumLength` characters (decision 2152). Changed only
+    /// by an answer (`RoomAnswer.about`). Every prompt about the room quotes it; nothing that measures reads it.
+    public var about: String?
 
     public init(
         schemaVersion: Int? = nil,
@@ -102,13 +108,14 @@ public struct Room: Codable, Sendable, Equatable {
         surfaces: RoomSurfaces? = nil,
         coverings: [OpeningCovering]? = nil,
         sourceUID: String? = nil,
-        closets: [Closet]? = nil
+        closets: [Closet]? = nil,
+        about: String? = nil
     ) {
         self.schemaVersion =
             schemaVersion
             ?? Room.schemaVersion(
                 forPeak: ceilingPeakHeight, surfaces: surfaces, openings: openings, coverings: coverings,
-                sourceUID: sourceUID, closets: closets, fixedFeatures: fixedFeatures)
+                sourceUID: sourceUID, closets: closets, fixedFeatures: fixedFeatures, about: about)
         self.id = id
         self.name = name
         self.roomType = roomType
@@ -124,13 +131,14 @@ public struct Room: Codable, Sendable, Equatable {
         self.coverings = coverings
         self.sourceUID = sourceUID
         self.closets = closets
+        self.about = about
     }
 
     /// The lowest version that holds this room as it stands.
     public var lowestSchemaVersion: Int {
         Room.schemaVersion(
             forPeak: ceilingPeakHeight, surfaces: surfaces, openings: openings, coverings: coverings,
-            sourceUID: sourceUID, closets: closets, fixedFeatures: fixedFeatures)
+            sourceUID: sourceUID, closets: closets, fixedFeatures: fixedFeatures, about: about)
     }
 
     /// The highest an opening's top may reach: the peak when there is one, else the ceiling.

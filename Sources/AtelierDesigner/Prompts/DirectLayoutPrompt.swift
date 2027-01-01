@@ -96,6 +96,7 @@ public enum DirectLayoutPrompt {
         finishes: Bool = false, keptPieces: [String: KeptPieceStyle] = [:], appearance: AppearanceNotes? = nil
     ) -> [PromptSection] {
         var sections = [PromptSection(id: "room", title: "The room", body: RoomDescriber.describe(room))]
+        if let about = RoomAboutSection.section(room) { sections.append(about) }
         let shown = ClosetItemsNote.shown(brief.keptItems, in: room)
         if let section = keptSection(shown.items.isEmpty ? nil : kept(shown.items), note: shown.note) {
             sections.append(section)

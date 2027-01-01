@@ -240,6 +240,7 @@ mac-app-shots:
         shot living-rect-restore-layout-menu --fixture-house "$house" --room living-rect --layout good --delete-layout no-lamps@put-back
         shot living-rect-restore-layout --fixture-house "$house" --room living-rect --layout good --delete-layout no-lamps@restore
         shot living-rect-rename-layout --fixture-house "$house" --room living-rect --layout good --rename-layout
+        shot living-rect-about-room --fixture-house "$house" --room living-rect --layout good --about-room "A reading room for two adults and a large dog. Nothing breakable within the dog's reach."
         shot living-rect-group-drag --fixture-house "$house" --room living-rect --layout good --select-items armchair-1,side-table-1 --drag armchair-1@3.35,2.5
         # One piece on another (decisions 1830 to 1838): a stack of three on the plan, the inspector's Stands on row, a drag
         # and a sidebar piece with Option held, and the stack in 3D.

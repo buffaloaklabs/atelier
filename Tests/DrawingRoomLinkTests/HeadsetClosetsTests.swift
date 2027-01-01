@@ -108,6 +108,15 @@ struct HeadsetClosetsTests {
         #expect(!stripped.changed)
     }
 
+    /// The headset shows nothing of it, and an older build refuses a room that has it (decision 2152).
+    @Test func whatIsWrittenAboutTheRoomIsNotSent() throws {
+        let plain = try linkFixtures.room("living-rect").validated()
+        let layout = try linkFixtures.layout(room: "living-rect", variant: "good").validated(in: plain)
+        let room = try plain.answering(.about("A made-up reading room."))
+        let sent = try HeadsetSurfaces.stripped(room: room, layout: layout)
+        #expect(sent.room == plain && !sent.changed)
+    }
+
     /// An older headset does not know the later types (decisions 2135 and 2138).
     @Test(arguments: CoveringType.allCases.filter(\.isLater))
     func aLaterTypeIsSentAsARoller(type: CoveringType) throws {

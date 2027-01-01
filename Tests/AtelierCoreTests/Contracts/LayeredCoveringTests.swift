@@ -46,7 +46,7 @@ struct LayeredCoveringTests {
     }
 
     @Test func aLineHoldingALayerIsVersionEleven() throws {
-        #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.zebraSchemaVersion)
+        #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.aboutSchemaVersion)
         #expect(HistoryEntry.layeredCoveringsSchemaVersion <= HistoryEntry.currentSchemaVersion)
         let plain = OpeningCovering(openingID: "window-1", covering: Self.roman)
         let withAnswer = HistoryEntry(

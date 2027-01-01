@@ -22,7 +22,7 @@ struct ClosetTests {
 
     @Test func aRoomWithClosetsIsVersionTenAndAnOlderReaderRefusesIt() throws {
         let room = ClosetSamples.hallWithCloset()
-        #expect(Room.currentSchemaVersion == Room.zebraSchemaVersion)
+        #expect(Room.currentSchemaVersion == Room.aboutSchemaVersion)
         #expect(room.lowestSchemaVersion == 10 && room.schemaVersion == 10)
         var without = room
         without.closets = nil

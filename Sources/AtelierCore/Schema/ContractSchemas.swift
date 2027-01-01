@@ -301,8 +301,11 @@ extension Room: SchemaDescribed {
                 "coverings": .array(items: OpeningCovering.reference, minItems: 1),
                 "sourceUID": .string(enum: nil, pattern: "\\S", description: "The source's own ID for the room."),
                 "closets": .array(items: Closet.reference, minItems: 1),
+                "about": .string(
+                    enum: nil, pattern: "\\S",
+                    description: "What the owner wrote about the room, at most \(RoomAbout.maximumLength) characters."),
             ],
-            optional: ["mainEntryID", "ceilingPeakHeight", "surfaces", "coverings", "sourceUID", "closets"],
+            optional: ["mainEntryID", "ceilingPeakHeight", "surfaces", "coverings", "sourceUID", "closets", "about"],
             description: "A room: a simple polygon outline counterclockwise as seen from above, one wall per edge.")
     }
 }
@@ -952,6 +955,7 @@ extension RoomAnswer: SchemaDescribed {
                 optional: ["sillHeight", "height"]),
             .tagged(Tag.ceilingHeight.rawValue, ["height": .positiveMeters]),
             .tagged(Tag.ceilingPeak.rawValue, ["height": .positiveMeters], optional: ["height"]),
+            .tagged(Tag.about.rawValue, ["about": .text], optional: ["about"]),
             .tagged(Tag.surfaces.rawValue, ["surfaces": RoomSurfaces.reference], optional: ["surfaces"]),
             .tagged(
                 Tag.coverings.rawValue,

@@ -146,7 +146,7 @@ struct CabinetryContractTests {
 
     @Test func aNewerRoomIsRefusedByItsVersion() {
         #expect(Room.cabinetrySchemaVersion == 11)
-        #expect(Room.currentSchemaVersion == Room.zebraSchemaVersion)
+        #expect(Room.currentSchemaVersion == Room.aboutSchemaVersion)
         var room = Self.room(with: Self.feature(.island))
         room.schemaVersion = Room.currentSchemaVersion + 1
         #expect(room.normalized().issues.map(\.path) == ["/schemaVersion"])

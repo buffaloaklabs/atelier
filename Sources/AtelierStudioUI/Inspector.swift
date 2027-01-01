@@ -327,6 +327,24 @@
                 .disabled(!model.canChangeRoomType)
                 .help("What kind of room this is, for every layout of it. Changing it is one step you can undo.")
             }
+            // What the owner wrote about it, which every prompt about the room carries (decision 2152).
+            if let room = model.session?.room.room {
+                InspectorRow(title: "About this room", showsDivider: true) {
+                    Button(RoomAboutText.button(room.about)) { model.openRoomAbout() }
+                        .controlSize(.small)
+                        .disabled(!model.canChangeRoomAbout)
+                        .help(RoomAboutText.caption)
+                }
+                if let about = room.about {
+                    Text(about)
+                        .font(.caption)
+                        .lineLimit(3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 8)
+                        .help(about)
+                }
+            }
             // The room's ceiling, which can be corrected at any time, and what is still to fill in (decision 363).
             if let room = model.session?.room.room, let slug = model.selectedRoom {
                 InspectorRow(title: "Ceiling \(Length.feetAndInches(room.ceilingHeight))", showsDivider: true) {
