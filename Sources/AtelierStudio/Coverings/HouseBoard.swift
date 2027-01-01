@@ -232,13 +232,14 @@ public struct HouseCoveringsProposal: Sendable, Equatable {
 }
 
 extension HouseBoard {
-    /// The board's type word as a covering type: honeycomb, wood (a wood blind), sheerblind, drapery, zebra, vertical, panel, roman
-    /// and woven (woven wood, drawn as a Roman shade), none, and select, full, roller, solar, outdoor and dual (roller
+    /// The board's type word as a covering type: honeycomb, wood (a wood blind), metal (an
+    /// aluminum blind, drawn as a wood one; decision 2151), sheerblind, drapery, zebra, vertical, panel, roman and woven
+    /// (woven wood, drawn as a Roman shade), none, and select, full, roller, solar, outdoor and dual (roller
     /// shades; decision 2136). `nil` for any other word.
     public static func coveringType(of word: String) -> CoveringType? {
         switch word.lowercased() {
         case "honeycomb": .honeycomb
-        case "wood": .woodBlind
+        case "wood", "metal": .woodBlind
         case "sheerblind": .sheerBlind
         case "drapery": .drapery
         case "select", "full", "roller", "solar", "outdoor", "dual": .roller
