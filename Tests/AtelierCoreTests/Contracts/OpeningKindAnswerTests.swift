@@ -126,7 +126,7 @@ struct OpeningKindAnswerTests {
     }
 
     @Test func onlyAPassageAnswerLineIsVersionNine() throws {
-        #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.zebraSchemaVersion)
+        #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.aboutSchemaVersion)
         #expect(HistoryEntry.passageAnswerSchemaVersion <= HistoryEntry.currentSchemaVersion)
         #expect(HistoryEntry.schemaVersion(for: .door(openingID: "door-1", kind: .passage, swing: nil)) == 9)
         #expect(HistoryEntry.schemaVersion(for: .door(openingID: "passage-1", kind: .door, swing: hinged)) == 4)

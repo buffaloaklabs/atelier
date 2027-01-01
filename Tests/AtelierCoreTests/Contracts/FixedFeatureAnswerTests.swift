@@ -158,14 +158,14 @@ struct FixedFeatureAnswerTests {
 
     /// No other line's version moved, so a build at 19 still reads every one it read before.
     @Test func onlyTheseAnswersAreAtTheirVersion() {
-        #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.zebraSchemaVersion)
+        #expect(HistoryEntry.currentSchemaVersion == HistoryEntry.aboutSchemaVersion)
         #expect(
             HistoryEntry.schemaVersion(for: .confirmFixedFeature(featureID: "island-1"))
                 == HistoryEntry.roomAnswerSchemaVersion)
         #expect(
             HistoryEntry.schemaVersion(for: .featureFinishes(featureIDs: ["island-1"], body: .clear, counter: .keep))
                 == HistoryEntry.featureFinishesSchemaVersion)
-        #expect(Room.currentSchemaVersion == Room.zebraSchemaVersion)
+        #expect(Room.currentSchemaVersion == Room.aboutSchemaVersion)
     }
 
     // MARK: New IDs
