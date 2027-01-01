@@ -1149,6 +1149,11 @@
   "additionalProperties" : false,
   "description" : "A room: a simple polygon outline counterclockwise as seen from above, one wall per edge.",
   "properties" : {
+    "about" : {
+      "description" : "What the owner wrote about the room, at most 1000 characters.",
+      "pattern" : "\\S",
+      "type" : "string"
+    },
     "ceilingHeight" : {
       "description" : "Meters, greater than zero.",
       "exclusiveMinimum" : 0,

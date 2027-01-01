@@ -1657,6 +1657,21 @@
         {
           "additionalProperties" : false,
           "properties" : {
+            "about" : {
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "about"
+            }
+          },
+          "required" : [
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
             "surfaces" : {
               "$ref" : "#/$defs/RoomSurfaces"
             },

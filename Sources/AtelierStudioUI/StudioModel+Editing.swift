@@ -854,7 +854,7 @@
                 || products?.importAllAsked != nil || productPreview?.phase == .asking
                 || finishSheet != nil || coveringSheet != nil || roomUpdate != nil
                 || closetAttachRequest != nil || closetSheet != nil || builtInSheet != nil || addRoomForm != nil
-                || foundClosetRequest != nil || showsLayoutSheet
+                || foundClosetRequest != nil || showsLayoutSheet || roomAbout != nil
         }
 
         /// Whether a sheet or a question is up (`isSheetUp`), or Quick Look over the window. Nothing the Edit menu does

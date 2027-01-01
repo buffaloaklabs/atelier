@@ -24,6 +24,7 @@ struct RoomUpdatePlanTests {
         var old = try Self.importer.importPlan(planXML: oldXML).rooms[0].extracted.room.validated()
         old.id = "made-up-living"
         old.roomType = .livingRoom
+        old.about = "A made-up reading room."
         let result = try Self.importer.importPlan(planXML: newXML).rooms[0]
         let found = FoundRoom(
             name: result.extracted.room.name, floor: result.floor, proposals: result.proposals,
@@ -66,6 +67,7 @@ struct RoomUpdatePlanTests {
         let plan = plan(setup)
         #expect(plan.issues.isEmpty, "\(plan.issues)")
         #expect(plan.room.id == "made-up-living" && plan.room.name == setup.old.name)
+        #expect(plan.room.about == "A made-up reading room." && plan.room.schemaVersion == Room.aboutSchemaVersion)
         #expect(plan.room.roomType == .livingRoom && plan.carried.contains("the room's type"))
         #expect(plan.room.provenance.worldFromRoom == setup.old.provenance.worldFromRoom)
         #expect(plan.room.sourceUID == SyntheticMagicPlanUpdate.roomUID)

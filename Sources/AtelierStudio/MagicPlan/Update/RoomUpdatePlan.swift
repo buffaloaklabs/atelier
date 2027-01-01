@@ -409,10 +409,12 @@ public struct RoomUpdatePlan: Sendable {
         room.id = old.id
         room.name = old.name
         room.roomType = old.roomType
+        room.about = old.about
         room.sourceUID = found.room.sourceUID ?? old.sourceUID
         var carried: [String] = []
         var dropped: [DroppedAnswer] = []
         if old.roomType != .unspecified { carried.append("the room's type") }
+        if old.about != nil { carried.append("what is written about the room") }
         func final(_ value: UnconfirmedValue) -> UnconfirmedValue? {
             switch value {
             case .ceiling: .ceiling

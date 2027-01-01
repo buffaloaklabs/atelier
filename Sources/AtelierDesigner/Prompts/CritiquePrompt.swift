@@ -129,6 +129,7 @@ public enum CritiquePrompt {
         keptPieces: [String: KeptPieceStyle], appearance: AppearanceNotes?
     ) -> [PromptSection] {
         var sections = [PromptSection(id: "room", title: "The room", body: RoomDescriber.describe(room))]
+        if let about = RoomAboutSection.section(room) { sections.append(about) }
         // A review's candidate section carries the note on the items it does not show, so it is given once.
         let shown = ClosetItemsNote.shown(brief.keptItems, in: room)
         let list =

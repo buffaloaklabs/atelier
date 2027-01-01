@@ -79,9 +79,14 @@ public enum LookMatchPrompt {
 
     static func label(_ index: Int) -> String { "p\(index + 1)" }
 
-    /// The request: `words` are the owner's, `current` a line on the piece as it is.
-    public static func text(words: String, current: String, products: [LookProduct]) -> String {
-        var lines = ["Asked for: \(QuotedName.line(words))", "The piece now (data): \(QuotedName.line(current))", ""]
+    /// The request: `words` are the owner's, `current` a line on the piece as it is, and `about` what the owner wrote
+    /// about the room, as `RoomAbout.quoted(_:)` gives it (decision 2152).
+    public static func text(
+        words: String, current: String, about: String? = nil, products: [LookProduct]
+    ) -> String {
+        var lines = ["Asked for: \(QuotedName.line(words))", "The piece now (data): \(QuotedName.line(current))"]
+        if let about { lines += ["About the room, in the owner's words (data):", about] }
+        lines.append("")
         lines.append("Products (data):")
         var photos = 0
         for (index, product) in products.enumerated() {
@@ -112,20 +117,23 @@ public enum LookMatchReader {
 
     /// The products named, best first; empty when none suits, and nil when there is no answer to use.
     public static func match(
-        words: String, current: String, products: [LookProduct], model: any LanguageModel, modelName: String,
+        words: String, current: String, about: String? = nil, products: [LookProduct], model: any LanguageModel,
+        modelName: String,
         billing: Billing, accounting: CallAccounting = .uncounted,
         classifyFailure: (@Sendable (any Error) -> GenerationRecord.Failure.Kind?)? = nil
     ) async -> [LookMatchAnswer]? {
         guard !products.isEmpty else { return [] }
         return await outcome(
-            words: words, current: current, products: products, model: model, modelName: modelName, billing: billing,
+            words: words, current: current, about: about, products: products, model: model, modelName: modelName,
+            billing: billing,
             accounting: accounting, classifyFailure: classifyFailure
         ).answers
     }
 
     /// The same call with its record, for a caller that says why there is no answer (`atelier eval looks`).
     public static func outcome(
-        words: String, current: String, products: [LookProduct], model: any LanguageModel, modelName: String,
+        words: String, current: String, about: String? = nil, products: [LookProduct], model: any LanguageModel,
+        modelName: String,
         billing: Billing, accounting: CallAccounting = .uncounted,
         classifyFailure: (@Sendable (any Error) -> GenerationRecord.Failure.Kind?)? = nil
     ) async -> LookMatchOutcome {
@@ -138,7 +146,7 @@ public enum LookMatchReader {
         let call = await accounting.call(
             LookMatchWire.self, modelName: modelName, model: model, billing: billing, classifyFailure: classifyFailure,
             path: path, instructions: LookMatchPrompt.instructions,
-            text: LookMatchPrompt.text(words: words, current: current, products: shown),
+            text: LookMatchPrompt.text(words: words, current: current, about: about, products: shown),
             images: shown.compactMap(\.photo),
             validate: { wire in
                 if case .failure(let problem) = converted(wire, products: shown) { problem.message } else { nil }

@@ -593,6 +593,14 @@
                     if options.newLayout { model.openNewLayout() } else { model.openRenameLayout() }
                 }
             }
+            if let text = options.aboutRoom {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.waitForVariants()
+                    model.openRoomAbout(draft: text)
+                }
+            }
             if let shot = options.deleteLayout {
                 let previous = pendingEdit
                 pendingEdit = Task {

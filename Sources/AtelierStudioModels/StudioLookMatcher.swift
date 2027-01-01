@@ -33,7 +33,8 @@
                 group.addTask {
                     await ProcessGroups.withNewScope {
                         let answers = await LookMatchReader.match(
-                            words: request.words, current: request.current, products: products, model: model,
+                            words: request.words, current: request.current, about: request.about,
+                            products: products, model: model,
                             modelName: descriptor.name, billing: descriptor.billing, accounting: budget.accounting,
                             classifyFailure: descriptor.classifyFailure)
                         // However the call ended, no CLI it started outlives it (decision 374).

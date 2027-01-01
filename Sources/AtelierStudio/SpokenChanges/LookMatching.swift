@@ -10,6 +10,8 @@ public struct LookMatchRequest: Sendable {
     public var words: String
     /// A line on the piece as it is: "Harbor Sofa, sofa, 7′ 3″ wide".
     public var current: String
+    /// What the owner wrote about the room, as a prompt quotes it (decision 2152).
+    public var about: String?
     public var candidates: [SuggestionCandidate]
     /// The photos kept of the products, by their IDs: a source whose terms keep none has none here.
     public var photos: [String: URL]
@@ -17,11 +19,13 @@ public struct LookMatchRequest: Sendable {
     public var chosenModel: String?
 
     public init(
-        words: String, current: String, candidates: [SuggestionCandidate], photos: [String: URL] = [:],
+        words: String, current: String, about: String? = nil, candidates: [SuggestionCandidate],
+        photos: [String: URL] = [:],
         chosenModel: String? = nil
     ) {
         self.words = words
         self.current = current
+        self.about = about
         self.candidates = Array(candidates.prefix(Self.maximumCandidates))
         self.photos = photos
         self.chosenModel = chosenModel

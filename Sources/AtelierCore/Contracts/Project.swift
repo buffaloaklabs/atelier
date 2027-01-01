@@ -106,7 +106,7 @@ public struct VariantInfo: Codable, Sendable, Equatable {
 /// the edits it made and not as a line it cannot read (decision 1773).
 public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The newest line this build reads.
-    public static let currentSchemaVersion = zebraSchemaVersion
+    public static let currentSchemaVersion = aboutSchemaVersion
     /// The version a layout edit's line is written at, other than a `setPiece`'s or a `setSurfaces`'s.
     public static let editSchemaVersion = 1
     /// The version a `setPiece` line is written at.
@@ -159,6 +159,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     public static let coveringMakeSchemaVersion = 24
     /// The version a coverings line holding a zebra shade or another later type is written at (decisions 2135 and 2138).
     public static let zebraSchemaVersion = 25
+    /// The version of a line that changes what is written about the room (decision 2152).
+    public static let aboutSchemaVersion = 26
 
     public enum Actor: String, Codable, Sendable, CaseIterable {
         case user
@@ -294,6 +296,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     /// `setFixedFeatures` and `removeFixedFeatures`, else `roomAnswerSchemaVersion`.
     public static func schemaVersion(for answer: RoomAnswer) -> Int {
         switch answer {
+        case .about:
+            aboutSchemaVersion
         case .addCloset(let closet, _) where closet.fixedFeatures?.isEmpty == false:
             closetFeaturesSchemaVersion
         case .setFixedFeatures(_, closetID: _?):
