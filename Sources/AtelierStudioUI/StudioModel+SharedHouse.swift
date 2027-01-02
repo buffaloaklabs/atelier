@@ -116,6 +116,7 @@
                 // As this Mac's own deletion does (decisions 1649 and 1651).
                 settleProposals(ofRoom: gone)
                 designBriefs[gone] = nil
+                forgetInterview(gone)
                 critiqueBriefs[gone] = nil
             }
             // A room the other Mac added may hold pieces, and one it deleted holds none (decision 2036).

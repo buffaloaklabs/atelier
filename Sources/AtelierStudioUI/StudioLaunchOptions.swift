@@ -287,6 +287,19 @@
         var considerAppearance: Bool?
         /// `--suggest-finishes`: check the Designer sheet's "Suggest wall and floor colors" (decision 1273).
         var suggestFinishes = false
+        /// `--interview <open|choice|looks|layouts|summary>`: with `--designer-sheet`, a made-up interview answered up to
+        /// its first question of that form, or its summary (decision 2157).
+        enum InterviewShot: String {
+            case open, choice, looks, layouts, summary
+
+            func shows(_ question: InterviewQuestion) -> Bool {
+                switch (self, question.form) {
+                case (.open, .open), (.choice, .choice), (.looks, .looks), (.layouts, .layouts): true
+                default: false
+                }
+            }
+        }
+        var interview: InterviewShot?
         /// `--show-designed`: with `--design`, select the first layout the run saved, as a click on its card would, so a
         /// screenshot shows what it proposes (decision 1273).
         var showDesigned = false
@@ -765,6 +778,7 @@
             if considerAppearance == false && suggestFinishes {
                 throw .conflicting("--consider-appearance off", "--suggest-finishes")
             }
+            if interview != nil && !designerSheet { throw .conflicting("--interview", "without --designer-sheet") }
             if showDesigned && !design { throw .conflicting("--show-designed", "without --design") }
             if let critique, critique.count < 2 { throw .invalidValue("--critique", critique.joined(separator: ",")) }
             if critiqueResult && critique == nil { throw .conflicting("--critique-result", "without --critique") }
@@ -1208,6 +1222,10 @@
                     guard ["on", "off"].contains(text) else { throw .invalidValue(argument, text) }
                     options.considerAppearance = text == "on"
                 case "--suggest-finishes": options.suggestFinishes = true
+                case "--interview":
+                    let text = try value(for: argument)
+                    guard let shot = InterviewShot(rawValue: text) else { throw .invalidValue(argument, text) }
+                    options.interview = shot
                 case "--show-designed": options.showDesigned = true
                 case "--now":
                     let text = try value(for: argument)

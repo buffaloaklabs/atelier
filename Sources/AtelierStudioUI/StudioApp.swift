@@ -59,6 +59,9 @@
         /// What compares products' photos with the words of a change asked for in the headset (decision 2114): the model
         /// chosen for the conversation, from `AtelierStudioModels`; `nil` matches on text alone.
         public var lookMatcher: (any LookMatching)?
+        /// What interviews the owner before a design (decision 2154), from `AtelierStudioModels`; `nil` offers no
+        /// interview.
+        public var interviewer: (any InterviewAsking)?
         /// Where the owner's choices are recorded (decision 1246): `TasteLog` over the data directory, from
         /// `AtelierStudioModels`; `nil` records nothing.
         public var taste: (any TasteRecording)?
@@ -79,8 +82,10 @@
             appCloudContainer: (any AppCloudContainer)? = nil, scanText: (any ScanTextReading)? = nil,
             plugins: PluginServices? = nil, pieceStyleJudge: (any PieceStyleJudging)? = nil,
             claudeAccount: (any ClaudeAccountReading)? = nil, taste: (any TasteRecording)? = nil,
-            editParser: (any EditParsing)? = nil, lookMatcher: (any LookMatching)? = nil
+            editParser: (any EditParsing)? = nil, lookMatcher: (any LookMatching)? = nil,
+            interviewer: (any InterviewAsking)? = nil
         ) {
+            self.interviewer = interviewer
             self.taste = taste
             self.editParser = editParser
             self.lookMatcher = lookMatcher
@@ -1343,6 +1348,7 @@
             model.openDesigner()
             await model.refreshTally()
             fillDesigner(options, model: model)
+            if let step = options.interview { await showInterview(step, model: model) }
             guard options.design else { return }
             await model.startDesign()
             await model.waitForRunToSettle()
@@ -1351,6 +1357,27 @@
             if options.showDesigned, let variant = model.designRun?.cards.compactMap(\.variant).first {
                 model.selectVariant(variant)
             }
+        }
+
+        /// `--interview`: a made-up interview, answered up to the step named, with its photos on screen (decision 2157).
+        @MainActor static func showInterview(_ step: StudioLaunchOptions.InterviewShot, model: StudioModel) async {
+            model.interviewer = ScriptedInterviewer.madeUp(contrast: nil)
+            model.openInterview()
+            await model.waitForInterviewComparisons()
+            guard let slug = model.designerSheet?.roomSlug, let state = model.interviews[slug] else { return }
+            model.interviewer = ScriptedInterviewer.madeUp(contrast: state.arrangements.first?.contrast)
+            await model.waitForInterview()
+            while let question = model.interviews[slug]?.question, !step.shows(question) {
+                let answer: InterviewAnswer =
+                    question.form == .open
+                    ? InterviewAnswer(words: "The two of us reading, or a few friends over to talk.")
+                    : InterviewAnswer(chosen: [0])
+                model.interviews[slug]?.draft = answer
+                model.answerInterview()
+                await model.waitForInterview()
+            }
+            if case .looks? = model.interviews[slug]?.question?.form { model.interviews[slug]?.draft.chosen = [0] }
+            await model.interviewThumbnails.waitForLoads()
         }
 
         /// `--critique`: the sheet opened with `variants` checked, and the critique it describes run to its end, unless
@@ -1588,6 +1615,7 @@
                 services.pieceStyleJudge = nil
                 services.editParser = nil
                 services.lookMatcher = nil
+                services.interviewer = nil
                 StudioLaunch.services = services
             }
             // A listing script that names its page's kind reads it through a made-up extraction, under the one model
@@ -1650,6 +1678,7 @@
             }
             do {
                 model.editParser = try StudioLaunch.editParser(for: options, live: services.editParser)
+                model.interviewer = services.interviewer
                 model.lookMatcher = options.conversationScript == nil ? services.lookMatcher : nil
                 if let url = options.conversationScript {
                     try ConversationScript.load(from: url).addPieces(to: model.pieceCatalog)

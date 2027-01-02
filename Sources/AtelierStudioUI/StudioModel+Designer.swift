@@ -100,6 +100,8 @@
         /// Whether the designer asks the model to propose wall and floor finishes: off each time the sheet opens, since
         /// what a layout proposes is painted on the real walls in the headset (decision 1272).
         var suggestFinishes = false
+        /// Whether the sheet shows the room's interview in place of its own fields (decision 2153).
+        var showsInterview = false
 
         /// Whether the run's prompts carry the room's appearance, as the Consider box shows it: always when finishes are
         /// suggested, which leaves the owner's own choice as it was; setting it sets that choice.
@@ -335,6 +337,7 @@
         func dismissDesigner() {
             keepBrief()
             designerSheet = nil
+            interviewThumbnails.cancelAll()
         }
 
         /// Keeps the sheet's brief for the next time it opens over the room, until the app quits (decision 1649).
