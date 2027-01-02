@@ -21,10 +21,16 @@ public enum InterviewContrasts {
     struct Recipe: Sendable {
         var contrast: InterviewContrast
         var intents: [DesignIntent]
+        /// What each side's caption says faces what, by item ID, checked on the layout itself: the solver takes a sofa
+        /// well to one side of a TV as facing it, and a picture of that is not what the caption says.
+        var facing: [[(seat: String, target: String)]] = [[], []]
     }
 
+    /// How far a seat may be turned from what it is said to face.
+    static let facingAngle = 30.0
+
     /// A smaller search than a design's: these are pictures to choose between, made while the owner answers.
-    static let options = SolverOptions(count: 1, evaluationBudget: 1500, workers: 4, retryBudgetFactor: 1)
+    static let options = SolverOptions(count: 4, evaluationBudget: 6000, workers: 4, retryBudgetFactor: 1)
 
     /// The pairs that came out for `room` around `kept`, in the recipes' order. A pair is left out when a side breaks a
     /// hard rule, leaves out an item or misses a relation, when both sides stand alike, or when a kept piece already
@@ -42,20 +48,48 @@ public enum InterviewContrasts {
             let anchors = Set(recipe.intents.flatMap(\.items).filter(\.isAnchor).map(\.kind))
             guard !kept.contains(where: { anchors.contains($0.kind) }) else { continue }
             var layouts: [Layout] = []
-            for intent in recipe.intents {
+            for (intent, facing) in zip(recipe.intents, recipe.facing) {
                 if Task.isCancelled { return found }
                 let output = await solve(
                     SolverInput(
                         room: room, intent: intent, keptItems: kept, seed: 1, createdAt: now, options: options))
-                guard let best = output.layouts.first, best.report.isValid, best.droppedItemIDs.isEmpty,
-                    output.unplaced.isEmpty, output.failedRelationships.isEmpty
-                else { break }
+                guard let best = plainest(output, facing: facing) else { break }
                 layouts.append(best.layout)
             }
             guard layouts.count == recipe.intents.count, differ(layouts) else { continue }
             found.append(InterviewArrangements(contrast: recipe.contrast, layouts: layouts))
         }
         return found
+    }
+
+    /// The layout that shows its caption most plainly: of those that hold every item and relation, the one that meets the
+    /// most of what each relation prefers, such as a coffee table centered on its sofa, and then the best scored.
+    static func plainest(_ output: SolverOutput, facing: [(seat: String, target: String)] = []) -> ScoredLayout? {
+        guard output.unplaced.isEmpty, output.failedRelationships.isEmpty else { return nil }
+        var best: ScoredLayout?
+        for layout in output.layouts where layout.report.isValid && layout.droppedItemIDs.isEmpty {
+            guard facing.allSatisfy({ faces($0.seat, $0.target, in: layout.layout) }), tvsStand(in: layout.layout)
+            else { continue }
+            if layout.preferencesMet > best?.preferencesMet ?? -1 { best = layout }
+        }
+        return best
+    }
+
+    static func faces(_ seat: String, _ target: String, in layout: Layout) -> Bool {
+        guard let seat = layout.item(seat), let target = layout.item(target) else { return false }
+        let toward = target.position - seat.position
+        let front = Vec2(x: 0, z: 1).rotated(byDegrees: seat.yawDegrees)
+        let length = toward.length
+        return length > 0 && front.dot(toward) / length >= cos(facingAngle * .pi / 180)
+    }
+
+    /// Whether every TV is over a TV stand, where there is one.
+    private static func tvsStand(in layout: Layout) -> Bool {
+        let stands = layout.items.filter { $0.kind == .tvStand }
+        guard !stands.isEmpty else { return true }
+        return layout.items.filter { $0.kind == .tv && $0.mount == .surface }.allSatisfy { tv in
+            stands.contains { $0.footprint.shape.contains(tv.position) }
+        }
     }
 
     /// Whether the two look different: another set of kinds, or a shared item that stands or faces elsewhere.
@@ -101,20 +135,33 @@ public enum InterviewContrasts {
         DesignIntent(zones: zones, items: items, relationships: relations, rationale: words)
     }
 
-    private static func recipe(_ id: String, _ first: DesignIntent, _ second: DesignIntent) -> Recipe {
+    private static func recipe(
+        _ id: String, _ first: DesignIntent, _ second: DesignIntent,
+        facing: [[(seat: String, target: String)]] = [[], []]
+    ) -> Recipe {
         Recipe(
-            contrast: InterviewContrast(id: id, sides: [first.rationale, second.rationale]), intents: [first, second])
+            contrast: InterviewContrast(id: id, sides: [first.rationale, second.rationale]), intents: [first, second],
+            facing: facing)
     }
+
+    private static let eachOther = [(seat: "sofa-1", target: "armchair-1"), (seat: "armchair-1", target: "sofa-1")]
 
     private static let sofaGroup = [
         item("sofa-1", .sofa, anchor: true), item("coffee-table-1", .coffeeTable), item("armchair-1", .armchair),
     ]
+    /// A sofa in the middle of a room is a picture of something else, and one at a wall is never turned at an angle.
+    private static let sofaAtTheWall = Relationship.againstWall(item: "sofa-1", wallID: nil)
     private static let coffeeByTheSofa = Relationship.inFrontOf(
         item: "coffee-table-1", target: .item(id: "sofa-1"), gapRange: nil)
 
     private static let facingSeats = intent(
         [ZoneIntent(id: "main", purpose: .conversation)], sofaGroup,
-        [coffeeByTheSofa, .faces(item: "armchair-1", target: .item(id: "sofa-1"), distanceRange: nil)],
+        [
+            sofaAtTheWall, coffeeByTheSofa,
+            // In front as well as facing: a chair behind the sofa faces it too.
+            .inFrontOf(item: "armchair-1", target: .item(id: "sofa-1"), gapRange: nil),
+            .faces(item: "armchair-1", target: .item(id: "sofa-1"), distanceRange: nil),
+        ],
         "the seats face each other, for talking")
 
     private static let talkOrScreen = recipe(
@@ -127,9 +174,16 @@ public enum InterviewContrasts {
             [
                 .againstWall(item: "tv-stand-1", wallID: nil),
                 .centeredOn(item: "tv-1", target: .item(id: "tv-stand-1")),
+                sofaAtTheWall,
                 .facesFocalPoint(item: "sofa-1", distanceRange: nil),
-                .facesFocalPoint(item: "armchair-1", distanceRange: nil), coffeeByTheSofa,
-            ], "the seats face a TV"))
+                .facesFocalPoint(item: "armchair-1", distanceRange: nil),
+                .beside(item: "armchair-1", target: .item(id: "sofa-1"), side: .either, gapRange: nil),
+                coffeeByTheSofa,
+            ], "the seats face a TV"),
+        facing: [
+            eachOther,
+            [(seat: "sofa-1", target: "tv-1"), (seat: "armchair-1", target: "tv-1"), (seat: "tv-1", target: "sofa-1")],
+        ])
 
     private static let oneGroupOrTwo = recipe(
         "one-group-or-two", facingSeats,
@@ -140,9 +194,9 @@ public enum InterviewContrasts {
                 item("armchair-1", .armchair, in: "reading"), item("floor-lamp-1", .floorLamp, in: "reading"),
             ],
             [
-                coffeeByTheSofa, .inCorner(item: "armchair-1", wallIDs: nil),
+                sofaAtTheWall, coffeeByTheSofa, .inCorner(item: "armchair-1", wallIDs: nil),
                 .beside(item: "floor-lamp-1", target: .item(id: "armchair-1"), side: .either, gapRange: nil),
-            ], "a sofa, and a separate reading corner"))
+            ], "a sofa, and a separate reading corner"), facing: [eachOther, []])
 
     private static let sleeping = ZoneIntent(id: "main", purpose: .sleeping, focalPoint: .item(id: "bed-1"))
 

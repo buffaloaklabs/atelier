@@ -52,6 +52,17 @@ struct InterviewTests {
         #expect(none.isEmpty)
     }
 
+    @Test(arguments: ["living-rect", "living-narrow"])
+    func theSeatsFaceWhatTheCaptionSays(_ name: String) async throws {
+        let room = try PreparedRoom(fixtureCatalog.room(name).validated())
+        let found = await InterviewContrasts.arrangements(room: room, kept: [], now: Self.now)
+        let pair = try #require(found.first { $0.contrast.id == "talk-or-screen" })
+        #expect(InterviewContrasts.faces("sofa-1", "armchair-1", in: pair.layouts[0]))
+        #expect(InterviewContrasts.faces("armchair-1", "sofa-1", in: pair.layouts[0]))
+        #expect(InterviewContrasts.faces("sofa-1", "tv-1", in: pair.layouts[1]))
+        #expect(InterviewContrasts.faces("tv-1", "sofa-1", in: pair.layouts[1]))
+    }
+
     @Test func twoLayoutsAlikeAreNotAChoice() throws {
         let layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
         #expect(!InterviewContrasts.differ([layout, layout]))

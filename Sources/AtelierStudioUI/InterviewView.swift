@@ -252,8 +252,10 @@
         @ViewBuilder private func layoutSide(_ contrast: InterviewContrast, _ index: Int) -> some View {
             let layouts = model.interviewLayouts(contrast, in: state)
             if layouts.indices.contains(index), let room = model.openRoom, room.slug == state.roomSlug {
-                InterviewPlan(room: room.room.room, layout: layouts[index])
-                    .frame(height: 210)
+                InterviewPlan(
+                    room: room.room.room, layout: layouts[index], pieceNames: model.pieceDrawing.names
+                )
+                .frame(height: 210)
             }
             Text(InterviewText.sentence(contrast.sides[index]))
                 .font(.callout)
@@ -265,7 +267,27 @@
     private struct InterviewPlan: View {
         let room: Room
         let layout: AtelierCore.Layout
+        let pieceNames: [String: String]
         @State private var scene: PlanScene?
+
+        /// Each piece without a product of its own stands for its kind, so its label reads "Sofa", not `sofa-1`. Only
+        /// the drawing's copy.
+        private var named: AtelierCore.Layout {
+            var layout = layout
+            for index in layout.items.indices where layout.items[index].pieceID == nil {
+                layout.items[index].pieceID = Self.kindID(layout.items[index].kind)
+            }
+            return layout
+        }
+
+        private var options: PlanOptions {
+            var options = StudioModel.thumbnailOptions
+            options.pieceNames = pieceNames
+            for kind in FurnitureKind.allCases { options.pieceNames[Self.kindID(kind)] = ItemFactory.words(kind) }
+            return options
+        }
+
+        private static func kindID(_ kind: FurnitureKind) -> String { "interview-\(kind.rawValue)" }
 
         var body: some View {
             Group {
@@ -274,8 +296,7 @@
             .clipShape(RoundedRectangle(cornerRadius: 6))
             .accessibilityHidden(true)
             .onChange(of: layout, initial: true) {
-                scene = PlanSceneBuilder.build(
-                    room: room, layout: layout, report: nil, options: StudioModel.thumbnailOptions)
+                scene = PlanSceneBuilder.build(room: room, layout: named, report: nil, options: options)
             }
         }
     }
