@@ -1146,6 +1146,14 @@ In the window, one run at a time: Designer… (toolbar, ⇧⌘D) and Critique La
 
 Quitting, or closing the window, with a run or a piece extraction under way asks first ("A designer or critique run is in progress. Stop it and quit?"). Stop and Quit stops both, waits for their calls to end their CLIs (at most 12 s), calls `StudioServices.endChildProcesses` (`ProcessGroups.terminateEveryGroup(grace: .seconds(2))`, which ends every tracked group of every scope and waits until none is left) and quits; Cancel leaves everything running. Without a question, both also wait for what is still being written into the house (`houseWriteUnderWay`); after 30 s the quit is called off with a notice naming it, and the next quit does not wait (decision 1565). `StudioAppDelegate`, set by the app's `@main` type, does this for quitting, and `WindowCloseGuard`, set between the window and SwiftUI's own delegate and held by the window as an associated object, since `NSWindow.delegate` is weak, for closing; `applicationWillTerminate` only kills what is left.
 
+### The designer interview
+
+Interview Me… in the Designer sheet asks the owner up to 8 questions and writes the brief from the answers (decisions 2153 to 2157). `Sources/AtelierCore/Interview/` holds what the parts share: `InterviewQuestion` (open, choice, looks or layouts), `InterviewAnswer`, `InterviewSummary` and `InterviewInput`, what one step is asked with. `AtelierDesigner`'s `Interviewer` makes one call and checks its answer against what the input listed. `StudioInterviewer` makes it with the sheet's model through `StudioCallBudget`, behind the seam `InterviewAsking`.
+
+While the first questions are answered, two things are made ready off the main actor, and the model is offered only what is ready. `InterviewPhotos` reads the suggestion index's judgments for photos that are typical of one style and not of the others compared. `InterviewContrasts` has the solver place pairs of layouts of the room around the pieces that stay, from two intents a pair, and keeps a pair only when both sides are valid with every item placed and every relation met.
+
+`StudioModel.interviews` holds each room's interview in memory. Use This Brief fills the sheet and writes the lasting facts with the answer `RoomAnswer.about`, as the About This Room sheet does, added to what the room on disk says.
+
 ### The designer conversation
 
 The owner types a request in a pane under the plan, such as "swap this for something narrower"; one model reads it, Core turns it into proposals, and nothing changes until the owner keeps one (decisions 1201 to 1218). The logic is `AtelierStudio`'s `Conversation/`, and the parser is in `AtelierDesigner`, which `AtelierStudio` cannot import, so `StudioEditParser` in `AtelierStudioModels` fills the seam between them, `EditParsing`.

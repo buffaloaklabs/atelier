@@ -87,6 +87,13 @@
             enlarged = nil
         }
 
+        /// A cache of `pixelSize` images with none larger: an interview's photos (decision 2155).
+        init(capacity: Int, pixelSize: Int) {
+            self.capacity = capacity
+            self.pixelSize = pixelSize
+            enlarged = nil
+        }
+
         /// The loader the next loads go through; `nil` loads nothing and asks for nothing. Setting it leaves the cache's
         /// images as they are.
         func setLoader(_ loader: (any SuggestionThumbnailLoading)?) {

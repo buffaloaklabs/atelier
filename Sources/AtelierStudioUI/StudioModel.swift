@@ -1084,6 +1084,12 @@
         /// The brief written in the Critique sheet for each room and not yet in a run's record, until the app quits
         /// (decision 1824).
         @ObservationIgnored var critiqueBriefs: [String: String] = [:]
+        /// Each room's interview, by slug, until its brief is used or the app quits (decision 2153).
+        var interviews: [String: InterviewState] = [:]
+        /// The models' interviewer; `nil` offers no interview.
+        @ObservationIgnored var interviewer: (any InterviewAsking)?
+        /// The photos the interview's questions about looks show, in memory only (decision 2155).
+        @ObservationIgnored let interviewThumbnails = SuggestionThumbnailCache(capacity: 60, pixelSize: 320)
         var critiqueSheet: CritiqueSheetState?
         var showsCritiqueResult = false
         var showsModelCalls = false

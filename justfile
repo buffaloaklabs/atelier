@@ -528,6 +528,10 @@ mac-app-shots:
         # The same with no brief: its example and the line under it (decision 704).
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-piece-styles-designer --fixture-house "$house" --room living-rect --layout good --piece-styles "$PWD/Fixtures/studio/piece-styles.json" --design-script "$script" --designer-sheet --design-brief "$brief" --design-styles mid-century-modern,none
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designer-empty --fixture-house "$house" --room living-rect --layout style-japandi --design-script "$script" --designer-sheet --design-styles japandi,mid-century-modern,none
+        # The interview over made-up questions, its photos from the made-up index (decision 2157).
+        for step in open choice looks layouts summary; do
+            ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot "living-rect-interview-$step" --fixture-house "$house" --room living-rect --layout good --design-script "$script" --suggestion-script "$PWD/Fixtures/studio/suggestion-script.json" --designer-sheet --interview "$step"
+        done
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designing --fixture-house "$house" --room living-rect --layout good --design-script "$script" --design --design-brief "$brief" --design-styles japandi,mid-century-modern,classical-symmetry,none --now 2026-12-05T22:32:00Z
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designed --fixture-house "$house" --room living-rect --layout good --design-script "$script" --design --design-brief "$brief" --design-styles japandi,none --now 2026-12-05T22:32:00Z
         # The same over the made-up suggestion index: each saved card's products and their total (decision 1234).

@@ -11,7 +11,11 @@
 
         var body: some View {
             if let sheet = model.designerSheet {
-                content(sheet)
+                if sheet.showsInterview, let interview = model.interviews[sheet.roomSlug] {
+                    InterviewView(model: model, state: interview)
+                } else {
+                    content(sheet)
+                }
             }
         }
 
@@ -20,7 +24,21 @@
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Designer").font(.headline)
                     VStack(alignment: .leading, spacing: 4) {
-                        label("Brief")
+                        HStack(alignment: .firstTextBaseline) {
+                            label("Brief")
+                            Spacer()
+                            // Questions in place of a blank box (decision 2153).
+                            if model.interviewer != nil {
+                                let missing = model.interviewBlock
+                                Button(
+                                    model.interviews[sheet.roomSlug] == nil
+                                        ? InterviewText.button : InterviewText.resume
+                                ) { model.openInterview() }
+                                .controlSize(.small)
+                                .disabled(missing != nil)
+                                .help(missing ?? InterviewText.buttonHelp)
+                            }
+                        }
                         TextEditor(text: binding(\.brief, in: sheet))
                             .font(.body)
                             .frame(height: 72)

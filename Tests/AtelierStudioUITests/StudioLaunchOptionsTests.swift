@@ -1165,6 +1165,18 @@
             #expect(sheet.designerSheet)
         }
 
+        @Test func anInterviewNeedsTheDesignerSheet() throws {
+            let script = ["app", "--fixture-house", "/tmp/h", "--design-script", "/tmp/s.json"]
+            let options = try StudioLaunchOptions.parse(script + ["--designer-sheet", "--interview", "looks"])
+            #expect(options.interview == .looks)
+            #expect(
+                throws: StudioLaunchOptions.ParseError.conflicting("--interview", "without --designer-sheet")
+            ) { try StudioLaunchOptions.parse(script + ["--interview", "open"]) }
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--interview", "all")) {
+                try StudioLaunchOptions.parse(script + ["--designer-sheet", "--interview", "all"])
+            }
+        }
+
         @Test func theDesignerOptionsNeedTheScript() throws {
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--design", "without --design-script")) {
                 try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h", "--design"])
